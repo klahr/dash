@@ -1,5 +1,6 @@
 import { $, dateText, dayText, h, plural } from "./dom.js";
 import { api } from "./api.js";
+import * as store from "./store.js";
 import { ask, attempt, openSheet, railOf, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { labelAccountMenu, switchOrg } from "./myaccount.js";
@@ -110,10 +111,9 @@ export function askToPay(b) {
   // Not straight back from Stripe: its webhook may still be on its way.
   if (!b?.enabled || !b.ask || !b.can_manage || backFromStripe) return;
   const key = `dash.billing.asked.${state.me.org.id}`;
-  let last = 0;
-  try { last = Number(localStorage.getItem(key)) || 0; } catch { /* private mode: ask */ }
+  const last = Number(store.get(key)) || 0;
   if (Date.now() - last < 864e5) return;
-  try { localStorage.setItem(key, String(Date.now())); } catch { /* ignore */ }
+  store.set(key, Date.now());
   let picked = "";
   const { closed } = openSheet({
     title: "Support Dash?",

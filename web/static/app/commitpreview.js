@@ -1,5 +1,6 @@
 import { $ } from "./dom.js";
 import { api } from "./api.js";
+import * as store from "./store.js";
 import { ask, fail, toast } from "./dialogs.js";
 import { hist, state, tryState } from "./state.js";
 import { hidePreview, paneIn, pv, renderLog, renderPreview, setCommitSource } from "./preview.js";
@@ -141,14 +142,14 @@ function open(p, sha, short) {
 // warned says whether the user knows an old commit shares the runner's state:
 // it asks the first time, per project and browser.
 async function warned(p) {
-  if (localStorage.getItem(warnKey(p.id))) return true;
+  if (store.flag(warnKey(p.id))) return true;
   const ok = await ask({
     title: "Preview an old commit?",
     body: "The commit runs in a throwaway worktree on a runner, but not in a sandbox: it shares that runner's dev database, services and the files copied into worktrees (such as .env). " +
       "Old code may run old migrations or write data in an old format there. Turn commit previews off in Project settings → Commands if that would hurt.",
     ok: "Preview it",
   });
-  if (ok) try { localStorage.setItem(warnKey(p.id), "1"); } catch { /* private mode */ }
+  if (ok) store.setFlag(warnKey(p.id), true);
   return ok;
 }
 

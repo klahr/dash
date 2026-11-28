@@ -1,6 +1,7 @@
 import { $, $$, debounce, h, ib, setLabel } from "./dom.js";
 import { chatBeside, desktop, wsURL } from "./viewport.js";
 import { api } from "./api.js";
+import * as store from "./store.js";
 import { ask, attempt, fail, openSheet, toast } from "./dialogs.js";
 import { popMenu } from "./drawmode.js";
 import { href } from "./routes.js";
@@ -87,8 +88,8 @@ export function renderTryButton() {
 // ▾ also holds the project's other actions: Run tests, Push and Builds…, and a
 // dot on it says one needs a look (a test run or build going, or failed).
 const runKey = (pid) => `dash.run.runner.${pid}`;
-function lastRunner(pid) { try { return localStorage.getItem(runKey(pid)) || ""; } catch { return ""; } }
-export function rememberRunner(pid, id) { try { localStorage.setItem(runKey(pid), id); } catch { /* private mode */ } }
+function lastRunner(pid) { return store.get(runKey(pid), ""); }
+export function rememberRunner(pid, id) { store.set(runKey(pid), id); }
 
 // running: a run is starting or going (an exited one shows its last screen,
 // but the button is Run again).
