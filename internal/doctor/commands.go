@@ -29,8 +29,9 @@ var prefixes = map[string]bool{"env": true, "nohup": true, "nice": true, "sudo":
 // each simple command in it (split at ;, &&, ||, |, & and new lines), once
 // each, in order. Shell builtins and keywords, variable assignments, paths
 // (./script, bin/x, /usr/bin/x) and words made by the shell ($x, $(…),
-// `…`) are skipped: they need nothing installed, or can't be known. A
-// make target is checked as make.
+// $((…)), `…`) are skipped: they need nothing installed, or can't be known.
+// The commands inside a $(…) are checked as well. A make target is checked
+// as make.
 func CommandNames(cmd string) []string {
 	var out []string
 	for _, simple := range splitCommands(cmd) {
@@ -83,6 +84,16 @@ func splitCommands(s string) []string {
 			for i+1 < len(rs) && rs[i+1] != '\n' {
 				i++
 			}
+		case c == '$' && i+1 < len(rs) && rs[i+1] == '(':
+			// $(…) and $((…)) are part of the word they're in, not split
+			// points. Arithmetic holds no commands; a command
+			// substitution's own commands are checked too.
+			end := closingParen(rs, i+1)
+			b.WriteString(string(rs[i : end+1]))
+			if i+2 < len(rs) && rs[i+2] != '(' && end < len(rs) && rs[end] == ')' {
+				out = append(out, splitCommands(string(rs[i+2:end]))...)
+			}
+			i = end
 		case c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')':
 			flush()
 		default:
@@ -91,6 +102,36 @@ func splitCommands(s string) []string {
 	}
 	flush()
 	return out
+}
+
+// closingParen is the index of the ) that closes the ( at rs[open], outside
+// quotes, or the last index when it isn't closed.
+func closingParen(rs []rune, open int) int {
+	depth := 0
+	var quote rune
+	for i := open; i < len(rs); i++ {
+		c := rs[i]
+		switch {
+		case quote != 0:
+			if c == '\\' && quote == '"' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '\\':
+			i++
+		case c == '\'' || c == '"' || c == '`':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(rs) - 1
 }
 
 func isSpace(r rune) bool { return r == ' ' || r == '\t' }

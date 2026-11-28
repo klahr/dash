@@ -31,6 +31,19 @@ func TestCommandNames(t *testing.T) {
 		{"", nil},
 		{"sudo -E docker compose up", []string{"docker"}},
 		{"nice -n 5 make", []string{"make"}},
+		// $((…)) is arithmetic: no commands in it, and no split at its parens.
+		{"npm run dev -- --port $((PORT+1))", []string{"npm"}},
+		{"PORT=3000 npm run dev -- --port $((PORT+1))", []string{"npm"}},
+		{"echo $((1+2))", nil}, // echo is a builtin
+		{"seq $(( (N+1) * 2 ))", []string{"seq"}},
+		// $(…) stays in its word; the commands inside it are checked.
+		{"cd $(git rev-parse --show-toplevel) && make", []string{"git", "make"}},
+		{"make -C $(dirname $(which go)) all", []string{"which", "dirname", "make"}},
+		{"$(go env GOPATH)/bin/tool run", []string{"go"}},
+		{"echo \"$(date)\" && make", []string{"make"}},
+		// Plain subshells and grouping still split.
+		{"(cd api && go test ./...) && (npm test)", []string{"go", "npm"}},
+		{"{ make; yarn build; }", []string{"make", "yarn"}},
 	} {
 		if got := CommandNames(c.cmd); !slices.Equal(got, c.want) {
 			t.Errorf("CommandNames(%q) = %q, want %q", c.cmd, got, c.want)
