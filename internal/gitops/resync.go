@@ -18,7 +18,7 @@ func (g *Git) RepairBare(ctx context.Context, projectID, repo string) (bool, err
 		return false, nil
 	}
 	cfg := filepath.Join(dotgit, "config")
-	if out, err := g.run(ctx, false, projectID, repo, "git", "config", "--file", cfg, "--type=bool", "core.bare"); err != nil || out != "true" {
+	if out, err := g.gitQuiet(ctx, projectID, repo, "config", "--file", cfg, "--type=bool", "core.bare"); err != nil || out != "true" {
 		return false, nil // false, or not set
 	}
 	ents, err := os.ReadDir(repo)
@@ -49,11 +49,11 @@ type Backup struct {
 func (g *Git) ResetToOrigin(ctx context.Context, projectID, repo, branch, backup string) (Backup, error) {
 	var b Backup
 	ref := "refs/heads/" + branch
-	tip, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", ref)
+	tip, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", ref)
 	if err != nil {
 		return b, err
 	}
-	target, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "refs/remotes/origin/"+branch)
+	target, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "refs/remotes/origin/"+branch)
 	if err != nil {
 		return b, err
 	}
@@ -95,7 +95,7 @@ func (g *Git) ResetToOrigin(ctx context.Context, projectID, repo, branch, backup
 // that aren't ignored) on top of parent without touching its index, HEAD
 // or files. "" when there is nothing to commit.
 func (g *Git) snapshot(ctx context.Context, projectID, dir, parent, msg string) (string, error) {
-	st, err := g.run(ctx, false, projectID, dir, "git", "status", "--porcelain")
+	st, err := g.gitQuiet(ctx, projectID, dir, "status", "--porcelain")
 	if err != nil || st == "" {
 		return "", err
 	}

@@ -104,10 +104,6 @@ func markedLine(s string) (string, bool) {
 	return "", false
 }
 
-func (g *Git) exec(ctx context.Context, projectID, dir, bin string, args ...string) (string, error) {
-	return g.run(ctx, true, projectID, dir, bin, args...)
-}
-
 // run executes a command; publish=false keeps routine polling out of the activity feed.
 func (g *Git) run(ctx context.Context, publish bool, projectID, dir, bin string, args ...string) (string, error) {
 	return g.runEnv(ctx, publish, nil, projectID, dir, bin, args...)
@@ -387,6 +383,16 @@ func (g *Git) ghBin() string {
 var worktreeLocks sync.Map // repo dir -> *sync.Mutex
 
 func (g *Git) git(ctx context.Context, projectID, dir string, args ...string) (string, error) {
+	return g.gitRun(ctx, true, projectID, dir, args...)
+}
+
+// gitQuiet runs git without an activity event (status polling, lookups).
+func (g *Git) gitQuiet(ctx context.Context, projectID, dir string, args ...string) (string, error) {
+	return g.gitRun(ctx, false, projectID, dir, args...)
+}
+
+// gitRun runs git, one `git worktree` command per repository at a time.
+func (g *Git) gitRun(ctx context.Context, publish bool, projectID, dir string, args ...string) (string, error) {
 	if len(args) > 0 && args[0] == "worktree" {
 		key := dir
 		if abs, err := filepath.Abs(dir); err == nil {
@@ -396,7 +402,7 @@ func (g *Git) git(ctx context.Context, projectID, dir string, args ...string) (s
 		mu.(*sync.Mutex).Lock()
 		defer mu.(*sync.Mutex).Unlock()
 	}
-	return g.exec(ctx, projectID, dir, "git", args...)
+	return g.run(ctx, publish, projectID, dir, "git", args...)
 }
 
 // InitRepo makes sure path is a repository with at least one commit
@@ -570,10 +576,10 @@ func (g *Git) ReviewPoint(ctx context.Context, projectID, dir, base string) (hea
 // (base was merged into branch, or branch was rebased or rewritten since)
 // it returns no patch and moved, a short sentence saying why.
 func (g *Git) DiffSince(ctx context.Context, projectID, repo, base, branch, since, sinceBase string) (patch, moved string, err error) {
-	if _, err := g.run(ctx, false, projectID, repo, "git", "cat-file", "-e", since+"^{commit}"); err != nil {
+	if _, err := g.gitQuiet(ctx, projectID, repo, "cat-file", "-e", since+"^{commit}"); err != nil {
 		return "", "The commit you reviewed is gone from the branch.", nil
 	}
-	if _, err := g.run(ctx, false, projectID, repo, "git", "merge-base", "--is-ancestor", since, branch); err != nil {
+	if _, err := g.gitQuiet(ctx, projectID, repo, "merge-base", "--is-ancestor", since, branch); err != nil {
 		return "", "The branch was rebased or rewritten since your last review.", nil
 	}
 	mb, err := g.MergeBase(ctx, projectID, repo, base, branch)
@@ -748,7 +754,7 @@ func (g *Git) SyncWithRemote(ctx context.Context, projectID, repo, branch string
 // context timeout.
 func (g *Git) FetchBranch(ctx context.Context, projectID, repo, branch string, publish bool) error {
 	// Not --quiet: that would hide which refs a failed fetch rejected.
-	out, err := g.run(ctx, publish, projectID, repo, "git", "fetch", "--no-tags", "origin",
+	out, err := g.gitRun(ctx, publish, projectID, repo, "fetch", "--no-tags", "origin",
 		"+refs/heads/"+branch+":refs/remotes/origin/"+branch, tagRefspec)
 	if err != nil && onlyClobbered(out) {
 		return nil
@@ -759,7 +765,7 @@ func (g *Git) FetchBranch(ctx context.Context, projectID, repo, branch string, p
 // AheadBehind compares branch with origin/<branch> as of the last fetch:
 // ahead counts local commits origin lacks, behind origin's commits local lacks.
 func (g *Git) AheadBehind(ctx context.Context, projectID, repo, branch string) (ahead, behind int, err error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "rev-list", "--left-right", "--count",
+	out, err := g.gitQuiet(ctx, projectID, repo, "rev-list", "--left-right", "--count",
 		"refs/heads/"+branch+"...refs/remotes/origin/"+branch, "--")
 	if err != nil {
 		return 0, 0, err
@@ -792,11 +798,11 @@ func (g *Git) FastForwardToOrigin(ctx context.Context, projectID, repo, branch s
 	if err != nil || ahead > 0 || behind == 0 {
 		return 0, ahead, err
 	}
-	old, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "refs/heads/"+branch)
+	old, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "refs/heads/"+branch)
 	if err != nil {
 		return 0, 0, err
 	}
-	target, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "refs/remotes/origin/"+branch)
+	target, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "refs/remotes/origin/"+branch)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -847,8 +853,8 @@ func (g *Git) RevertCommit(ctx context.Context, projectID, dir, sha, msg string)
 // ref: it creates it, or discards whatever an earlier job left there.
 func (g *Git) LandingCheckout(ctx context.Context, projectID, repo, dir, ref string) error {
 	if _, err := os.Stat(dir); err == nil {
-		_, _ = g.run(ctx, false, projectID, dir, "git", "rebase", "--abort")
-		_, _ = g.run(ctx, false, projectID, dir, "git", "reset", "--hard", "-q")
+		_, _ = g.gitQuiet(ctx, projectID, dir, "rebase", "--abort")
+		_, _ = g.gitQuiet(ctx, projectID, dir, "reset", "--hard", "-q")
 		if _, err := g.git(ctx, projectID, dir, "checkout", "-q", "--force", "--detach", ref); err == nil {
 			_, err = g.git(ctx, projectID, dir, "clean", "-ffdq")
 			return err
@@ -884,7 +890,7 @@ var quotedPath = regexp.MustCompile(`'([^']+)'`)
 // move would overwrite stop it with an *ErrDirtyCheckout.
 func (g *Git) Advance(ctx context.Context, projectID, repo, branch, old, new string) error {
 	ref := "refs/heads/" + branch
-	if head, _ := g.run(ctx, false, projectID, repo, "git", "symbolic-ref", "-q", "HEAD"); head != ref {
+	if head, _ := g.gitQuiet(ctx, projectID, repo, "symbolic-ref", "-q", "HEAD"); head != ref {
 		_, err := g.git(ctx, projectID, repo, "update-ref", ref, new, old)
 		return err
 	}
@@ -917,7 +923,7 @@ func (g *Git) Dirty(ctx context.Context, projectID, dir string, files []string) 
 	for _, f := range files {
 		args = append(args, ":(top,literal)"+f) // read-tree names files from the repo root
 	}
-	out, err := g.run(ctx, false, projectID, dir, "git", args...)
+	out, err := g.gitQuiet(ctx, projectID, dir, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1073,7 +1079,7 @@ func (g *Git) CurrentBranch(ctx context.Context, projectID, dir string) (string,
 // overwrite one stops on its own (see Advance).
 func (g *Git) CheckoutState(ctx context.Context, projectID, dir string) (branch string, dirty bool, err error) {
 	branch = g.CheckedOut(ctx, projectID, dir)
-	out, err := g.run(ctx, false, projectID, dir, "git", "status", "--porcelain", "--untracked-files=no")
+	out, err := g.gitQuiet(ctx, projectID, dir, "status", "--porcelain", "--untracked-files=no")
 	if err != nil {
 		return branch, false, err
 	}
@@ -1086,7 +1092,7 @@ func (g *Git) Contains(ctx context.Context, projectID, repo, sha, ref string) bo
 	if !IsSHA(sha) {
 		return false
 	}
-	_, err := g.run(ctx, false, projectID, repo, "git", "merge-base", "--is-ancestor", sha+"^{commit}", ref)
+	_, err := g.gitQuiet(ctx, projectID, repo, "merge-base", "--is-ancestor", sha+"^{commit}", ref)
 	return err == nil
 }
 
@@ -1105,7 +1111,7 @@ func IsSHA(s string) bool {
 
 // HasBranch reports whether the local branch exists.
 func (g *Git) HasBranch(ctx context.Context, projectID, dir, branch string) bool {
-	_, err := g.run(ctx, false, projectID, dir, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	_, err := g.gitQuiet(ctx, projectID, dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
 	return branch != "" && err == nil
 }
 
@@ -1113,9 +1119,9 @@ func (g *Git) HasBranch(ctx context.Context, projectID, dir, branch string) bool
 // remote's HEAD points at, else main or master, else the one checked out.
 // It returns "" when none of them exists.
 func (g *Git) MainBranch(ctx context.Context, projectID, dir string) string {
-	out, _ := g.run(ctx, false, projectID, dir, "git", "for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/*/HEAD")
+	out, _ := g.gitQuiet(ctx, projectID, dir, "for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/*/HEAD")
 	candidates := append(strings.Fields(out), "main", "master")
-	if b, err := g.run(ctx, false, projectID, dir, "git", "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+	if b, err := g.gitQuiet(ctx, projectID, dir, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
 		candidates = append(candidates, b)
 	}
 	for _, b := range candidates {
@@ -1158,7 +1164,7 @@ func (g *Git) Graph(ctx context.Context, projectID, repo, branch string, limit i
 	if g.RemoteHasBranch(ctx, projectID, repo, branch) {
 		args = append(args, "refs/remotes/origin/"+branch)
 	}
-	out, err := g.run(ctx, false, projectID, repo, "git", append(args, "--")...)
+	out, err := g.gitQuiet(ctx, projectID, repo, append(args, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -1182,7 +1188,7 @@ func (g *Git) Graph(ctx context.Context, projectID, repo, branch string, limit i
 
 // Files lists the paths of the files tracked at ref.
 func (g *Git) Files(ctx context.Context, projectID, repo, ref string) ([]string, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "ls-tree", "-r", "--name-only", "-z", ref)
+	out, err := g.gitQuiet(ctx, projectID, repo, "ls-tree", "-r", "--name-only", "-z", ref)
 	if err != nil || out == "" {
 		return nil, err
 	}
@@ -1198,7 +1204,7 @@ func (g *Git) LocalFiles(ctx context.Context, projectID, repo string) ([]string,
 		{"ls-files", "-z", "--others", "--exclude-standard"},
 		{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"},
 	} {
-		out, err := g.run(ctx, false, projectID, repo, "git", args...)
+		out, err := g.gitQuiet(ctx, projectID, repo, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -1213,13 +1219,13 @@ func (g *Git) LocalFiles(ctx context.Context, projectID, repo string) ([]string,
 
 // Blob returns the object id of path at ref ("" and an error if it isn't there).
 func (g *Git) Blob(ctx context.Context, projectID, repo, ref, path string) (string, error) {
-	return g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "--quiet", ref+":"+path)
+	return g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "--quiet", ref+":"+path)
 }
 
 // ReadBlob returns a blob's content as stored, without trimming, up to max
 // bytes; size is the full size.
 func (g *Git) ReadBlob(ctx context.Context, projectID, repo, blob string, max int64) (content []byte, size int64, err error) {
-	s, err := g.run(ctx, false, projectID, repo, "git", "cat-file", "-s", blob)
+	s, err := g.gitQuiet(ctx, projectID, repo, "cat-file", "-s", blob)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1243,7 +1249,7 @@ func (g *Git) ReadBlob(ctx context.Context, projectID, repo, blob string, max in
 // last fetch or push. If branch was never pushed, that is its commits no
 // remote-tracking branch has (every commit when there are none).
 func (g *Git) Unpushed(ctx context.Context, projectID, repo, branch string) (int, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", append([]string{"rev-list", "--count"}, g.unpushedRange(ctx, projectID, repo, branch)...)...)
+	out, err := g.gitQuiet(ctx, projectID, repo, append([]string{"rev-list", "--count"}, g.unpushedRange(ctx, projectID, repo, branch)...)...)
 	if err != nil {
 		return 0, err
 	}
@@ -1256,7 +1262,7 @@ func (g *Git) UnpushedTodos(ctx context.Context, projectID, repo, branch string)
 	// Only the commits that name a todo: a never-pushed branch's range can
 	// be its whole history.
 	args := append([]string{"log", "--format=%B", "--grep=^Dash-Todo: "}, g.unpushedRange(ctx, projectID, repo, branch)...)
-	out, err := g.run(ctx, false, projectID, repo, "git", append(args, "--")...)
+	out, err := g.gitQuiet(ctx, projectID, repo, append(args, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -1274,7 +1280,7 @@ func (g *Git) UnpushedTodos(ctx context.Context, projectID, repo, branch string)
 // no remote-tracking branch has, so the walk stops where branch forked
 // from what was pushed rather than at the root.
 func (g *Git) unpushedRange(ctx context.Context, projectID, repo, branch string) []string {
-	if _, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch); err == nil {
+	if _, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch); err == nil {
 		return []string{"origin/" + branch + ".." + branch}
 	}
 	return []string{branch, "--not", "--remotes"}
@@ -1282,20 +1288,20 @@ func (g *Git) unpushedRange(ctx context.Context, projectID, repo, branch string)
 
 // Commit resolves ref to a commit id.
 func (g *Git) Commit(ctx context.Context, projectID, repo, ref string) (string, error) {
-	return g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	return g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 }
 
 // CommitBefore is the commit ref pointed at as of before: the newest
 // commit on its first-parent line committed at or before it ("" if none,
 // e.g. a repository younger than that).
 func (g *Git) CommitBefore(ctx context.Context, projectID, repo, ref string, before time.Time) (string, error) {
-	return g.run(ctx, false, projectID, repo, "git", "rev-list", "-1", "--first-parent",
+	return g.gitQuiet(ctx, projectID, repo, "rev-list", "-1", "--first-parent",
 		"--before="+strconv.FormatInt(before.Unix(), 10), ref, "--")
 }
 
 // MergeBase is the best common ancestor of two commits.
 func (g *Git) MergeBase(ctx context.Context, projectID, repo, a, b string) (string, error) {
-	return g.run(ctx, false, projectID, repo, "git", "merge-base", a, b)
+	return g.gitQuiet(ctx, projectID, repo, "merge-base", a, b)
 }
 
 // WorkFiles lists the files a task's work changes compared with base, since
@@ -1310,17 +1316,17 @@ func (g *Git) WorkFiles(ctx context.Context, projectID, repo, dir, base, branch 
 		if err != nil {
 			return nil, err
 		}
-		out, err := g.run(ctx, false, projectID, dir, "git", "diff", "--name-only", "--no-renames", "-z", strings.TrimSpace(mb), "--")
+		out, err := g.gitQuiet(ctx, projectID, dir, "diff", "--name-only", "--no-renames", "-z", strings.TrimSpace(mb), "--")
 		if err != nil {
 			return nil, err
 		}
-		untracked, err := g.run(ctx, false, projectID, dir, "git", "ls-files", "--others", "--exclude-standard", "-z")
+		untracked, err := g.gitQuiet(ctx, projectID, dir, "ls-files", "--others", "--exclude-standard", "-z")
 		if err != nil {
 			return nil, err
 		}
 		outs = []string{out, untracked}
 	} else {
-		out, err := g.run(ctx, false, projectID, repo, "git", "diff", "--name-only", "--no-renames", "-z", base+"..."+branch, "--")
+		out, err := g.gitQuiet(ctx, projectID, repo, "diff", "--name-only", "--no-renames", "-z", base+"..."+branch, "--")
 		if err != nil {
 			return nil, err
 		}
@@ -1361,7 +1367,7 @@ func PatchFiles(patch string) []string {
 // ChangedFiles lists the files that differ between two commits, deleted
 // ones left out.
 func (g *Git) ChangedFiles(ctx context.Context, projectID, repo, from, to string) ([]string, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "diff", "--name-only", "--diff-filter=d", "-z", from, to)
+	out, err := g.gitQuiet(ctx, projectID, repo, "diff", "--name-only", "--diff-filter=d", "-z", from, to)
 	if err != nil {
 		return nil, err
 	}

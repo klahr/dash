@@ -88,7 +88,7 @@ func (g *Git) ResolveCommit(ctx context.Context, projectID, repo, sha string) (s
 		return "", err
 	}
 	sha = strings.ToLower(sha)
-	full, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	full, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
 	// A branch or tag named like a hex prefix ("beef") resolves too: only a
 	// commit whose hash starts with what was asked for counts.
 	if err != nil || !strings.HasPrefix(full, sha) {
@@ -105,7 +105,7 @@ func (g *Git) CommitDetail(ctx context.Context, projectID, repo, sha string) (Co
 		return CommitDetail{}, err
 	}
 	// NUL can't be in any of these, so it splits them; %B (the raw message) goes last.
-	out, err := g.run(ctx, false, projectID, repo, "git", "log", "-1", "--no-color", "--no-show-signature",
+	out, err := g.gitQuiet(ctx, projectID, repo, "log", "-1", "--no-color", "--no-show-signature",
 		"--format=%H%x00%h%x00%P%x00%D%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%B", full, "--")
 	if err != nil {
 		return CommitDetail{}, err
@@ -154,11 +154,11 @@ func diffBase(sha string, parents []string) []string {
 // with their +/- line counts.
 func (g *Git) commitFiles(ctx context.Context, projectID, repo, sha string, parents []string) ([]CommitFile, error) {
 	base := diffBase(sha, parents)
-	status, err := g.run(ctx, false, projectID, repo, "git", append(append([]string{"diff-tree", "-r", "-z", "-M", "--no-commit-id", "--name-status"}, base...), "--")...)
+	status, err := g.gitQuiet(ctx, projectID, repo, append(append([]string{"diff-tree", "-r", "-z", "-M", "--no-commit-id", "--name-status"}, base...), "--")...)
 	if err != nil {
 		return nil, err
 	}
-	numstat, err := g.run(ctx, false, projectID, repo, "git", append(append([]string{"diff-tree", "-r", "-z", "-M", "--no-commit-id", "--numstat"}, base...), "--")...)
+	numstat, err := g.gitQuiet(ctx, projectID, repo, append(append([]string{"diff-tree", "-r", "-z", "-M", "--no-commit-id", "--numstat"}, base...), "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func (g *Git) CommitFileDiff(ctx context.Context, projectID, repo, sha, path str
 	if err != nil {
 		return "", err
 	}
-	ps, err := g.run(ctx, false, projectID, repo, "git", "rev-list", "--parents", "-n", "1", full, "--")
+	ps, err := g.gitQuiet(ctx, projectID, repo, "rev-list", "--parents", "-n", "1", full, "--")
 	if err != nil {
 		return "", err
 	}

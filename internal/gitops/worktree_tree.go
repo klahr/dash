@@ -22,7 +22,7 @@ func (g *Git) WorkTree(ctx context.Context, projectID, dir string) (string, erro
 	}
 	defer os.RemoveAll(tmp)
 	index := filepath.Join(tmp, "index")
-	cur, err := g.run(ctx, false, projectID, dir, "git", "rev-parse", "--git-path", "index")
+	cur, err := g.gitQuiet(ctx, projectID, dir, "rev-parse", "--git-path", "index")
 	if err != nil {
 		return "", err
 	}

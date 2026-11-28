@@ -16,7 +16,7 @@ var ErrNoMergeTree = errors.New("git merge-tree --write-tree needs git 2.38 or l
 // checkout or ref (`git merge-tree --write-tree`), and returns the files
 // the merge conflicts in: none when it merges cleanly.
 func (g *Git) MergeConflicts(ctx context.Context, projectID, repo, a, b string) ([]string, error) {
-	_, err := g.run(ctx, false, projectID, repo, "git", "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", a, b)
+	_, err := g.gitQuiet(ctx, projectID, repo, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", a, b)
 	if err == nil {
 		return nil, nil
 	}
@@ -63,7 +63,7 @@ func ParseMergeTree(out string) []string {
 // BranchHeads maps each local branch (its full ref, "refs/heads/…") to the
 // commit it points at, in one cheap command.
 func (g *Git) BranchHeads(ctx context.Context, projectID, repo string) (map[string]string, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/")
+	out, err := g.gitQuiet(ctx, projectID, repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (g *Git) BranchHeads(ctx context.Context, projectID, repo string) (map[stri
 // (`git diff from...to`): added, changed, deleted, and both sides of a
 // rename.
 func (g *Git) FilesSinceFork(ctx context.Context, projectID, repo, from, to string) ([]string, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "diff", "--name-only", "--no-renames", "-z", from+"..."+to, "--")
+	out, err := g.gitQuiet(ctx, projectID, repo, "diff", "--name-only", "--no-renames", "-z", from+"..."+to, "--")
 	if err != nil {
 		return nil, err
 	}

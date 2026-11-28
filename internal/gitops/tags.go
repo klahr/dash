@@ -39,7 +39,7 @@ func onlyClobbered(out string) bool {
 // event is published only when something changed.
 func (g *Git) FetchTags(ctx context.Context, projectID, repo string) (changed bool, err error) {
 	start := time.Now()
-	out, err := g.run(ctx, false, projectID, repo, "git", "fetch", "--no-tags", "--no-write-fetch-head", "origin", tagRefspec)
+	out, err := g.gitQuiet(ctx, projectID, repo, "fetch", "--no-tags", "--no-write-fetch-head", "origin", tagRefspec)
 	if err != nil && !onlyClobbered(out) {
 		return false, err
 	}
@@ -54,7 +54,7 @@ func (g *Git) FetchTags(ctx context.Context, projectID, repo string) (changed bo
 
 // Tags lists the repository's tags.
 func (g *Git) Tags(ctx context.Context, projectID, repo string) ([]string, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "for-each-ref", "--format=%(refname:strip=2)", "refs/tags")
+	out, err := g.gitQuiet(ctx, projectID, repo, "for-each-ref", "--format=%(refname:strip=2)", "refs/tags")
 	if err != nil || out == "" {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ type TagRef struct {
 // TagCommits lists the repository's tags with the commit each points at
 // (an annotated tag's target, peeled).
 func (g *Git) TagCommits(ctx context.Context, projectID, repo string) ([]TagRef, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "for-each-ref", "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", "refs/tags")
+	out, err := g.gitQuiet(ctx, projectID, repo, "for-each-ref", "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", "refs/tags")
 	if err != nil || out == "" {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (g *Git) CommitsApart(ctx context.Context, projectID, repo, base, head stri
 	if !IsSHA(base) || !IsSHA(head) {
 		return 0, 0, fmt.Errorf("not commit ids: %q, %q", base, head)
 	}
-	out, err := g.run(ctx, false, projectID, repo, "git", "rev-list", "--left-right", "--count", base+"..."+head, "--")
+	out, err := g.gitQuiet(ctx, projectID, repo, "rev-list", "--left-right", "--count", base+"..."+head, "--")
 	if err != nil {
 		return 0, 0, err
 	}
@@ -107,7 +107,7 @@ func (g *Git) CommitsApart(ctx context.Context, projectID, repo, base, head stri
 // TagsContaining lists the local repository's tags whose commit has sha in
 // its history: the releases that shipped it.
 func (g *Git) TagsContaining(ctx context.Context, projectID, repo, sha string) ([]string, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "tag", "--contains", sha)
+	out, err := g.gitQuiet(ctx, projectID, repo, "tag", "--contains", sha)
 	if err != nil || out == "" {
 		return nil, err
 	}
@@ -116,13 +116,13 @@ func (g *Git) TagsContaining(ctx context.Context, projectID, repo, sha string) (
 
 // HasTag reports whether the local repository has the tag.
 func (g *Git) HasTag(ctx context.Context, projectID, repo, tag string) bool {
-	_, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "--quiet", "refs/tags/"+tag)
+	_, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "--quiet", "refs/tags/"+tag)
 	return err == nil
 }
 
 // RemoteHasTag asks origin whether it has the tag.
 func (g *Git) RemoteHasTag(ctx context.Context, projectID, repo, tag string) (bool, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "ls-remote", "--tags", "origin", "refs/tags/"+tag)
+	out, err := g.gitQuiet(ctx, projectID, repo, "ls-remote", "--tags", "origin", "refs/tags/"+tag)
 	if err != nil {
 		return false, err
 	}
@@ -154,7 +154,7 @@ func (g *Git) PushTag(ctx context.Context, projectID, repo, tag string) error {
 // OnRemote reports whether origin has the commit, as far as its
 // remote-tracking branches (as of the last fetch) know.
 func (g *Git) OnRemote(ctx context.Context, projectID, repo, sha string) bool {
-	out, err := g.run(ctx, false, projectID, repo, "git", "for-each-ref", "--count=1", "--contains", sha, "refs/remotes/origin")
+	out, err := g.gitQuiet(ctx, projectID, repo, "for-each-ref", "--count=1", "--contains", sha, "refs/remotes/origin")
 	return err == nil && out != ""
 }
 
@@ -178,7 +178,7 @@ func (g *Git) CommitsBetween(ctx context.Context, projectID, repo, from, to stri
 	if !since.IsZero() {
 		args = append(args, "--since="+strconv.FormatInt(since.Unix(), 10))
 	}
-	out, err := g.run(ctx, false, projectID, repo, "git", append(args, rng, "--")...)
+	out, err := g.gitQuiet(ctx, projectID, repo, append(args, rng, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (g *Git) CommitsBetween(ctx context.Context, projectID, repo, from, to stri
 // WorkflowFiles reads the GitHub Actions workflows (.github/workflows/*.yml
 // and *.yaml) at ref; name → content.
 func (g *Git) WorkflowFiles(ctx context.Context, projectID, repo, ref string) (map[string][]byte, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "ls-tree", "--name-only", "-z", ref+":.github/workflows")
+	out, err := g.gitQuiet(ctx, projectID, repo, "ls-tree", "--name-only", "-z", ref+":.github/workflows")
 	if err != nil {
 		return nil, nil // no workflows directory
 	}
@@ -306,7 +306,7 @@ func (g *Git) CheckRefFormat(ctx context.Context, name string) error {
 	if !localrun.Allowed() {
 		return CheckRefName(name) // the hub has no git: the same rules, in Go
 	}
-	_, err := g.run(ctx, false, "", "", "git", "check-ref-format", name)
+	_, err := g.gitQuiet(ctx, "", "", "check-ref-format", name)
 	return err
 }
 
@@ -343,7 +343,7 @@ func (g *Git) CountBetween(ctx context.Context, projectID, repo, from, to string
 	if !IsSHA(from) || !IsSHA(to) {
 		return 0, fmt.Errorf("not commit ids: %q, %q", from, to)
 	}
-	out, err := g.run(ctx, false, projectID, repo, "git", "rev-list", "--count", from+".."+to, "--")
+	out, err := g.gitQuiet(ctx, projectID, repo, "rev-list", "--count", from+".."+to, "--")
 	if err != nil {
 		return 0, err
 	}

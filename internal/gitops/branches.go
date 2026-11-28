@@ -19,7 +19,7 @@ type BranchInfo struct {
 // ListBranches lists the checkout's branches and origin's (as of the last
 // fetch), by name, leaving out Dash's own task branches ("dash/…").
 func (g *Git) ListBranches(ctx context.Context, projectID, repo string) ([]BranchInfo, error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "for-each-ref", "--format=%(refname)",
+	out, err := g.gitQuiet(ctx, projectID, repo, "for-each-ref", "--format=%(refname)",
 		"refs/heads/", "refs/remotes/origin/")
 	if err != nil {
 		return nil, err
@@ -59,14 +59,14 @@ func (g *Git) ListBranches(ctx context.Context, projectID, repo string) ([]Branc
 // moving any local branch, pruning ones origin deleted. Callers bound it
 // with a context timeout.
 func (g *Git) FetchBranches(ctx context.Context, projectID, repo string) error {
-	_, err := g.run(ctx, false, projectID, repo, "git", "fetch", "--no-tags", "--prune", "origin",
+	_, err := g.gitQuiet(ctx, projectID, repo, "fetch", "--no-tags", "--prune", "origin",
 		"+refs/heads/*:refs/remotes/origin/*")
 	return err
 }
 
 // RemoteHasBranch reports whether origin has branch, as of the last fetch.
 func (g *Git) RemoteHasBranch(ctx context.Context, projectID, repo, branch string) bool {
-	_, err := g.run(ctx, false, projectID, repo, "git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
+	_, err := g.gitQuiet(ctx, projectID, repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
 	return branch != "" && err == nil
 }
 
@@ -112,7 +112,7 @@ func ValidBranchName(ctx context.Context, g *Git, name string) error {
 // CompareBranches counts the commits head has that base doesn't (ahead) and
 // the other way round (behind), comparing the local branches.
 func (g *Git) CompareBranches(ctx context.Context, projectID, repo, base, head string) (ahead, behind int, err error) {
-	out, err := g.run(ctx, false, projectID, repo, "git", "rev-list", "--left-right", "--count",
+	out, err := g.gitQuiet(ctx, projectID, repo, "rev-list", "--left-right", "--count",
 		"refs/heads/"+head+"...refs/heads/"+base, "--")
 	if err != nil {
 		return 0, 0, err

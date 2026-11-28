@@ -34,7 +34,7 @@ func (g *Git) Commits(ctx context.Context, projectID, repo, ref, query string, l
 	if err := CheckRev(ref); err != nil {
 		return nil, err
 	}
-	out, err := g.run(ctx, false, projectID, repo, "git", "log", "--no-color", "--max-count="+strconv.Itoa(max(scan, 1)), commitFormat, ref, "--")
+	out, err := g.gitQuiet(ctx, projectID, repo, "log", "--no-color", "--max-count="+strconv.Itoa(max(scan, 1)), commitFormat, ref, "--")
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (g *Git) CommitOf(ctx context.Context, projectID, repo, rev string) (model.
 	if err := CheckRev(rev); err != nil {
 		return model.CommitInfo{}, err
 	}
-	out, err := g.run(ctx, false, projectID, repo, "git", "log", "--no-color", "-1", commitFormat, rev+"^{commit}", "--")
+	out, err := g.gitQuiet(ctx, projectID, repo, "log", "--no-color", "-1", commitFormat, rev+"^{commit}", "--")
 	if err != nil {
 		return model.CommitInfo{}, err
 	}
