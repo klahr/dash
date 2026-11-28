@@ -357,6 +357,11 @@ function saveDisk(el, r, key) {
   saveRunner(el, r, { disk }, () => { if (diskSent.get(r.id) === disk) diskSent.delete(r.id); });
 }
 
+// settingRow is one setting on a runner's page: its title and hint, and the
+// control that changes it.
+const settingRow = (title, hint, control, cls = "") => h("div", { class: `runner-setting ${cls}`.trim() },
+  h("div", { class: "runner-setting-text" }, h("strong", {}, title), h("p", { class: "hint" }, hint)), control);
+
 // diskSettings are runner r's disk thresholds, for its owner and the org's
 // admins: empty is the default (for the Go build cache trim: off).
 function diskSettings(r) {
@@ -365,15 +370,13 @@ function diskSettings(r) {
       placeholder, "aria-label": `${label} (${r.name})`,
       onchange: (e) => saveDisk(e.target, r, key) });
   const unit = (el, text) => h("span", { class: "runner-setting-unit" }, el, h("span", { "aria-hidden": "true" }, text));
-  const setting = (title, hint, control) => h("div", { class: "runner-setting" },
-    h("div", { class: "runner-setting-text" }, h("strong", {}, title), h("p", { class: "hint" }, hint)), control);
   return h("div", { class: "runner-disk-settings" },
-    setting("Warn below", "Free space that warns on the board. Empty: 10% or 10 GB.",
+    settingRow("Warn below", "Free space that warns on the board. Empty: 10% or 10 GB.",
       h("span", { class: "runner-setting-pair" }, unit(input("warn_percent", "Warn below percent free", { max: 99 }), "%"), "or",
         unit(input("warn_gb", "Warn below GB free"), "GB"))),
-    setting("Start no task below", "Tasks wait instead of failing. Empty: 2 GB.",
+    settingRow("Start no task below", "Tasks wait instead of failing. Empty: 2 GB.",
       unit(input("min_free_gb", "Start no task below GB free"), "GB")),
-    setting("Trim the Go build cache above", "Runs go clean -cache, at most daily. Empty: off.",
+    settingRow("Trim the Go build cache above", "Runs go clean -cache, at most daily. Empty: off.",
       unit(input("trim_go_cache_gb", "Trim the Go build cache above GB", { placeholder: "Off" }), "GB")));
 }
 
@@ -688,8 +691,6 @@ function paintOverview(list) {
   ].filter(Boolean));
 }
 
-// paintRunner fills the chosen runner's page: its status, warnings, usage
-// and projects above its Projects panels, then what its owner can change.
 // paintRunnerStatus updates runner r's status on its page, in place.
 function paintRunnerStatus(r) {
   const st = runnerStatus(r);
@@ -700,34 +701,17 @@ function paintRunnerStatus(r) {
   if (s) s.textContent = st.text;
 }
 
+// paintRunner fills the chosen runner's page: its status, warnings, usage
+// and projects above its Projects panels, then what its owner can change.
 function paintRunner(r) {
-  const st = runnerStatus(r);
-  const outdated = runnerOutdated(r);
-  const claude = r.reported?.claude;
-  const claudeWarns = runnerClaudeWarnings(r);
-  const projects = runnerProjects(r);
   const usage = runnerUsageMeters(r);
   fill($("#runner-detail"),
-    h("div", { class: `runner-head tone-${st.tone}` },
-      h("span", { class: "runner-dot", "aria-hidden": "true" }),
-      h("h3", { class: "runner-title" }, r.name),
-      h("span", { class: "runner-state" }, st.text)),
-    h("div", { class: "runner-meta" },
-      r.owner && !r.mine ? h("span", { class: "runner-owner" }, ico("users"), r.owner.username) : null,
-      r.mine ? h("span", { class: "runner-owner" }, ico("users"), "Yours") : null,
-      osChip(r),
-      r.version ? h("span", { class: `runner-version${outdated ? " warn" : ""}`, title: outdated ? `Out of date: the hub runs ${runnerInfo.version}` : "Dash version" }, `Dash ${r.version}`) : null,
-      claude ? h("span", { class: `runner-version${claudeWarns.length ? " warn" : ""}`,
-        title: claudeWarns.length ? "Claude Code version: its output or flags look different from what Dash expects" : "Claude Code version" },
-        `Claude ${claude.version || "?"}`) : null,
-      accountChip(r),
-      signInChip(r)),
+    runnerHead(r),
+    runnerMeta(r),
     pacedWith(r).length ? h("p", { class: "hint runner-paced-with" },
       `Shares its Claude account, and its usage, with ${pacedWith(r).map((x) => x.name).join(", ")}.`) : null,
     runnerUpdate(r),
-    claudeWarns.length ? h("div", { class: "runner-update runner-claude-warn", role: "status" },
-      h("p", { class: "hint warn" }, `Claude Code${claude.version ? ` ${claude.version}` : ""} looks different from what Dash expects. Updating Dash may help:`),
-      h("ul", {}, ...claudeWarns.map((w) => h("li", {}, w)))) : null,
+    runnerClaudeWarn(r),
     h("h4", { class: "section-head" }, "Doctor"),
     runnerDoctor(r),
     h("h4", { class: "section-head" }, "Agents"),
@@ -742,67 +726,128 @@ function paintRunner(r) {
     h("h4", { class: "section-head" }, "Labels"),
     runnerLabelsSection(r),
     h("h4", { class: "section-head" }, "Projects"),
-    h("div", { class: "runner-projects" },
-      projects.length
-        ? projects.map((p) => h("button", { class: "runner-project", type: "button", title: `Open ${p.name}`,
-          onclick: () => { $("#runners-sheet").close(); selectProject(p); } }, ico("repo"), p.name))
-        : h("span", { class: "hint" }, "No project runs on its labels yet.")),
-    h("div", { class: "runner-actions" },
-      ib({ class: "btn small", type: "button",
-        title: `The shared projects ${r.name} builds, and the labels they run on`,
-        onclick: attempt(() => showRunnerLinks(r)) }, "repo", "Shared projects…"),
-      r.mine ? ib({ class: "btn small", type: "button", disabled: !r.online,
-        title: r.online ? `Pick git repositories on ${r.name} to add as its projects` : `${r.name} is offline`,
-        onclick: attempt(() => showRunnerRepos(r)) }, "plus", "Add from this runner…") : null));
+    runnerProjectsEl(r),
+    runnerActions(r));
+  fill($("#runner-manage"), ...runnerManage(r));
+}
 
+// runnerHead is runner r's name and status, with its tone.
+function runnerHead(r) {
+  const st = runnerStatus(r);
+  return h("div", { class: `runner-head tone-${st.tone}` },
+    h("span", { class: "runner-dot", "aria-hidden": "true" }),
+    h("h3", { class: "runner-title" }, r.name),
+    h("span", { class: "runner-state" }, st.text));
+}
+
+// runnerMeta is the line under runner r's name: whose it is, its OS, its
+// Dash and Claude Code versions, and its account.
+function runnerMeta(r) {
+  const outdated = runnerOutdated(r);
+  const claude = r.reported?.claude;
+  const claudeWarned = runnerClaudeWarnings(r).length > 0;
+  return h("div", { class: "runner-meta" },
+    r.owner && !r.mine ? h("span", { class: "runner-owner" }, ico("users"), r.owner.username) : null,
+    r.mine ? h("span", { class: "runner-owner" }, ico("users"), "Yours") : null,
+    osChip(r),
+    r.version ? h("span", { class: `runner-version${outdated ? " warn" : ""}`, title: outdated ? `Out of date: the hub runs ${runnerInfo.version}` : "Dash version" }, `Dash ${r.version}`) : null,
+    claude ? h("span", { class: `runner-version${claudeWarned ? " warn" : ""}`,
+      title: claudeWarned ? "Claude Code version: its output or flags look different from what Dash expects" : "Claude Code version" },
+      `Claude ${claude.version || "?"}`) : null,
+    accountChip(r),
+    signInChip(r));
+}
+
+// runnerClaudeWarn says what looks off about runner r's Claude Code, if anything.
+function runnerClaudeWarn(r) {
+  const warns = runnerClaudeWarnings(r);
+  if (!warns.length) return null;
+  const version = r.reported?.claude?.version;
+  return h("div", { class: "runner-update runner-claude-warn", role: "status" },
+    h("p", { class: "hint warn" }, `Claude Code${version ? ` ${version}` : ""} looks different from what Dash expects. Updating Dash may help:`),
+    h("ul", {}, ...warns.map((w) => h("li", {}, w))));
+}
+
+// runnerProjectsEl lists the projects runner r builds, each opening its board.
+function runnerProjectsEl(r) {
+  const projects = runnerProjects(r);
+  return h("div", { class: "runner-projects" },
+    projects.length
+      ? projects.map((p) => h("button", { class: "runner-project", type: "button", title: `Open ${p.name}`,
+        onclick: () => { $("#runners-sheet").close(); selectProject(p); } }, ico("repo"), p.name))
+      : h("span", { class: "hint" }, "No project runs on its labels yet."));
+}
+
+// runnerActions open runner r's Shared projects and Add from this runner panels.
+function runnerActions(r) {
+  return h("div", { class: "runner-actions" },
+    ib({ class: "btn small", type: "button",
+      title: `The shared projects ${r.name} builds, and the labels they run on`,
+      onclick: attempt(() => showRunnerLinks(r)) }, "repo", "Shared projects…"),
+    r.mine ? ib({ class: "btn small", type: "button", disabled: !r.online,
+      title: r.online ? `Pick git repositories on ${r.name} to add as its projects` : `${r.name} is offline`,
+      onclick: attempt(() => showRunnerRepos(r)) }, "plus", "Add from this runner…") : null);
+}
+
+// toggleSetting is a setting row whose button turns runner r's key on or
+// off, says so (toastOn when it turns on, toastOff when off) and redraws.
+function toggleSetting(r, key, { title, hint, icon, label, toastOn, toastOff, attrs = {} }) {
+  return settingRow(title, hint, ib({ class: "btn small", type: "button", ...attrs, onclick: attempt(async () => {
+    await patchRunner(r, { [key]: !r[key] });
+    toast(r[key] ? toastOff : toastOn);
+    await renderRunners();
+  }) }, icon, label));
+}
+
+// runnerManage is what runner r's owner and the org's admins can change;
+// for anyone else, who can.
+function runnerManage(r) {
   if (!r.can_manage) {
-    $("#runner-manage").replaceChildren(h("p", { class: "hint runner-manage-note" }, `Only ${r.owner?.username || "its owner"} or an admin can change ${r.name}.`));
-    return;
+    return [h("p", { class: "hint runner-manage-note" }, `Only ${r.owner?.username || "its owner"} or an admin can change ${r.name}.`)];
   }
   const parallel = h("input", { type: "number", min: "0", max: "64", inputmode: "numeric", value: r.parallel ? String(r.parallel) : "",
     placeholder: String(r.reported?.parallel || 1), "aria-label": `Tasks ${r.name} runs at once`,
     onchange: (e) => saveRunner(e.target, r, { parallel: Number(e.target.value) || 0 }) });
-  const setting = (title, hint, control, cls = "") => h("div", { class: `runner-setting ${cls}` },
-    h("div", { class: "runner-setting-text" }, h("strong", {}, title), h("p", { class: "hint" }, hint)), control);
-  fill($("#runner-manage"),
+  return [
     h("h4", { class: "section-head" }, "Settings"),
-    setting("Tasks at once", `Empty: its own setting (${r.reported?.parallel || 1}).`, parallel),
-    setting(r.paused ? "Paused" : "Taking tasks",
-      r.paused ? "Takes no new tasks until resumed." : "Pausing finishes what it runs, then takes no new tasks.",
-      ib({ class: "btn small", type: "button", onclick: attempt(async () => {
-        await patchRunner(r, { paused: !r.paused });
-        toast(r.paused ? `${r.name} takes tasks again` : `${r.name} paused: it finishes what it runs and takes no new tasks`);
-        await renderRunners();
-      }) }, r.paused ? "play" : "pause", r.paused ? "Resume" : "Pause")),
-    setting("Take other members' tasks",
-      r.shared
+    settingRow("Tasks at once", `Empty: its own setting (${r.reported?.parallel || 1}).`, parallel),
+    toggleSetting(r, "paused", {
+      title: r.paused ? "Paused" : "Taking tasks",
+      hint: r.paused ? "Takes no new tasks until resumed." : "Pausing finishes what it runs, then takes no new tasks.",
+      icon: r.paused ? "play" : "pause", label: r.paused ? "Resume" : "Pause",
+      toastOn: `${r.name} paused: it finishes what it runs and takes no new tasks`,
+      toastOff: `${r.name} takes tasks again`,
+    }),
+    toggleSetting(r, "shared", {
+      title: "Take other members' tasks",
+      hint: r.shared
         ? (r.takes_others ? "On, with its API key."
           : `On, but has no effect: ${r.cant_share || "it needs an API key alone"}.`)
         : r.cant_share
           ? `Needs an API key and no subscription login: ${r.cant_share}.`
           : "Off: only its owner's tasks.",
-      ib({ class: "btn small", type: "button", "aria-pressed": String(!!r.shared), disabled: !r.shared && !!r.cant_share,
-        title: !r.shared && r.cant_share ? r.cant_share : "", onclick: attempt(async () => {
-          await patchRunner(r, { shared: !r.shared });
-          toast(r.shared ? `${r.name} takes only ${r.owner?.username || "its owner"}'s tasks now` : `${r.name} takes other members' tasks too, on its API key`);
-          await renderRunners();
-        }) }, "users", r.shared ? "Turn off" : "Turn on")),
-    runnerInfo.canUpdate ? setting(r.auto_update ? "Updates itself" : "Updated by hand",
-      r.auto_update ? "Updates to the hub's version once its tasks finish."
-        : "Off: update it by hand.",
-      ib({ class: "btn small", type: "button", "aria-pressed": String(!!r.auto_update), onclick: attempt(async () => {
-        await patchRunner(r, { auto_update: !r.auto_update });
-        toast(r.auto_update ? `${r.name} is updated by hand now` : `${r.name} updates itself to the hub's version`);
-        await renderRunners();
-      }) }, "reload", r.auto_update ? "Turn off" : "Turn on")) : null,
-    setting("Revoke", "Disconnects it and revokes its token.",
+      icon: "users", label: r.shared ? "Turn off" : "Turn on",
+      toastOn: `${r.name} takes other members' tasks too, on its API key`,
+      toastOff: `${r.name} takes only ${r.owner?.username || "its owner"}'s tasks now`,
+      attrs: { "aria-pressed": String(!!r.shared), disabled: !r.shared && !!r.cant_share, title: !r.shared && r.cant_share ? r.cant_share : "" },
+    }),
+    runnerInfo.canUpdate ? toggleSetting(r, "auto_update", {
+      title: r.auto_update ? "Updates itself" : "Updated by hand",
+      hint: r.auto_update ? "Updates to the hub's version once its tasks finish." : "Off: update it by hand.",
+      icon: "reload", label: r.auto_update ? "Turn off" : "Turn on",
+      toastOn: `${r.name} updates itself to the hub's version`,
+      toastOff: `${r.name} is updated by hand now`,
+      attrs: { "aria-pressed": String(!!r.auto_update) },
+    }) : null,
+    settingRow("Revoke", "Disconnects it and revokes its token.",
       ib({ class: "btn small danger", type: "button", title: `Revoke ${r.name}'s token`, onclick: attempt(async () => {
         const ok = await ask({ title: `Revoke ${r.name}?`, body: "Its running tasks fail and can be queued again. To bring it back, install it with a new code.", ok: "Revoke", danger: true });
         if (!ok) return;
         await api("DELETE", `/api/runners/${encodeURIComponent(r.id)}`);
         toast(`${r.name} revoked`);
         await refreshMachines();
-      }) }, "trash", "Revoke…"), "danger"));
+      }) }, "trash", "Revoke…"), "danger"),
+  ];
 }
 
 // agentState is how agent a stands on its runner: a short text and a tone.

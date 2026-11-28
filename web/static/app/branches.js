@@ -262,35 +262,57 @@ function firstTaskScreen() {
 
 function renderBoardNow() {
   const items = laneItems();
-  const empty = $("#board-empty");
   // The hub doesn't run tasks itself: with no runners yet it can't do
   // anything with a board, and its home is the welcome screen, projects or not.
-  const welcome = state.runners?.length === 0;
-  if (!state.project || welcome || state.runners === undefined) {
-    $("#board").replaceChildren();
-    $("#lane-tabs").replaceChildren();
-    $("#board-head").hidden = true;
-    $("#board-filters").hidden = true;
-    $("#combine-bar").hidden = true;
-    $("#runner-banner").hidden = true;
-    // Until the projects and runners are in, don't flash a welcome, a board
-    // or "create your first project" that one of the others then replaces.
-    empty.hidden = !state.projectsLoaded || state.runners === undefined;
-    if (empty.hidden) return;
-    // A hub with no runners yet: welcome, and explain how to add one first.
-    if (welcome) { empty.replaceChildren(...welcomeScreen()); return; }
-    empty.replaceChildren(
-      // Optional illustration: save as web/static/img/empty-board.webp, 960x720 (4:3). Hidden if missing.
-      // Convert: magick in.png -resize 960x720^ -gravity center -extent 960x720 -quality 85 web/static/img/empty-board.webp
-      // Files are embedded in the binary: rebuild and restart dash afterwards.
-      art("/img/empty-board.webp", 480, 360),
-      h("p", { class: "empty-title" }, "Create your first project"),
-      h("p", {}, "A project is a git repository. Every task runs in its own worktree, so several can run at once."),
-      h("div", { class: "empty-actions" },
-        ib({ class: "btn primary", onclick: () => openNewProject() }, "plus", "Add project")));
-    return;
+  if (!state.project || state.runners?.length === 0 || state.runners === undefined) { renderNoBoard(); return; }
+  renderBoardChrome();
+  // A project with no tasks at all, once they are in: how to start and what
+  // comes after, instead of empty columns. The header (New task) stays.
+  if (!state.todos.size && state.todosOf === projectKey(state.project)) { renderFirstTask(); return; }
+  followNewTask(items);
+  // Mobile opens on whatever needs attention first.
+  if (!state.lane || laneHidden(state.lane)) {
+    state.lane = ["review", "in_progress", "queued", "draft"].find((k) => items[k].length) || "queued";
   }
-  empty.hidden = true;
+  renderLaneTabs(items);
+  // Desktop: a minimized column stays in its place as a thin strip with its
+  // name and count (.col-strip), which expands it again.
+  $("#board").replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key])));
+  $(".lane-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  renderReviewBadge();
+}
+
+// renderNoBoard puts the board away, for no project or a hub with no
+// runners yet, and says what to do first.
+function renderNoBoard() {
+  const empty = $("#board-empty");
+  $("#board").replaceChildren();
+  $("#lane-tabs").replaceChildren();
+  $("#board-head").hidden = true;
+  $("#board-filters").hidden = true;
+  $("#combine-bar").hidden = true;
+  $("#runner-banner").hidden = true;
+  // Until the projects and runners are in, don't flash a welcome, a board
+  // or "create your first project" that one of the others then replaces.
+  empty.hidden = !state.projectsLoaded || state.runners === undefined;
+  if (empty.hidden) return;
+  // A hub with no runners yet: welcome, and explain how to add one first.
+  if (state.runners?.length === 0) { empty.replaceChildren(...welcomeScreen()); return; }
+  empty.replaceChildren(
+    // Optional illustration: save as web/static/img/empty-board.webp, 960x720 (4:3). Hidden if missing.
+    // Convert: magick in.png -resize 960x720^ -gravity center -extent 960x720 -quality 85 web/static/img/empty-board.webp
+    // Files are embedded in the binary: rebuild and restart dash afterwards.
+    art("/img/empty-board.webp", 480, 360),
+    h("p", { class: "empty-title" }, "Create your first project"),
+    h("p", {}, "A project is a git repository. Every task runs in its own worktree, so several can run at once."),
+    h("div", { class: "empty-actions" },
+      ib({ class: "btn primary", onclick: () => openNewProject() }, "plus", "Add project")));
+}
+
+// renderBoardChrome draws what sits above the columns: the runner status,
+// the filters, the search and the combine bar.
+function renderBoardChrome() {
+  $("#board-empty").hidden = true;
   $("#board-head").hidden = false;
   renderRunnerStatus();
   renderGoalFilter();
@@ -300,20 +322,21 @@ function renderBoardNow() {
   $("#board-filters").hidden = $("#goal-filter").hidden && $("#mine-filter").hidden && !tagged;
   renderBoardSearch();
   renderCombineBar();
+}
 
-  // A project with no tasks at all, once they are in: how to start and what
-  // comes after, instead of empty columns. The header (New task) stays.
-  if (!state.todos.size && state.todosOf === projectKey(state.project)) {
-    $("#board").replaceChildren();
-    $("#lane-tabs").replaceChildren();
-    empty.replaceChildren(...firstTaskScreen());
-    empty.hidden = false;
-    renderReviewBadge(); // goals and questions can wait for you with no tasks
-    return;
-  }
+// renderFirstTask shows a project with no tasks how to add its first.
+function renderFirstTask() {
+  const empty = $("#board-empty");
+  $("#board").replaceChildren();
+  $("#lane-tabs").replaceChildren();
+  empty.replaceChildren(...firstTaskScreen());
+  empty.hidden = false;
+  renderReviewBadge(); // goals and questions can wait for you with no tasks
+}
 
-  // A task just added may already have moved on (a queued task picked up at
-  // once is Running): follow it rather than show its old lane empty.
+// followNewTask: a task just added may already have moved on (a queued task
+// picked up at once is Running): follow it rather than show its old lane empty.
+function followNewTask(items) {
   const f = state.follow;
   if (f && (Date.now() > f.until || state.lane !== f.lane)) state.follow = null;
   else if (f && !items[state.lane]?.length) {
@@ -321,16 +344,13 @@ function renderBoardNow() {
     const lane = t && LANES.find((l) => l.statuses.includes(t.status))?.key;
     if (lane && lane !== state.lane) state.lane = f.lane = lane;
   }
+}
 
-  // Mobile opens on whatever needs attention first.
-  if (!state.lane || laneHidden(state.lane)) {
-    state.lane = ["review", "in_progress", "queued", "draft"].find((k) => items[k].length) || "queued";
-  }
-
-  // The lane tabs (a phone's, one column at a time) are a tablist: each tab
-  // controls its column, and only the chosen one is in the Tab order (the
-  // arrows move between them, laneTabsKey). A tab focused before this render
-  // keeps the focus in its new button.
+// renderLaneTabs draws the lane tabs (a phone's, one column at a time). They
+// are a tablist: each tab controls its column, and only the chosen one is in
+// the Tab order (the arrows move between them, laneTabsKey). A tab focused
+// before this render keeps the focus in its new button.
+function renderLaneTabs(items) {
   const tabFocus = document.activeElement?.closest?.("#lane-tabs .lane-tab")?.dataset.lane;
   $("#lane-tabs").replaceChildren(...LANES.map((l) => h("button", {
     type: "button", role: "tab", id: `lane-tab-${l.key}`, "aria-controls": `lane-${l.key}`,
@@ -339,28 +359,28 @@ function renderBoardNow() {
     onclick: () => { state.lane = l.key; renderBoard(); },
   }, l.label, h("span", { class: "n" }, items[l.key].length))));
   if (tabFocus) $(`#lane-tab-${tabFocus}`)?.focus();
+}
 
-  // Desktop: a minimized column stays in its place as a thin strip with its
-  // name and count (.col-strip), which expands it again.
-  $("#board").replaceChildren(...LANES.map((l, li) => h("section", {
+// laneColumn is lane l's column (the li-th) with its tasks, items.
+function laneColumn(l, li, items) {
+  const collapsed = state.collapsed.has(l.key);
+  return h("section", {
     "data-lane": l.key, hidden: laneHidden(l.key), id: `lane-${l.key}`, role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
-    class: `col s-${l.key === "done" ? "merged" : l.key}${state.lane === l.key ? " active" : ""}${keys.active && keys.cur.lane === li ? " cursor" : ""}${state.collapsed.has(l.key) ? " collapsed" : ""}`,
+    class: `col s-${l.key === "done" ? "merged" : l.key}${state.lane === l.key ? " active" : ""}${keys.active && keys.cur.lane === li ? " cursor" : ""}${collapsed ? " collapsed" : ""}`,
   },
-    state.collapsed.has(l.key) ? h("button", {
-      type: "button", class: "col-strip", "aria-expanded": "false", "aria-label": `${l.label}, ${items[l.key].length}: expand`,
-      title: `Expand ${l.label}`, onclick: () => toggleCollapsed(l.key),
-    }, h("span", { class: "n" }, items[l.key].length), h("span", { class: "col-label" }, l.label)) : null,
-    h("header", { class: "col-head" },
-      h("span", { class: "col-label" }, l.label), h("span", { class: "n" }, items[l.key].length),
-      ib({ class: "icon-btn col-toggle", title: `Minimize ${l.label}`, "aria-label": `Minimize ${l.label}`, onclick: () => toggleCollapsed(l.key) }, "minimize")),
-    h("div", { class: "col-body" },
-      l.key === "done" ? pushBar() : null,
-      items[l.key].length ? h("ol", { class: "cards" }, items[l.key].map((t, ri) => h("li", {}, todoRow(t, li, ri)))) : null,
-      l.key === "draft" ? selectBtn(items.draft) : null,
-      l.key === "done" ? oldToggle() : null,
-      l.key === "done" ? clearDoneBtn() : null))));
-  $(".lane-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  renderReviewBadge();
+  collapsed ? h("button", {
+    type: "button", class: "col-strip", "aria-expanded": "false", "aria-label": `${l.label}, ${items.length}: expand`,
+    title: `Expand ${l.label}`, onclick: () => toggleCollapsed(l.key),
+  }, h("span", { class: "n" }, items.length), h("span", { class: "col-label" }, l.label)) : null,
+  h("header", { class: "col-head" },
+    h("span", { class: "col-label" }, l.label), h("span", { class: "n" }, items.length),
+    ib({ class: "icon-btn col-toggle", title: `Minimize ${l.label}`, "aria-label": `Minimize ${l.label}`, onclick: () => toggleCollapsed(l.key) }, "minimize")),
+  h("div", { class: "col-body" },
+    l.key === "done" ? pushBar() : null,
+    items.length ? h("ol", { class: "cards" }, items.map((t, ri) => h("li", {}, todoRow(t, li, ri)))) : null,
+    l.key === "draft" ? selectBtn(items) : null,
+    l.key === "done" ? oldToggle() : null,
+    l.key === "done" ? clearDoneBtn() : null));
 }
 
 // The Board's badge: what waits on you, and Needs you's count.
