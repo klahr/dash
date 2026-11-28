@@ -1,0 +1,89 @@
+// A live socket: a WebSocket that is kept open. Used for /ws/events by the app
+// (app/events.js, one per computer) and by the planners' page (planning-page.js).
+import { signIn } from "./api.js";
+
+// A phone suspends a page sent to the home screen (or a locked screen) and
+// drops its sockets, often without telling it: on return a socket may be
+// closed with its retry timer throttled, or still claim to be open with
+// nothing behind it. So on return, connect again at once: sockets that are
+// down right away, and after a longer absence open-looking ones too, since
+// those can't be trusted (the server stops pinging after a minute).
+let hiddenAt = document.hidden ? Date.now() : 0;
+const returns = new Set();
+function returned() {
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  for (const fn of returns) fn(away);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else returned();
+});
+window.addEventListener("pageshow", (e) => { if (e.persisted) returned(); });
+window.addEventListener("online", returned);
+
+// onReturn calls fn(away) when the page comes back (shown again, restored from
+// the back/forward cache, back online), away being how long it was hidden in
+// ms. It returns a function that stops it.
+export function onReturn(fn) {
+  returns.add(fn);
+  return () => returns.delete(fn);
+}
+
+// stale reports whether socket ws should be connected again on return after
+// away ms: it's closing or closed, or it was away long enough that an open one
+// can't be trusted.
+export const stale = (ws, away) => ws.readyState > 1 || (away > 15000 && ws.readyState === 1);
+
+// liveSocket opens a WebSocket to url and keeps it open. onOpen runs on each
+// (re)connect, onMessage(data) with each message's parsed JSON. When it closes,
+// onDown runs (returning false stops it for good); then signed out goes to the
+// login page, and anything else (server down or restarting) connects again
+// after retryMs. It reconnects on its own when the page comes back, unless
+// revive is false: the caller then calls revive(away) itself.
+export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, revive = true } = {}) {
+  let gen = 0, timer = 0, closed = false;
+  const sock = {
+    ws: null,
+    live: false, // open, and not closed since
+    close() {
+      closed = true;
+      sock.live = false;
+      clearTimeout(timer);
+      stop();
+      sock.ws?.close();
+    },
+    // revive connects again at once if the socket is stale after away ms.
+    revive(away = 0) {
+      if (closed || (sock.ws && !stale(sock.ws, away))) return;
+      const old = sock.ws;
+      connect();
+      old?.close();
+    },
+  };
+  const stop = revive ? onReturn((away) => sock.revive(away)) : () => {};
+  function connect() {
+    clearTimeout(timer);
+    const mine = ++gen;
+    const ws = new WebSocket(url);
+    sock.ws = ws;
+    sock.live = false;
+    ws.onopen = () => {
+      if (mine !== gen || closed) return ws.close();
+      sock.live = true;
+      onOpen?.();
+    };
+    ws.onmessage = (msg) => { if (mine === gen) onMessage?.(JSON.parse(msg.data)); };
+    ws.onclose = async () => {
+      if (mine !== gen || closed) return; // replaced: its successor is already connecting
+      sock.live = false;
+      if (onDown?.() === false) { sock.close(); return; }
+      const me = await fetch("/api/me").catch(() => null);
+      if (me?.status === 401) { signIn(); return; } // back here after signing in
+      if (mine !== gen || closed) return; // revived while we asked
+      timer = setTimeout(() => { if (mine === gen && !closed) connect(); }, retryMs);
+    };
+  }
+  connect();
+  return sock;
+}

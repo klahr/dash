@@ -1,7 +1,8 @@
 import { $, debounce } from "./dom.js";
 import { setStatus } from "./status.js";
 import { wsURL } from "./viewport.js";
-import { api, here, on, signIn } from "./api.js";
+import { api, here, on } from "./api.js";
+import { liveSocket, onReturn, stale } from "./livesocket.js";
 import { fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { grouped, loadProjects, projectWhere, renderSideProjects, selectProject } from "./projects.js";
@@ -52,80 +53,62 @@ export async function connectAll() {
 }
 
 function connectEvents(m) {
-  const ws = new WebSocket(wsURL(on(m.prefix, "/ws/events")));
-  const sock = { ws, live: false, timer: 0 };
+  const sock = liveSocket(wsURL(on(m.prefix, "/ws/events")), {
+    retryMs: m.local ? 1500 : 5000,
+    revive: false, // the onReturn below does, with the computers that have none
+    onOpen: () => opened(m),
+    onMessage: (ev) => onEvent(ev, m),
+    onDown: () => {
+      refreshLive();
+      // A runner that went offline or was revoked is reconnected by
+      // refreshMachines when the hub says it's back.
+      if (m.runner) {
+        const now = (state.machines || []).find((x) => x.name === m.name);
+        if (!now || !now.ok) { sockets.delete(m.name); return false; }
+      }
+    },
+  });
   sockets.set(m.name, sock);
-  ws.onopen = () => {
-    if (sockets.get(m.name) !== sock) return ws.close(); // replaced by reviveSockets meanwhile
-    sock.live = true;
-    refreshLive();
-    if (m.local) {
-      checkForUpdate(); // a reconnect often means Dash restarted, maybe updated
-      loadChat().catch(() => {});
-      loadClaudeStatus().catch(() => {}); // what the page posted while this was away
-    }
-    // Dash restarted (a deploy of Dash itself does): its runners kept their processes.
-    // Needs you is this Dash's: read again, in case events were missed meanwhile.
-    loadProjects().then(() => Promise.all([loadProcs(), m.local && loadNeeds()])).catch(fail);
-    loadPreviews(m).catch(() => {});
-  };
-  ws.onclose = async () => {
-    if (sockets.get(m.name) !== sock) return; // replaced: its successor is already connecting
-    sock.live = false;
-    refreshLive();
-    // Signed out: go to the login page. Server down or restarting: keep trying.
-    const me = await fetch("/api/me").catch(() => null);
-    if (me?.status === 401) { signIn(); return; }
-    // A runner that went offline or was revoked is reconnected by
-    // refreshMachines when the hub says it's back.
-    if (m.runner) {
-      const now = (state.machines || []).find((x) => x.name === m.name);
-      if (!now || !now.ok) { sockets.delete(m.name); return; }
-    }
-    if (sockets.get(m.name) !== sock) return; // revived while we asked
-    sock.timer = setTimeout(() => { if (sockets.get(m.name) === sock) connectEvents(m); }, m.local ? 1500 : 5000);
-  };
-  ws.onmessage = (msg) => onEvent(JSON.parse(msg.data), m);
 }
 
-// A phone suspends a page sent to the home screen (or a locked screen) and
-// drops its sockets, often without telling it: on return a socket may be
-// closed with its retry timer throttled, or still claim to be open with
-// nothing behind it. So on return, connect again at once: sockets that are
-// down right away, and after a longer absence open-looking ones too, since
-// those can't be trusted (the server stops pinging after a minute).
-let hiddenAt = document.hidden ? Date.now() : 0;
-function reviveSockets() {
-  const away = hiddenAt ? Date.now() - hiddenAt : 0;
-  hiddenAt = 0;
-  const stale = (ws) => ws.readyState > 1 || (away > 15000 && ws.readyState === 1);
+// opened runs each time computer m's event stream (re)connects.
+function opened(m) {
+  refreshLive();
+  if (m.local) {
+    checkForUpdate(); // a reconnect often means Dash restarted, maybe updated
+    loadChat().catch(() => {});
+    loadClaudeStatus().catch(() => {}); // what the page posted while this was away
+  }
+  // Dash restarted (a deploy of Dash itself does): its runners kept their processes.
+  // Needs you is this Dash's: read again, in case events were missed meanwhile.
+  loadProjects().then(() => Promise.all([loadProcs(), m.local && loadNeeds()])).catch(fail);
+  loadPreviews(m).catch(() => {});
+}
+
+// Back on the page (see onReturn): connect again the sockets that went stale,
+// and those of computers that are up but have none.
+onReturn((away) => {
   for (const m of state.machines || []) {
+    if (!m.ok) continue;
     const sock = sockets.get(m.name);
-    if (!m.ok || (sock && !stale(sock.ws))) continue;
-    if (sock) { clearTimeout(sock.timer); sockets.delete(m.name); sock.ws.close(); }
-    connectEvents(m);
+    if (sock) sock.revive(away);
+    else connectEvents(m);
   }
   refreshLive();
   // The open terminal and preview log reconnect too; both replay their scrollback.
-  if (termWS && stale(termWS) && state.view === "run") {
+  if (termWS && stale(termWS, away) && state.view === "run") {
     const p = state.procs.find((x) => x.id === attached && x.running);
     if (p) attach(p);
   }
-  if (pv.ws && stale(pv.ws)) {
+  if (pv.ws && stale(pv.ws, away)) {
     const p = state.todos.get(pv.todo) && previewOf(pv.todo);
     if (p?.process_id === pv.proc) connectLog(p);
   }
-  if (pv.term && stale(pv.term)) {
+  if (pv.term && stale(pv.term, away)) {
     const p = state.todos.get(pv.todo) && previewOf(pv.todo);
     if (p?.process_id === pv.termProc && p.state === "live") connectTerm(p);
   }
-}
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) hiddenAt = Date.now();
-  else reviveSockets();
 });
-window.addEventListener("pageshow", (e) => { if (e.persisted) reviveSockets(); });
-window.addEventListener("online", reviveSockets);
 
 // A runner came online, went offline, registered or was revoked: list the
 // computers again, connect to the ones that are up, reload their projects.

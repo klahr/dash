@@ -106,7 +106,7 @@ function dropped(p, sock, tries) {
     if (termWS !== sock || attached !== p.id || state.project?.id !== project) return;
     const now = state.procs.find((x) => x.id === p.id);
     if (!now?.running) return;
-    if (tries > 8) { term.write("\r\n\x1b[90mDisconnected\x1b[0m\r\n"); return; } // reviveSockets (events.js) tries again
+    if (tries > 8) { term.write("\r\n\x1b[90mDisconnected\x1b[0m\r\n"); return; } // events.js tries again when the page comes back
     term.write("\r\n\x1b[90mDisconnected, reconnecting…\x1b[0m\r\n");
     reconnectTimer = setTimeout(() => {
       if (termWS === sock && attached === p.id && state.project?.id === project) attach(now, tries);

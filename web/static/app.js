@@ -13,6 +13,7 @@ import "./app/store.js";
 import "./app/dom.js";
 import "./app/viewport.js";
 import "./app/api.js";
+import "./app/livesocket.js"; // before events.js, which uses it as it loads
 import { fail } from "./app/dialogs.js";
 import "./app/lightbox.js";
 import "./app/attachments.js";

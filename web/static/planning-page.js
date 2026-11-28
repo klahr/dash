@@ -10,7 +10,8 @@
 // sends a planner Planning's events only. Anyone else is sent to the app, on
 // its Planning view.
 import { $, $$ } from "./app/dom.js";
-import { api, signIn } from "./app/api.js";
+import { api } from "./app/api.js";
+import { liveSocket } from "./app/livesocket.js";
 import { attempt, fail, toast } from "./app/dialogs.js";
 import * as store from "./app/store.js";
 import { state } from "./app/state.js";
@@ -260,24 +261,19 @@ document.addEventListener("keydown", (e) => {
   });
 }
 
-// connect keeps the event stream open: Planning's events refresh the board.
+// connect keeps the event stream open (and opens it again when a phone comes
+// back to the page): Planning's events refresh the board.
 function connect() {
-  const ws = new WebSocket(wsURL("/ws/events"));
   const live = (on) => {
     $("#live").classList.toggle("on", on);
     $("#live").title = on ? "Live updates connected" : "Live updates disconnected — reconnecting";
     $("#live-label").textContent = on ? "Live" : "Offline";
   };
-  ws.onopen = () => { live(true); loadPlanning().catch(() => {}); };
-  ws.onmessage = (msg) => {
-    const ev = JSON.parse(msg.data);
-    if (ev.type?.startsWith("planning.")) onPlanningEvent(ev);
-  };
-  ws.onclose = async () => {
-    live(false);
-    const res = await fetch("/api/me").catch(() => null);
-    if (res?.status === 401) { signIn(); return; } // back here after signing in
-    setTimeout(connect, 2000);
-  };
+  liveSocket(wsURL("/ws/events"), {
+    retryMs: 2000,
+    onOpen: () => { live(true); loadPlanning().catch(() => {}); },
+    onMessage: (ev) => { if (ev.type?.startsWith("planning.")) onPlanningEvent(ev); },
+    onDown: () => { live(false); },
+  });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPlanning().catch(() => {}); });
