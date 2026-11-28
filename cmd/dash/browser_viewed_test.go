@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -112,9 +113,24 @@ func TestBrowserViewedFiles(t *testing.T) {
 		b.waitJS("still folded", `!document.querySelector('#d-diff details.diff-file[data-path="done-by-runner.txt"]').open`)
 		shot("viewed-pane-" + size.name)
 
-		// v marks the file in view: focus the other file's header.
-		b.do("focus the other file", chromedp.Focus(chromedp.CSS(`#d-diff details.diff-file[data-path="rework-by-runner.txt"] > summary`)))
-		b.until("press v", `document.querySelector(`+jsq(box("rework-by-runner.txt"))+`)?.checked`, chromedp.KeyEvent("v"))
+		// v marks the file in view: focus the other file's header. The pane
+		// may re-render at any time (the task's events), replacing the node
+		// and dropping the focus, so each try focuses the header of a file not
+		// yet viewed right before the key, and tries again until both are.
+		b.until("focus the other file and press v", `document.querySelector(`+jsq(box("done-by-runner.txt"))+`)?.checked && document.querySelector(`+jsq(box("rework-by-runner.txt"))+`)?.checked`,
+			chromedp.Steps(
+				chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+					_, err := chromedp.Evaluate[bool](`(() => {
+						const f = [...document.querySelectorAll("#d-diff details.diff-file")].find((f) => !f.querySelector(".diff-viewed input")?.checked);
+						const s = f?.querySelector(":scope > summary");
+						s?.focus();
+						if (!s || document.activeElement !== s) throw new Error("no unviewed file's header to focus");
+						return true;
+					})()`)(ctx, t)
+					return err
+				}),
+				chromedp.KeyEvent("v"),
+			))
 		b.waitJS("every file viewed", paneText+` === "2 of 2 files viewed" && document.querySelector("#d-diff .review-progress.done")`)
 
 		// The card: a full bar along its bottom edge, the text its tooltip.
