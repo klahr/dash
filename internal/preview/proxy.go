@@ -2,10 +2,7 @@ package preview
 
 import (
 	"bufio"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"html"
 	"net"
@@ -19,6 +16,7 @@ import (
 
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/localpath"
+	"github.com/klahr/dash/internal/signedtok"
 )
 
 // How a browser signs in to a preview host. Dash's session cookie belongs to
@@ -47,23 +45,23 @@ func newKey() []byte {
 	return b
 }
 
+// sign makes a token for label (a preview host's todo id) that lasts until
+// exp; purpose keeps a sign-in token ("t") from passing as a cookie ("c").
 func (m *Manager) sign(purpose, label string, exp time.Time) string {
-	e := strconv.FormatInt(exp.Unix(), 10)
-	mac := hmac.New(sha256.New, m.key)
-	mac.Write([]byte(purpose + "|" + label + "|" + e))
-	return e + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return signedtok.Seal(m.key, "preview-"+purpose, label+"|"+strconv.FormatInt(exp.Unix(), 10))
 }
 
 func (m *Manager) verify(purpose, label, v string) bool {
-	e, _, ok := strings.Cut(v, ".")
-	if !ok {
+	p, err := signedtok.Open(m.key, "preview-"+purpose, v)
+	if err != nil {
+		return false
+	}
+	l, e, ok := strings.Cut(p, "|")
+	if !ok || l != label {
 		return false
 	}
 	n, err := strconv.ParseInt(e, 10, 64)
-	if err != nil || time.Now().After(time.Unix(n, 0)) {
-		return false
-	}
-	return hmac.Equal([]byte(v), []byte(m.sign(purpose, label, time.Unix(n, 0))))
+	return err == nil && time.Now().Before(time.Unix(n, 0))
 }
 
 // AuthURL is where Dash sends a signed-in browser to open todoID's preview

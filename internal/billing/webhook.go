@@ -2,9 +2,6 @@ package billing
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,9 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/klahr/dash/internal/hooksig"
 	"github.com/klahr/dash/internal/store"
 )
 
@@ -28,47 +25,16 @@ var errSignature = errors.New("bad Stripe-Signature")
 // against payload: one v1 must be the HMAC-SHA256 of "t.payload" with
 // secret, and t within tolerance of now.
 func VerifySignature(payload []byte, header, secret string, now time.Time, tolerance time.Duration) error {
-	var ts int64
-	var sigs []string
-	for _, part := range strings.Split(header, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		switch k {
-		case "t":
-			ts, _ = strconv.ParseInt(v, 10, 64)
-		case "v1":
-			sigs = append(sigs, v)
-		}
+	if err := hooksig.Verify(payload, header, secret, now, tolerance); err != nil {
+		return fmt.Errorf("%w: %v", errSignature, err)
 	}
-	if ts == 0 || len(sigs) == 0 {
-		return errSignature
-	}
-	if d := now.Sub(time.Unix(ts, 0)); d > tolerance || d < -tolerance {
-		return fmt.Errorf("%w: timestamp too far from now", errSignature)
-	}
-	want := sign(payload, secret, ts)
-	for _, s := range sigs {
-		got, err := hex.DecodeString(s)
-		if err == nil && hmac.Equal(got, want) {
-			return nil
-		}
-	}
-	return errSignature
-}
-
-func sign(payload []byte, secret string, ts int64) []byte {
-	m := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(m, "%d.", ts)
-	m.Write(payload)
-	return m.Sum(nil)
+	return nil
 }
 
 // SignatureHeader is the Stripe-Signature header Stripe would send with
 // payload at t (for tests and local tools).
 func SignatureHeader(payload []byte, secret string, t time.Time) string {
-	return fmt.Sprintf("t=%d,v1=%s", t.Unix(), hex.EncodeToString(sign(payload, secret, t.Unix())))
+	return hooksig.Sign(payload, secret, t)
 }
 
 // Event is a Stripe webhook event.
