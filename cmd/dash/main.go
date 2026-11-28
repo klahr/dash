@@ -196,56 +196,40 @@ func authLogDays(flagVal int) (int, error) {
 	if flagVal >= 0 {
 		return flagVal, nil
 	}
-	v := os.Getenv("DASH_AUTH_LOG_DAYS")
-	if v == "" {
-		return defaultAuthLogDays, nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("DASH_AUTH_LOG_DAYS: want a number of days, 0 or more, not %q", v)
-	}
-	return n, nil
+	return envInt("DASH_AUTH_LOG_DAYS", defaultAuthLogDays, 0)
 }
 
 // lockoutConfig is the sign-in lockout from the flags (negative or zero:
 // not set), else the environment, else the defaults.
 func lockoutConfig(perIP, global int, window time.Duration) (auth.Lockout, error) {
 	l := auth.DefaultLockout
-	envInt := func(flagVal int, flagName, name string, min int, dst *int) error {
+	// pick sets dst from the flag (negative: not set), else the variable.
+	pick := func(flagVal int, flagName, name string, min int, dst *int) error {
 		if flagVal < 0 {
-			v := os.Getenv(name)
-			if v == "" {
-				return nil
-			}
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
-			flagVal = n
+			n, err := envInt(name, *dst, min)
+			*dst = n
+			return err
 		}
 		if flagVal < min {
-			return fmt.Errorf("-%s / %s must be at least %d, not %d", flagName, name, min, flagVal)
+			return fmt.Errorf("-%s must be at least %d, not %d", flagName, min, flagVal)
 		}
 		*dst = flagVal
 		return nil
 	}
-	if err := envInt(perIP, "login-max-failures", "DASH_LOGIN_MAX_FAILURES", 1, &l.PerIP); err != nil {
+	if err := pick(perIP, "login-max-failures", "DASH_LOGIN_MAX_FAILURES", 1, &l.PerIP); err != nil {
 		return l, err
 	}
-	if err := envInt(global, "login-global-failures", "DASH_LOGIN_GLOBAL_FAILURES", 0, &l.Global); err != nil {
+	if err := pick(global, "login-global-failures", "DASH_LOGIN_GLOBAL_FAILURES", 0, &l.Global); err != nil {
 		return l, err
-	}
-	if window <= 0 {
-		if v := os.Getenv("DASH_LOGIN_WINDOW"); v != "" {
-			d, err := time.ParseDuration(v)
-			if err != nil || d <= 0 {
-				return l, fmt.Errorf("DASH_LOGIN_WINDOW: want a duration such as 15m, not %q", v)
-			}
-			window = d
-		}
 	}
 	if window > 0 {
 		l.Window = window
+	} else {
+		d, err := envDuration("DASH_LOGIN_WINDOW", l.Window, 0)
+		if err != nil {
+			return l, err
+		}
+		l.Window = d
 	}
 	if l.Global > 0 && l.Global < l.PerIP {
 		slog.Warn("sign-in lockout: the global limit is below the per-address one, so one address can lock everyone out", "global", l.Global, "per_ip", l.PerIP)
@@ -260,6 +244,39 @@ func envOr(v, name string) string {
 	return os.Getenv(name)
 }
 
+// envInt is the variable name as a whole number, or def when it is unset.
+// A value that isn't a number, or is below min, is an error, returned with
+// def.
+func envInt(name string, def, min int) (int, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < min {
+		return def, fmt.Errorf("%s: want a whole number, %d or more, not %q", name, min, v)
+	}
+	return n, nil
+}
+
+// envDuration is the variable name as a duration such as 30s or 24h, or def
+// when it is unset. A value that isn't a duration, isn't above 0 or is
+// below min is an error, returned with def.
+func envDuration(name string, def, min time.Duration) (time.Duration, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 || d < min {
+		if min > 0 {
+			return def, fmt.Errorf("%s: want a duration such as 30s or 24h, at least %s, not %q", name, min, v)
+		}
+		return def, fmt.Errorf("%s: want a duration such as 30s or 24h, not %q", name, v)
+	}
+	return d, nil
+}
+
 // configureBilling turns on per-seat billing when Stripe is configured, or
 // says why it stays off when it's configured only in part. Without any
 // Stripe settings it is off and says nothing: a self-hosted Dash has no
@@ -269,24 +286,19 @@ func configureBilling(acc *store.Accounts, cfg billing.Config) *billing.Service 
 		return nil
 	}
 	if cfg.TrialDays < 0 {
-		cfg.TrialDays = billing.DefaultTrialDays
-		if v := os.Getenv("DASH_BILLING_TRIAL_DAYS"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				n = -1 // Check reports it
-			}
-			cfg.TrialDays = n
+		n, err := envInt("DASH_BILLING_TRIAL_DAYS", billing.DefaultTrialDays, 0)
+		if err != nil {
+			n = -1 // Check reports it
 		}
+		cfg.TrialDays = n
 	}
 	if cfg.Grace == 0 {
-		if v := os.Getenv("DASH_BILLING_GRACE"); v != "" {
-			d, err := time.ParseDuration(v)
-			if err != nil || d <= 0 {
-				slog.Error("billing stays off", "reason", "DASH_BILLING_GRACE: want a duration like 72h")
-				return nil
-			}
-			cfg.Grace = d
+		d, err := envDuration("DASH_BILLING_GRACE", 0, 0) // 0: billing's default
+		if err != nil {
+			slog.Error("billing stays off", "reason", err)
+			return nil
 		}
+		cfg.Grace = d
 	}
 	if err := cfg.Check(); err != nil {
 		slog.Error("billing stays off", "reason", err)
@@ -314,14 +326,11 @@ func absURL(publicURL, u string) string {
 func configureMail(authn *auth.Auth, signup bool, cfg mail.Config, publicURL string) {
 	signup = signup || envBool("DASH_SIGNUP")
 	if cfg.Port == 0 {
-		cfg.Port = 587
-		if v := os.Getenv("DASH_SMTP_PORT"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil {
-				cfg.Port = n
-			} else {
-				cfg.Port = -1 // Check reports it
-			}
+		n, err := envInt("DASH_SMTP_PORT", 587, 1)
+		if err != nil {
+			n = -1 // Check reports it
 		}
+		cfg.Port = n
 	}
 	if cfg.Host == "" && cfg.From == "" && !signup {
 		return // no email at all, as before
@@ -549,27 +558,17 @@ func resetTwoFactor(args []string) int {
 // from the flags (negative or zero: not set), else the environment, else
 // daily and 7.
 func backupSchedule(every time.Duration, keep int) (time.Duration, int, error) {
+	var err error
 	if every <= 0 {
-		every = 24 * time.Hour
-		if v := os.Getenv("DASH_BACKUP_EVERY"); v != "" {
-			d, err := time.ParseDuration(v)
-			if err != nil || d <= 0 {
-				return 0, 0, fmt.Errorf("DASH_BACKUP_EVERY: want a duration such as 24h, not %q", v)
-			}
-			every = d
+		if every, err = envDuration("DASH_BACKUP_EVERY", 24*time.Hour, time.Minute); err != nil {
+			return 0, 0, err
 		}
-	}
-	if every < time.Minute {
+	} else if every < time.Minute {
 		return 0, 0, fmt.Errorf("-backup-every must be at least a minute, not %s", every)
 	}
 	if keep < 0 {
-		keep = 7
-		if v := os.Getenv("DASH_BACKUP_KEEP"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 0 {
-				return 0, 0, fmt.Errorf("DASH_BACKUP_KEEP: want a number, 0 or more, not %q", v)
-			}
-			keep = n
+		if keep, err = envInt("DASH_BACKUP_KEEP", 7, 0); err != nil {
+			return 0, 0, err
 		}
 	}
 	return every, keep, nil

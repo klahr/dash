@@ -703,12 +703,9 @@ func (a *app) newQueue() {
 	a.merges = queue.NewMergeQueue(st, a.git, events, a.todoLog, 1024)
 	// DASH_PR_POLL: how often open pull requests are checked on GitHub
 	// (default a minute), e.g. a few seconds for a demo.
-	if v := os.Getenv("DASH_PR_POLL"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			a.merges.PRPoll = d
-		} else {
-			slog.Warn("DASH_PR_POLL: want a duration such as 30s; checking once a minute", "value", v)
-		}
+	var err error
+	if a.merges.PRPoll, err = envDuration("DASH_PR_POLL", a.merges.PRPoll, 0); err != nil {
+		slog.Warn("checking pull requests at the default interval", "err", err)
 	}
 	a.merges.WorktreeRoot, a.merges.UploadRoot = filepath.Join(o.dataDir, "worktrees"), filepath.Join(o.dataDir, "uploads")
 	if o.cleanupDays > 0 {
@@ -765,10 +762,9 @@ func (a *app) newScans() {
 	}
 	// How often a scan waiting for a runner asks again (default 5s): only
 	// dash's own end-to-end tests set it, so they don't wait seconds for it.
-	if v := os.Getenv("DASH_TEST_SCAN_WAIT_EVERY"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			a.scans.WaitEvery = d
-		}
+	var err error
+	if a.scans.WaitEvery, err = envDuration("DASH_TEST_SCAN_WAIT_EVERY", a.scans.WaitEvery, 0); err != nil {
+		slog.Warn("scans wait for a runner at the default interval", "err", err)
 	}
 	a.scans.Cleanup(ctx)
 	a.scans.PruneLogs()
