@@ -3549,12 +3549,14 @@ a.claude-incident-name:hover { text-decoration: underline; }
 
 /* ---------- live preview ---------- */
 .pv-dot { background: var(--faint); }
-.pv-dot.live { background: var(--merged); box-shadow: 0 0 0 3px color-mix(in srgb, var(--merged) 22%, transparent); }
+/* The live ring is part of the background, not a box-shadow: the dot stays one even 14px box
+   (8px dot + 3px ring), so it is a true circle. The negative margin keeps the old 8px footprint. */
+.pv-dot.live { box-sizing: border-box; width: 14px; height: 14px; margin: -3px; aspect-ratio: 1; background: radial-gradient(circle closest-side, var(--merged) 0 calc(4px - .5px), color-mix(in srgb, var(--merged) 22%, transparent) calc(4px + .5px) calc(7px - .5px), transparent 7px); }
 .pv-dot.starting { background: var(--running); animation: breathe 1.8s ease-in-out infinite; }
 .pv-dot.crashed { background: var(--failed); }
 .pv-btn.active { border-color: var(--merged); }
 .pv-tag { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); font-weight: 600; color: var(--merged); }
-.pv-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pv-tag::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pv-tag.starting { color: var(--running); }
 .pv-tag.crashed { color: var(--failed); }
 
