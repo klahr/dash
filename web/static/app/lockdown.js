@@ -1,6 +1,6 @@
 import { $, dateTimeText, docsLink, fill, h, ico, plural } from "./dom.js";
 import { api } from "./api.js";
-import { attempt, busy, toast } from "./dialogs.js";
+import { ask, attempt, busy, toast } from "./dialogs.js";
 import { copyBlock } from "./prefs.js";
 import { state } from "./state.js";
 
@@ -161,6 +161,18 @@ function renderResult(res) {
   if (res.notice) done.push("Your message shows after sign-in.");
   const list = res.checklist || [];
   const all = list.map((c, i) => `${i + 1}. ${c.text}${c.secret ? `\n   ${c.secret}` : ""}`).join("\n");
+  // The new secrets show only here: going back without copying them loses them.
+  const secrets = new Set(list.filter((c) => c.secret).map((c) => c.secret));
+  let copied = !secrets.size;
+  const secretBlock = (secret) => {
+    const el = copyBlock(secret, "Secret copied");
+    el.querySelector("button")?.addEventListener("click", () => { secrets.delete(secret); if (!secrets.size) copied = true; });
+    return el;
+  };
+  const back = async () => {
+    if (!copied && !await ask({ title: "Leave without copying the new secrets?", body: "They show only now. Going back loses them, and you would have to rotate them again.", ok: "Leave", danger: true })) return;
+    await loadLockdown();
+  };
   fill(root(),
     h("h3", { tabindex: "-1" }, "Incident response done"),
     done.length ? h("ul", { class: "lockdown-summary" }, done.map((d) => h("li", {}, d))) : null,
@@ -168,9 +180,9 @@ function renderResult(res) {
     list.length ? [
       h("h4", {}, "Still to do outside Dash"),
       h("p", { class: "hint" }, "New secrets show only now: copy them before you leave this page."),
-      h("ol", { class: "lockdown-checklist" }, list.map((c) => h("li", {}, h("span", {}, c.text), c.secret ? copyBlock(c.secret, "Secret copied") : null))),
-      h("button", { class: "btn small", type: "button", onclick: () => navigator.clipboard?.writeText(all).then(() => toast("Checklist copied", { tone: "ok" })) }, ico("copy"), "Copy the checklist"),
+      h("ol", { class: "lockdown-checklist" }, list.map((c) => h("li", {}, h("span", {}, c.text), c.secret ? secretBlock(c.secret) : null))),
+      h("button", { class: "btn small", type: "button", onclick: () => navigator.clipboard?.writeText(all).then(() => { copied = true; toast("Checklist copied", { tone: "ok" }); }) }, ico("copy"), "Copy the checklist"),
     ] : h("p", {}, "Nothing is left to do outside Dash."),
-    h("p", {}, h("button", { class: "btn", type: "button", onclick: attempt(loadLockdown) }, "Back to incident response")));
+    h("p", {}, h("button", { class: "btn", type: "button", onclick: attempt(back) }, "Back to incident response")));
   root().querySelector("h3").focus();
 }

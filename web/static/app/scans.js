@@ -297,9 +297,9 @@ function scanCard(s) {
       scanActions(s),
       h("div", { class: "scan-sched" },
         h("label", { class: "scan-switch", title: sch.cron ? (sch.enabled ? "Turn the schedule off" : "Turn the schedule on") : "Set a schedule first" },
-          h("input", { type: "checkbox", role: "switch", checked: sch.enabled, disabled: !sch.cron, onchange: attempt((e) => patch(
+          h("input", { type: "checkbox", role: "switch", checked: sch.enabled, disabled: !sch.cron, onchange: attempt((e) => revertOnFail(e.target, patch(
             // Turning on a repository schedule never approved approves the one shown.
-            e.target.checked && sch.requested && sch.cron === sch.requested ? { approve_schedule: sch.requested } : { enabled: e.target.checked })) }),
+            e.target.checked && sch.requested && sch.cron === sch.requested ? { approve_schedule: sch.requested } : { enabled: e.target.checked }))) }),
           h("span", {}, "Scheduled")),
         h("button", { type: "button", class: "link scan-cron", title: sch.cron ? `${sch.cron} — change` : "Set a schedule", onclick: editCron },
           sch.cron ? describeCron(sch.cron) : "No schedule"),
@@ -317,6 +317,11 @@ function scanCard(s) {
         earlier.length ? null : h("li", { class: "scan-never" }, "No earlier runs.")) : null));
 }
 
+// revertOnFail flips a switch back when the change it sent fails.
+async function revertOnFail(box, done) {
+  try { return await done; } catch (e) { box.checked = !box.checked; throw e; }
+}
+
 // scanEarly is the schedule's "Run early if there's spare usage": once per
 // cron period, early when the 5-hour usage window is about to reset with
 // usage to spare, otherwise at the cron time. It needs a cron schedule.
@@ -328,7 +333,7 @@ function scanEarly(s, patch) {
     h("div", { class: "scan-sched" },
       h("label", { class: "scan-switch", title: sch.cron ? null : "Set a schedule first" },
         h("input", { type: "checkbox", role: "switch", checked: on, disabled: !sch.cron,
-          onchange: attempt((ev) => patch({ early: { on: ev.target.checked } })) }),
+          onchange: attempt((ev) => revertOnFail(ev.target, patch({ early: { on: ev.target.checked } }))) }),
         h("span", {}, "Run early if there's spare usage")),
       !sch.cron ? h("span", { class: "scan-hint" }, "needs a schedule") : null,
       on ? h("label", { class: "scan-early-when" }, h("span", {}, "When"),

@@ -609,10 +609,18 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
         setTimeout(() => { if (c.current && !c.ws) c.turn(c.current.target); }, 1500);
         return;
       }
-      c.current.el.classList.remove("pending");
-      c.current.reply.textContent ||= "Connection lost. Send your message again.";
-      c.history.pop();
+      // The question wasn't answered (nor saved): it goes back in the
+      // composer, as a stale turn's does, to send again.
+      c.ws = null;
+      const m = c.history.at(-1);
+      if (m?.role === "user") {
+        c.history.pop();
+        c.queue.unshift({ q: m.content || "", files: m.attachments || [] });
+      }
+      c.current.el.remove();
+      c.lastUser?.remove();
       c.finish();
+      toast("Your message is back in the box: send it again.", { head: "Connection lost", tone: "error" });
     };
     return ws;
   };
@@ -1263,6 +1271,8 @@ export const chat = makeChat({
     renderChatHead();
   },
   actions: chatActions,
+  // A copy out of date (changed on another device) is refused: reload it.
+  stale: () => { chat.reset(); loadChat().catch(fail); },
   resume: true,
   edit: true,
   onState: paneChatState("general", () => chat),
@@ -1364,6 +1374,9 @@ export const todoChat = makeChat({
   mode: () => TODO_MODES[todoMode],
   // A turn left streaming when its todo was closed is saved when it finishes.
   saved: ({ todo }) => { if (todo === state.detail && !todoChat.busy) loadTodoChat().catch(fail); },
+  // A copy out of date (a teammate or Dash added to it, or it wasn't loaded
+  // yet) is refused: reload it.
+  stale: () => loadTodoChat().catch(fail),
   actions: (answer) => {
     const t = state.todos.get(state.detail);
     return h("div", { class: "msg-actions" },

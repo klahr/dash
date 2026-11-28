@@ -2,7 +2,7 @@ import { mdEditor } from "../editor.js";
 import { drafts } from "./sheetdraft.js";
 import { $, $$, h, ib, plural, setModelField } from "./dom.js";
 import { api, here } from "./api.js";
-import { ask, attempt, busy, toast } from "./dialogs.js";
+import { ask, attempt, busy, guardDiscard, toast } from "./dialogs.js";
 import { attachBox } from "./attachments.js";
 import { statusLabel, state } from "./state.js";
 import { projectKey } from "./events.js";
@@ -312,6 +312,7 @@ export function openGoalPlan(g, p) {
 // accept the plan, as drafts or queued.
 function openSplit(parts) {
   split.parts = parts;
+  split.was = splitShape();
   const one = parts.length === 1;
   const g = split.goal;
   $("#split-title").textContent = g ? `Plan for “${g.title}”` : "Split into tasks";
@@ -378,6 +379,13 @@ split.list.addEventListener("keydown", (e) => {
   e.target.closest(".split-part")?.querySelector(".split-prompt")?.focus();
 });
 $("#split-form").noValidate = true;
+
+// splitShape is the sheet's parts as text, to tell whether they were edited
+// since it opened.
+const splitShape = () => JSON.stringify(split.parts.map((p) => [p.title, p.prompt, p.id || "", [...p.after].map((x) => split.parts.indexOf(x))]));
+// Esc, × or the backdrop asks before dropping edited parts: getting them
+// back costs another split, or another plan.
+guardDiscard(split.sheet, $("#split-form"), () => splitShape() !== split.was);
 
 // saveSplit makes the parts not saved yet as tasks of p, with the form's
 // priority, model, tags, files and dependencies.

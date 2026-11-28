@@ -45,6 +45,24 @@
     return data;
   }
 
+  // leave goes to url (or reloads the page, with none). From then on busy
+  // leaves its buttons disabled: a second click while the next page loads
+  // would send the same request again (a spent sign-in ticket, say).
+  let leaving = false;
+  const held = new Set(); // buttons kept disabled while leaving
+  function leave(url) {
+    leaving = true;
+    if (url) location.replace(url);
+    else location.reload();
+  }
+  // Back to this page from the browser's cache: it isn't leaving any more.
+  addEventListener("pageshow", (e) => {
+    if (!e.persisted || !leaving) return;
+    leaving = false;
+    for (const b of held) b.disabled = false;
+    held.clear();
+  });
+
   // busy runs fn with button disabled and error cleared. What fn throws
   // ends up in error: a ServerError's message, else that the server is out
   // of reach. It returns what fn returns (undefined after an error).
@@ -57,7 +75,8 @@
       if (!error) throw e;
       error.textContent = e instanceof ServerError ? e.message : CANT_REACH;
     } finally {
-      if (button) button.disabled = false;
+      if (button && leaving) held.add(button);
+      else if (button) button.disabled = false;
     }
   }
 
@@ -86,5 +105,5 @@
     }
   }
 
-  window.DashPage = { el, postJSON, post, ServerError, busy, busyForm, formParts, optionalImages, CANT_REACH };
+  window.DashPage = { el, postJSON, post, ServerError, busy, busyForm, formParts, leave, optionalImages, CANT_REACH };
 })();

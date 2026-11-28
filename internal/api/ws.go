@@ -518,11 +518,8 @@ func (s *Server) resolveGeneralChat(t *chatAsk, ct chatSetup) (chatSetup, error)
 	}
 	// Each conversation is saved with who wrote its new questions.
 	user := t.user
-	ct.save = func(msgs []agent.ChatMessage) error {
-		return sv.data.SetChat(user, authored(sv.data.Chat(user), msgs, user))
-	}
-	t.setPrompt(&ct)
-	return ct, nil
+	err := t.sharedChat(&ct, func() []agent.ChatMessage { return sv.data.Chat(user) }, func(msgs []agent.ChatMessage) error { return sv.data.SetChat(user, msgs) })
+	return ct, err
 }
 
 // resolveProjectChat sets up a turn of the caller's chat about a project.
@@ -594,7 +591,7 @@ func (s *Server) resolveProjectChat(t *chatAsk, ct chatSetup) (chatSetup, error)
 // resolveTodoChat sets up a turn of the chat about a task, which reads the
 // files as the task left them and is saved with the task.
 func (s *Server) resolveTodoChat(t *chatAsk, ct chatSetup) (chatSetup, error) {
-	msg, sv, user := t.msg, t.sv, t.user
+	msg, sv := t.msg, t.sv
 	t.setPrompt(&ct)
 	task, err := sv.data.GetTodo(msg.Todo)
 	if err == nil && t.ownViaHub && task.ProjectID != msg.Project {
@@ -629,9 +626,11 @@ func (s *Server) resolveTodoChat(t *chatAsk, ct chatSetup) (chatSetup, error) {
 			}
 		}
 	}
-	ct.save = func(msgs []agent.ChatMessage) error {
-		prev, _ := sv.data.TodoChat(task.ID)
-		return sv.data.SetTodoChat(task.ID, authored(prev, msgs, user))
+	// The chat is everyone's who sees the task: a turn from an out-of-date
+	// copy would save over what the others (and Dash) added since.
+	load := func() []agent.ChatMessage { prev, _ := sv.data.TodoChat(task.ID); return prev }
+	if err := t.sharedChat(&ct, load, func(msgs []agent.ChatMessage) error { return sv.data.SetTodoChat(task.ID, msgs) }); err != nil {
+		return ct, err
 	}
 	ct.prompt = withTodoContext(task, diff, ct.prompt)
 	if ct.chatter == nil {
@@ -650,10 +649,72 @@ var errChatUnavailable = errors.New("chat is not available on this Dash")
 // errPlannerChat: project, task and goal chats are for members.
 var errPlannerChat = errors.New("planners have the general chat only: project, task and goal chats are for members")
 
-// errStaleChat refuses a turn sent from an out-of-date copy of a project's
-// chat (another device of the user's added to it or cleared it since): the
-// client reloads the chat before sending again.
-var errStaleChat = errors.New("this chat changed on another device: it has been reloaded, send your message again")
+// errStaleChat refuses a turn sent from an out-of-date copy of a chat
+// (another device of the user's, a teammate in a task's chat, or Dash added
+// to it or cleared it since, or the copy was never loaded): the client
+// reloads the chat before sending again.
+var errStaleChat = errors.New("this chat changed elsewhere: it has been reloaded, send your message again")
+
+// sharedChatMu makes each sharedChatSave's read and write of the
+// conversation one step, so two turns saving at once don't lose either.
+var sharedChatMu sync.Mutex
+
+// sharedChat sets up ct's history and save for a conversation saved whole
+// (load reads it, store replaces it): a task's chat or the general chat. As
+// in a project's chat (see projectChatAdded), the turn continues the saved
+// conversation with what the client added, and a copy that isn't the saved
+// one is refused as stale.
+func (t *chatAsk) sharedChat(ct *chatSetup, load func() []agent.ChatMessage, store func([]agent.ChatMessage) error) error {
+	stored := load()
+	msg := t.msg
+	if b := len(stored) - 1; b >= 0 && len(msg.Messages) == b+1 && (msg.Base == nil || *msg.Base == b) &&
+		stored[b].Role == "user" && msg.Messages[b].Role == "user" && msg.Messages[b].Content == stored[b].Content {
+		// A question saved unanswered (the general chat saves it as its
+		// turn starts), asked again: it takes the place of the saved one.
+		msg.Rewind = true
+	}
+	added, keep, err := projectChatAdded(stored, msg)
+	if err != nil {
+		return err
+	}
+	ct.history = append(slices.Clone(stored[:keep]), t.sv.chatAttachments(added)...)
+	ct.save = sharedChatSave(stored, keep, t.user, load, store)
+	t.setPrompt(ct)
+	return nil
+}
+
+// sharedChatSave saves a turn of a conversation saved whole, which was
+// stored when the turn began and continues from its first keep messages
+// (fewer with Rewind): it is given the turn's conversation in full, and
+// saves what the turn added after those. Where another turn (or Dash) saved
+// to it meanwhile, that stays, and what this turn hasn't saved yet goes
+// after it. New questions are user's (see authored).
+func sharedChatSave(stored []agent.ChatMessage, keep int, user int64, load func() []agent.ChatMessage, store func([]agent.ChatMessage) error) func([]agent.ChatMessage) error {
+	// last is the conversation as this turn last saw it saved, of which the
+	// first prefix messages aren't this turn's; saved is how many after
+	// them are.
+	last, prefix, saved := stored, keep, 0
+	return func(msgs []agent.ChatMessage) error {
+		sharedChatMu.Lock()
+		defer sharedChatMu.Unlock()
+		cur := load()
+		if !sameChat(cur, last) {
+			keep, prefix, saved = keep+saved, len(cur), 0
+		}
+		ours := msgs[min(keep, len(msgs)):]
+		next := authored(cur, append(slices.Clone(cur[:prefix]), ours...), user)
+		if err := store(next); err != nil {
+			return err
+		}
+		last, saved = next, len(ours)
+		return nil
+	}
+}
+
+// sameChat reports whether a and b are the same conversation.
+func sameChat(a, b []agent.ChatMessage) bool {
+	return slices.EqualFunc(a, b, func(x, y agent.ChatMessage) bool { return x.Role == y.Role && x.Content == y.Content })
+}
 
 // projectChatAdded is what msg adds to stored, the user's saved chat about
 // a project: the messages after the msg.Base it was written on, and how

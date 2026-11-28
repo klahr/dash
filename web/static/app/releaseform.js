@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { extLink, h } from "./dom.js";
 import { state } from "./state.js";
 import { runState } from "./actions.js";
 import { githubURL } from "./history.js";
@@ -65,7 +65,7 @@ export function releaseWarnings(info, { cantTag = true } = {}) {
   const failed = (info.ci?.runs || []).filter((r) => runState(r)[0] === "failing");
   return [
     cantTag && !info.can_tag && info.cant_tag ? h("li", { class: "hint err-text" }, info.cant_tag) : null,
-    ci ? warn(ci, failed.length ? [" ", ...failed.slice(0, 3).map((r) => h("a", { href: r.url, target: "_blank", rel: "noopener" }, r.workflow))] : "") : null,
+    ci ? warn(ci, failed.length ? [" ", ...failed.slice(0, 3).map((r) => extLink(r.url, r.workflow))] : "") : null,
     info.running ? warn(`${info.running} ${info.running === 1 ? "task is" : "tasks are"} still running or merging; ${info.running === 1 ? "its" : "their"} work won't be in this release.`) : null,
     info.fetch_error ? warn(`Couldn't fetch tags from origin (${info.fetch_error}); the suggestions may be out of date.`) : null,
     info.hint ? warn(info.hint.message, info.hint.suggest ? ` Set the tag format to ${info.hint.suggest} in the project settings.` : "") : null,
@@ -108,6 +108,9 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
     hint.textContent = r.error || r.note || "";
     onChange(r);
   };
+  // A restored draft fills custom (its input event) but not the radios: the
+  // version typed there is the one chosen.
+  custom.addEventListener("input", () => { if (custom.value.trim()) customRadio.checked = true; });
   version.addEventListener("input", sync);
   version.addEventListener("change", sync);
   custom.addEventListener("focus", () => { customRadio.checked = true; sync(); });

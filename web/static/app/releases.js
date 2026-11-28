@@ -1,4 +1,4 @@
-import { $, h, setLabel } from "./dom.js";
+import { $, h, setLabel, webURL } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -92,7 +92,7 @@ $("#release-form").addEventListener("submit", attempt(async (e) => {
     }
     toast(out.build ? "The release workflow is starting; Builds shows how it goes." : `Pushed to origin.`, {
       tone: "ok", icon: "tag", head: `Tagged ${out.tag}`,
-      action: out.build ? { label: "Builds", run: openCI } : out.url ? { label: "View", run: () => window.open(out.url, "_blank", "noopener") } : null,
+      action: out.build ? { label: "Builds", run: openCI } : webURL(out.url) ? { label: "View", run: () => window.open(out.url, "_blank", "noopener") } : null,
     });
     refreshGraph();
   } finally {

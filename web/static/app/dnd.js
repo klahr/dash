@@ -2,12 +2,13 @@ import { $, $$, h } from "./dom.js";
 import { makeCardDrag } from "./carddrag.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
-import { ask, fail, leave, toast } from "./dialogs.js";
+import { fail, leave, toast } from "./dialogs.js";
 import { LANES, state } from "./state.js";
 import { approvable, closable, hasPriority, laneItems, moveWithUndo, renderBoard } from "./branches.js";
 import { laneHidden } from "./vim.js";
 import { hoverCard } from "./hovercard.js";
 import { dropBefore } from "./glide.js";
+import { reworkTodo } from "./drawmode.js";
 
 // ------------------------------------------------------------------ drag & drop
 // Drag a card to another lane to act on it, or within a lane to reorder
@@ -120,12 +121,8 @@ async function endDrag(t, target) {
       await reorder(t, target.lane, target.index, true);
     } else if (target.action.kind === "rework") {
       renderBoard();
-      const feedback = closable(t)
-        ? await ask({ title: "Ask for changes", body: "Claude continues in the same worktree with your message and runs again.", input: true, placeholder: "What should Claude do?", ok: "Send" })
-        : await ask({ title: "Rework", body: "Claude continues in the same worktree with your rework notes.", input: true, placeholder: "What should change?", ok: "Rework" });
-      if (feedback === null) return;
-      await api("POST", `/api/todos/${t.id}/rework`, { feedback });
-      toast(closable(t) ? "Sent to Claude" : "Sent for rework");
+      // reworkTodo sends the reviewer's draft diff comments with the note.
+      if (!(await reworkTodo(t))) return;
     } else if (target.action.undo) {
       // Shown in its new lane at once; sent once the toast's Undo has passed.
       const lane = LANES.find((l) => l.key === target.lane);

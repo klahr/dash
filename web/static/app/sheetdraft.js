@@ -6,7 +6,7 @@ import { h, ib } from "./dom.js";
 // drafts keeps a form in this browser (localStorage) while it is being
 // edited: the task form and the quick sheet use it directly. sheetDraft
 // wires it to any sheet: what is typed into its text fields (inputs and
-// textareas, never a password) autosaves while it is open. Closing the sheet by accident (Esc, ×,
+// textareas, never a password or a field marked data-nodraft) autosaves while it is open. Closing the sheet by accident (Esc, ×,
 // a click outside, a reload) keeps the text; opening the same sheet on the
 // same thing brings it back, with a line saying so and a Discard button.
 // Submitting forgets it, and so does Discard in guardDiscard's question.
@@ -56,6 +56,15 @@ export function drafts({ read, write, onStatus }) {
     // done forgets the draft (after a successful save); close keeps it.
     done() { clearTimeout(timer); if (key) draftStore.del(key); key = null; },
     close() { save(); key = null; },
+    // take forgets the draft now, before a save that may be slow (so opening
+    // the form meanwhile doesn't bring it back), and answers a function that
+    // puts it back if that save fails and no newer draft took its place.
+    take() {
+      save();
+      const k = key, d = k && draftStore.get(k);
+      this.done();
+      return () => { if (d && !draftStore.get(k)) draftStore.set(k, d); };
+    },
     discard() { if (key) draftStore.del(key); },
     has: (k) => !!draftStore.get(k),
   };
@@ -63,7 +72,7 @@ export function drafts({ read, write, onStatus }) {
 
 const SKIP = new Set(["password", "hidden", "file", "checkbox", "radio", "range", "color", "button", "submit", "reset", "image", "search"]);
 const textFields = (root) => [...root.querySelectorAll("input, textarea")]
-  .filter((el) => (el.localName === "textarea" || !SKIP.has(el.type)) && (el.name || el.id) && !el.readOnly);
+  .filter((el) => (el.localName === "textarea" || !SKIP.has(el.type)) && (el.name || el.id) && !el.readOnly && !("nodraft" in el.dataset));
 
 // fieldValues is { name: value } for root's text fields; a name used more
 // than once gets "#n" after it.

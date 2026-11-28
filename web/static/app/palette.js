@@ -3,7 +3,7 @@ import { stepCommit } from "../commitnav.js";
 import { $, h, ico } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
-import { attempt, toast } from "./dialogs.js";
+import { ask, attempt, toast } from "./dialogs.js";
 import { draft, promptEditor } from "./todoform.js";
 import { LANES, STATUS_LABEL, statusLabel, cp, hist, state } from "./state.js";
 import { navView, showView } from "./nav.js";
@@ -491,7 +491,9 @@ async function handleNormal(k, n, hadCount) {
       const cur = state.procs.find((p) => p.id === attached);
       switch (k) {
         case "i": case "Enter": return term.focus();
-        case "x": if (cur?.running) { await api("DELETE", `/api/processes/${cur.id}`); toast("Stopping"); } return;
+        case "x":
+          if (!cur?.running || !await ask({ title: "Stop this process?", body: "It is stopped at once.", ok: "Stop", danger: true })) return;
+          await api("DELETE", `/api/processes/${cur.id}`); toast("Stopping"); return;
         case "R": return startProc({ kind: "web", preset: "run" });
         case "T": return startProc({ kind: "task", preset: "test" });
         case "D": return showView("deploys");

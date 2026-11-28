@@ -126,7 +126,14 @@ function cancelPrompt() {
   return had;
 }
 
+// One save at a time: Ctrl+Enter held down, or pressed while the button saves.
+let promptSaving = false;
 async function savePrompt() {
+  if (promptSaving) return;
+  promptSaving = true;
+  try { await savePromptNow(); } finally { promptSaving = false; }
+}
+async function savePromptNow() {
   const t = state.todos.get(promptFor);
   if (!t) return endPrompt();
   if (!editable(t)) throw new Error("This task has started, so its instructions can't be changed now. Copy your text before cancelling.");
@@ -178,7 +185,7 @@ promptBox.addEventListener("keydown", (e) => {
   if (mod && (e.key === "Enter" || e.key.toLowerCase() === "s")) {
     e.preventDefault();
     e.stopPropagation();
-    attempt(savePrompt)();
+    if (!e.repeat) attempt(savePrompt)();
   } else if (e.key === "Escape") {
     if (vimOn() && e.target === ed.view.contentDOM && !vimNormal(ed.view)) return;
     e.preventDefault();
@@ -331,7 +338,9 @@ metaBox.addEventListener("keydown", (e) => {
 // renderInline brings the pane's edit state up to date; renderDetail calls it last.
 export function renderInline(t) {
   const on = inlineEdits(t);
-  if (titleFor && (titleFor !== t.id || !on)) endTitle();
+  // A task that starts running stops being editable here, but its title can
+  // still be renamed: a half-typed new title stays to be saved or cancelled.
+  if (titleFor && (titleFor !== t.id || (!on && titleIn.value.trim() === t.title))) endTitle();
   if (promptFor && promptFor !== t.id) cancelPrompt();
   titleEl.classList.toggle("editable", on);
   // The heading's text; while editable, inside the rename button (kept across renders so

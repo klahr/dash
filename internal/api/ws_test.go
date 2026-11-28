@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -467,5 +468,88 @@ func TestGeneralChatSavesUsage(t *testing.T) {
 	got := raw(s).Chat(ownerCaller(t, s).Org, ownerCaller(t, s).User)
 	if len(got) != 2 || got[1].Usage == nil || got[1].Usage.ThinkingMS != 1500 || got[1].Usage.InputTokens != 10 {
 		t.Fatalf("saved %+v", got)
+	}
+}
+
+// A task's chat sent from a copy that isn't the saved one (sent before the
+// chat was loaded, or a teammate's out of date) is refused as stale, and the
+// saved conversation is kept.
+func TestTodoChatRefusesStaleCopy(t *testing.T) {
+	parallel(t)
+
+	s, _, p := boardServer(t)
+	s.Chat = stubChat{}
+	td, err := raw(s).CreateTodo(model.Todo{ProjectID: p.ID, Title: "t", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := []model.ChatMessage{{Role: "user", Content: "hi"}, {Role: "assistant", Content: "hello"}}
+	if err := raw(s).SetTodoChat(td.ID, prev); err != nil {
+		t.Fatal(err)
+	}
+	conn := chatSocket(t, s)
+	if err := conn.WriteJSON(map[string]any{"type": "send", "project": p.ID, "todo": td.ID, "base": 0, "messages": []agent.ChatMessage{{Role: "user", Content: "q"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var d agent.ChatDelta
+	if err := conn.ReadJSON(&d); err != nil || d.Kind != "stale" {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	if got := raw(s).TodoChat(td.ID); len(got) != 2 || got[0].Content != "hi" {
+		t.Fatalf("saved %+v", got)
+	}
+}
+
+// A general chat's question saved unanswered (its turn cut off) can be asked
+// again: it isn't refused as stale, and it isn't saved twice.
+func TestGeneralChatAsksSavedQuestionAgain(t *testing.T) {
+	parallel(t)
+
+	s, _, _ := boardServer(t)
+	s.Chat = stubChat{}
+	c := ownerCaller(t, s)
+	prev := []agent.ChatMessage{{Role: "user", Content: "hi"}, {Role: "assistant", Content: "hello"}, {Role: "user", Content: "q"}}
+	if err := raw(s).SetChat(c.Org, c.User, prev); err != nil {
+		t.Fatal(err)
+	}
+	conn := chatSocket(t, s)
+	if err := conn.WriteJSON(map[string]any{"type": "send", "base": 2, "messages": prev}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the busy turn", func() bool { return s.generalBusy(c) })
+	if got := raw(s).Chat(c.Org, c.User); len(got) != 3 || got[2].Content != "q" {
+		t.Fatalf("saved %+v", got)
+	}
+}
+
+// A turn of a shared chat that another turn saved to while it ran keeps
+// that turn's messages, and saves its own after them.
+func TestSharedChatSaveKeepsAnotherTurn(t *testing.T) {
+	parallel(t)
+
+	msg := func(role, text string) agent.ChatMessage { return agent.ChatMessage{Role: role, Content: text} }
+	saved := []agent.ChatMessage{msg("user", "a"), msg("assistant", "b")}
+	load := func() []agent.ChatMessage { return slices.Clone(saved) }
+	store := func(m []agent.ChatMessage) error { saved = slices.Clone(m); return nil }
+	mine := sharedChatSave(load(), 2, 7, load, store)
+	theirs := sharedChatSave(load(), 2, 8, load, store)
+	if err := theirs(append(load(), msg("user", "c"), msg("assistant", "d"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := mine(append(saved[:2:2], msg("user", "q"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := mine(append(saved[:2:2], msg("user", "q"), msg("assistant", "r"))); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range saved {
+		got = append(got, m.Content)
+	}
+	if strings.Join(got, "") != "abcdqr" {
+		t.Fatalf("saved %v", got)
+	}
+	if saved[2].CreatedBy != 8 || saved[4].CreatedBy != 7 {
+		t.Fatalf("authors %+v", saved)
 	}
 }

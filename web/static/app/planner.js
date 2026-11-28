@@ -151,12 +151,19 @@ export async function openFeatureBrief({ card = null, project = "", idea = "", o
   reset();
   const sheet = KINDS.feature.sheet();
   sheet.returnValue = "";
-  if (!sheet.open) sheet.showModal();
-  const [drafts, projects] = await Promise.all([call("GET", plansAPI()), pl.projects ? pl.projects : call("GET", "/api/planning/projects")]);
-  pl.drafts = drafts;
-  pl.projects = projects;
-  const draft = card && drafts.find((p) => p.card_id === card.id);
-  if (draft) return openPlan(draft.id);
+  const opened = !sheet.open;
+  if (opened) sheet.showModal();
+  try {
+    const [drafts, projects] = await Promise.all([call("GET", plansAPI()), pl.projects ? pl.projects : call("GET", "/api/planning/projects")]);
+    pl.drafts = drafts;
+    pl.projects = projects;
+    const draft = card && drafts.find((p) => p.card_id === card.id);
+    if (draft) return await openPlan(draft.id);
+  } catch (e) {
+    // Not an empty sheet: it closes, and the caller shows the error.
+    if (opened && sheet.open) sheet.close();
+    throw e;
+  }
   newFeature({ card, project: card?.project_id || project, idea: idea.slice(0, 2000) || card?.description?.trim() || card?.title || "" });
 }
 

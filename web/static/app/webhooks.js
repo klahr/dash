@@ -98,7 +98,14 @@ function webhookHistory(w, sc) {
 }
 
 async function loadWebhookHistory(w, sc) {
-  const res = await api("GET", `/api/webhooks/${w.id}/deliveries`);
+  let res;
+  try {
+    res = await api("GET", `/api/webhooks/${w.id}/deliveries`);
+  } catch (e) {
+    // Not left on "Loading…": the row closes, and History opens it again.
+    if (hooks.history.get(w.id) === null) { hooks.history.delete(w.id); renderWebhooks(sc); }
+    throw e;
+  }
   if (!hooks.history.has(w.id)) return; // closed meanwhile
   hooks.history.set(w.id, res.deliveries);
   renderWebhooks(sc);
@@ -123,7 +130,10 @@ function renderWebhooks(sc = hookScopes.project) {
     const open = hooks.history.has(w.id);
     rows.push(h("li", { class: "item-row webhook-row" },
       h("input", { type: "checkbox", checked: w.enabled, title: w.enabled ? "On: click to pause" : "Paused: click to turn on", "aria-label": `${w.name || webhookHost(w.url)} on`,
-        onchange: attempt(async (e) => done(await api("PATCH", `/api/webhooks/${w.id}`, { enabled: e.target.checked }))) }),
+        onchange: attempt(async (e) => {
+          const box = e.target;
+          try { done(await api("PATCH", `/api/webhooks/${w.id}`, { enabled: box.checked })); } catch (err) { box.checked = !box.checked; throw err; }
+        }) }),
       h("span", { class: "runner-name" }, w.name || webhookHost(w.url), h("span", { class: "hint" }, ` · ${WEBHOOK_FORMATS[w.format] || w.format}${w.enabled ? "" : " · paused"}`)),
       webhookStatus(w),
       h("span", { class: "webhook-actions" },
@@ -187,9 +197,11 @@ function editWebhook(w = null, sc = hookScopes.project) {
   syncWebhookForm();
   $("#webhook-sheet").returnValue = "";
   $("#webhook-sheet").showModal();
-  // Its URL and name are kept in this browser until saved (never the token).
+  // Its name is kept in this browser until saved; never the URL (for Slack it is
+  // itself the secret) nor the token.
   webhookDraft.open(`${sc.personal ? "me" : state.project ? state.project.id : ""}/${w?.id || "new"}`);
 }
+$("#webhook-form").url.dataset.nodraft = "";
 const webhookDraft = sheetDraft($("#webhook-sheet"), { keep: true });
 
 function syncWebhookForm() {

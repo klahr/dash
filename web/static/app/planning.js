@@ -1235,7 +1235,8 @@ const patchCard = (body) => async () => applyCard(await call("PATCH", cardAPI(pl
 // it was at version, when the field was base. If someone changed the card
 // meanwhile (409) but not this field, it saves again on the new version; if
 // they changed this field, the planner picks: keep theirs (reload) or keep
-// mine. It answers the card's new view, or null when theirs stays.
+// mine. It answers the card's new view, null when theirs stays, or false
+// when the planner closed the question without picking (they keep editing).
 async function saveText(id, key, text, version, base) {
   for (;;) {
     try {
@@ -1247,10 +1248,14 @@ async function saveText(id, key, text, version, base) {
     }
     const now = await call("GET", cardAPI(id));
     const theirs = now[key] || "";
-    if (theirs !== base && theirs !== text && !await keepMine(key, theirs)) {
-      if (pl.desc?.id === id && key === "description") pl.desc = null; // the box shows theirs
-      applyCard(now);
-      return null;
+    if (theirs !== base && theirs !== text) {
+      const pick = await keepMine(key, theirs);
+      if (pick === "cancel") return false; // still editing: the planner's text stays in the box
+      if (pick === "reload") {
+        if (pl.desc?.id === id && key === "description") pl.desc = null; // the box shows theirs
+        applyCard(now);
+        return null;
+      }
     }
     version = now.version;
     base = theirs;
@@ -1258,7 +1263,8 @@ async function saveText(id, key, text, version, base) {
 }
 
 // keepMine asks whether the planner's text replaces the one someone else
-// just saved in the card's field key.
+// just saved in the card's field key: "keep", "reload", or "cancel" when
+// the sheet is closed without a pick (Esc, ×, backdrop), which drops nothing.
 async function keepMine(key, theirs) {
   const what = key === "title" ? "title" : "description";
   const { closed } = openSheet({ title: `Someone else changed the ${what}`, cls: "pl-sheet",
@@ -1270,7 +1276,8 @@ async function keepMine(key, theirs) {
       ib({ class: "btn", value: "reload" }, "reload", "Reload theirs"),
       ib({ class: "btn primary", value: "keep" }, "check", "Keep mine"),
     ] });
-  return (await closed) === "keep";
+  const v = await closed;
+  return v === "keep" || v === "reload" ? v : "cancel";
 }
 
 // moveToBoard moves card c to another board, to the end of its column
@@ -1574,7 +1581,16 @@ function editTitle() {
     const v = t.value.trim();
     if (v && v !== base) {
       t.readOnly = true;
-      try { await saveText(id, "title", v, version, base); } catch (e) { fail(e); }
+      let saved = false;
+      try { saved = await saveText(id, "title", v, version, base) !== false; } catch (e) { fail(e); }
+      if (!saved) {
+        // Failed, or the conflict question was closed: the typed title stays
+        // in the box, to save again or Esc.
+        done = false;
+        t.readOnly = false;
+        if (refocus && t.isConnected) t.focus();
+        return;
+      }
     }
     end(refocus);
   };

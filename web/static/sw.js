@@ -117,6 +117,10 @@ async function drawIcon(src, initial, color) {
   return `data:image/png;base64,${btoa(bin)}`;
 }
 
+// The pages that listen for dash.open: the app's (app/notifications.js; its
+// paths are internal/applink's) and Planning's (planning-page.js).
+const APP_PAGE = /^\/(index\.html|planning\.html|p\/.*|planning(\/.*)?|needs(\/.*)?)?$/;
+
 self.addEventListener("notificationclick", (e) => {
   const n = e.notification;
   const data = n.data || {};
@@ -134,7 +138,12 @@ self.addEventListener("notificationclick", (e) => {
     }
     const url = new URL(data.url || "/", self.location.origin).href;
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const win = wins.find((c) => new URL(c.url).origin === self.location.origin);
+    // Only a tab of the app (or Planning's page) handles dash.open: not the
+    // wall, sign-in, an invitation or a preview, which would just be focused.
+    const win = wins.find((c) => {
+      const u = new URL(c.url);
+      return u.origin === self.location.origin && APP_PAGE.test(u.pathname);
+    });
     if (win) {
       win.postMessage({ type: "dash.open", url });
       return win.focus();

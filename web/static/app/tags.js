@@ -290,9 +290,14 @@ export function tagInput(el, { tags, save }) {
   });
   input.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === ",") && !e.isComposing) { e.preventDefault(); add(); }
-    else if (e.key === "Backspace" && !input.value) {
+    else if (e.key === "Backspace" && !input.value && !e.repeat) {
       const cur = tags();
-      if (cur.length) attempt(() => save(cur.slice(0, -1)))();
+      if (!cur.length) return;
+      const gone = cur.at(-1);
+      attempt(async () => {
+        await save(cur.slice(0, -1));
+        toast(`Removed the tag ${gone}`, { action: { label: "Undo", run: () => { const now = tags(); return now.includes(gone) ? null : save([...now, gone]); } } });
+      })();
     }
   });
   // Nor does Enter submit a form the box is in (the task form).

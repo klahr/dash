@@ -1,4 +1,4 @@
-import { $, h, ib, ico, plural } from "./dom.js";
+import { $, h, ib, ico, plural, webURL } from "./dom.js";
 import { api, here } from "./api.js";
 import { ask, attempt, busy, lockUntilFail, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -142,8 +142,8 @@ function githubNote(c, t) {
   const g = c.github;
   if (!g) return null;
   if (g.id && !g.error) {
-    return h("a", { class: "comment-gh", href: g.url, target: "_blank", rel: "noopener", title: `This comment on pull request #${g.pr}` },
-      ico("external"), "On GitHub");
+    return webURL(g.url) ? h("a", { class: "comment-gh", href: g.url, target: "_blank", rel: "noopener", title: `This comment on pull request #${g.pr}` },
+      ico("external"), "On GitHub") : h("span", { class: "comment-gh" }, "On GitHub");
   }
   if (!g.id && !g.error && Date.now() - Date.parse(g.since) < postingFor) {
     return h("span", { class: "comment-gh" }, "Posting to GitHub…");
@@ -501,8 +501,10 @@ export function permCard(p, where, prefix = here()) {
   if (isQuestion(p)) return questionCard(p, where, prefix);
   const d = describePerm(p);
   const t = state.todos.get(p.todo_id);
-  const decide = (decision) => attempt(async () => {
-    await api("POST", `/api/permissions/${p.id}`, { decision }, prefix);
+  // One decision per card: a double click, or Allow then Deny, sends one.
+  const decide = (decision) => attempt(async (e) => {
+    const buttons = [...e.currentTarget.closest(".perm-actions").querySelectorAll("button.btn")];
+    await lockUntilFail(buttons, () => api("POST", `/api/permissions/${p.id}`, { decision }, prefix));
     toast(decision === "deny" ? "Denied" : decision === "always" ? `${p.tool} always allowed in this project` : "Allowed");
   });
   return h("div", { class: "perm", role: "group", "aria-label": `Permission request: ${d.title}` },

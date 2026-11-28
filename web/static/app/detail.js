@@ -5,7 +5,7 @@ import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, leave, toast } from "./dialogs.js";
 import { attachThumb } from "./attachments.js";
 import { statusLabel, state } from "./state.js";
-import { approvable, autoTag, buildsOnMeta, busyTodos, closable, closeTodo, closedNoChanges, canMergePR, whileBusy, doneMeta, conflictMeta, mergePR, depMeta, hasPriority, prChecksEl, prChecksTitle, prReviewTag, prStatus, prTone, waitsOnGitHub } from "./branches.js";
+import { BUSY, approvable, autoTag, buildsOnMeta, busyTodos, closable, closeTodo, closedNoChanges, canMergePR, whileBusy, doneMeta, conflictMeta, mergePR, depMeta, hasPriority, prChecksEl, prChecksTitle, prReviewTag, prStatus, prTone, waitsOnGitHub } from "./branches.js";
 import { goalChip } from "./goals.js";
 import { editable, openTodoForm } from "./todos.js";
 import { editPrompt, endInline, inlineEdits, renderInline } from "./inlineedit.js";
@@ -311,7 +311,7 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
       btns.push(reworkButton());
       if (approvable(t)) {
         btns.push(b("check", "Approve", attempt(async () => {
-          await whileBusy(t, waitsOnGitHub(t) ? "Pushing…" : "Merging…", () => api("POST", `/api/todos/${t.id}/approve`, null, prefix));
+          if (await whileBusy(t, waitsOnGitHub(t) ? "Pushing…" : "Merging…", () => api("POST", `/api/todos/${t.id}/approve`, null, prefix)) === BUSY) return;
           toast(waitsOnGitHub(t) ? "Pushing the pull request again" : "Approved — merging");
         }), "review grow"));
       } else if (canMergePR(t)) {

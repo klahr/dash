@@ -1,4 +1,4 @@
-import { $, $$, dateText, debounce, docsLink, fill, h, ib, sizeText } from "./dom.js";
+import { $, $$, dateText, debounce, docsLink, extLink, fill, h, ib, sizeText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, fail, toast } from "./dialogs.js";
 import { checked, fieldError, saveField, saveQueue } from "./autosave.js";
@@ -805,11 +805,7 @@ const LICENSE_NAMES = { other: "Other (GitHub couldn't tell which)" };
 // ext links to an outside web page; anything but an absolute http(s) URL
 // (javascript:, data:, a path on Dash itself, …) is shown as plain text, since
 // the links come from a runner's answer (the hub drops the ones it won't show).
-const ext = (href, text) => {
-  let ok = false;
-  try { ok = ["https:", "http:"].includes(new URL(href).protocol); } catch {}
-  return ok ? h("a", { href, target: "_blank", rel: "noopener" }, text) : h("span", {}, text);
-};
+const ext = extLink;
 const isSet = (iso) => iso && !iso.startsWith("0001-");
 
 function renderRepoInfo(p, res) {

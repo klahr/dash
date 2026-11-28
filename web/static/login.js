@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const { el, postJSON, post, ServerError, busy, busyForm, formParts, CANT_REACH } = DashPage;
+const { el, postJSON, post, ServerError, busy, busyForm, formParts, leave, CANT_REACH } = DashPage;
 const loginForm = $("#login");
 const totpForm = $("#totp");
 const enrolCard = $("#enrol");
@@ -25,14 +25,16 @@ function notice(text) {
 
 // Only back to a live preview, the wall view, an invitation link, an org's subdomain
 // (/go/<slug>, which checks its own next) or a link into the app (a view, task, goal,
-// commit or card: internal/applink): anything else could be an open redirect.
+// commit, card or Needs you item: internal/applink, or a planner's
+// /planning.html?card=): anything else could be an open redirect.
+// web/login_test.go checks APP against applink's paths.
 const SEG = String.raw`[^/?#\\\x00-\x20\x7f]+`;
-const APP = new RegExp(String.raw`^\/(p\/${SEG}(\/[a-z]+(\/${SEG})?)?|planning(\/cards\/${SEG})?|)(\?[^#\\\x00-\x20\x7f]*)?$`);
+const APP = new RegExp(String.raw`^\/(p\/${SEG}(\/[a-z]+(\/${SEG})?)?|planning(\/cards\/${SEG})?|planning\.html|needs(\/${SEG})?|)(\?[^#\\\x00-\x20\x7f]*)?$`);
 function go() {
   const next = new URLSearchParams(location.search).get("next") || "";
   const ok = /^\/preview\/[a-z0-9-]+(\?|$)/.test(next) || /^\/invite\.html#[A-Za-z0-9_-]+$/.test(next) ||
     /^\/go\/[a-z0-9-]+(\?|$)/.test(next) || /^\/wall(\?[A-Za-z0-9=&%_-]*)?$/.test(next) || APP.test(next);
-  location.replace(ok ? next : "/");
+  leave(ok ? next : "/");
 }
 
 // An org requires two-factor sign-in and this account hasn't set it up.
@@ -202,7 +204,7 @@ let verifyToken = "";
 verifyForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const data = await submit(verifyForm, "/api/signup/verify", { token: verifyToken, password: verifyForm.password.value });
-  if (data) location.replace("/");
+  if (data) leave("/");
 });
 
 let resetToken = "";

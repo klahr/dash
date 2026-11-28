@@ -454,7 +454,8 @@ async function sendShots(t) {
   const sendBtn = (on) => { const b = $("#d-rework").dataset.todo === t.id && $("#d-rework .rework-send"); if (b) b.disabled = on; };
   sendBtn(true);
   try {
-    await api("POST", `/api/todos/${t.id}/rework`, { feedback: entry.text.trim(), attachments: entry.items.map((a) => a.id) }, entry.prefix);
+    await api("POST", `/api/todos/${t.id}/rework`, { feedback: entry.text.trim(), attachments: entry.items.map((a) => a.id),
+      comments: ((state.todos.get(t.id) || t).comments?.length || 0) > 0 }, entry.prefix);
   } finally {
     sending.delete(t.id);
     sendBtn(false);
@@ -484,6 +485,7 @@ const DRAW_KEYS = { p: "pen", a: "arrow", o: "circle", b: "box", c: "crop" };
 addEventListener("keydown", (e) => {
   if (!draw.on || e.altKey || e.isComposing || openDialog() || isTyping(e.target) || $(".pop-menu")) return; // an open menu has its own keys
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if ((k === "Enter" || k === " ") && e.target.closest?.("button, a, [role=button], select")) return; // the focused control's own
   const s = draw.surface;
   if (k === "Shift" || k === "Control" || k === "Meta") return;
   e.stopImmediatePropagation();

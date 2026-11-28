@@ -84,6 +84,13 @@ export const h = (tag, props = {}, ...kids) => {
 // fill replaces el's children like replaceChildren, but skips null/false kids
 // the way h() does (replaceChildren would print them as "null"/"false").
 export const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+// webURL is href if it is an http(s) link, else "": a link from a runner, a
+// proxy or GitHub never becomes a javascript: one.
+export function webURL(href) {
+  try { return ["https:", "http:"].includes(new URL(href).protocol) ? href : ""; } catch { return ""; }
+}
+export const extLink = (href, ...kids) => webURL(href) ? h("a", { href, target: "_blank", rel: "noopener" }, ...kids) : h("span", {}, ...kids);
+
 // docsURL is the address of a page in docs/ ("deploys.md#secrets").
 export const docsURL = (page) => `https://github.com/klahr/dash/blob/main/docs/${page}`;
 // docsLink is a "Learn more" style link to a page in docs/.

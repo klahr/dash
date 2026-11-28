@@ -331,16 +331,27 @@ $("#todo-sheet").addEventListener("close", attempt(async () => {
     if (draft.has(draftKey(editing)) && !kept) toast("Your draft is kept; open the form again to continue");
     return;
   }
-  draft.flush(); // if saving fails below, the draft is still there
+  // The text is in hand: forget the draft now, so opening the form while
+  // this saves starts clean; a failed save drafts it again.
+  const redraft = draft.take();
+  let saved;
+  try {
+    saved = await saveTodoForm(action);
+  } catch (e) {
+    redraft();
+    throw e;
+  }
+  if (saved === false) { redraft(); toast("Not saved; your draft is kept"); }
+}));
+
+// saveTodoForm saves the task form, closed with action ("draft" or "queue");
+// false when the person chose not to (confirmRunAs).
+async function saveTodoForm(action) {
   const f = $("#todo-form");
   await todoAttach.settled();
   const body = { title: f.title.value.trim(), prompt: f.prompt.value.trim(), priority: levelPriority(f.priority.value, editing?.priority), model: f.model.value, attachments: todoAttach.ids(), depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value() };
   if (editing) {
-    if (!await confirmRunAs(editing, body, action === "queue" && editing.status !== "queued")) {
-      draft.close();
-      toast("Not saved; your draft is kept");
-      return;
-    }
+    if (!await confirmRunAs(editing, body, action === "queue" && editing.status !== "queued")) return false;
     await updateTodo(editing, body, { asked: true });
     if (action === "queue" && editing.status !== "queued") await api("POST", `/api/todos/${editing.id}/enqueue`);
     toast(action === "queue" ? "Saved and queued" : "Saved");
@@ -354,7 +365,6 @@ $("#todo-sheet").addEventListener("close", attempt(async () => {
     toast(`${action === "queue" ? "Added to queue" : "Saved as draft"}${other ? ` in ${p.name}` : ""}`);
     if (!other) showNewTasks(action === "queue" ? "queued" : "draft", t?.id ? [t.id] : []);
   }
-  draft.done();
-}));
+}
 // Native form validation would block "Save draft" too; we validate on close instead.
 $("#todo-form").noValidate = true;

@@ -3,9 +3,16 @@
 // and lets the invitee accept with the account signed in here, create one,
 // or decline.
 const $ = (s) => document.querySelector(s);
-const token = decodeURIComponent(location.hash.slice(1));
+// A mangled link (a stray %) can't be decoded: load says so.
+const token = (() => {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return null;
+  }
+})();
 const err = $("#invite-error");
-const { el, CANT_REACH } = DashPage;
+const { el, leave, CANT_REACH } = DashPage;
 
 // post sends the invitation's token along with body.
 const post = (path, body) => DashPage.post(path, { token, ...body });
@@ -17,6 +24,7 @@ const busy = (btn, fn) => () => DashPage.busy({ button: btn, error: err }, fn);
 const article = (role) => (role === "admin" || role === "owner" ? "an" : "a");
 
 async function load() {
+  if (token === null) throw new Error("This link is damaged. Ask for the link again.");
   if (!token) throw new Error("This link has no invitation in it. Ask for the link again.");
   const inv = await post("/api/invitations/lookup");
   const what = $("#invite-what");
@@ -41,14 +49,14 @@ async function load() {
 
 $("#invite-accept").addEventListener("click", busy($("#invite-accept"), async () => {
   await post("/api/invitations/accept");
-  location.replace("/");
+  leave("/");
 }));
 const register = $("#invite-register");
 register.addEventListener("submit", (e) => {
   e.preventDefault();
   busy(register.querySelector("button.primary"), async () => {
     await post("/api/invitations/register", { username: register.username.value.trim(), password: register.password.value });
-    location.replace("/");
+    leave("/");
   })();
 });
 // Joining with Google: the token goes in a form's body, never in a URL.
@@ -58,14 +66,16 @@ $("#invite-google-btn").addEventListener("click", () => {
   document.body.append(f);
   f.submit();
 });
+// Declining can't be undone: the invitation is gone, so it asks first.
 $("#invite-decline").addEventListener("click", busy($("#invite-decline"), async () => {
+  if (!confirm("Decline this invitation? The link stops working, and you'd need a new invitation to join.")) return;
   await post("/api/invitations/decline");
   $("#invite-signed-in").hidden = $("#invite-register").hidden = $("#invite-decline").hidden = true;
   $("#invite-what").textContent = "Invitation declined. You can close this page.";
 }));
 $("#invite-signout").addEventListener("click", busy($("#invite-signout"), async () => {
   await fetch("/api/logout", { method: "POST" });
-  location.reload();
+  leave();
 }));
 
 load().catch((e) => {

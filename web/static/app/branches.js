@@ -154,7 +154,10 @@ $("#branch-filter").addEventListener("keydown", (e) => {
   const match = names.includes(q) ? q : names.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
   if (typeof match === "string") { if (match !== (s.res?.current || baseBranch(s.p))) attempt(() => switchBranch(match))(); }
   else if (match.length === 1) attempt(() => switchBranch(match[0]))();
-  else if (!match.length) attempt(() => switchBranch(q, true))();
+  else if (!match.length) attempt(async () => {
+    // Enter on a name that matches no branch would make one: ask first.
+    if (await ask({ title: `Create the branch ${q}?`, body: `It starts from ${s.res?.current || baseBranch(s.p) || "the current branch"}, and new tasks land on it.`, ok: "Create branch" })) await switchBranch(q, true);
+  })();
 });
 $("#branch-sheet").addEventListener("close", () => { branchSheet = null; });
 
@@ -1050,7 +1053,7 @@ export function closedNoChanges(t) {
 
 // closeTodo closes task t, in review without changes.
 export async function closeTodo(t, p = state.project) {
-  await whileBusy(t, "Closing…", () => api("POST", `/api/todos/${t.id}/close`, null, p?.prefix || ""));
+  if (await whileBusy(t, "Closing…", () => api("POST", `/api/todos/${t.id}/close`, null, p?.prefix || "")) === BUSY) return;
   toast("Closed");
 }
 
@@ -1061,8 +1064,10 @@ export async function closeTodo(t, p = state.project) {
 export const busyTodos = new Map();
 
 // whileBusy runs run with task t's buttons disabled and label on its main one.
+// It returns BUSY, running nothing, while t is busy already.
+export const BUSY = Symbol("busy");
 export async function whileBusy(t, label, run) {
-  if (busyTodos.has(t.id)) return;
+  if (busyTodos.has(t.id)) return BUSY;
   busyTodos.set(t.id, label);
   redrawBusy(t.id);
   try {
@@ -1125,6 +1130,7 @@ export async function mergePR(t, p = state.project) {
   });
   if (!ok) return;
   const res = await whileBusy(t, "Merging…", () => api("POST", `/api/todos/${t.id}/merge-pr`, null, p?.prefix || ""));
+  if (res === BUSY) return;
   const as = res?.as ? ` as ${res.as}` : "";
   toast(res?.queued ? `Queued to merge${as}` : `Pull request #${t.pr.number} merged${as}`, { tone: "ok", icon: "merge" });
 }

@@ -747,7 +747,7 @@ function logHTML(e, g) {
   const tail = text.match(/: ([^\n]*)$/);
   if (tail && name && tail[1].replace(/…$/, "") && name.startsWith(tail[1].replace(/…$/, ""))) text = text.slice(0, tail.index);
   const link = h("button", { type: "button", class: "link inline goal-log-task", "data-todo": e.todo }, name || "a task").outerHTML;
-  return renderMarkdown(text).replace(TASK_MARK, link);
+  return renderMarkdown(text).replace(TASK_MARK, () => link); // a function: no $& expansion of the title
 }
 
 function logEntry(e, g, tag = "li") {

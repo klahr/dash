@@ -794,6 +794,12 @@ async function poll() {
     }
   } catch (e) {
     failures++;
+    // Before the first good answer there's no board to grey out: say what's
+    // wrong (a mistyped ?project=, a server that's down), not just "Loading…".
+    if (!lastOk) {
+      $("error").textContent = e instanceof TypeError ? "Can't reach the Dash server. Trying again…" : `${e.message}. Trying again…`;
+      $("error").classList.add("on");
+    }
     tick(); // grey out now, not at the next second
   } finally {
     inflight = false;
@@ -894,4 +900,16 @@ if (document.hidden) tick();
 else startTicking();
 poll();
 // A TV runs for days: reload now and then to pick up a new Dash version.
-setTimeout(() => location.reload(), 6 * 3600 * 1000);
+// Only when the server answers: a reload during a deploy or a network blip
+// would leave the TV on the browser's error page, with no script to recover.
+async function reloadWhenUp() {
+  try {
+    const res = await fetch(location.href, { credentials: "same-origin", cache: "no-store" });
+    if (res.ok) {
+      location.reload();
+      return;
+    }
+  } catch {}
+  setTimeout(reloadWhenUp, 60000);
+}
+setTimeout(reloadWhenUp, 6 * 3600 * 1000);

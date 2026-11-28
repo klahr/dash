@@ -759,24 +759,27 @@ export async function openDeploy(id) {
 
 // While the open deploy runs, its log is read again every few seconds.
 let pollTimer = 0;
+let loadSeq = 0; // only the latest load draws and schedules the next poll
 async function loadDeploy(id) {
   clearTimeout(pollTimer);
+  const seq = ++loadSeq;
   try {
     const d = await api("GET", `/api/deploys/${id}`, null, prefix());
-    if (dp.open !== id) return;
+    if (dp.open !== id || seq !== loadSeq) return;
     dp.detail = d;
     if (d.status === "waiting_build" && d.tag) {
       const b = await api("GET", `/api/projects/${d.project_id}/ci/releases?tag=${encodeURIComponent(d.tag)}`, null, prefix()).catch(() => null);
-      if (dp.open !== id) return;
+      if (dp.open !== id || seq !== loadSeq) return;
       dp.build = { id, build: buildFromRelease(b, d.ref) };
     }
     dp.error = "";
   } catch (e) {
-    if (dp.open !== id) return;
+    if (dp.open !== id || seq !== loadSeq) return;
     dp.error = e.message;
   }
   renderDeploy();
   const d = dp.detail;
+  clearTimeout(pollTimer);
   if (d && (ACTIVE.includes(d.status) || d.status === "queued")) pollTimer = setTimeout(() => loadDeploy(id).catch(() => {}), 2000);
   else if (d?.status === "waiting_build") pollTimer = setTimeout(() => loadDeploy(id).catch(() => {}), BUILD_POLL.ms);
 }
