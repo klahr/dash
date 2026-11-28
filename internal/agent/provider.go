@@ -395,6 +395,19 @@ type ProviderInfo struct {
 	Status *model.AgentStatus `json:"status,omitempty"`
 }
 
+// Title is the provider registered as name's name for people, e.g.
+// "Claude Code" (DisplayNamer), else name.
+func Title(name string) string {
+	p, err := NewProvider(name, Config{})
+	if err != nil {
+		return name
+	}
+	if d, ok := p.(DisplayNamer); ok && d.DisplayName() != "" {
+		return d.DisplayName()
+	}
+	return name
+}
+
 // Providers are the registered providers, by name.
 func Providers() []ProviderInfo {
 	out := []ProviderInfo{}

@@ -231,6 +231,10 @@ type Project struct {
 	// is DefaultAgent, Claude Code). On a hub its tasks go only to runners
 	// that have that agent's label too (RunnerLabels, AgentLabels).
 	Agent string `json:"agent,omitempty"`
+	// AgentFallback are the agents its tasks fall back to, in order, when
+	// no runner has Agent ready (AgentOrder, CleanAgentFallback). Empty:
+	// none, and a task waits for a runner with Agent.
+	AgentFallback []string `json:"agent_fallback,omitempty"`
 	// LegacyRunners are the ids of the runners a hub's project was linked
 	// to before projects ran on labels; the hub turns them into labels when
 	// it starts (dispatch.MigrateRunnerLinks) and clears them.
@@ -557,6 +561,10 @@ type Todo struct {
 	// first (EndReview): back in Review, Changes shows what changed since
 	// the last one.
 	Reviews []ReviewRound `json:"reviews,omitempty"`
+	// Agent is the agent provider its latest run went to, e.g. "codex"
+	// ("": not run yet, or run before Dash said). It is the project's
+	// agent, or one of its fallbacks (Project.AgentFallback). See RunWith.
+	Agent string `json:"agent,omitempty"`
 	// SessionID is Claude Code's session for this todo; later runs resume it.
 	SessionID string `json:"session_id,omitempty"`
 	// LastSessionID is the latest SessionID, kept when cleanup or a fresh

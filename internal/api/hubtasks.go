@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/fsutil"
@@ -773,6 +775,14 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fmt.Errorf("%w: hub_todo_id is required", errBadRequest))
 		return
 	}
+	// The agent it runs with: the project's, or the one the hub fell back
+	// to (model.Project.AgentFallback).
+	runWith, ok := model.CleanAgent(req.Agent)
+	if !ok || runWith != "" && !slices.Contains(agent.ProviderNames(), runWith) {
+		writeErr(w, fmt.Errorf("%w: this runner can't run agent %q", errBadRequest, req.Agent))
+		return
+	}
+	runWith = cmp.Or(runWith, p.AgentName())
 	// Whose work: another member's only on a shared runner (hubshared.go).
 	shared, err := s.refuseOthers(req.For, "task "+req.HubTodoID)
 	if err != nil {
@@ -818,6 +828,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 				done = &s
 				return errSkipUpdate
 			}
+			x.RunWith(runWith)                    // another agent starts a fresh session
 			x.Model = req.Model                   // the hub's task may have changed model since
 			x.SharedWork = x.SharedWork || shared // its session is in the shared config folder once it ran there
 			if n := len(req.Feedback); n > x.HubNotes {
@@ -863,7 +874,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 	// queueing it would tell the hub the task was canceled here.
 	t, err := sv.data.CreateQueuedTodo(model.Todo{
 		ProjectID: p.ID, Title: req.Title, Prompt: req.Prompt, Model: req.Model, Feedback: req.Feedback,
-		HubTodoID: req.HubTodoID, HubNotes: len(req.Feedback), StartNow: req.StartNow, BuildsOn: buildsOn,
+		HubTodoID: req.HubTodoID, HubNotes: len(req.Feedback), StartNow: req.StartNow, BuildsOn: buildsOn, Agent: runWith,
 		SharedWork:  shared,
 		Attachments: atts,
 		CapUSD:      hubTaskCap(req, 0),

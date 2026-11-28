@@ -191,6 +191,10 @@ type Task struct {
 	// doesn't, and the hub's day and month caps still hold).
 	CapUSD   float64 `json:"cap_usd,omitempty"`
 	SpentUSD float64 `json:"spent_usd,omitempty"`
+	// Agent is the agent provider the task runs with, sent when its project
+	// falls back to other agents (model.Project.AgentFallback): its own
+	// (Link.Agent) or the one the hub fell back to. "": the project's.
+	Agent string `json:"agent,omitempty"`
 }
 
 // UploadPath is PUT on a runner: the hub sends one of a task's attachments

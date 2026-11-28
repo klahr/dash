@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/scan"
 	"github.com/klahr/dash/internal/tunnel"
@@ -35,7 +36,7 @@ func (d *Dispatcher) Scan(ctx context.Context, p model.Project, job scan.Job, h 
 	if !ok {
 		return scan.Outcome{}, errors.New("this Dash can't send scans to runners")
 	}
-	r, why, linked := d.scanRunner(p, []int64{job.For}, job.Account)
+	r, runAgent, why, linked := d.scanRunnerAgent(p, []int64{job.For}, job.Account)
 	if !linked {
 		return scan.Outcome{}, fmt.Errorf("no runner works on %s: this hub runs Claude only on runners; give one the labels it runs on, or change them in Project settings → Agent & runners", p.Name)
 	}
@@ -60,11 +61,16 @@ func (d *Dispatcher) Scan(ctx context.Context, p model.Project, job scan.Job, h 
 	// which stops Claude on the runner.
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	job.Agent = runAgent
 	if err := conn.WriteJSON(scan.Request{Project: p.ID, Job: job}); err != nil {
 		return scan.Outcome{}, &scan.WaitError{Reason: "waiting for a runner: " + r.Name + ": " + err.Error()}
 	}
 	if h.Log != nil {
-		h.Log("→ on runner " + r.Name)
+		line := "→ on runner " + r.Name
+		if runAgent != "" {
+			line += " with " + agent.Title(runAgent) + ", next in the project's agent order: no runner has Claude Code ready"
+		}
+		h.Log(line)
 	}
 	for {
 		var m scan.Message
@@ -102,10 +108,36 @@ func (d *Dispatcher) Scan(ctx context.Context, p model.Project, job scan.Job, h 
 // scanRunner picks the runner for a scan of p: the least busy of p's
 // runners that are online and not paused. linked is false when p has none
 // at all. A scan runs on Claude Code whatever agent p's tasks run on, so it
-// needs a runner with Claude Code's label (model.Project.OnDefaultAgent).
-// account, if set, takes only runners logged in to that Claude account.
+// needs a runner with Claude Code's label (model.Project.OnDefaultAgent);
+// when p falls back to other agents, and no runner has Claude Code ready,
+// on the next of them with tool rules (model.Project.ScanAgentOrder,
+// model.ScanNeeds), which runAgent names ("": Claude Code). account, if
+// set, takes only runners logged in to that Claude account.
 func (d *Dispatcher) scanRunner(p model.Project, users []int64, account string) (r *tunnel.Runner, why string, linked bool) {
-	p = p.OnDefaultAgent()
+	r, _, why, linked = d.scanRunnerAgent(p, users, account)
+	return r, why, linked
+}
+
+func (d *Dispatcher) scanRunnerAgent(p model.Project, users []int64, account string) (r *tunnel.Runner, runAgent, why string, linked bool) {
+	on, name, ok := d.agentFor(p, users, "", p.ScanAgentOrder(), model.ScanNeeds)
+	if !ok {
+		if len(tunnel.Serving(d.Fleet.List(), p)) == 0 {
+			return nil, "", "", false
+		}
+		return nil, "", NoScanAgent, true
+	}
+	if name != model.DefaultAgent {
+		runAgent = name
+	}
+	r, why, linked = d.scanRunnerOn(on, users, account)
+	return r, runAgent, why, linked
+}
+
+// NoScanAgent is why a scan waits when its project's runners have no agent
+// of its agent order with tool rules ready (model.ScanNeeds).
+const NoScanAgent = "waiting: scans need an agent with tool rules (Claude Code), and no runner of this project has one of its agents with them ready"
+
+func (d *Dispatcher) scanRunnerOn(p model.Project, users []int64, account string) (r *tunnel.Runner, why string, linked bool) {
 	var cands []tunnel.Runner
 	var reasons, notFor []string
 	for _, x := range tunnel.Serving(d.Fleet.List(), p) {

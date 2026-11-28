@@ -727,6 +727,7 @@ func (a *app) newQueue() {
 	})
 	agents := a.agents
 	a.todos.ExecFor = func(p model.Project) agent.Executor { return agents.For(p) }
+	a.todos.AgentReady = func(name string) bool { return agent.Ready(agents.Get(name)) }
 	// Before/after screenshots of finished tasks of web projects that turn
 	// them on, taken where the tasks run; a deleted task's go with it. The
 	// worktrees a stopped Dash left for the before side are removed.
@@ -756,6 +757,15 @@ func (a *app) newScans() {
 		GitTools:    &scan.GitMCP{Pin: a.git.PinnedEnv},
 		LogMaxBytes: -1, // -log-max-mb 0: no cap
 		Sandboxed:   len(o.sandbox()) > 0,
+	}
+	// A hub's scan of a project that falls back to other agents may come
+	// for another agent with tool rules (scan.Job.Agent).
+	agents := a.agents
+	a.scans.ExecFor = func(name string) agent.Executor {
+		if p := agents.Get(name); p != nil {
+			return p
+		}
+		return nil
 	}
 	if o.logMaxMB > 0 {
 		a.scans.LogMaxBytes = int64(o.logMaxMB) << 20

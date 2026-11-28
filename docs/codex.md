@@ -48,6 +48,10 @@ dash runner -codex-args "--model gpt-5.5"
 2. Choose **Codex** under **Agent**.
 
 The change saves at once. Queued tasks wait for a runner that has Codex installed and signed in.
+To use Codex only when no runner has Claude Code ready, keep Claude Code as the agent and pick
+Codex under **Then fall back to** (see
+[Fall back to another agent](several-computers.md#fall-back-to-another-agent)). Scans don't fall
+back to Codex.
 **Project settings → Agent & runners** says when no online runner has it, or, on a runner's own page,
 when Codex isn't installed or signed in on that computer.
 

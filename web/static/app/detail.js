@@ -21,7 +21,8 @@ import { shellBlocked, startProc } from "./terminal.js";
 import { closeCommit } from "./history.js";
 import { PRIORITY_LEVELS, clearPriority, priorityLevel } from "./dnd.js";
 import { linkToCard } from "./planning.js";
-import { agentCan, cantSay } from "./agents.js";
+import { agentCan, agentTitle, cantSay } from "./agents.js";
+import { projectAgent } from "../groups.js";
 import { creator } from "./people.js";
 import { avatar } from "./avatar.js";
 import { changed, linkTo } from "./routes.js";
@@ -172,6 +173,19 @@ function liveMeta(t) {
 // A deploy going live changes where tasks are live: read it again.
 export function forgetLive(projectID) { liveCache.delete(projectID); }
 
+// agentMeta says which agent task t ran with (model.Todo.Agent), when its
+// project falls back to other agents or it isn't the project's own.
+function agentMeta(t) {
+  const p = state.project;
+  if (!t.agent || (!p?.agent_fallback?.length && t.agent === projectAgent(p))) return null;
+  const verb = t.status === "in_progress" ? "Running" : "Ran";
+  const fellBack = t.agent !== projectAgent(p);
+  return h("span", {
+    class: fellBack ? "agent-tag fallback" : "agent-tag",
+    title: fellBack ? `${agentTitle(projectAgent(p))}, this project's agent, wasn't ready on any runner, so this run used the next agent in the project's agent order` : "This project's own agent",
+  }, `${verb} with ${agentTitle(t.agent)}`);
+}
+
 let promptFold = ""; // the task the prompt was last folded for
 
 // firstLine is the prompt's first line with text, as plain words: without a
@@ -194,6 +208,7 @@ export function renderDetail() {
     depMeta(t),
     buildsOnMeta(t),
     conflictMeta(t),
+    agentMeta(t),
     t.runs ? h("span", {}, `${plural(t.runs, "run")}${t.cost_usd ? ` · ≈$${t.cost_usd.toFixed(2)}` : ""}`) : null,
     t.auto_fixes ? h("span", {}, `Fixed automatically ${t.auto_fixes}×`) : null,
     t.status === "queued" && t.start_now ? h("span", { class: "start-now-tag", title: "It starts as soon as a lane is free, while the queue waits for the weekly pace. A usage limit or a paused queue still holds it back." }, "Starts now, despite the pace") : null,

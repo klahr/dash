@@ -80,15 +80,22 @@ export function projectLabels(p) {
   return want;
 }
 
+// projectAgents are the agents hub project p's tasks may run on, in order:
+// its own, then its fallbacks (model.Project.AgentOrder).
+export const projectAgents = (p) => [...new Set([projectAgent(p), ...(p?.agent_fallback || [])])];
+
 // servesProject reports whether runner r works on hub project p: it has every
-// label p runs on, and its agent's (projectLabels), whatever their case, as on
+// label p runs on, and the label of its agent or of one of its fallback
+// agents (projectLabels, model.Project.AgentOrder), whatever their case, as on
 // GitHub; every runner matches "any". A project that runs on no labels runs
 // on no runner.
 export function servesProject(r, p) {
-  const want = projectLabels(p);
-  if (!r || !want.length) return false;
+  if (!r) return false;
   const have = new Set(runnerLabels(r).map((l) => l.toLowerCase()));
-  return want.every((l) => isAny(l) || have.has(String(l).toLowerCase()));
+  return projectAgents(p).some((agent) => {
+    const want = projectLabels({ ...p, agent });
+    return want.length > 0 && want.every((l) => isAny(l) || have.has(String(l).toLowerCase()));
+  });
 }
 
 // missingLabels are the labels p needs that runner r lacks (never "any").

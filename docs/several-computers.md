@@ -18,6 +18,7 @@ runners (see [Whose work a runner does](#whose-work-a-runner-does)).
   - [The runner's Doctor](#the-runners-doctor): setup checks, and how to fix what is missing
 - [Shared projects: tasks on runners](#shared-projects-tasks-on-runners)
   - [Runner labels](#runner-labels)
+  - [Fall back to another agent](#fall-back-to-another-agent)
   - [Where deploys run](#where-deploys-run)
   - [Whose work a runner does](#whose-work-a-runner-does): shared runners, command approval
   - [A runner's projects](#a-runners-projects)
@@ -553,7 +554,8 @@ project's work can go; whose tasks a runner then runs is the next section's rule
   no labels runs on no runner, and says it **needs a runner**.
 - A project also needs its agent's label. Pick the agent in **Project settings → Agent & runners**; it is
   Claude Code unless you change it. Its tasks then go only to runners where that agent is
-  installed and logged in. If no online runner has it, the setting says so, and the tasks wait.
+  installed and logged in. If no online runner has it, the setting says so, and the tasks wait,
+  unless the project [falls back to another agent](#fall-back-to-another-agent).
   Actions the agent can't do are grayed out on its tasks, with a tooltip saying why. To use
   Codex, see [Codex](codex.md). To use Gemini CLI, see [ACP agents and Gemini CLI](acp-agents.md).
 
@@ -589,6 +591,42 @@ runs on runner labels").
 Runners used to have the label `self-hosted`. A hub from before `any` drops it when it starts: a
 project that ran on `self-hosted` alone runs on `any`, one that ran on other labels as well keeps
 only those, and a runner that was given `self-hosted` by hand loses it.
+
+### Fall back to another agent
+
+A project can fall back to other agents when no runner has its own agent ready, e.g. "Claude
+Code, then Codex".
+
+1. Open **Project settings → Agent & runners**.
+2. Under **Then fall back to**, pick the first fallback agent. Another field appears for the next
+   one. Pick **Remove** to take one out.
+
+The change saves at once. Without a fallback, nothing changes: tasks wait for a runner with the
+project's agent.
+
+When a task is queued, the hub tries the agents in order, the project's own first:
+
+- It takes the first agent that some runner which may take the task has ready: online, not
+  paused, the agent installed and signed in, with the features the run needs.
+- A runner that is busy, or whose queue waits for its usage, still has the agent ready: the task
+  waits for it, and doesn't fall back.
+- If no agent in the order is ready, the task waits for the project's own agent, as without a
+  fallback.
+
+Each task tries again from the top when it is queued again. A task that continues on another agent
+starts a fresh session with the full task: one agent can't continue another's session. The task
+says which agent it ran with ("Ran with Codex", at the top of the task), and its log says why it
+fell back.
+
+A fallback agent needs the project's other labels too, as the project's own agent does. Runners
+that have only a fallback agent ready also work on the project, and clone it.
+
+Scans fall back only to an agent that has the **Scans** feature (tool rules), which keeps their
+reads in the checkout. Codex and ACP agents such as Gemini CLI don't have it, so a scan never runs
+on them: it waits for Claude Code. **Project settings** says so under the fallback order.
+
+A runner's own projects fall back the same way, on that runner: a task runs with the first agent
+in the order that is installed and signed in there.
 
 ### Where deploys run
 

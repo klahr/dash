@@ -53,11 +53,16 @@ type TodoEngine struct {
 	// ExecFor, if set, is the executor of a project's tasks: its agent's
 	// (model.Project.AgentName). Nil, or nil for a project, is Exec.
 	ExecFor func(p model.Project) agent.Executor
-	Pub     Publisher
-	Log     *TodoLog
-	Merges  *MergeQueue
-	Perms   *perm.Broker // optional: route Claude's permission prompts to the UI
-	BaseURL string       // Dash's own URL, for the permission MCP server
+	// AgentReady, if set, reports whether this Dash has agent provider name
+	// ready (installed and signed in). A task of a project with fallback
+	// agents (model.Project.AgentFallback), made here, then runs with the
+	// first of its agents that is ready (see launch). Nil: its project's.
+	AgentReady func(name string) bool
+	Pub        Publisher
+	Log        *TodoLog
+	Merges     *MergeQueue
+	Perms      *perm.Broker // optional: route Claude's permission prompts to the UI
+	BaseURL    string       // Dash's own URL, for the permission MCP server
 	// Board and BoardURL give every run the issue tool (report_issue) of
 	// Dash's MCP server, so Claude can log problems it notices outside its
 	// task, as draft tasks, instead of fixing them on the wrong branch.
@@ -348,6 +353,7 @@ func (e *TodoEngine) launch(ctx context.Context, q model.Todo, startedNow bool) 
 		slog.Error("dispatch", "todo", q.ID, "err", err)
 		return false
 	}
+	t = e.pickAgent(t)
 	if startedNow {
 		e.Log.Line(t, "▶ "+StartedNowNote)
 	}
@@ -374,6 +380,44 @@ func (e *TodoEngine) launch(ctx context.Context, q model.Todo, startedNow bool) 
 		e.work(wctx, t)
 	}()
 	return true
+}
+
+// pickAgent records the agent t, a task about to run here, runs with
+// (model.Todo.RunWith), and returns t as it is then. A hub's task came
+// with its own (api's hubTask). Another runs with its project's agent,
+// or, when that isn't ready and the project has fallback agents, the
+// first of them that is (model.Project.AgentOrder); when none is, with
+// its project's, as without a fallback.
+func (e *TodoEngine) pickAgent(t model.Todo) model.Todo {
+	if t.HubTodoID != "" {
+		return t
+	}
+	p, err := e.Store.GetProject(t.ProjectID)
+	if err != nil {
+		return t
+	}
+	order := p.AgentOrder()
+	name := order[0]
+	if len(order) > 1 && e.AgentReady != nil {
+		for _, n := range order {
+			if e.AgentReady(n) {
+				name = n
+				break
+			}
+		}
+	}
+	if name == t.Agent {
+		return t
+	}
+	nt, err := e.Store.UpdateTodo(t.ID, func(x *model.Todo) error { x.RunWith(name); return nil })
+	if err != nil {
+		slog.Warn("recording the task's agent", "todo", t.ID, "err", err)
+		return t
+	}
+	if name != order[0] {
+		e.Log.Line(nt, "↪ running with "+agent.Title(name)+", next in the project's agent order: "+agent.Title(order[0])+" isn't ready on this computer")
+	}
+	return nt
 }
 
 // StartedNowNote is the task log's line for a run started with Start now.
@@ -902,7 +946,7 @@ func (e *TodoEngine) claudeArgs(req *agent.ExecRequest, stat *model.TodoRun, t m
 	if e.Owner != nil {
 		owner, ownerErr = e.Owner(t)
 	}
-	exec := e.exec(p)
+	exec := e.execFor(p, t)
 	mcp := agent.CanMCP(exec)
 	if ownerErr != nil && mcp && (e.Perms != nil || e.Board != nil) {
 		slog.Warn("task runs without Dash's MCP servers: no user and org to act as", "todo", t.ID, "err", ownerErr)
@@ -1219,6 +1263,15 @@ const testsHint = "This project's test command is `%s`. To run it, call the " + 
 	"When it passes and you change no file afterwards, Dash doesn't run the tests again when you finish. " +
 	"Other checks (a single test, a linter) you run as usual."
 
+// execFor is the executor of t, a task of p: its agent's (model.Todo.Agent,
+// the one it was sent to or launched with), else p's.
+func (e *TodoEngine) execFor(p model.Project, t model.Todo) agent.Executor {
+	if t.Agent != "" {
+		p = p.OnAgent(t.Agent)
+	}
+	return e.exec(p)
+}
+
 // exec is the executor of p's tasks (ExecFor, else Exec).
 func (e *TodoEngine) exec(p model.Project) agent.Executor {
 	if e.ExecFor != nil {
@@ -1243,7 +1296,7 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 	req := agent.ExecRequest{Dir: wt.Path, Shared: dir}
 	// A provider that can't continue a session starts each run fresh, with
 	// the full task and every note (BuildPrompt).
-	exec := e.exec(p)
+	exec := e.execFor(p, *t)
 	resume := agent.CanResume(exec)
 	session := t.SessionID
 	if !resume {

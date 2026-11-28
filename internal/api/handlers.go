@@ -470,6 +470,10 @@ type projectUpdate struct {
 	// Agent is the agent provider its tasks run on ("": Claude Code). On
 	// a hub they go only to runners that have it. See model.Project.Agent.
 	Agent *string `json:"agent"`
+	// AgentFallback are the agents its tasks fall back to, in order, when
+	// no runner has Agent ready (replaces them; []: none). See
+	// model.Project.AgentFallback.
+	AgentFallback *[]string `json:"agent_fallback"`
 
 	// Screenshots replace model.Project.Screenshots (its setup command is
 	// a command like the others: model.CmdScreenshot).
@@ -543,9 +547,14 @@ func (sv *service) updateProject(ctx context.Context, id string, req projectUpda
 	}
 	next := cur
 	next.RunsOn = runsOn
-	if req.Agent != nil && *req.Agent != cur.Agent {
+	if req.Agent != nil && *req.Agent != cur.Agent || req.AgentFallback != nil && !slices.Equal(*req.AgentFallback, cur.AgentFallback) {
 		// Another agent may send its work to other runners: as for labels.
-		next.Agent = *req.Agent
+		if req.Agent != nil {
+			next.Agent = *req.Agent
+		}
+		if req.AgentFallback != nil {
+			next.AgentFallback = *req.AgentFallback
+		}
 		withRemote := next
 		withRemote.RemoteURL = remote
 		if err := sv.checkNewRunners(cur, withRemote); err != nil {
@@ -591,7 +600,7 @@ func (sv *service) updateProject(ctx context.Context, id string, req projectUpda
 		sv.s.recordEnvChanges(sv.c, p.ID, envsBefore, p.Environments)
 	}
 	sv.s.unlinkLater([]model.Project{p}, gone)
-	if req.RunsOn != nil || req.Agent != nil {
+	if req.RunsOn != nil || req.Agent != nil || req.AgentFallback != nil {
 		sv.s.Todos.Kick() // queued tasks may go elsewhere now
 	}
 	if req.Spending != nil {
@@ -619,6 +628,21 @@ func (sv *service) normalizeProjectUpdate(ctx context.Context, req *projectUpdat
 			return fmt.Errorf("%w: agent must be one of %s", errBadRequest, strings.Join(agent.ProviderNames(), ", "))
 		}
 		*req.Agent = name
+	}
+	if req.AgentFallback != nil {
+		names, ok := model.CleanAgentFallback("", *req.AgentFallback)
+		if !ok {
+			return fmt.Errorf("%w: agent_fallback takes up to %d agents of %s", errBadRequest, model.MaxAgentFallback, strings.Join(agent.ProviderNames(), ", "))
+		}
+		for _, n := range names {
+			if !slices.Contains(agent.ProviderNames(), n) {
+				return fmt.Errorf("%w: agent_fallback: agent must be one of %s", errBadRequest, strings.Join(agent.ProviderNames(), ", "))
+			}
+		}
+		if names == nil {
+			names = []string{}
+		}
+		*req.AgentFallback = names
 	}
 	if req.ChatMode != nil {
 		switch *req.ChatMode {
@@ -735,6 +759,11 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	set(&p.Icon, req.Icon)
 	set(&p.ChatPermissionMode, req.ChatMode)
 	set(&p.Agent, req.Agent)
+	if req.AgentFallback != nil {
+		p.AgentFallback = *req.AgentFallback
+	}
+	// Its agent is never its own fallback.
+	p.AgentFallback, _ = model.CleanAgentFallback(p.Agent, p.AgentFallback)
 	set(&p.ReviewPrompt, req.ReviewPrompt)
 	if req.Instructions != nil {
 		p.TaskInstructions = strings.TrimSpace(*req.Instructions)

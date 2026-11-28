@@ -106,6 +106,8 @@ function renderAgentPicker(p) {
     sel.value = projectAgent(p);
     sel.disabled = names.length < 2;
     renderAgentHint();
+    renderAgentFallback(p.agent_fallback || []);
+    markSettingSaved("agent_fallback");
   };
   fill();
   if (!state.agents) loadAgents().then(() => { if (state.project === p) { fill(); markSettingSaved("agent"); } });
@@ -142,6 +144,50 @@ function renderAgentHint() {
     ...(notes.length ? [h("span", { class: "agent-note" }, notes.join(" "))] : []));
   hint.hidden = !warns.length && !notes.length;
   hint.classList.toggle("warn", warns.length > 0);
+}
+
+// renderAgentFallback shows the agents the project's tasks fall back to,
+// in order (list): a select for each, then an empty one to add the next,
+// while agents are left. Each select offers the agents not picked above
+// it. Hidden while this Dash knows of one agent only.
+function renderAgentFallback(list) {
+  const first = $("#settings-agent").value || projectAgent(state.project);
+  const all = (state.agents || []).map((a) => a.name);
+  const picked = list.filter((n, i) => n !== first && list.indexOf(n) === i);
+  const box = $("#settings-agent-fallback-list");
+  const selects = [];
+  for (let i = 0; i <= picked.length; i++) {
+    const taken = [first, ...picked.slice(0, i)];
+    const left = all.filter((n) => !taken.includes(n));
+    if (i === picked.length && !left.length) break;
+    const name = picked[i] || "";
+    if (name && !left.includes(name)) left.unshift(name); // one this Dash doesn't know
+    const sel = h("select", { name: "agent_fallback", "aria-label": `Fallback agent ${i + 1}` },
+      h("option", { value: "" }, i === picked.length ? (i ? "No more" : "None") : "Remove"),
+      ...left.map((n) => h("option", { value: n }, agentTitle(n))));
+    sel.value = name;
+    selects.push(h("span", { class: "agent-fallback-step" }, i ? "then" : null, sel));
+  }
+  box.replaceChildren(...selects);
+  $("#settings-agent-fallback").hidden = all.length < 2 && !picked.length;
+  renderAgentFallbackHint(picked);
+}
+
+// readAgentFallback is the fallback order as picked, each agent once.
+const readAgentFallback = () => [...new Set($$("#settings-agent-fallback-list select").map((s) => s.value).filter(Boolean))];
+
+// renderAgentFallbackHint says what the fallback agents (list) can't do
+// that runs need: scans fall back only to an agent with tool rules.
+function renderAgentFallbackHint(list) {
+  const hint = $("#settings-agent-fallback-hint");
+  const noScans = list.filter((n) => {
+    const a = (state.agents || []).find((x) => x.name === n);
+    return a && !(a.features || []).includes("tool-rules");
+  });
+  hint.textContent = noScans.length
+    ? `Scans don't fall back to ${noScans.map(agentTitle).join(" or ")}: scans need tool rules. They wait for an agent that has them.`
+    : "";
+  hint.hidden = !hint.textContent;
 }
 
 // deployRunners are the runners a project on runsOn deploys on with deploy.
@@ -591,6 +637,7 @@ const FIELDS = {
   icon: { read: (f) => f.icon.value, el: () => $("#settings-icon-pick") },
   runs_on: { read: () => typedRunsOn(), skip: () => $("#settings-runners-field").hidden },
   agent: { read: (f) => f.agent.value, skip: () => !$("#settings-agent").options.length },
+  agent_fallback: { read: () => readAgentFallback(), el: () => $("#settings-agent-fallback-list"), skip: () => $("#settings-agent-fallback").hidden },
 };
 // A form control's name → the field it saves.
 const FIELD_OF = {
@@ -649,6 +696,11 @@ function saveSetting(key) {
       renderApprove();
       if (key === "auto_approve") renderBoard(); // auto approve shows or hides Review
       if (key === "clear_merged_zone") clearMergedHint(saved.clear_merged_zone);
+      if (key === "agent" || key === "agent_fallback") {
+        // The agent may have left the fallback (the hub drops it there).
+        renderAgentFallback(saved.agent_fallback || []);
+        shown.agent_fallback = JSON.stringify(readAgentFallback());
+      }
       if (key === "agent") { renderRunsOnPreview(); syncMergeHint(); }
       if (key === "screenshots" || key === "run_command" || key === "preview_kind") shotsHint(saved);
       if (key === "spending") { spendingHint(saved); loadSpendTrend().catch(fail); }

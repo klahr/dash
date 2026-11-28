@@ -145,12 +145,102 @@ func (p Project) RunnerLabels() []string {
 }
 
 // OnDefaultAgent is p for work that always runs on Claude Code
-// (DefaultAgent) whatever agent p's tasks run on, such as scans and
-// project chat: its RunnerLabels need DefaultAgent's label, not p's
-// agent's.
-func (p Project) OnDefaultAgent() Project {
-	p.Agent = ""
+// (DefaultAgent) whatever agent p's tasks run on, such as project chat:
+// its RunnerLabels need DefaultAgent's label, not p's agent's, and it has
+// no fallback.
+func (p Project) OnDefaultAgent() Project { return p.OnAgent("") }
+
+// OnAgent is p for work that runs on agent name ("": DefaultAgent) and no
+// other: its RunnerLabels need name's label, and it has no fallback.
+func (p Project) OnAgent(name string) Project {
+	p.Agent, p.AgentFallback = name, nil
 	return p
+}
+
+// AgentOrder are the agents p's tasks may run on, in the order they are
+// tried: its agent (AgentName), then its fallbacks (AgentFallback), each
+// once. A task goes to the first one some runner has ready.
+func (p Project) AgentOrder() []string {
+	out := []string{p.AgentName()}
+	for _, n := range p.AgentFallback {
+		if n = AgentLabel(n); !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// ScanAgentOrder are the agents p's scans may run on, in order: Claude
+// Code (DefaultAgent), whatever agent p's tasks run on, then, when p has
+// a fallback, the rest of AgentOrder. Only those with ScanNeeds qualify.
+func (p Project) ScanAgentOrder() []string {
+	out := []string{DefaultAgent}
+	if len(p.AgentFallback) == 0 {
+		return out
+	}
+	for _, n := range p.AgentOrder() {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// The features a run needs of the agent it falls back to (AgentStatus.HasAll).
+var (
+	// TaskNeeds: a task runs on any agent (a project may pick any).
+	TaskNeeds []string
+	// ScanNeeds: a scan keeps its reads in its checkout with tool rules.
+	ScanNeeds = []string{FeatureToolRules}
+)
+
+// HasAll reports whether a has every feature in need.
+func (a AgentStatus) HasAll(need []string) bool {
+	for _, f := range need {
+		if !a.Has(f) {
+			return false
+		}
+	}
+	return true
+}
+
+// MaxAgentFallback is how many fallback agents a project may have.
+const MaxAgentFallback = 8
+
+// CleanAgentFallback checks a project's fallback agents (whose agent is
+// agent) and returns them clean: each a name CleanAgent takes, none ""
+// or agent itself, each once. Whether they are known providers is the
+// caller's to check.
+func CleanAgentFallback(agent string, names []string) ([]string, bool) {
+	first := AgentLabel(agent)
+	var out []string
+	for _, n := range names {
+		n, ok := CleanAgent(n)
+		if !ok {
+			return nil, false
+		}
+		if n == "" || n == first || slices.Contains(out, n) {
+			continue
+		}
+		out = append(out, n)
+	}
+	if len(out) > MaxAgentFallback {
+		return nil, false
+	}
+	return out, true
+}
+
+// RunWith records that t's next run goes to agent name. A session of
+// another agent can't be continued by this one: it is dropped, and the
+// run starts fresh.
+func (t *Todo) RunWith(name string) {
+	if name == "" {
+		return
+	}
+	if t.Agent != "" && t.Agent != name {
+		t.SessionID = ""
+	}
+	t.Agent = name
 }
 
 // CleanAgent checks a project's agent provider name: "" (the default) or

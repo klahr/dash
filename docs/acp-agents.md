@@ -51,7 +51,10 @@ dash runner -gemini-args "--debug"
 1. Open **Project settings → Agent & runners**.
 2. Choose **Gemini CLI** under **Agent**.
 
-Queued tasks wait for a runner that has the Gemini CLI installed and signed in.
+Queued tasks wait for a runner that has the Gemini CLI installed and signed in. To use Gemini CLI
+only when no runner has Claude Code ready, pick it under **Then fall back to** instead (see
+[Fall back to another agent](several-computers.md#fall-back-to-another-agent)). Scans don't fall
+back to an ACP agent: it has no tool rules.
 
 ## What works
 

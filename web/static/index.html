@@ -1298,6 +1298,12 @@
           <section class="rail-section" data-section="claude">
             <label class="field" id="settings-agent-field"><span>Agent <em>the agent CLI that runs this project's tasks</em></span><select name="agent" id="settings-agent"></select></label>
             <p class="hint" id="settings-agent-hint" aria-live="polite"></p>
+            <!-- Agents to fall back to, in order: one select per agent, and an empty one to add the next -->
+            <div class="field" id="settings-agent-fallback" hidden>
+              <span id="settings-agent-fallback-label">Then fall back to <em>in this order, when no runner has the agent above ready. None: tasks wait for it</em></span>
+              <div class="agent-fallback-list" id="settings-agent-fallback-list" role="group" aria-labelledby="settings-agent-fallback-label"></div>
+            </div>
+            <p class="hint" id="settings-agent-fallback-hint" hidden></p>
             <!-- Which runners run the tasks: was its own Runners section (section=runners comes here) -->
             <fieldset class="field choice" id="settings-runners-field" hidden>
               <legend>Runs on <em>runners with every label</em></legend>

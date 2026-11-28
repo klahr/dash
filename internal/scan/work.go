@@ -62,6 +62,11 @@ type Job struct {
 	// For is the hub's user the run is for (model.ScanRun.StartedBy; 0: no
 	// one's). Only their own runners, or shared ones, take it.
 	For int64 `json:"for,omitempty"`
+	// Agent is, from a hub, the agent provider the scan runs with when its
+	// project falls back to other agents ("": Claude Code, the default).
+	// The hub sends only one with tool rules (model.ScanNeeds); a runner
+	// runs Runner.Exec unless it has that agent with them (Runner.ExecFor).
+	Agent string `json:"agent,omitempty"`
 	// Account, on a hub, is the Claude account whose runners may take it
 	// ("": any): an early run's, which that account's usage had room for.
 	Account string `json:"-"`
@@ -191,6 +196,9 @@ func (j Job) Check() error {
 	default:
 		return fmt.Errorf("bad scan scope %q", t.Scope)
 	}
+	if _, ok := model.CleanAgent(j.Agent); !ok {
+		return fmt.Errorf("bad scan agent %q", j.Agent)
+	}
 	for _, v := range append(append([]string{t.Model, t.Effort, j.LastCommit}, j.Tools...), j.SandboxTools...) {
 		if strings.HasPrefix(strings.TrimSpace(v), "-") {
 			return fmt.Errorf("bad scan setting %q", v)
@@ -280,7 +288,8 @@ func (r *Runner) Work(ctx context.Context, p model.Project, job Job, h Hooks) (O
 		}
 		defer func() { _ = RemoveCache(dir) }()
 	}
-	if r.GitTools != nil && r.GitURL != "" && agent.CanMCP(r.Exec) {
+	exec := r.execFor(job.Agent)
+	if r.GitTools != nil && r.GitURL != "" && agent.CanMCP(exec) {
 		token, release := r.GitTools.Register(dir)
 		defer release()
 		req.MCPServers = map[string]any{GitServerName: GitServerConfig(r.GitURL, token)}
@@ -289,12 +298,23 @@ func (r *Runner) Work(ctx context.Context, p model.Project, job Job, h Hooks) (O
 	if emit == nil {
 		emit = func(model.RunEvent) {}
 	}
-	res, err := r.Exec.Run(runCtx, req, emit)
+	res, err := exec.Run(runCtx, req, emit)
 	out.Result, out.CostUSD, out.Turns, out.Dir = res.Result, res.CostUSD, res.Turns, dir
 	if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 		return out, fmt.Errorf("stopped: the scan ran longer than its %s limit", timeout)
 	}
 	return out, err
+}
+
+// execFor is the executor a scan for agent name runs on: ExecFor's, when
+// it has name with tool rules (agent.CanRuleTools), else Exec.
+func (r *Runner) execFor(name string) agent.Executor {
+	if name != "" && r.ExecFor != nil {
+		if x := r.ExecFor(name); x != nil && agent.CanRuleTools(x) {
+			return x
+		}
+	}
+	return r.Exec
 }
 
 func (r *Runner) waitEvery() time.Duration {

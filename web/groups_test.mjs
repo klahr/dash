@@ -2,7 +2,7 @@
 // `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { projectGroups, uniqueProjects, starKey, starSections, projectRunnerNames, projectRunners, runnerBadge, remoteRepo, projectSubtitle, servesProject, missingLabels, parseLabels, projectLabels, runnerAgent, agentRunners } from "./static/groups.js";
+import { projectGroups, uniqueProjects, starKey, starSections, projectRunnerNames, projectRunners, runnerBadge, remoteRepo, projectSubtitle, servesProject, missingLabels, parseLabels, projectLabels, projectAgents, runnerAgent, agentRunners } from "./static/groups.js";
 
 const hub = { name: "hub", local: true, ok: true, prefix: "" };
 const runner = (name, ok) => ({ name, runner: true, ok, prefix: `/peer/${name}`, error: ok ? "" : "offline" });
@@ -168,6 +168,11 @@ test("a project needs its agent's label too; a runner that says nothing of agent
   assert.equal(servesProject(old, { runs_on: ["linux"], agent: "codex" }), false);
   assert.equal(runnerAgent(codexOnly, "claude").logged_in, false);
   assert.equal(runnerAgent(old, "claude"), null);
+  // A project that falls back to Codex works on a runner with only Codex too.
+  assert.equal(servesProject(codexOnly, { runs_on: ["any"], agent_fallback: ["codex"] }), true);
+  assert.equal(servesProject(codexOnly, { runs_on: ["gpu"], agent_fallback: ["codex"] }), false);
+  assert.equal(servesProject(old, { runs_on: ["linux"], agent: "codex", agent_fallback: ["claude"] }), true);
+  assert.deepEqual(projectAgents({ agent: "codex", agent_fallback: ["claude", "codex"] }), ["codex", "claude"]);
 });
 
 test("agentRunners: the online runners that can run an agent, and why the others can't", () => {

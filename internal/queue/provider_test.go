@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,6 +127,61 @@ func TestExecForPicksProjectsExecutor(t *testing.T) {
 			}
 			if len(c.MCPServers) == 0 || c.PermissionTool == (agent.MCPTool{}) {
 				t.Errorf("default executor should get MCP servers and a permission prompt: %+v", c)
+			}
+		})
+	}
+}
+
+// A task of a project with a fallback order runs with the first of its
+// agents that is ready here, and keeps which one it ran with; a hub's task
+// runs with the agent the hub sent it with, whatever is ready here.
+func TestTaskFallsBackToTheNextReadyAgent(t *testing.T) {
+	parallel(t)
+	for _, tc := range []struct {
+		name     string
+		ready    []string // the agents ready here
+		hubAgent string   // set: a hub's task, sent with this agent
+		want     string   // the agent it runs with
+	}{
+		{name: "first ready", ready: []string{"claude", "bare"}, want: "claude"},
+		{name: "falls back", ready: []string{"bare"}, want: "bare"},
+		{name: "none ready", ready: nil, want: "claude"},
+		{name: "hub's agent", ready: []string{"claude"}, hubAgent: "bare", want: "bare"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok := func(int, agent.ExecRequest) error { return nil }
+			def, other := &fakeExec{fn: ok}, &fakeExec{fn: ok}
+			h := newHarness(t, def, model.Project{Name: "p", AgentFallback: []string{"bare"}})
+			h.engine.ExecFor = func(p model.Project) agent.Executor {
+				if p.Agent == "bare" {
+					return bareExec{other}
+				}
+				return nil
+			}
+			h.engine.AgentReady = func(name string) bool { return slices.Contains(tc.ready, name) }
+			td, err := h.st.CreateTodo(model.Todo{ProjectID: h.proj.ID, Title: "make a", Prompt: "do make a"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.hubAgent != "" {
+				if _, err := h.st.UpdateTodo(td.ID, func(x *model.Todo) error { x.HubTodoID, x.Agent = "hub-1", tc.hubAgent; return nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.st.SetStatus(td.ID, model.StatusQueued, ""); err != nil {
+				t.Fatal(err)
+			}
+			h.engine.Kick()
+			got := h.waitFor(td.ID, model.StatusReview)
+			if got.Agent != tc.want {
+				t.Errorf("agent = %q, want %q", got.Agent, tc.want)
+			}
+			ran, idle := def, other
+			if tc.want == "bare" {
+				ran, idle = other, def
+			}
+			if len(ran.Calls()) != 1 || len(idle.Calls()) != 0 {
+				t.Errorf("runs: %d on %s, %d on the other", len(ran.Calls()), tc.want, len(idle.Calls()))
 			}
 		})
 	}

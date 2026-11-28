@@ -411,3 +411,39 @@ func TestHubTaskBuildsOnTheRunnersCopy(t *testing.T) {
 		t.Errorf("t3 builds on %q, want nothing", got)
 	}
 }
+
+// A hub's task runs with the agent the hub sends it with (a fallback of
+// its project's), else the project's; one this runner doesn't know is
+// refused.
+func TestHubTaskTakesItsAgent(t *testing.T) {
+	parallel(t)
+
+	needGit(t)
+	s, h, remote := runnerSide(t, 7)
+	if code, _ := hubLinkAs(t, h, "hub-p1", remote); code != http.StatusCreated {
+		t.Fatalf("link: %d", code)
+	}
+	for _, task := range []dispatch.Task{
+		{For: []int64{runnerOwnerID}, HubTodoID: "t1", HubProjectID: "hub-p1", Title: "first", Prompt: "p", Agent: "Codex"},
+		{For: []int64{runnerOwnerID}, HubTodoID: "t2", HubProjectID: "hub-p1", Title: "second", Prompt: "p"},
+	} {
+		b, _ := json.Marshal(task)
+		if w := send(h, "POST", "/api/hub/tasks", string(b)); w.Code != http.StatusCreated {
+			t.Fatalf("task %s: %d %s", task.HubTodoID, w.Code, w.Body)
+		}
+	}
+	byHub := map[string]model.Todo{}
+	for _, x := range raw(s).ListTodos("") {
+		byHub[x.HubTodoID] = x
+	}
+	if got := byHub["t1"].Agent; got != "codex" {
+		t.Errorf("t1 runs with %q, want codex", got)
+	}
+	if got := byHub["t2"].Agent; got != model.DefaultAgent {
+		t.Errorf("t2 runs with %q, want the project's", got)
+	}
+	b, _ := json.Marshal(dispatch.Task{For: []int64{runnerOwnerID}, HubTodoID: "t3", HubProjectID: "hub-p1", Title: "third", Prompt: "p", Agent: "nobody"})
+	if w := send(h, "POST", "/api/hub/tasks", string(b)); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown agent: %d %s", w.Code, w.Body)
+	}
+}

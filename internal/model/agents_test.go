@@ -92,3 +92,71 @@ func TestSignInState(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentOrder(t *testing.T) {
+	p := Project{}
+	if got := p.AgentOrder(); !slices.Equal(got, []string{"claude"}) {
+		t.Errorf("no fallback: %v", got)
+	}
+	if got := p.ScanAgentOrder(); !slices.Equal(got, []string{"claude"}) {
+		t.Errorf("scans without a fallback: %v", got)
+	}
+	p = Project{Agent: "codex", AgentFallback: []string{"claude", "codex", "gemini", "claude"}}
+	if got := p.AgentOrder(); !slices.Equal(got, []string{"codex", "claude", "gemini"}) {
+		t.Errorf("order: %v", got)
+	}
+	if got := p.ScanAgentOrder(); !slices.Equal(got, []string{"claude", "codex", "gemini"}) {
+		t.Errorf("scan order: %v", got)
+	}
+	q := p.OnAgent("gemini")
+	if q.AgentName() != "gemini" || q.AgentFallback != nil || len(p.AgentFallback) != 4 {
+		t.Errorf("OnAgent: %+v (p %+v)", q, p)
+	}
+	if !slices.Equal(q.RunnerLabels(), nil) {
+		t.Errorf("no RunsOn: labels %v", q.RunnerLabels())
+	}
+}
+
+func TestCleanAgentFallback(t *testing.T) {
+	got, ok := CleanAgentFallback("", []string{" Codex ", "claude", "", "codex", "gemini"})
+	if !ok || !slices.Equal(got, []string{"codex", "gemini"}) {
+		t.Errorf("clean: %v %v", got, ok)
+	}
+	if got, ok := CleanAgentFallback("codex", []string{"codex"}); !ok || got != nil {
+		t.Errorf("its own agent: %v %v", got, ok)
+	}
+	if _, ok := CleanAgentFallback("", []string{"bad name"}); ok {
+		t.Error("took a bad name")
+	}
+	many := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+	if _, ok := CleanAgentFallback("", many); ok {
+		t.Error("took too many")
+	}
+}
+
+func TestRunWithDropsAnotherAgentsSession(t *testing.T) {
+	td := Todo{SessionID: "s1"}
+	td.RunWith("claude") // its first: the session stays
+	if td.Agent != "claude" || td.SessionID != "s1" {
+		t.Fatalf("first agent: %+v", td)
+	}
+	td.RunWith("claude")
+	if td.SessionID != "s1" {
+		t.Fatalf("same agent dropped the session: %+v", td)
+	}
+	td.RunWith("codex")
+	if td.Agent != "codex" || td.SessionID != "" {
+		t.Fatalf("another agent kept the session: %+v", td)
+	}
+	td.RunWith("")
+	if td.Agent != "codex" {
+		t.Fatalf("no agent changed it: %+v", td)
+	}
+}
+
+func TestAgentStatusHasAll(t *testing.T) {
+	a := AgentStatus{Features: []string{FeatureResume, FeatureToolRules}}
+	if !a.HasAll(nil) || !a.HasAll(ScanNeeds) || a.HasAll([]string{FeatureUsage}) {
+		t.Error("HasAll")
+	}
+}

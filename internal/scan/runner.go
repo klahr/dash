@@ -49,6 +49,10 @@ type Runner struct {
 	// follow per-tool rules (agent.CanRuleTools), which keep a scan's reads
 	// in its checkout (RunRequest). Claude Code does; Codex reads anywhere.
 	Exec agent.Executor
+	// ExecFor, if set, is the executor of agent provider name (nil: none
+	// here): a scan the hub sent to run with another agent (Job.Agent)
+	// runs on it when it follows tool rules too.
+	ExecFor func(name string) agent.Executor
 	// Root holds the throwaway worktrees (Root/worktrees) and run logs
 	// (Root/logs). Keep it apart from the tasks' worktrees, whose cleanup
 	// removes directories no task knows.

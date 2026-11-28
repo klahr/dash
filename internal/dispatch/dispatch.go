@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/disk"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
@@ -139,7 +140,8 @@ func (d *Dispatcher) Claim(p model.Project, t model.Todo) (runnerID string, send
 		}
 	}
 	d.pickMu.Lock()
-	r, reason, full := d.pick(p, t, parent)
+	on, runWith, _ := d.agentFor(p, t.WorkFor(), t.RunOn, p.AgentOrder(), model.TaskNeeds)
+	r, reason, full := d.pick(on, t, parent)
 	if r != nil {
 		d.claimMu.Lock()
 		if d.claims == nil {
@@ -159,7 +161,7 @@ func (d *Dispatcher) Claim(p model.Project, t model.Todo) (runnerID string, send
 	}
 	run := *r
 	return run.ID, func(ctx context.Context) (string, string, error) {
-		runnerID, remoteID, err := d.send(ctx, p, t, run, parent)
+		runnerID, remoteID, err := d.send(ctx, p, t, run, parent, runWith)
 		if runnerID == "" || err != nil {
 			d.unclaim(t.ID)
 		}
@@ -240,9 +242,9 @@ func (d *Dispatcher) note(t model.Todo, line string) {
 	}
 }
 
-// send hands t to runner r, picked for it: it links p there, then sends
-// the task.
-func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r tunnel.Runner, parent *model.Todo) (runnerID, remoteID string, err error) {
+// send hands t to runner r, picked for it, to run with agent runWith: it
+// links p there, then sends the task.
+func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r tunnel.Runner, parent *model.Todo, runWith string) (runnerID, remoteID string, err error) {
 	if err := d.link(ctx, r, p); err != nil {
 		return "", "", &WaitError{Reason: "waiting for a runner: " + err.Error()}
 	}
@@ -254,6 +256,11 @@ func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r 
 	task := Task{Attachments: files, HubTodoID: t.ID, HubProjectID: p.ID, Title: t.Title, Prompt: t.Prompt, Model: t.Model, Feedback: t.Feedback,
 		Fresh: t.Runner != r.ID, Disk: &ds, StartNow: t.StartNow, Rejoin: t.Rejoin && t.Runner == r.ID, TakesDone: true,
 		For: t.WorkFor(), CapUSD: model.TaskCap(p, t), SpentUSD: t.CostUSD}
+	if len(p.AgentOrder()) > 1 {
+		// The project falls back to other agents: the runner runs this
+		// one, not the project's own (an older runner runs that).
+		task.Agent = runWith
+	}
 	if parent != nil {
 		task.BuildsOn = parent.ID
 		if t.Runner == "" && parent.Runner != r.ID && d.Note != nil {
@@ -294,14 +301,62 @@ func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r 
 		}
 		return "", "", d.settle(r, t, ts)
 	}
+	if d.Store != nil {
+		if _, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error { x.RunWith(runWith); return nil }); err != nil {
+			slog.Warn("dispatch: recording the task's agent", "todo", t.ID, "err", err)
+		}
+	}
 	if d.Note != nil {
 		verb := "sent to runner "
 		if acc.Resumed {
 			verb = "continuing on runner "
 		}
-		d.Note(t, "→ "+verb+r.Name)
+		line := "→ " + verb + r.Name
+		if first := p.AgentName(); runWith != first {
+			line += " with " + agent.Title(runWith) + ", next in the project's agent order: no runner has " + agent.Title(first) + " ready"
+		}
+		d.Note(t, line)
 	}
 	return r.ID, acc.ID, nil
+}
+
+// agentFor picks, of order (the agents work of p may run on, in order),
+// the one the work for users runs with, and returns p for it
+// (model.Project.OnAgent): the first that some runner which may take the
+// work (only runOn, if set) has ready with every feature in need
+// (tunnel.Runner.AgentReady). When none has, it is the first such a runner
+// has with need at all (offline, say), so the work waits for it as it would
+// without a fallback; ok is false when there is none of those either. With
+// one agent it is that one, whatever it has: work without a fallback waits
+// for its agent, as it always did.
+func (d *Dispatcher) agentFor(p model.Project, users []int64, runOn string, order, need []string) (on model.Project, name string, ok bool) {
+	if len(order) <= 1 {
+		name = p.AgentName()
+		if len(order) == 1 {
+			name = order[0]
+		}
+		return p.OnAgent(name), name, true
+	}
+	list := d.Fleet.List()
+	has := func(name string, ready bool) bool {
+		return slices.ContainsFunc(tunnel.Serving(list, p.OnAgent(name)), func(r tunnel.Runner) bool {
+			if may, _ := r.WorksFor(users); !may || runOn != "" && r.ID != runOn {
+				return false
+			}
+			if ready {
+				return r.AgentReady(name, need)
+			}
+			return r.AgentHas(name, need)
+		})
+	}
+	for _, ready := range []bool{true, false} {
+		for _, n := range order {
+			if has(n, ready) {
+				return p.OnAgent(n), n, true
+			}
+		}
+	}
+	return p.OnAgent(order[0]), order[0], false
 }
 
 // pick chooses the runner for t among p's, or says why there is none (and,
@@ -493,6 +548,7 @@ func (d *Dispatcher) PaceWait(p model.Project, t model.Todo) string {
 		t.RunBy = d.Store.DashWorkFor(t) // as Claim will give it
 	}
 	t.StartNow = false
+	p, _, _ = d.agentFor(p, t.WorkFor(), t.RunOn, p.AgentOrder(), model.TaskNeeds)
 	r, reason, _ := d.pick(p, t, nil)
 	if r != nil {
 		return ""

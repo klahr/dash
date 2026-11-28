@@ -21,7 +21,9 @@ Click **Add project**. With several runners, pick one beside the title. Then pic
 
 **Agent** is the agent CLI its tasks run on. It starts as Claude Code when a connected runner has
 it signed in, else as an agent a runner has ready (see
-[Agents](several-computers.md#agents)).
+[Agents](several-computers.md#agents)). A project can also fall back to other agents when no
+runner has its agent ready (see
+[Fall back to another agent](several-computers.md#fall-back-to-another-agent)).
 
 Repositories already on a runner's disk are added with **Add from this runner…** on its page in
 **Runners**. A clone that has a favicon gets it as its project icon.

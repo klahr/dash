@@ -497,6 +497,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .unpushed-tag { color: var(--muted); white-space: nowrap; }
 .start-now-tag { color: var(--running); } /* the task skips the wait for the weekly pace */
 .live-tag { color: var(--merged); font-weight: 600; } /* a merged task, live in an environment */
+.agent-tag.fallback { color: var(--running); } /* the run fell back to another agent */
 /* A card's small word tags (paused, reviewing, a PR, CI, checks, a revert): one size; each sets its colour. */
 :is(.failed-tag, .paused-tag, .needs-runner-tag, .start-now-tag, .reviewing-tag, .check-tag, .pr-tag, .pr-review, .revert-tag, .ci-tag, .sentback-tag, .link-tag, .nochange-tag) { font-size: var(--fs-xs); font-weight: 600; }
 /* A task that changed no files: in Review it is closed, not merged; once closed it says so. */
@@ -2012,6 +2013,10 @@ button.shot-img { cursor: crosshair; }
 #settings-agent-hint > span { display: block; }
 #settings-agent-hint > span + span { margin-top: 4px; }
 #settings-agent-hint .agent-note { color: var(--muted); }
+/* Project settings → Agent: the fallback order, "Codex then Gemini", wrapping on a phone. */
+.agent-fallback-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.agent-fallback-step { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.agent-fallback-step select { width: auto; min-width: 9em; max-width: 100%; }
 
 /* ---------- palette (Ctrl-k) ---------- */
 .palette { display: none; flex-direction: column; padding-bottom: var(--safe-b); }

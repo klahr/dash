@@ -257,6 +257,10 @@ Look for vulnerabilities in {{path}} …
   out in its clone and runs Claude there, and the hub records the findings. While none of the
   project's runners is online the run waits, showing "no runner online", and goes ahead as soon as
   one connects; a project no runner has the labels of can't be scanned. `-scan-timeout` is the hub's.
+  Scans run on Claude Code. A project that
+  [falls back to other agents](several-computers.md#fall-back-to-another-agent) scans on the next
+  of them only if that agent has tool rules (the **Scans** feature); Codex and ACP agents don't,
+  so the scan waits for Claude Code.
 - **Reports.** Each run shows what it found, e.g. "2 added, 3 already there". A
   red badge counts the critical and high drafts the run added, e.g. "1 critical · 2 high". A
   scheduled run that adds critical or high drafts sends a notification.

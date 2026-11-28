@@ -54,6 +54,31 @@ func TestProjectAgentSetting(t *testing.T) {
 	}
 }
 
+// A project's fallback agents are known agents, in order, each once, and
+// never its own agent: picking that agent drops it from the fallback.
+func TestProjectAgentFallbackSetting(t *testing.T) {
+	parallel(t)
+
+	s, _, p := boardServer(t)
+	s.Git = gitops.New(nil)
+	h := loggedIn(t, s.Routes())
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent_fallback":["Codex","claude","gemini","codex"]}`); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"agent_fallback":["codex","gemini"]`) {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent_fallback":["nobody"]}`); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown agent: %d %s", w.Code, w.Body)
+	}
+	// Codex becomes the agent: it leaves the fallback.
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent":"codex"}`); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"agent_fallback":["gemini"]`) {
+		t.Errorf("agent in the fallback: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent_fallback":[]}`); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"agent_fallback"`) {
+		t.Errorf("none: %d %s", w.Code, w.Body)
+	}
+}
+
 // A project's chat runs on its agent's chatter (ChatFor); the general chat
 // and a project on the default agent on Chat. A runner's GET /api/agents
 // says what it found of each CLI.

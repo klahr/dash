@@ -145,13 +145,54 @@ func defaultLabels(goos, goarch string, rep *Reported) []string {
 }
 
 // Serves reports whether the runner works on hub project p: it is in p's
-// org and has every label p runs on, and its agent's
-// (model.Project.RunnerLabels, model.LabelsMatch). A runner of nobody's
-// (its owner unknown) serves no project, nor does a planner's (ClaudeOnly),
-// whatever its labels: every kind of a project's work picks its runners
-// with Serves, so this keeps all of it off a planner's runner.
+// org and has every label p runs on, and the label of its agent or of one
+// of its fallback agents (model.Project.AgentOrder, RunnerLabels,
+// model.LabelsMatch). A runner of nobody's (its owner unknown) serves no
+// project, nor does a planner's (ClaudeOnly), whatever its labels: every
+// kind of a project's work picks its runners with Serves, so this keeps
+// all of it off a planner's runner.
 func (r Runner) Serves(p model.Project) bool {
-	return r.OrgID() != 0 && r.OrgID() == p.OrgID && !r.ClaudeOnly() && model.LabelsMatch(r.AllLabels(), p.RunnerLabels())
+	if r.OrgID() == 0 || r.OrgID() != p.OrgID || r.ClaudeOnly() {
+		return false
+	}
+	labels := r.AllLabels()
+	for _, name := range p.AgentOrder() {
+		if model.LabelsMatch(labels, p.OnAgent(name).RunnerLabels()) {
+			return true
+		}
+	}
+	return false
+}
+
+// AgentReady reports whether the runner, online and not paused, has agent
+// name ready (model.AgentStatus.Ready) with every feature in need. A
+// runner that hasn't said which agents it has runs Claude Code, with the
+// features Claude Code has.
+func (r Runner) AgentReady(name string, need []string) bool {
+	a, ok := r.agentStatus(name)
+	return ok && r.Online && !r.Paused && a.Ready() && a.HasAll(need)
+}
+
+// AgentHas reports whether the runner reports agent name with every
+// feature in need, ready or not.
+func (r Runner) AgentHas(name string, need []string) bool {
+	a, ok := r.agentStatus(name)
+	return ok && a.HasAll(need)
+}
+
+// agentStatus is what the runner reported of agent name (false: nothing).
+// A runner that hasn't said which agents it has has Claude Code, with the
+// features Claude Code has.
+func (r Runner) agentStatus(name string) (model.AgentStatus, bool) {
+	name = model.AgentLabel(name)
+	agents, reported := r.Reported.AgentList()
+	if !reported {
+		return model.AgentStatus{Name: name, Features: agent.ProviderFeatures(name)}, name == model.DefaultAgent
+	}
+	if a := model.FindAgent(agents, name); a != nil {
+		return *a, true
+	}
+	return model.AgentStatus{}, false
 }
 
 // Deploys reports whether the runner runs hub project p's deploys to e:

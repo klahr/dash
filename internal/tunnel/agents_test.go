@@ -158,3 +158,39 @@ func TestOlderRunnerFallsBackToClaude(t *testing.T) {
 		t.Errorf("labels %v, all %v", r.DefaultLabels, r.AllLabels())
 	}
 }
+
+// A runner with only a fallback agent of a project ready still serves it
+// (its tasks may fall back there), and says which agents are ready with
+// which features.
+func TestServesWithFallbackAgents(t *testing.T) {
+	t.Parallel()
+	h, id, report := agentHub(t)
+	now := time.Now()
+	report(map[string]any{"parallel": 1, "agents": []map[string]any{
+		{"name": "claude", "version": "2.1.326", "installed": true, "logged_in": false, "checked_at": now, "features": []string{"tool-rules"}},
+		{"name": "codex", "version": "0.9.1", "installed": true, "logged_in": true, "checked_at": now, "features": []string{"resume"}},
+	}})
+	r := runnerOf(t, h, id)
+	p := project(r, "", model.LabelAny)
+	if r.Serves(p) {
+		t.Error("serves a Claude Code project without a fallback while Claude Code is signed out")
+	}
+	p.AgentFallback = []string{"codex"}
+	if !r.Serves(p) {
+		t.Error("doesn't serve a project that falls back to its Codex")
+	}
+	if r.Serves(p.OnAgent("claude")) || !r.Serves(p.OnAgent("codex")) {
+		t.Error("OnAgent: serves by the wrong agent")
+	}
+	r.Online = true
+	if r.AgentReady("claude", nil) || !r.AgentReady("codex", nil) {
+		t.Error("AgentReady: claude is signed out, codex ready")
+	}
+	if r.AgentReady("codex", model.ScanNeeds) || !r.AgentHas("claude", model.ScanNeeds) {
+		t.Error("features: codex lacks tool rules, claude has them")
+	}
+	r.Paused = true
+	if r.AgentReady("codex", nil) {
+		t.Error("a paused runner has its agents ready")
+	}
+}
