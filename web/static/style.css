@@ -3473,6 +3473,20 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .run-progress-fill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--running); transition: width 1s linear; }
 .run-progress.over .run-progress-fill { animation: pulse-dot 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .run-progress-fill { transition: none; } .run-progress.over .run-progress-fill { animation: none; } }
+/* A run's row: the link to its run, and beside it (not in it) its actions, such as
+   Deploy… (app/actions.js). The row is the box; on a phone the actions go below. */
+.run-row { display: flex; flex-wrap: wrap; align-items: center; border: 1px solid var(--line); border-radius: var(--r-m); transition: border-color .15s, background-color .15s; }
+.run-row:has(> .run:hover) { border-color: var(--c, var(--muted)); background: color-mix(in srgb, var(--c, var(--muted)) 6%, transparent); }
+.run-row > .run { flex: 1 1 16em; min-width: 0; border: 0; }
+.run-row > .run:hover { background: none; }
+.run-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 6px 12px 6px 0; }
+.ci-release-head { display: flex; align-items: center; gap: 12px; }
+.ci-release-head > p { flex: 1; min-width: 0; margin: 0; }
+@media (max-width: 599px) {
+  .run-row > .run { flex-basis: 100%; }
+  .run-actions { flex-basis: 100%; justify-content: flex-end; padding: 0 12px 8px; }
+  .ci-release-head { flex-wrap: wrap; gap: 6px; }
+}
 
 /* ---- computers ---- */
 .machine-dot { background: var(--faint); }

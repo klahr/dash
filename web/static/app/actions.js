@@ -1,6 +1,6 @@
 import { $, clockTime, dateTimeText, h, ib, plural, whenText } from "./dom.js";
 import { api } from "./api.js";
-import { attempt, busy, toast } from "./dialogs.js";
+import { attempt, busy, fail, toast } from "./dialogs.js";
 import { projectFirst, state } from "./state.js";
 import { title } from "./branches.js";
 import { agoText } from "../time.js";
@@ -8,6 +8,8 @@ import { setStatus } from "./status.js";
 import { openDetail } from "./detail.js";
 import { buildEtaText, buildProgress } from "../buildeta.js";
 import { renderTryButton } from "./try.js";
+import { deployEnvs, deployFromBuilds } from "./deploys.js";
+import { deployableCommit } from "../deploypick.js";
 
 // ------------------------------------------------------------------ GitHub Actions
 const CI_LABEL = { passing: "Build passing", failing: "Build failing", running: "Build running", none: "No builds yet", unknown: "Builds unavailable" };
@@ -33,17 +35,31 @@ const releaseShown = (rel) => rel && (rel.state === "building" || (rel.state ===
 const ciHistory = () => [...(state.ci?.runs || []), ...(state.ci?.release?.runs || [])]
   .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-function runRow(r) {
+// A run's row: a link to it on GitHub, and beside it (not in it: a button
+// can't go inside a link) the row's actions, if it has any.
+function runRow(r, actions = []) {
   const [cls, label] = runState(r);
   const bar = cls === "running" ? h("span", { class: "run-progress", "data-run": r.id, hidden: true }, h("span", { class: "run-progress-fill" })) : null;
-  const li = h("li", {}, h("a", { class: `run run-${cls}`, href: r.url, target: "_blank", rel: "noopener" },
-    h("span", { class: "run-dot", "aria-hidden": "true" }),
-    h("span", { class: "run-main" }, h("strong", {}, r.workflow), h("span", { class: "run-title" }, r.title), bar),
-    h("span", { class: "run-side" }, h("span", { class: "run-label" }, label),
-      h("span", { class: "run-sha" }, `${r.sha.slice(0, 7)} · `,
-        h("time", { datetime: r.created_at, title: dateTimeText(r.created_at) }, `${whenText(r.created_at)} ·${agoText(r.created_at)}`)))));
+  const acts = actions.filter(Boolean);
+  const li = h("li", { class: `run-row run-${cls}${acts.length ? " has-actions" : ""}` },
+    h("a", { class: `run run-${cls}`, href: r.url, target: "_blank", rel: "noopener", "data-focus": `run:${r.id}` },
+      h("span", { class: "run-dot", "aria-hidden": "true" }),
+      h("span", { class: "run-main" }, h("strong", {}, r.workflow), h("span", { class: "run-title" }, r.title), bar),
+      h("span", { class: "run-side" }, h("span", { class: "run-label" }, label),
+        h("span", { class: "run-sha" }, `${r.sha.slice(0, 7)} · `,
+          h("time", { datetime: r.created_at, title: dateTimeText(r.created_at) }, `${whenText(r.created_at)} ·${agoText(r.created_at)}`)))),
+    acts.length ? h("div", { class: "run-actions" }, ...acts) : null);
   if (bar) renderProgress(bar, r);
   return li;
+}
+
+// Deploy… in the Builds sheet (deploys.js's deployFromBuilds), for a
+// project with environments: on the release whose build passed, and on the
+// newest commit on the default branch whose every workflow passed.
+const canDeploy = () => !!state.project?.environments?.length;
+function deployButton(key, title, target) {
+  return ib({ type: "button", class: "btn small primary run-deploy", "aria-haspopup": "menu", "data-focus": key, title,
+    onclick: (e) => deployFromBuilds(e.currentTarget, target).catch(fail) }, "rocket", "Deploy…");
 }
 
 // A running build shows a bar of how far it has got, from the median time
@@ -163,14 +179,20 @@ export function renderCI() {
   ciBuilding.title = building;
   ciBuilding.setAttribute("aria-label", building);
   if (!st) return;
+  // A re-render keeps the focus on the same link or button.
+  const sheet = $("#ci-sheet");
+  const focused = sheet.contains(document.activeElement) ? document.activeElement.dataset?.focus : "";
   $("#ci-release").hidden = !rel;
+  const released = rel?.state === "published" && canDeploy();
   if (rel) {
     $("#ci-release").replaceChildren(
-      h("p", { class: `hint ci-release-${rel.state}` },
-        h("strong", {}, `Release ${rel.tag}`), ` ${RELEASE_LABEL[rel.state] || rel.state}`,
-        rel.state === "building" && !rel.runs.length ? " (waiting for its workflow to start)" : "",
-        ". ", rel.url ? h("a", { href: rel.url, target: "_blank", rel: "noopener" }, "GitHub release") : ""),
-      ...(rel.runs.length ? [h("ul", { class: "runs" }, ...rel.runs.map(runRow))] : []));
+      h("div", { class: "ci-release-head" },
+        h("p", { class: `hint ci-release-${rel.state}` },
+          h("strong", {}, `Release ${rel.tag}`), ` ${RELEASE_LABEL[rel.state] || rel.state}`,
+          rel.state === "building" && !rel.runs.length ? " (waiting for its workflow to start)" : "",
+          ". ", rel.url ? h("a", { href: rel.url, target: "_blank", rel: "noopener" }, "GitHub release") : ""),
+        released ? deployButton("deploy:release", `Deploy ${rel.tag} to an environment`, { tag: rel.tag, sha: rel.sha }) : null),
+      ...(rel.runs.length ? [h("ul", { class: "runs" }, ...rel.runs.map((r) => runRow(r)))] : []));
   }
   const fix = st.todo_id && state.todos.get(st.todo_id);
   $("#ci-summary").replaceChildren(
@@ -178,7 +200,14 @@ export function renderCI() {
     st.sha ? ` at ${st.sha.slice(0, 8)}` : "", ". ",
     st.error ? h("span", { class: "err-text" }, st.error) : `Checked ${agoText(st.checked)}.`,
     fix ? h("span", { class: "ci-fix" }, " Claude is fixing it: ", ib({ type: "button", class: "link inline", onclick: () => { $("#ci-sheet").close(); openDetail(fix.id); } }, "right", title(fix))) : "");
-  $("#ci-runs").replaceChildren(...(st.runs || []).slice(0, 12).map(runRow));
+  // Deploy… on the newest commit that passed: once, on its first row (it
+  // has one per workflow), unless it is the release just offered above.
+  const shown = (st.runs || []).slice(0, 12);
+  const sha = canDeploy() ? deployableCommit(st.runs) : "";
+  const at = sha && !(released && rel.sha === sha) ? shown.findIndex((r) => r.sha === sha) : -1;
+  $("#ci-runs").replaceChildren(...shown.map((r, i) => runRow(r, i === at
+    ? [deployButton(`deploy:${sha}`, `Deploy ${sha.slice(0, 7)}, the newest commit whose build passed`, { sha, subject: r.title })] : [])));
+  if (focused && !sheet.contains(document.activeElement)) sheet.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   $("#ci-investigate").hidden = !((st.state === "failing" || rel?.state === "failed") && !fix);
   // A finished build can be run again on GitHub (failed jobs only when it failed).
   const failed = st.state === "failing" || rel?.state === "failed";
@@ -191,8 +220,11 @@ export async function openCI() {
   if (!state.project.remote_url) throw new Error("Connect a GitHub repository first (Projects → Create GitHub repository).");
   if (!state.ci) await loadCI();
   renderCI();
-  $("#ci-sheet").showModal();
+  if (!$("#ci-sheet").open) $("#ci-sheet").showModal();
   tickProgress();
+  // Deploy…'s menu lists the environments: read them now (or take those
+  // History → Deploys read a moment ago).
+  if (canDeploy()) deployEnvs().catch(() => {});
 }
 $("#ci-refresh").addEventListener("click", attempt(async () => {
   state.ci = await api("POST", `/api/projects/${state.project.id}/ci/refresh`);

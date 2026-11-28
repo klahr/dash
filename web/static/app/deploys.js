@@ -13,6 +13,8 @@ import { openRelease } from "./releases.js";
 import { releaseFields, releaseWarnings } from "./releaseform.js";
 import { refreshGraph } from "./history.js";
 import { estimate, etaText } from "../deployeta.js";
+import { ROLE_WORD, acceptsUntagged, envBlocked } from "../deploypick.js";
+import { popMenu } from "./popmenu.js";
 
 // ------------------------------------------------------------------ deploys
 // History → Deploys: one card per environment of the project (what is live
@@ -47,6 +49,7 @@ const CHECK = { health: "Health check", verify: "Verify command", soak: "Soak" }
 export const dp = {
   project: null, // the project the page is of
   envs: [],      // its environments, as GET /environments has them
+  envsAt: 0,     // when they were read (Date.now()); 0 not yet, or changed since
   list: [],      // its deploys, newest first, without their logs
   loaded: false,
   get open() { return state.deployOpen || null; }, // in state: nav.js may close it before this module has run
@@ -71,12 +74,11 @@ export async function loadDeploys() {
   const p = state.project;
   if (!p) return resetDeploys();
   const [envs, list] = await Promise.all([
-    api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || ""),
+    readEnvs(p),
     api("GET", `/api/projects/${p.id}/deploys`, null, p.prefix || ""),
   ]);
   if (projectKey(state.project) !== projectKey(p)) return;
-  dp.project = p;
-  dp.envs = envs || [];
+  takeEnvs(p, envs);
   dp.list = list || [];
   dp.loaded = true;
   renderDeploys();
@@ -86,6 +88,7 @@ export async function loadDeploys() {
 // refreshDeploys reads the environments and deploys again when History →
 // Deploys shows: Project settings → Deploy changed the environments.
 export function refreshDeploys() {
+  dp.envsAt = 0; // the Builds sheet reads them again too
   if (state.view === "deploys" && state.project) loadDeploys().catch(() => {});
 }
 
@@ -93,9 +96,50 @@ export function resetDeploys() {
   closeDeploy();
   dp.project = state.project;
   dp.envs = [];
+  dp.envsAt = 0;
   dp.list = [];
   dp.loaded = false;
   renderDeploys();
+}
+
+// History → Deploys and the Builds sheet share the environments (dp.envs):
+// a read already on its way is waited for, not made again, and the Builds
+// sheet takes one made a moment ago as it is. fresh reads them again
+// whatever is on its way: after a change (a deploy approved, one stopped).
+const ENVS_FRESH_MS = 30000;
+let envsRead = null; // { key, promise } while a read is on its way
+function readEnvs(p, { fresh = false } = {}) {
+  const key = projectKey(p);
+  if (fresh || envsRead?.key !== key) {
+    const promise = api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || "").then((envs) => envs || []);
+    envsRead = { key, promise };
+    promise.finally(() => { if (envsRead?.promise === promise) envsRead = null; }).catch(() => {});
+  }
+  return envsRead.promise;
+}
+
+function takeEnvs(p, envs) {
+  dp.project = p;
+  dp.envs = envs;
+  dp.envsAt = Date.now();
+}
+
+// deployEnvs is the current project's environments, read unless they were
+// a moment ago (the Builds sheet's Deploy…). Empty for a project that has none.
+export async function deployEnvs() {
+  const p = state.project;
+  if (!p?.environments?.length) return [];
+  if (projectKey(dp.project) === projectKey(p) && dp.envsAt && Date.now() - dp.envsAt < ENVS_FRESH_MS) return dp.envs;
+  const envs = await readEnvs(p);
+  if (projectKey(state.project) !== projectKey(p)) return [];
+  if (projectKey(dp.project) !== projectKey(p)) {
+    // The deploys read before are another project's.
+    dp.list = [];
+    dp.loaded = false;
+  }
+  takeEnvs(p, envs);
+  renderDeploys();
+  return envs;
 }
 
 // ------------------------------------------------------------------ the page
@@ -245,8 +289,6 @@ async function rollBack(env, of, to) {
   toast(`Rollback of ${env} to ${short(to.commit)} queued`, { action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
 }
 
-const ROLE_WORD = { member: "members", admin: "admins", owner: "owners" };
-
 // deployTo queues a deploy of commit (named tag, if it has one); one whose
 // environment needs an approval waits for it.
 export async function deployTo(env, commit, { project = dp.project || state.project, tag = "" } = {}) {
@@ -317,10 +359,16 @@ async function sureOfBuild(tag, build, env) {
 // subject }): a picker of the project's environments (those the caller may
 // not deploy to, and those that deploy release tags only when c has none,
 // are there but unavailable, with why), then a confirmation that names c's
-// release tag, or says it has none. The one place to deploy any commit.
-export async function deployCommit(c) {
+// release tag, or says it has none. With the Builds sheet's Deploy…, the
+// only places to deploy any commit. With env (from the Builds sheet, where
+// the environment was picked already) it goes straight to the confirmation.
+export async function deployCommit(c, { env: chosen = "", tags: known = null } = {}) {
   const p = state.project;
   if (!p) return;
+  if (chosen) {
+    const tags = known || await api("GET", `/api/projects/${p.id}/deploys/tags?commit=${encodeURIComponent(c.sha)}`, null, p.prefix || "");
+    return confirmCommit(p, c, chosen, tags);
+  }
   const body = h("div", { class: "tag-pick" }, h("p", { class: "hint" }, "Loading environments…"));
   const ok = ib({ class: "btn primary", value: "ok", disabled: true }, "rocket", "Next");
   const { form, closed } = openSheet({ title: `Deploy ${c.short} to…`, body: [body], footer: ok });
@@ -357,6 +405,15 @@ export async function deployCommit(c) {
   if ((await closed) !== "ok") return;
   const env = new FormData(form).get("env");
   if (!env) return;
+  await confirmCommit(p, c, env, tags);
+}
+
+// confirmCommit asks before deploying commit c to env (tags: what GET
+// …/deploys/tags?commit= says of it), naming its release tag or saying it
+// has none, and deploys it once they say go.
+async function confirmCommit(p, c, env, tags) {
+  const tag = tags.commit_tags?.[0] || "";
+  const sha = tags.commit || c.sha;
   const risky = ["failed", "building"].includes(tags.commit_build?.state);
   const sure = tag && risky
     ? await sureOfBuild(tag, tags.commit_build, env)
@@ -378,8 +435,9 @@ export async function deployCommit(c) {
 // deployed in one go (Tag 1.4.1 and deploy); where the environment deploys
 // each release tag on its own, pushing the tag is the deploy (Tag 1.4.1).
 // Only those who may tag (owners, admins) can make one; the others are
-// told so, and pick a tag or promote.
-async function pickTag(e) {
+// told so, and pick a tag or promote. tag (the Builds sheet's Deploy…) is
+// the release tag chosen to begin with, when the picker lists it.
+async function pickTag(e, { tag: want = "" } = {}) {
   const p = dp.project || state.project;
   const body = h("div", { class: "tag-pick" }, h("p", { class: "hint" }, "Fetching release tags…"));
   const ok = ib({ class: "btn primary", value: "ok", disabled: true }, "rocket", "Deploy");
@@ -460,7 +518,7 @@ async function pickTag(e) {
     note);
   // The first choice that can go: the top of the picker, else a tag.
   const radios = $$('input[name="tag"]', body);
-  (radios.find((r) => !r.disabled) || {}).checked = true;
+  (radios.find((r) => want && r.value === want && !r.disabled) || radios.find((r) => !r.disabled) || {}).checked = true;
 
   const picked = () => $('input[name="tag"]:checked', body)?.value || "";
   function sync() {
@@ -511,6 +569,39 @@ async function pickTag(e) {
   }
   const t = res.tags?.find((x) => x.tag === v);
   if (t && await sureOfBuild(t.tag, t.build, e.name)) await deployTo(e.name, t.commit, { project: p, tag: t.tag });
+}
+
+// deployFromBuilds is Deploy… in the Builds sheet: on the release whose
+// build passed (target { tag, sha }), or on the newest commit whose every
+// workflow passed (target { sha, subject }, which may have a release tag).
+// It drops a menu of the project's environments down from anchor; those
+// the caller can't deploy to now (their role, a freeze, release tags only
+// for an untagged commit) are there but greyed, with why, as on History →
+// Deploys' cards. A release tag opens Deploy's picker for the picked
+// environment with the tag chosen; an untagged commit, the confirmation
+// History's Deploy to… asks. An untagged commit is offered a release of
+// it too: the only way on where no environment takes untagged commits.
+// With one environment it can deploy to, it goes straight there. The
+// server checks the role, freezes and approvals again either way.
+export async function deployFromBuilds(anchor, target) {
+  const p = state.project;
+  const envs = await deployEnvs();
+  if (!envs.length) throw new Error("The project has no environments. Add one in Project settings → Deploy.");
+  let tag = target.tag || "", tags = null;
+  if (!tag) {
+    tags = await busy(anchor, () => api("GET", `/api/projects/${p.id}/deploys/tags?commit=${encodeURIComponent(target.sha)}`, null, p.prefix || ""));
+    tag = tags.commit_tags?.[0] || "";
+  }
+  const sha = tags?.commit || target.sha;
+  const c = { sha, short: short(sha), subject: target.subject || "" };
+  const why = (e) => envBlocked(e, { tagged: !!tag });
+  const go = (e) => tag ? pickTag(e, { tag }) : deployCommit(c, { env: e.name, tags });
+  if (envs.length === 1 && !why(envs[0])) return go(envs[0]);
+  const approval = (e) => e.policy?.needs?.some((n) => n.startsWith("approval")) ? "needs an approval" : "";
+  const choices = envs.map((e) => ["rocket", e.name, () => go(e), { disabled: !!why(e), note: why(e) || approval(e) }]);
+  const release = tag ? [] : [["tag", "Tag a release first…", () => openRelease(c),
+    { note: acceptsUntagged(envs) ? "" : "No environment deploys untagged commits" }]];
+  return popMenu(anchor, [choices, release], { heading: tag ? `Deploy ${tag} to` : `Deploy ${c.short} to` });
 }
 
 // followBuilds reads the release builds again every few seconds while the
@@ -636,9 +727,9 @@ function mergeDeploy(d) {
 async function loadEnvs() {
   const p = dp.project;
   if (!p) return;
-  const envs = await api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || "");
-  if (dp.project !== p) return;
-  dp.envs = envs || [];
+  const envs = await readEnvs(p, { fresh: true });
+  if (projectKey(dp.project) !== projectKey(p)) return;
+  takeEnvs(p, envs);
   renderDeploys();
 }
 

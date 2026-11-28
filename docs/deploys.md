@@ -104,8 +104,17 @@ To deploy a commit that isn't a release, open it in **History** and press **Depl
 pane. Pick an environment. An environment you may not deploy to, or one that only deploys release
 tags while the commit has none, is listed as unavailable, with the reason. Dash then asks you to
 confirm. For a tagged commit it names the tag ("Deploy 1.4.0 (a1b2c3d4) to production?"). For an
-untagged one it says so: "a1b2c3d4 isn't tagged; deploy it to production anyway?". This is the only
-place in the app to deploy an untagged commit.
+untagged one it says so: "a1b2c3d4 isn't tagged; deploy it to production anyway?". This and
+**Builds** are the only places in the app to deploy an untagged commit.
+
+### Deploy from Builds
+
+The **Builds** sheet has a **Deploy…** button on the **Release** block when its build passed, and
+on the newest commit on the default branch whose every workflow passed. Press it and pick an
+environment. An environment you may not deploy to, or one that is frozen, is greyed out with the
+reason. A release opens the **Deploy to <environment>** picker with its tag chosen. An untagged
+commit asks you to confirm, as **Deploy to…** in **History** does. If every environment only deploys
+release tags, choose **Tag a release first…** instead. Approvals and freezes apply as anywhere else.
 
 **Promote to <environment>** on a card deploys what is live there to the next environment: the
 same commit, and the same artifact in `DASH_ARTIFACT`. The build command doesn't run. The next
