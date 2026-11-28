@@ -34,6 +34,30 @@ func readUntil(t *testing.T, s *Session, want string) string {
 	return buf.String()
 }
 
+// readSize reads new output until "stty size" shows the size before or
+// after the resize ("rows cols") and returns it.
+func readSize(t *testing.T, s *Session) string {
+	t.Helper()
+	var buf bytes.Buffer
+	deadline := time.After(10 * time.Second)
+	for {
+		for _, size := range []string{"30 100", "24 80"} {
+			if strings.Contains(buf.String(), size) {
+				return size
+			}
+		}
+		select {
+		case b, ok := <-s.Output:
+			if !ok {
+				t.Fatalf("output closed before a size; got %q", buf.String())
+			}
+			buf.Write(b)
+		case <-deadline:
+			t.Fatalf("timeout waiting for a size; got %q", buf.String())
+		}
+	}
+}
+
 // TestPTYEchoResizeStop runs on every system, Windows (ConPTY) included.
 func TestPTYEchoResizeStop(t *testing.T) {
 	t.Parallel()
@@ -57,32 +81,26 @@ func TestPTYEchoResizeStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil(t, s, "h0i")
-	// The shell may still see the old size after Resize: ConPTY passes a
-	// resize on to the console host in the background, and on macOS a pty's
-	// size has been seen to go back to 24x80 while other ptys open and close
-	// around it. So whenever the shell reports the old size, resize again
-	// and ask again, until the new size shows.
-	var out bytes.Buffer
-	sizeBy := time.After(10 * time.Second)
-	for asked := 0; !strings.Contains(out.String(), "30 100"); {
-		if strings.Count(out.String(), "24 80") >= asked {
-			if err := s.Resize(100, 30); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Write([]byte("stty size\r")); err != nil {
-				t.Fatal(err)
-			}
-			asked++
+	if err := s.Resize(100, 30); err != nil {
+		t.Fatal(err)
+	}
+	// The shell may still see the old size for a moment after Resize: ConPTY
+	// passes a resize on to the console host in the background, and bash's
+	// readline can undo a resize that lands while it prompts (it writes back
+	// the size it just read), which Resize then applies again shortly after.
+	// So ask again, without resizing again, until the shell sees it.
+	for try := 1; ; try++ {
+		if err := s.Write([]byte("stty size\r")); err != nil {
+			t.Fatal(err)
 		}
-		select {
-		case b, ok := <-s.Output:
-			if !ok {
-				t.Fatalf("output closed before the new size; got %q", out.String())
-			}
-			out.Write(b)
-		case <-sizeBy:
-			t.Fatalf("timeout waiting for %q; got %q", "30 100", out.String())
+		size := readSize(t, s)
+		if size == "30 100" {
+			break
 		}
+		if try == 10 {
+			t.Fatalf("stty size still %q after Resize(100, 30)", size)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	if err := m.Stop(p.ID); err != nil {
