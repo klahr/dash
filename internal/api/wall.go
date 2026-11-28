@@ -885,10 +885,10 @@ func wallStatusOf(d *wallData, now time.Time) wallStatus {
 		}
 	}
 	if oldReview > 0 {
-		bad = append(bad, wallCount(oldReview, "review")+" waiting over "+wallDuration(wallReviewOld))
+		bad = append(bad, textutil.Count(oldReview, "review", "reviews")+" waiting over "+wallDuration(wallReviewOld))
 	}
 	if oldFailed > 0 {
-		bad = append(bad, wallCount(oldFailed, "failure")+" unseen over "+wallDuration(wallFailedOld))
+		bad = append(bad, textutil.Count(oldFailed, "failure", "failures")+" unseen over "+wallDuration(wallFailedOld))
 	}
 	if d.Queue.Paused {
 		bad = append(bad, "queue paused")
@@ -899,7 +899,7 @@ func wallStatusOf(d *wallData, now time.Time) wallStatus {
 		}
 	}
 	if d.Issues.Open > 0 {
-		warn = append(warn, wallCount(d.Issues.Open, "open issue"))
+		warn = append(warn, textutil.Count(d.Issues.Open, "open issue", "open issues"))
 	}
 	usageWarn := func(prefix string, ws []wallWindow) {
 		for _, w := range ws {
@@ -934,14 +934,6 @@ func wallStatusOf(d *wallData, now time.Time) wallStatus {
 		st.Level, st.Label = "warn", "Heads up"
 	}
 	return st
-}
-
-// wallCount is "1 review", "3 reviews".
-func wallCount(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 // wallDuration is a short, rounded duration: "40 min", "2 h", "3 d".

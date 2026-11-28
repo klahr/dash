@@ -27,6 +27,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // Defaults of a Capturer's limits.
@@ -188,7 +189,7 @@ func (c *Capturer) Capture(ctx context.Context, j Job) model.ScreenshotSet {
 	}
 
 	var notes []string
-	j.log("📸 taking screenshots of " + plural(len(j.Pages), "page") + ": after the change")
+	j.log("📸 taking screenshots of " + textutil.Count(len(j.Pages), "page", "pages") + ": after the change")
 	if err := c.side(ctx, bctx, j, "after", j.Dir, j.Project.RunCommand, dir, set.Pages); err != nil {
 		notes = append(notes, "After: "+err.Error())
 	}
@@ -309,7 +310,7 @@ func (c *Capturer) side(ctx, bctx context.Context, j Job, side, workDir, script,
 		if n > 2 {
 			failed = append(failed[:2], fmt.Sprintf("and %d more", n-2))
 		}
-		problems = append(problems, fmt.Sprintf("%s failed: %s.", plural(n, "picture"), strings.Join(failed, "; ")))
+		problems = append(problems, fmt.Sprintf("%s failed: %s.", textutil.Count(n, "picture", "pictures"), strings.Join(failed, "; ")))
 	}
 	if len(problems) == 0 {
 		return nil
@@ -480,7 +481,7 @@ func (s *server) wait(ctx context.Context, port int, limit time.Duration) error 
 }
 
 func (s *server) lastLog() string {
-	if l := firstLine(lastLine(s.log.last())); l != "" {
+	if l := firstLine(textutil.LastLine(s.log.last())); l != "" {
 		return ": " + l
 	}
 	return ""
@@ -539,26 +540,9 @@ func (t *tail) last() string {
 	return string(t.buf)
 }
 
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return lines[len(lines)-1]
-}
-
 // firstLine is s's first line, at most 160 characters: for a short note.
 func firstLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > 160 {
-		s = string(r[:159]) + "…"
-	}
-	return s
-}
-
-func plural(n int, one string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %ss", n, one)
+	return textutil.OneLine(textutil.FirstLine(s), 160)
 }
 
 func or(d, def time.Duration) time.Duration {

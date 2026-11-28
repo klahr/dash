@@ -1214,17 +1214,24 @@ func withRunnerChanges(branch, diff string, history []agent.ChatMessage) []agent
 	if len(history) == 0 || diff == "" {
 		return history
 	}
-	if len(diff) > maxChatDiff {
-		diff = diff[:maxChatDiff] + "\n[diff truncated]"
-	}
+	out := append([]agent.ChatMessage(nil), history...)
+	out[0].Content = changesBlock(branch, diff) + "\n" + out[0].Content
+	return out
+}
+
+// diffTruncated is added to a diff cut short for a chat or the browser.
+const diffTruncated = "\n[diff truncated]"
+
+// changesBlock tells Claude the changes a task has made (diff, clipped to
+// maxChatDiff), and, when branch isn't "", that the files it can read are
+// that worktree's.
+func changesBlock(branch, diff string) string {
 	var b strings.Builder
 	if branch != "" {
 		fmt.Fprintf(&b, "<worktree branch=%q>The files you can read are this worktree's, with the changes below applied.</worktree>\n", branch)
 	}
-	fmt.Fprintf(&b, "<changes>\n%s\n</changes>\n\n", diff)
-	out := append([]agent.ChatMessage(nil), history...)
-	out[0].Content = b.String() + out[0].Content
-	return out
+	fmt.Fprintf(&b, "<changes>\n%s\n</changes>\n", textutil.ClipNote(diff, maxChatDiff, diffTruncated))
+	return b.String()
 }
 
 // maxChatFrame caps a chat client's message, the whole conversation with
@@ -1269,13 +1276,11 @@ func withTodoContext(t model.Todo, diff string, history []agent.ChatMessage) []a
 		fmt.Fprintf(&b, "<summary>%s</summary>\n", t.Summary)
 	}
 	if diff != "" {
-		if len(diff) > maxChatDiff {
-			diff = diff[:maxChatDiff] + "\n[diff truncated]"
-		}
+		branch := ""
 		if t.Worktree != nil && t.Status != model.StatusMerged {
-			fmt.Fprintf(&b, "<worktree branch=%q>The files you can read are this worktree's, with the changes below applied.</worktree>\n", t.Worktree.Branch)
+			branch = t.Worktree.Branch
 		}
-		fmt.Fprintf(&b, "<changes>\n%s\n</changes>\n", diff)
+		b.WriteString(changesBlock(branch, diff))
 	}
 	b.WriteString("</task>\n\n")
 	out := append([]agent.ChatMessage(nil), history...)

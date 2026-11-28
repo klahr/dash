@@ -1453,10 +1453,7 @@ func firstSentence(s string) string {
 			break
 		}
 	}
-	if r := []rune(s); len(r) > 160 {
-		s = string(r[:159]) + "…"
-	}
-	return s
+	return textutil.OneLine(s, 160)
 }
 
 // watchdog calls over once the run has used limit, not counting time it

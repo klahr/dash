@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // maxCommitDiff caps one file's patch in a commit's detail: a generated or
@@ -39,10 +40,7 @@ func (s *Server) commitDiff(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, commitErr(err))
 		return
 	}
-	if len(diff) > maxCommitDiff {
-		diff = diff[:maxCommitDiff] + "\n[diff truncated]"
-	}
-	writeText(w, diff)
+	writeText(w, textutil.ClipNote(diff, maxCommitDiff, diffTruncated))
 }
 
 // commitErr makes gitops' refusals of a hash or path a 400 (writeErr

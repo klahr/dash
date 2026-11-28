@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // Titler writes short titles for todos created without one, using a small
@@ -196,10 +198,7 @@ var actionNotes = map[string]string{
 
 // cutEnd keeps s's first n bytes (whole runes), marking the cut.
 func cutEnd(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return strings.ToValidUTF8(s[:n], "") + " …"
+	return textutil.ClipNote(s, n, " …")
 }
 
 // cutStart keeps s's last n bytes (whole runes), marking the cut.
@@ -207,7 +206,7 @@ func cutStart(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return "… " + strings.ToValidUTF8(s[len(s)-n:], "")
+	return "… " + textutil.ClipStart(s, n)
 }
 
 // maxSuggestion is how long a suggestion may be, in bytes.

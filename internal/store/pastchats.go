@@ -6,9 +6,9 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // ---- Past chats ----
@@ -81,12 +81,7 @@ func pastChatTitle(msgs []model.ChatMessage) string {
 	if pick == "" && len(msgs) > 0 {
 		pick = msgs[0].Content
 	}
-	line, _, _ := strings.Cut(strings.TrimSpace(pick), "\n")
-	line = strings.TrimSpace(line)
-	if utf8.RuneCountInString(line) > 80 {
-		r := []rune(line)
-		line = strings.TrimSpace(string(r[:79])) + "…"
-	}
+	line := textutil.OneLine(textutil.FirstLine(pick), 80)
 	if line == "" {
 		return "Chat"
 	}

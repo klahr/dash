@@ -17,6 +17,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // orgRole is c's role in their org. Dash itself (no user) and the hub
@@ -265,9 +266,7 @@ func (s *Server) decide(c Caller, p model.Project, d model.Deploy, approve bool,
 			return d, blockedErr(whys)
 		}
 	}
-	if len(note) > 500 {
-		note = note[:500]
-	}
+	note = textutil.ClipNote(note, 500, "")
 	a := model.DeployApproval{Approved: approve, By: c.author(), ByName: s.username(c.User), At: time.Now(), Note: note}
 	out, err := s.Store.UpdateDeploy(d.ID, func(x *model.Deploy) error {
 		if x.Status != model.DeployAwaiting {
