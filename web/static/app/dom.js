@@ -95,6 +95,19 @@ for (const a of document.querySelectorAll("a[data-docs]")) a.href = docsURL(a.da
 // animates in once; the class goes when its animation ends, so showing a
 // hidden pane again doesn't replay it.
 export const entering = (el) => { el?.classList?.add("enter"); return el; };
+// atEnd says whether a scrolled box is within slack pixels of its end, so new
+// content should keep it there.
+export const atEnd = (el, slack = 24) => el.scrollHeight - el.scrollTop - el.clientHeight < slack;
+// followTail shows text in a live log: when it only grew, just the new tail is
+// added, so a selection in it stays; otherwise it's replaced. A log that was
+// at its end stays there.
+export function followTail(el, text, { slack = 24 } = {}) {
+  const end = atEnd(el, slack), node = el.firstChild;
+  if (node?.nodeType === Node.TEXT_NODE && !node.nextSibling && text.startsWith(node.data)) {
+    if (text.length > node.data.length) node.appendData(text.slice(node.data.length));
+  } else if (el.textContent !== text) el.textContent = text;
+  if (end) el.scrollTop = el.scrollHeight;
+}
 const entered = (e) => { if (e.target.classList?.contains("enter") && e.animationName.startsWith("enter-")) e.target.classList.remove("enter"); };
 document.addEventListener("animationend", entered);
 document.addEventListener("animationcancel", entered);

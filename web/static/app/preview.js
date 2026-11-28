@@ -1,4 +1,4 @@
-import { $, $$, fill, h, ib, ico } from "./dom.js";
+import { $, $$, fill, followTail, h, ib, ico } from "./dom.js";
 import * as store from "./store.js";
 import { desktop, wsURL } from "./viewport.js";
 import { api, on } from "./api.js";
@@ -170,9 +170,7 @@ export function connectLog(p) {
 
 export function renderLog() {
   const pre = $("#pv-log-text");
-  const end = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
-  pre.textContent = pv.log || "No output yet.";
-  if (end) pre.scrollTop = pre.scrollHeight;
+  followTail(pre, pv.log || "No output yet.", { slack: 40 });
   const tail = $("#pv-tail");
   if (tail) tail.textContent = lastLines(8) || "No output yet.";
 }

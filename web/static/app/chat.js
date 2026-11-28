@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, chatSuggestOn, dateTimeText, entering, h, ib, ico, plural, whenText } from "./dom.js";
+import { $, chatSuggestOn, dateTimeText, entering, followTail, h, ib, ico, plural, whenText } from "./dom.js";
 import * as store from "./store.js";
 import { wsURL } from "./viewport.js";
 import { api, here, on, request } from "./api.js";
@@ -988,9 +988,7 @@ function shellRunner(c) {
     if (d.kind === "shell_output") {
       cur.out += d.text;
       if (cur.out.length > maxLive) cur.out = `[… earlier output not shown …]\n${cur.out.slice(-maxLive * 3 / 4)}`;
-      const o = cur.b.out, end = o.scrollHeight - o.scrollTop - o.clientHeight < 24;
-      o.textContent = cur.out;
-      if (end) o.scrollTop = o.scrollHeight;
+      followTail(cur.b.out, cur.out);
     } else if (d.kind === "shell_done" && d.shell) {
       ended(cur, d.shell, true);
     } else if (d.kind === "error") {

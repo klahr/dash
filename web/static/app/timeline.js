@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, clockTime, entering, h, ib, plural, timeLocale } from "./dom.js";
+import { $, atEnd, clockTime, entering, h, ib, plural, timeLocale } from "./dom.js";
 import { attempt, copy } from "./dialogs.js";
 import { state } from "./state.js";
 import { duration } from "./activity.js";
@@ -100,7 +100,7 @@ export function addWorkerEvent(id, e) {
   if (worker.id !== id) { worker.live.push(e); return; } // still loading
   worker.events.push(e);
   const log = $("#d-chat-log"), sc = $("#detail .detail-body");
-  const stick = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
+  const stick = atEnd(sc, 120);
   $("#d-chat-empty").hidden = true;
   workerNode(log, e);
   if (stick && state.pane === "timeline") sc.scrollTop = sc.scrollHeight;
@@ -140,7 +140,7 @@ function workerNode(parent, e) {
         return;
       }
       if (worker.phase && text.startsWith("│ ")) {
-        const log = worker.phase.log, end = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+        const log = worker.phase.log, end = atEnd(log);
         log.hidden = false;
         log.append(`${text.slice(2)}\n`);
         if (end) log.scrollTop = log.scrollHeight;

@@ -1,4 +1,4 @@
-import { $, $$, dateTimeText, debounce, fill, h, ib, plural, setLabel } from "./dom.js";
+import { $, $$, dateTimeText, debounce, fill, followTail, h, ib, plural, setLabel } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, openSheet, toast } from "./dialogs.js";
 import { detailPane } from "./detailpane.js";
@@ -720,7 +720,6 @@ export function stepDeploy(n) {
   if (next && next !== dp.open) openDeploy(next).catch(fail);
 }
 
-let logShown = null; // the deploy whose log (not a placeholder) #dd-log shows
 function renderDeploy() {
   const d = dp.detail;
   if (!d || $("#deploy-detail").hidden) return;
@@ -759,17 +758,10 @@ function renderDeploy() {
   renderChecks(d);
   renderShipped(d);
   const log = $("#dd-log");
-  const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
   const text = d.log || (d.status === "queued" ? "Waiting for its turn…" : d.status === "awaiting_approval" ? "Waiting for an approval…"
     : d.status === "waiting_build" ? `Waiting for the release build of ${d.tag || "its tag"} to pass…`
     : ACTIVE.includes(d.status) ? "Starting…" : "No output.");
-  // A growing log gets only its new tail, so a selection in it stays.
-  const node = log.firstChild;
-  if (d.log && logShown === d.id && node?.nodeType === Node.TEXT_NODE && !log.childNodes[1] && d.log.startsWith(node.data)) {
-    if (d.log.length > node.data.length) node.appendData(d.log.slice(node.data.length));
-  } else if (log.textContent !== text) log.textContent = text;
-  logShown = d.log ? d.id : null;
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  followTail(log, text, { slack: 8 });
   renderEta(d);
 }
 
