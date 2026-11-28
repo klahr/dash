@@ -350,9 +350,10 @@ func (a *Auth) startNoticeMailing(body string, users []store.User, actor int64, 
 		sent, failed := a.MailNotice(context.Background(), body, users, func(sent, failed int) {
 			a.notices.update(func(e *NoticeEmails) { e.Sent, e.Failed = sent, failed })
 		})
-		a.notices.update(func(e *NoticeEmails) { e.Done, e.Finished = true, a.now() })
+		// Audit first, so whoever sees Done also finds the event in the log.
 		a.audit(nil, store.AuthEvent{Actor: actor, Kind: "admin.lockdown.emailed", IP: ip,
 			Detail: fmt.Sprintf("notice emailed: %d sent, %d failed of %d", sent, failed, len(users))})
+		a.notices.update(func(e *NoticeEmails) { e.Done, e.Finished = true, a.now() })
 	}()
 	return &start
 }

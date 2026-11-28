@@ -57,13 +57,33 @@ func TestPTYEchoResizeStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil(t, s, "h0i")
-	if err := s.Resize(100, 30); err != nil {
-		t.Fatal(err)
+	// The shell may still see the old size after Resize: ConPTY passes a
+	// resize on to the console host in the background, and on macOS a pty's
+	// size has been seen to go back to 24x80 while other ptys open and close
+	// around it. So whenever the shell reports the old size, resize again
+	// and ask again, until the new size shows.
+	var out bytes.Buffer
+	sizeBy := time.After(10 * time.Second)
+	for asked := 0; !strings.Contains(out.String(), "30 100"); {
+		if strings.Count(out.String(), "24 80") >= asked {
+			if err := s.Resize(100, 30); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Write([]byte("stty size\r")); err != nil {
+				t.Fatal(err)
+			}
+			asked++
+		}
+		select {
+		case b, ok := <-s.Output:
+			if !ok {
+				t.Fatalf("output closed before the new size; got %q", out.String())
+			}
+			out.Write(b)
+		case <-sizeBy:
+			t.Fatalf("timeout waiting for %q; got %q", "30 100", out.String())
+		}
 	}
-	if err := s.Write([]byte("stty size\r")); err != nil {
-		t.Fatal(err)
-	}
-	readUntil(t, s, "30 100")
 
 	if err := m.Stop(p.ID); err != nil {
 		t.Fatal(err)

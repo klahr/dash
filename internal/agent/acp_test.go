@@ -128,10 +128,19 @@ func TestACPRunGemini(t *testing.T) {
 	defer srv.Close()
 	token, release := b.Register(model.Owner{User: 1, Org: 1}, "t1", "p1")
 	defer release()
+	// The person answers until the run is over, however slow it is under
+	// load: a request nobody answers would wait out the broker's timeout.
 	asked := make(chan perm.Request, 4)
+	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(stopped)
 		seen := map[string]bool{}
-		for i := 0; i < 400; i++ {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
 			for _, r := range b.Pending("p1") {
 				if seen[r.ID] {
 					continue
@@ -160,6 +169,8 @@ func TestACPRunGemini(t *testing.T) {
 		PermissionTool: MCPTool{Server: perm.ServerName, Tool: perm.ToolName},
 		OnCost:         func(usd float64) { costs = append(costs, usd) },
 	}, rec.emit)
+	close(stop)
+	<-stopped // nothing sends on asked after this
 	if err != nil {
 		t.Fatalf("Run: %v\n%s", err, strings.Join(rec.lines(), "\n"))
 	}
