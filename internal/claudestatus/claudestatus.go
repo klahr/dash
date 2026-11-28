@@ -14,12 +14,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/runtoken"
 )
 
@@ -557,17 +557,16 @@ func cleanPage(p string) (string, error) {
 	if p == "" {
 		return DefaultPage, nil
 	}
-	u, err := url.Parse(p)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+	if _, ok := netutil.IsWebURL(p, false); !ok {
 		return "", ErrBadPage
 	}
 	return p, nil
 }
 
-// webLink reports whether u is an http(s) URL.
+// webLink reports whether u is an http(s) URL without a user name or password.
 func webLink(u string) bool {
-	p, err := url.Parse(u)
-	return err == nil && (p.Scheme == "https" || p.Scheme == "http") && p.Host != ""
+	_, ok := netutil.IsWebURL(u, false)
+	return ok
 }
 
 func (s *Service) publish(st Status) {

@@ -4,6 +4,7 @@ package netutil
 
 import (
 	"net"
+	"net/url"
 	"strings"
 )
 
@@ -15,4 +16,18 @@ func LoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// IsWebURL parses raw and reports whether it is an http or https URL with a
+// host. With allowUserinfo false, a URL with a user name or password
+// (https://user:pass@host) is rejected too.
+func IsWebURL(raw string, allowUserinfo bool) (*url.URL, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, false
+	}
+	if !allowUserinfo && u.User != nil {
+		return nil, false
+	}
+	return u, true
 }

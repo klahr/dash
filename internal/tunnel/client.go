@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/klahr/dash/internal/fsutil"
+	"github.com/klahr/dash/internal/netutil"
 )
 
 // Credentials are what a runner keeps after registering with a hub.
@@ -43,8 +44,8 @@ var ErrRevoked = errors.New("the hub rejected this runner's token (revoked?); re
 // CheckServer validates a hub URL. Plain http is accepted only for loopback
 // hosts: the token and all traffic travel over it.
 func CheckServer(raw string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	u, ok := netutil.IsWebURL(strings.TrimRight(strings.TrimSpace(raw), "/"), true)
+	if !ok {
 		return nil, fmt.Errorf("--server %q: want https://host[:port]", raw)
 	}
 	if u.Scheme == "http" {

@@ -10,9 +10,10 @@ import (
 	"fmt"
 	"html/template"
 	"net/mail"
-	"net/url"
 	"os"
 	"strings"
+
+	"github.com/klahr/dash/internal/netutil"
 )
 
 // Defaults for what isn't configured.
@@ -77,9 +78,8 @@ func (c Config) Check() error {
 		if u.v == "" || u.file != "" {
 			continue
 		}
-		p, err := url.Parse(u.v)
-		if err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
-			errs = append(errs, fmt.Errorf("%s %q: want an http(s) URL", u.name, u.v))
+		if _, ok := netutil.IsWebURL(u.v, false); !ok {
+			errs = append(errs, fmt.Errorf("%s %q: want an http(s) URL without a user name or password", u.name, u.v))
 		}
 	}
 	if c.Contact != "" {

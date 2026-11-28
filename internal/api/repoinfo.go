@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/release"
 )
 
@@ -65,8 +65,7 @@ func safeRepoLinks(x *projectRepoInfo) {
 
 // webURL is u if it is an http(s) page, else "".
 func webURL(u string) string {
-	x, err := url.Parse(u)
-	if err != nil || (x.Scheme != "https" && x.Scheme != "http") || x.Host == "" || x.User != nil {
+	if _, ok := netutil.IsWebURL(u, false); !ok {
 		return ""
 	}
 	return u

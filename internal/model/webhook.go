@@ -3,10 +3,11 @@ package model
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/netutil"
 )
 
 // NotifyEvent is something a project's outgoing webhooks can be told about:
@@ -112,8 +113,8 @@ func (w *Webhook) Normalize() error {
 	if len(w.URL) > 2000 {
 		return errors.New("webhook URL is too long")
 	}
-	u, err := url.Parse(w.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	u, ok := netutil.IsWebURL(w.URL, true)
+	if !ok {
 		return errors.New("webhook URL must be an http(s) URL")
 	}
 	if u.User != nil {

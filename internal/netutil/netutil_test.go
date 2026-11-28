@@ -12,3 +12,28 @@ func TestLoopbackHost(t *testing.T) {
 		}
 	}
 }
+
+func TestIsWebURL(t *testing.T) {
+	for _, c := range []struct {
+		raw              string
+		withUser, noUser bool
+	}{
+		{"https://example.com", true, true},
+		{"http://example.com:8080/a?b", true, true},
+		{"https://user:pass@example.com", true, false},
+		{"https://user@example.com", true, false},
+		{"ftp://example.com", false, false},
+		{"https://", false, false},
+		{"example.com", false, false},
+		{"", false, false},
+		{"javascript:alert(1)", false, false},
+		{"://bad", false, false},
+	} {
+		if u, ok := IsWebURL(c.raw, true); ok != c.withUser || ok != (u != nil) {
+			t.Errorf("IsWebURL(%q, true) = %v, %v; want ok %v", c.raw, u, ok, c.withUser)
+		}
+		if u, ok := IsWebURL(c.raw, false); ok != c.noUser || ok != (u != nil) {
+			t.Errorf("IsWebURL(%q, false) = %v, %v; want ok %v", c.raw, u, ok, c.noUser)
+		}
+	}
+}
