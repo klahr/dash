@@ -5,7 +5,8 @@ A project's tasks can run on an agent CLI that speaks the
 them, with a small profile per agent. The first one is Google's
 [Gemini CLI](https://github.com/google-gemini/gemini-cli), as **Gemini CLI**.
 
-Claude Code stays the default. Codex has its own page: [Codex](codex.md).
+Claude Code stays the default. Codex has its own page: [Codex](codex.md). Claude Code can also
+run over ACP, to compare the two paths: see [Claude Code over ACP](#claude-code-over-acp).
 
 ## Install and sign in
 
@@ -106,6 +107,76 @@ prompt, and turns the agent's updates into the task log. Stopping a task sends
 
 What an agent can do (resume, MCP servers over HTTP) comes from its answer to `initialize`.
 The design note is [ACP](acp.md).
+
+## Claude Code over ACP
+
+**Claude Code (ACP)** runs Claude Code through its ACP translator,
+[`@agentclientprotocol/claude-agent-acp`](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp).
+It is there to compare the ACP path with the native one. Use the native **Claude Code** agent
+for real work: it does more (see [What doesn't](#what-doesnt-over-acp)).
+
+It is an agent of its own, `claude-acp`, with its own runner label. It never takes tasks meant
+for **Claude Code**, and it is never Claude Code's fallback: Dash drops it from a Claude Code
+project's **Then fall back to** list, and **Add project** never picks it for you.
+
+### Install and sign in
+
+On each computer that runs `dash runner` and should run it:
+
+1. Install Claude Code and sign in, as for the native agent:
+
+   ```sh
+   npm install -g @anthropic-ai/claude-code
+   claude
+   ```
+
+   Or set `ANTHROPIC_API_KEY` in the runner's environment.
+
+2. Install the translator:
+
+   ```sh
+   npm install -g @agentclientprotocol/claude-agent-acp
+   ```
+
+The runner starts `claude-agent-acp` to read its version and abilities, and asks
+`claude auth status` whether Claude Code is signed in: the translator can't say over ACP.
+**Runners** shows the translator's version. A runner gets the `claude-acp` label only when the
+translator is installed and Claude Code is signed in (or `ANTHROPIC_API_KEY` is set).
+
+For a binary elsewhere, start the runner with `-claude-acp /path/to/claude-agent-acp`. Extra
+flags go in `-claude-acp-args`.
+
+### Pick it for a project
+
+1. Open **Project settings → Agent & runners**.
+2. Choose **Claude Code (ACP)** under **Agent**.
+
+To compare, run the same task in a project on **Claude Code** and one on **Claude Code (ACP)**.
+
+### What works
+
+- **Tasks**, in Claude Code's `acceptEdits` mode: it edits files without asking, and asks before
+  commands.
+- **Permission prompts** in **Needs you**, with Claude Code's own tool names (`Bash`, `Write`),
+  so **Always** grants match the native agent's.
+- **Dash's task tools**, allowed without asking.
+- **Resume and follow-up tasks**, when the translator offers `session/resume`, `session/load` or
+  `session/fork`.
+- **Models.** Claude model names (`opus`, `claude-…`) are passed as they are.
+
+### What doesn't over ACP
+
+- **Tool rules.** Scans stay on the native agent.
+- **Usage limits.** No rate-limit info, so the queue can't pause before a limit.
+- **Turn limit.** **Turn limit per run** doesn't apply. **Time limit per run** does.
+- **Effort** doesn't apply.
+- **Cost** shows only if the translator reports it.
+- **Attachments** outside the worktree: the translator has no flag for more folders.
+- **Titles, summaries and splits** use the native agent: ACP has no prompt without tools.
+- **The chat** only reads.
+
+Work for other members runs on `ANTHROPIC_API_KEY`, without the owner's Claude login, in a
+Claude config folder of its own (`CLAUDE_CONFIG_DIR`).
 
 ## Add another ACP agent
 

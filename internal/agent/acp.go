@@ -53,6 +53,21 @@ type ACPProfile struct {
 	// Tools names a tool call by its ACP kind as Claude Code names its
 	// tools, for saved grants and **Needs you** (acpToolNames by default).
 	Tools map[string]string
+	// ToolNameMeta, if set, is the key of a tool call's _meta whose
+	// "toolName" is already Claude Code's name for the tool (an adapter
+	// for Claude Code says it so): it wins over Tools.
+	ToolNameMeta string
+	// LoginEnv are the variables that hold the runner owner's login: a
+	// run for another member goes without them.
+	LoginEnv []string
+	// SignIn, if set, checks the sign-in the agent can't report over ACP
+	// (an adapter that signs in with another CLI's login), after the
+	// check's test session: loggedOut, and a warning for **Runners**.
+	SignIn func(ctx context.Context) (loggedOut bool, warn string)
+	// AlternativeTo, if set, is the native provider this profile is
+	// another way to run, for comparison ("claude"): it is never that
+	// provider's fallback, nor suggested in its place.
+	AlternativeTo string
 }
 
 // acpToolNames are Claude Code's names for ACP's tool kinds.
@@ -126,6 +141,7 @@ var (
 	_ PermissionHook = ACP{}
 	_ StatusReporter = ACP{}
 	_ DisplayNamer   = ACP{}
+	_ Alternative    = ACP{}
 )
 
 func (a ACP) Name() string        { return a.Profile.Name }
@@ -134,6 +150,9 @@ func (a ACP) DisplayName() string { return a.Profile.Title }
 // InstallHint and LoginHint are the profile's (SetupHinter).
 func (a ACP) InstallHint() string { return a.Profile.Install }
 func (a ACP) LoginHint() string   { return a.Profile.Login }
+
+// AlternativeTo is the profile's (Alternative).
+func (a ACP) AlternativeTo() string { return a.Profile.AlternativeTo }
 
 // lastCaps are the abilities each profile's agent last said it has, by
 // profile name: a provider built afresh (Providers) knows them too.
@@ -293,6 +312,18 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	}
 	name, args := a.command(a.runExtra(req), true)
 	env = localrun.Environ(env...)
+	if req.Shared != "" && len(p.LoginEnv) > 0 {
+		// Without the owner's login; the config folder of its own, if
+		// that is one of them, was set last and stays.
+		home := ""
+		if p.HomeEnv != "" {
+			home = p.HomeEnv + "=" + req.Shared
+		}
+		env = slices.DeleteFunc(env, func(kv string) bool {
+			k, _, _ := strings.Cut(kv, "=")
+			return slices.Contains(p.LoginEnv, k) && kv != home
+		})
+	}
 	var gitState string
 	if len(a.Sandbox) > 0 {
 		env = append(env, "DASH_WORKTREE="+req.Dir)
@@ -328,7 +359,12 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 				}
 			}
 		},
-		OnPermission: func(r acpPermRequest) bool { return a.decide(ctx, req, r, send) },
+		OnPermission: func(r acpPermRequest) bool {
+			mu.Lock()
+			tc := tr.known(r.ToolCall)
+			mu.Unlock()
+			return a.decide(ctx, req, tc, send)
+		},
 		OnStderr: func(l string) {
 			mu.Lock()
 			stderrTail = append(stderrTail, l)

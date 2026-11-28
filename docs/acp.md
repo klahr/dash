@@ -1,7 +1,8 @@
 # Design note: agents over the Agent Client Protocol (ACP)
 
-Status: built, November 2026. Dash has one generic ACP provider and a Gemini CLI profile
-(`gemini`). For setup and use, see [ACP agents and Gemini CLI](acp-agents.md).
+Status: built, November 2026. Dash has one generic ACP provider, a Gemini CLI profile
+(`gemini`), and a Claude Code profile (`claude-acp`) for comparing the ACP path with the native
+one. For setup and use, see [ACP agents and Gemini CLI](acp-agents.md).
 
 Question: can one generic provider run any agent CLI that speaks
 [ACP](https://agentclientprotocol.com), instead of one native provider per CLI like Claude Code
@@ -24,6 +25,7 @@ The code is in `internal/agent`:
 | `acp_cli.go` | The CLI check: name, version and abilities from `initialize`, sign-in from `auth_required` (another error: sign-in unknown). |
 | `acp_chat.go` | The read-only chat. |
 | `gemini.go` | The Gemini CLI profile. |
+| `claude_acp.go` | The Claude Code over ACP profile (`claude-agent-acp`), for comparison only. |
 
 Choices made:
 
@@ -58,6 +60,22 @@ Gemini CLI, checked against its 0.71 source:
 The tests (`acp_test.go`) run a fake agent that plays recorded ACP traffic
 (`testdata/acp/*.jsonl`), built from Gemini CLI's and OpenCode's messages. They don't run a real
 CLI.
+
+Claude Code over ACP (`claude-acp`), for comparison:
+
+- It runs `claude-agent-acp`, from `npm install -g @agentclientprotocol/claude-agent-acp`. The
+  native provider stays the default and is unchanged.
+- Its own name and runner label, so it never takes a `claude` task. It is never a `claude`
+  project's fallback (`AlternativeTo`), and the web app never suggests it for a new project.
+- Ready only when the translator answers `initialize` and Claude Code is signed in. The
+  translator can't report sign-in, so the check asks `claude auth status` (or finds
+  `ANTHROPIC_API_KEY`). Its version is the translator's.
+- Features come from `initialize`, as for every ACP agent. No `tool-rules`, no `usage`, no
+  turn limit, no effort, no tool-free prompts.
+- Tool names come from the call's `_meta.claudeCode.toolName`, so grants match the native
+  agent's. A permission request is named from the tool call seen before it.
+- Tasks run in `acceptEdits`. Work for other members runs on `ANTHROPIC_API_KEY` without the
+  owner's login variables.
 
 ## What Dash needs from a provider
 
@@ -94,7 +112,7 @@ Agents that speak ACP today:
 | GitHub Copilot CLI | native | `copilot --acp --stdio` | public preview |
 | Goose | native | `goose acp` | supported; features not checked |
 | Qwen Code, Cline, Augment (Auggie), Cursor, Kiro, Mistral Vibe, Kimi | native | see the [registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) | varies |
-| Claude Code | adapter | `npx @agentclientprotocol/claude-agent-acp` | mature, but less than Dash's native provider |
+| Claude Code | adapter | `npx @agentclientprotocol/claude-agent-acp` | mature, but less than Dash's native provider; Dash has it as `claude-acp`, for comparison |
 | Codex | adapter | `npx @agentclientprotocol/codex-acp` | mature, but less than Dash's native provider |
 | Amp | community adapter | `amp-acp` | unofficial |
 
@@ -204,7 +222,8 @@ environment variables, so the profile names the key for work for other members (
 
 Build one generic ACP provider, with a profile per agent. Keep Claude Code and Codex native:
 they do more natively (tool rules, rate limits, turn limit, tool-free prompts) than through
-their ACP adapters.
+their ACP adapters. Claude Code's adapter is also there as `claude-acp`, only to compare the
+two paths.
 
 A profile is a small Go value: the start command, the API key variable, the mode for
 unattended runs, the model and effort mapping, and the tool `kind` to name mapping. Each

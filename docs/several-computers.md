@@ -364,7 +364,7 @@ Without the script (or to build from source), the dialog's **Manual** tab has th
    own service around `dash runner`, see [Run as a service](service.md)).
 
 A runner takes the same flags as `dash`, and its own: the flags about running work (`-projects`,
-`-parallel`, `-claude`, `-claude-args`, `-codex`, `-codex-args`, `-gemini`, `-gemini-args`, `-claude-sandbox`, `-chat`, `-editor`, …) only matter to a runner; the hub
+`-parallel`, `-claude`, `-claude-args`, `-codex`, `-codex-args`, `-gemini`, `-gemini-args`, `-claude-acp`, `-claude-acp-args`, `-claude-sandbox`, `-chat`, `-editor`, …) only matter to a runner; the hub
 accepts them, logs a warning that it ignores them, and leaves them out of `dash -h`. It doesn't
 listen on a port of its own unless you pass `-addr` (then it also needs `DASH_USERNAME` and
 `DASH_PASSWORD`, like a normal Dash).
@@ -543,7 +543,7 @@ project's work can go; whose tasks a runner then runs is the next section's rule
 - Every runner has the labels of its system (`Linux`, `macOS` or `Windows`) and its architecture
   (`X64`, `ARM64`, `ARM` or `X86`). A runner from before Dash reported its system has none.
 - Every runner also has a label for each agent that is installed and signed in on it, named like
-  the agent: `claude` for Claude Code, `codex` for Codex, `gemini` for Gemini CLI. A runner too old to report its agents
+  the agent: `claude` for Claude Code, `codex` for Codex, `gemini` for Gemini CLI, `claude-acp` for Claude Code over ACP. A runner too old to report its agents
   keeps `claude`, as every runner ran Claude Code.
 - Its owner or an org admin gives it labels of its own on its page in **Runners → Labels**. A
   label is letters, digits and `- _ . : + /`, up to 64 characters. `any` can't be a runner's
@@ -603,6 +603,9 @@ Code, then Codex".
 
 The change saves at once. Without a fallback, nothing changes: tasks wait for a runner with the
 project's agent.
+
+**Claude Code (ACP)** is never a fallback for **Claude Code**: it is another way to run the same
+agent, for comparison, so a Claude Code project doesn't offer it.
 
 When a task is queued, the hub tries the agents in order, the project's own first:
 

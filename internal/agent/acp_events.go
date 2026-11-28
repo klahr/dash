@@ -88,32 +88,53 @@ func (tc *acpToolCall) merge(u acpUpdate) {
 	}
 }
 
+// acpToolMeta is what an agent says of a tool call in its _meta, under its
+// own key.
+type acpToolMeta struct {
+	MCP *struct {
+		Server string `json:"server_name"`
+		Tool   string `json:"tool_name"`
+	} `json:"mcp"`
+	ToolName string `json:"toolName"`
+}
+
+func (tc *acpToolCall) meta() map[string]acpToolMeta {
+	var meta map[string]acpToolMeta
+	if json.Unmarshal(tc.Meta, &meta) != nil {
+		return nil
+	}
+	return meta
+}
+
 // mcpTool is the MCP server and tool a call is to, when the agent says so
 // in the call's _meta under its own key, as Gemini CLI does
-// ({"gemini-cli":{"mcp":{"server_name":…,"tool_name":…}}}).
+// ({"gemini-cli":{"mcp":{"server_name":…,"tool_name":…}}}) or the Claude
+// Code adapter does ({"claudeCode":{"toolName":"mcp__server__tool"}}).
 func (tc *acpToolCall) mcpTool() (server, tool string, ok bool) {
-	var meta map[string]struct {
-		MCP *struct {
-			Server string `json:"server_name"`
-			Tool   string `json:"tool_name"`
-		} `json:"mcp"`
-	}
-	if json.Unmarshal(tc.Meta, &meta) != nil {
-		return "", "", false
-	}
-	for _, v := range meta {
+	for _, v := range tc.meta() {
 		if v.MCP != nil && v.MCP.Server != "" && v.MCP.Tool != "" {
 			return v.MCP.Server, v.MCP.Tool, true
+		}
+		if rest, ok := strings.CutPrefix(v.ToolName, "mcp__"); ok {
+			if s, t, ok := strings.Cut(rest, "__"); ok && s != "" && t != "" {
+				return s, t, true
+			}
 		}
 	}
 	return "", "", false
 }
 
 // name is the call's tool as Claude Code would name it: mcp__server__tool
-// for an MCP tool, else the profile's name for its kind.
+// for an MCP tool, else the name the profile's ToolNameMeta gives, else
+// the profile's name for its kind.
 func (tc *acpToolCall) name(p *ACPProfile) string {
 	if s, t, ok := tc.mcpTool(); ok {
 		return mcptools.ToolName(s, t)
+	}
+	if p.ToolNameMeta != "" {
+		if n := tc.meta()[p.ToolNameMeta].ToolName; n != "" {
+			return n
+		}
 	}
 	return p.ToolName(tc.Kind)
 }
@@ -181,6 +202,18 @@ func (t *acpTranslator) call(id string) *acpToolCall {
 		tc = &acpToolCall{ID: id}
 		t.calls[id] = tc
 	}
+	return tc
+}
+
+// known is a copy of the tool call called id as the updates so far told
+// it, for a permission request about it (which may say less: no kind, no
+// _meta), with req merged in.
+func (t *acpTranslator) known(req acpUpdate) *acpToolCall {
+	tc := &acpToolCall{ID: req.ToolCallID}
+	if c := t.calls[req.ToolCallID]; c != nil && req.ToolCallID != "" {
+		*tc = *c
+	}
+	tc.merge(req)
 	return tc
 }
 

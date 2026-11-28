@@ -15,7 +15,7 @@ import { loadWebhooks } from "./webhooks.js";
 import { loadBoard } from "./backend.js";
 import { refreshDeploys } from "./deploys.js";
 import { agentRunners, missingLabels, parseLabels, projectAgent, servesProject } from "../groups.js";
-import { FEATURES, NOTES, agentSetup, agentTitle, loadAgents, signInState } from "./agents.js";
+import { FEATURES, NOTES, agentSetup, agentTitle, alternativeTo, loadAgents, signInState } from "./agents.js";
 import { docsLabels, labelPicker, matchList, setLabels } from "./labelpicker.js";
 import { loadSpendTrend, readSpending, showSpending, spendingHint } from "./spending.js";
 
@@ -152,8 +152,9 @@ function renderAgentHint() {
 // it. Hidden while this Dash knows of one agent only.
 function renderAgentFallback(list) {
   const first = $("#settings-agent").value || projectAgent(state.project);
-  const all = (state.agents || []).map((a) => a.name);
-  const picked = list.filter((n, i) => n !== first && list.indexOf(n) === i);
+  // Never an agent that is only another way to run the first one.
+  const all = (state.agents || []).filter((a) => a.alternative_to !== first).map((a) => a.name);
+  const picked = list.filter((n, i) => n !== first && list.indexOf(n) === i && alternativeTo(n) !== first);
   const box = $("#settings-agent-fallback-list");
   const selects = [];
   for (let i = 0; i <= picked.length; i++) {

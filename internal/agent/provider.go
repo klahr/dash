@@ -153,6 +153,36 @@ type SetupHinter interface {
 	LoginHint() string
 }
 
+// Alternative is a provider that is another way to run a native one, for
+// comparison (Claude Code over ACP for "claude"): it never stands in for
+// that provider as a fallback.
+type Alternative interface {
+	AlternativeTo() string
+}
+
+// AlternativeTo is the native provider the provider registered as name is
+// another way to run ("": none, or no such provider).
+func AlternativeTo(name string) string {
+	p, err := NewProvider(name, Config{})
+	if err != nil {
+		return ""
+	}
+	if a, ok := p.(Alternative); ok {
+		return a.AlternativeTo()
+	}
+	return ""
+}
+
+// FallbacksFor are names, a project's fallback agents, without those that
+// are another way to run agent, its own agent ("": DefaultProvider): a
+// task meant for a native agent never goes to its comparison path.
+func FallbacksFor(agent string, names []string) []string {
+	if agent == "" {
+		agent = DefaultProvider
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return AlternativeTo(n) == agent })
+}
+
 // CanResume reports whether x can continue an earlier session (Resumer).
 func CanResume(x any) bool {
 	r, ok := x.(Resumer)
@@ -390,6 +420,10 @@ type ProviderInfo struct {
 	// (SetupHinter; "" when it doesn't say).
 	Install string `json:"install,omitempty"`
 	Login   string `json:"login,omitempty"`
+	// AlternativeTo is the native provider it is another way to run, for
+	// comparison (Alternative): never a fallback for it, nor suggested in
+	// its place.
+	AlternativeTo string `json:"alternative_to,omitempty"`
 	// Status is what this Dash found of its CLI, when it runs tasks itself
 	// (nil on a hub: its runners report theirs).
 	Status *model.AgentStatus `json:"status,omitempty"`
@@ -422,6 +456,9 @@ func Providers() []ProviderInfo {
 		}
 		if h, ok := p.(SetupHinter); ok {
 			i.Install, i.Login = h.InstallHint(), h.LoginHint()
+		}
+		if a, ok := p.(Alternative); ok {
+			i.AlternativeTo = a.AlternativeTo()
 		}
 		out = append(out, i)
 	}

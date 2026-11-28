@@ -19,10 +19,9 @@ import (
 // run allows outright (AllowedTools, by name) are allowed; anything else
 // is asked through the run's permission tool (PermissionTool), which
 // queues it in **Needs you** and keeps "always" grants. A run without one
-// (or unattended) rejects it.
-func (a ACP) decide(ctx context.Context, req ExecRequest, r acpPermRequest, send func(model.RunEvent)) bool {
-	tc := &acpToolCall{ID: r.ToolCall.ToolCallID}
-	tc.merge(r.ToolCall)
+// (or unattended) rejects it. tc is the call it is about
+// (acpTranslator.known).
+func (a ACP) decide(ctx context.Context, req ExecRequest, tc *acpToolCall, send func(model.RunEvent)) bool {
 	tool, input := tc.name(a.Profile), tc.input()
 	if s, t, ok := tc.mcpTool(); ok && slices.Contains(req.AllowMCPTools[s], t) {
 		return true

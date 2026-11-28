@@ -762,8 +762,12 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	if req.AgentFallback != nil {
 		p.AgentFallback = *req.AgentFallback
 	}
-	// Its agent is never its own fallback.
+	// Its agent is never its own fallback, nor another way to run it
+	// (Claude Code over ACP for Claude Code).
 	p.AgentFallback, _ = model.CleanAgentFallback(p.Agent, p.AgentFallback)
+	if p.AgentFallback != nil {
+		p.AgentFallback = agent.FallbacksFor(p.Agent, p.AgentFallback)
+	}
 	set(&p.ReviewPrompt, req.ReviewPrompt)
 	if req.Instructions != nil {
 		p.TaskInstructions = strings.TrimSpace(*req.Instructions)

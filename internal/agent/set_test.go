@@ -64,7 +64,7 @@ func TestStatusOf(t *testing.T) {
 
 func TestCLIBins(t *testing.T) {
 	bins := CLIBins()
-	for _, want := range []string{"claude", "codex", "gemini"} {
+	for _, want := range []string{"claude", "codex", "gemini", "claude-agent-acp"} {
 		if !slices.Contains(bins, want) {
 			t.Errorf("CLIBins() = %v, lacks %s", bins, want)
 		}
@@ -87,7 +87,7 @@ func TestSet(t *testing.T) {
 	for _, p := range s.All() {
 		names = append(names, p.Name())
 	}
-	if !slices.Equal(names, []string{"bare", "claude", "codex", "gemini"}) {
+	if !slices.Equal(names, []string{"bare", "claude", "claude-acp", "codex", "gemini"}) {
 		t.Fatalf("set %v", names)
 	}
 	if c, ok := s.Get("").(*ClaudeCode); !ok || c.Bin != "/opt/claude" || s.Get("claude") != Provider(c) {
@@ -101,7 +101,7 @@ func TestSet(t *testing.T) {
 		t.Errorf("codex %+v", s.For(model.Project{Agent: "codex"}))
 	}
 	st := s.Statuses()
-	if len(st) != 4 || st[0].Name != "bare" || st[1].Name != "claude" || st[2].Name != "codex" || st[3].Name != "gemini" || st[0].Installed {
+	if len(st) != 5 || st[0].Name != "bare" || st[1].Name != "claude" || st[2].Name != "claude-acp" || st[3].Name != "codex" || st[4].Name != "gemini" || st[0].Installed {
 		t.Errorf("statuses %+v", st)
 	}
 	var none *Set

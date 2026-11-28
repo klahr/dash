@@ -32,22 +32,31 @@ func TestProjectAgentSetting(t *testing.T) {
 	}
 
 	w := do(t, h, "GET", "/api/agents", "")
-	var list []struct {
-		Name     string   `json:"name"`
-		Title    string   `json:"title"`
-		Features []string `json:"features"`
-		Default  bool     `json:"default"`
+	type info = struct {
+		Name          string
+		Title         string
+		Features      []string
+		Default       bool
+		AlternativeTo string `json:"alternative_to"`
 	}
+	var list []info
 	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list) == 0 {
 		t.Fatalf("agents: %v %s", err, w.Body)
 	}
 	if c := list[0]; c.Name != "claude" || c.Title != "Claude Code" || !c.Default || len(c.Features) != 5 {
 		t.Errorf("claude: %+v", c)
 	}
+	find := func(name string) int { return slices.IndexFunc(list, func(a info) bool { return a.Name == name }) }
 	// Codex: sessions and MCP, no permission prompts, tool rules or usage.
-	if len(list) < 2 || list[1].Name != "codex" || list[1].Title != "Codex" || list[1].Default ||
-		!slices.Equal(list[1].Features, []string{"resume", "mcp"}) {
+	if i := find("codex"); i < 0 || list[i].Title != "Codex" || list[i].Default || list[i].AlternativeTo != "" ||
+		!slices.Equal(list[i].Features, []string{"resume", "mcp"}) {
 		t.Errorf("codex: %+v", list)
+	}
+	// Claude Code over ACP: another way to run Claude Code, never its
+	// stand-in, with no tool rules or usage.
+	if i := find("claude-acp"); i < 0 || list[i].Title != "Claude Code (ACP)" || list[i].Default || list[i].AlternativeTo != "claude" ||
+		slices.Contains(list[i].Features, "tool-rules") || slices.Contains(list[i].Features, "usage") {
+		t.Errorf("claude-acp: %+v", list)
 	}
 	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent":"codex"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"agent":"codex"`) {
 		t.Errorf("pick codex: %d %s", w.Code, w.Body)
@@ -73,6 +82,19 @@ func TestProjectAgentFallbackSetting(t *testing.T) {
 	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent":"codex"}`); w.Code != http.StatusOK ||
 		!strings.Contains(w.Body.String(), `"agent_fallback":["gemini"]`) {
 		t.Errorf("agent in the fallback: %d %s", w.Code, w.Body)
+	}
+	// Claude Code over ACP is never Claude Code's fallback: on a Claude
+	// Code project it is dropped, and so when Claude Code becomes the agent.
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent":"","agent_fallback":["claude-acp","codex"]}`); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"agent_fallback":["codex"]`) {
+		t.Errorf("claude-acp for claude: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent":"codex","agent_fallback":["claude-acp"]}`); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"agent_fallback":["claude-acp"]`) {
+		t.Errorf("claude-acp for codex: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent":""}`); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"agent_fallback"`) {
+		t.Errorf("claude-acp left as claude's fallback: %d %s", w.Code, w.Body)
 	}
 	if w := do(t, h, "PATCH", "/api/projects/"+p.ID, `{"agent_fallback":[]}`); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"agent_fallback"`) {
 		t.Errorf("none: %d %s", w.Code, w.Body)

@@ -114,6 +114,15 @@ func (c *acpChecker) Check(ctx context.Context) CLIStatus {
 			unknown = true
 			warns = append(warns, "Couldn't open a session: "+sessErr.Error())
 		}
+		if !loggedOut && c.Profile.SignIn != nil {
+			out, warn := c.Profile.SignIn(ctx)
+			if out {
+				loggedOut, unknown = true, false
+			}
+			if warn != "" {
+				warns = append(warns, warn)
+			}
+		}
 	}
 	c.cli.Set(version, warns, func() bool {
 		changed := loggedOut != c.loggedOut || unknown != c.unknown || caps != c.found

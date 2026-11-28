@@ -42,6 +42,7 @@ const SETUP_FALLBACK = {
   claude: { install: "install it with `npm install -g @anthropic-ai/claude-code`", login: "claude" },
   codex: { install: "install it with `npm install -g @openai/codex`", login: "codex login" },
   gemini: { install: "install it with `npm install -g @google/gemini-cli`", login: "gemini" },
+  "claude-acp": { install: "install the ACP translator with `npm install -g @agentclientprotocol/claude-agent-acp`", login: "claude" },
 };
 export function agentSetup(name) {
   const a = (state.agents || []).find((x) => x.name === name);
@@ -71,12 +72,18 @@ export function agentReadyOn(r, name) {
   return signInState((r.agents || []).find((a) => a.name === name)) === "signed-in";
 }
 
+// alternativeTo is the native agent agent name is another way to run, for
+// comparison (Claude Code over ACP for Claude Code), or "": it is never
+// suggested, nor that agent's fallback.
+export const alternativeTo = (name) => (state.agents || []).find((a) => a.name === name)?.alternative_to || "";
+
 // suggestAgent is the agent a new project should run on, given the runner
 // picked for it (first) and the others (runners): Claude Code when a
 // connected runner has it ready, else the first agent that the picked
-// runner, then any other, has ready, else Claude Code.
+// runner, then any other, has ready, else Claude Code. An agent there only
+// for comparison (alternativeTo) is never suggested.
 export function suggestAgent(picked, runners) {
-  const names = (state.agents || []).map((a) => a.name);
+  const names = (state.agents || []).filter((a) => !a.alternative_to).map((a) => a.name);
   if (!names.includes(DEFAULT_AGENT)) names.unshift(DEFAULT_AGENT);
   const online = [picked, ...(runners || []).filter((r) => r !== picked)].filter((r) => r?.online);
   if (online.some((r) => agentReadyOn(r, DEFAULT_AGENT))) return DEFAULT_AGENT;
@@ -95,6 +102,7 @@ export const featureLabel = (f) => FEATURES[f]?.label || f;
 export const NOTES = {
   codex: "Its chat only reads: it can't edit files from the chat. See docs/codex.md.",
   gemini: "Runs over ACP. Its chat only reads, and scans stay on Claude Code. See docs/acp-agents.md.",
+  "claude-acp": "Claude Code over ACP, to compare with the native Claude Code agent, which is recommended. It has no tool rules, usage limits or turn limit, and its chat only reads. See docs/acp-agents.md.",
 };
 
 // cantSay is why project p's agent leaves out feature f, for a tooltip.

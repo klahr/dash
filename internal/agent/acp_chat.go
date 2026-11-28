@@ -88,8 +88,9 @@ func (c ACPChat) Stream(ctx context.Context, dir string, history []ChatMessage, 
 			}
 		},
 		OnPermission: func(r acpPermRequest) bool {
-			tc := &acpToolCall{}
-			tc.merge(r.ToolCall)
+			mu.Lock()
+			tc := tr.known(r.ToolCall)
+			mu.Unlock()
 			s, t, ok := tc.mcpTool()
 			return ok && s == mcptools.ServerName && slices.Contains(allow, t)
 		},
