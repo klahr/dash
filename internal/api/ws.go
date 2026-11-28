@@ -930,15 +930,16 @@ type chatTools struct {
 // Caps on what a saved tool call keeps: the chat sends its conversation
 // back each turn, so a big file written or read mustn't ride along.
 const (
-	maxToolOutput = 4000 // bytes of a call's output, from its start
-	maxToolString = 2000 // bytes of each string in its input
+	maxToolOutput = 4000     // bytes of a call's output, from its start
+	maxToolString = 2000     // bytes of each string in its input
+	maxToolInput  = 64 << 10 // bytes of its whole input, once cut: past it, none
 )
 
 // add takes in d, a delta of the reply, pos bytes of whose text came before it.
 func (c *chatTools) add(d agent.ChatDelta, pos int) {
 	switch d.Kind {
 	case "tool_use":
-		c.list = append(c.list, model.ChatTool{ID: d.ID, Tool: d.Tool, Input: capToolInput(d.Input), Pos: pos})
+		c.list = append(c.list, model.ChatTool{ID: d.ID, Tool: d.Tool, Input: agent.CapInput(d.Input, maxToolInput, maxToolString, "\n[…]"), Pos: pos})
 		c.at = append(c.at, time.Now())
 	case "tool_result":
 		for i := range c.list {
@@ -967,39 +968,6 @@ func (c *chatTools) saved() []model.ChatTool {
 		out[i].Cut = !c.results[out[i].ID]
 	}
 	return out
-}
-
-// capToolInput is a tool call's input with its long strings cut short
-// (see maxToolString), at any depth.
-func capToolInput(in json.RawMessage) json.RawMessage {
-	if len(in) <= maxToolString {
-		return in
-	}
-	var v any
-	if json.Unmarshal(in, &v) != nil {
-		return nil
-	}
-	var walk func(any) any
-	walk = func(v any) any {
-		switch x := v.(type) {
-		case string:
-			return textutil.ClipNote(x, maxToolString, "\n[…]")
-		case map[string]any:
-			for k, e := range x {
-				x[k] = walk(e)
-			}
-		case []any:
-			for i, e := range x {
-				x[i] = walk(e)
-			}
-		}
-		return v
-	}
-	b, err := json.Marshal(walk(v))
-	if err != nil {
-		return nil
-	}
-	return b
 }
 
 // suggestionTimeout gives up on a chat suggestion: by then the user is typing.

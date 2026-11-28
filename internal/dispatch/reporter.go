@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/claudecli"
 	"github.com/klahr/dash/internal/disk"
 	"github.com/klahr/dash/internal/doctor"
@@ -124,8 +125,9 @@ type liveOutput struct {
 // Live output kept per task between reports: older events are dropped (the
 // hub reads the whole log from the runner when someone opens the task).
 const (
-	maxLiveEvents = 100
-	maxLiveText   = 4000
+	maxLiveEvents   = 100
+	maxLiveText     = 4000 // bytes of an event's text, and of its input once cut
+	maxLiveInputStr = 1000 // bytes of each string in an event's input
 )
 
 // ErrStop ends Run: Send returns it when the hub revoked the runner.
@@ -214,9 +216,7 @@ func (r *Reporter) observeOutput(ev model.Event) {
 		l.line = d
 	case model.RunEvent:
 		d.Text = textutil.Clip(d.Text, maxLiveText)
-		if len(d.Input) > maxLiveText {
-			d.Input = nil
-		}
+		d.Input = agent.CapInput(d.Input, maxLiveText, maxLiveInputStr, "…")
 		l.events = append(l.events, d)
 		if n := len(l.events) - maxLiveEvents; n > 0 {
 			l.events = append([]model.RunEvent(nil), l.events[n:]...)
@@ -367,30 +367,13 @@ func hubPermissions(reqs []perm.Request, todos []model.Todo) []Permission {
 	return out
 }
 
-// shortInput is a tool call's input, its long strings cut when it is
-// bigger than maxPermInput (an Edit of a large file): the board shows the
-// command or path, not whole files.
+// shortInput is a tool call's input with its long strings cut (an Edit of
+// a large file): the board shows the command or path, not whole files.
 func shortInput(in json.RawMessage) json.RawMessage {
-	if len(in) <= maxPermInput {
-		return in
+	if b := agent.CapInput(in, maxPermInput, maxPermInputStr, "…"); b != nil {
+		return b
 	}
-	var m map[string]any
-	if json.Unmarshal(in, &m) != nil {
-		return json.RawMessage("{}")
-	}
-	for k, v := range m {
-		switch x := v.(type) {
-		case string:
-			m[k] = textutil.Clip(x, maxPermInputStr)
-		case map[string]any, []any:
-			m[k] = "…"
-		}
-	}
-	b, err := json.Marshal(m)
-	if err != nil || len(b) > maxPermInput {
-		return json.RawMessage("{}")
-	}
-	return b
+	return json.RawMessage("{}")
 }
 
 // Run reports until ctx ends or Send returns ErrStop.
