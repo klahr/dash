@@ -3,7 +3,7 @@ import { $, chatSuggestOn, dateTimeText, entering, h, ib, ico, plural, whenText 
 import * as store from "./store.js";
 import { wsURL } from "./viewport.js";
 import { api, here, on, request } from "./api.js";
-import { ask, attempt, copy, fail, toast } from "./dialogs.js";
+import { ask, attempt, copy, fail, lockUntilFail, toast } from "./dialogs.js";
 import { attachBox, attachThumb, clip } from "./attachments.js";
 import { STATUS_LABEL, state } from "./state.js";
 import { showView } from "./nav.js";
@@ -1080,13 +1080,10 @@ function taskCard(task, ops) {
   // act runs one of the buttons: the call, then the chat's note. An error
   // shows on the card and leaves the buttons.
   const act = (kind, call) => async () => {
-    const bs = [...actions.querySelectorAll("button")];
-    bs.forEach((b) => { b.disabled = true; });
     err.hidden = true;
     try {
-      await call();
+      await lockUntilFail([...actions.querySelectorAll("button")], call);
     } catch (x) {
-      bs.forEach((b) => { b.disabled = false; });
       err.hidden = false;
       err.textContent = x.message || String(x);
       return;

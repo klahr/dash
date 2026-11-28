@@ -5,7 +5,7 @@ import * as store from "./store.js";
 import { setStatus } from "./status.js";
 import { desktop } from "./viewport.js";
 import { api, here, on } from "./api.js";
-import { ask, attempt, fail, openSheet, toast } from "./dialogs.js";
+import { ask, attempt, busy, fail, openSheet, toast } from "./dialogs.js";
 import { attachThumb, uploadFile } from "./attachments.js";
 import { state } from "./state.js";
 import { baseBranch, multi, projectKey } from "./events.js";
@@ -329,8 +329,7 @@ async function addShot() {
   const t = src.todo, p = src.p;
   if (draw.busy) return;
   draw.busy = true;
-  $("#draw-add").disabled = true;
-  try {
+  await busy($("#draw-add"), async () => {
     const { blob, hints } = await shotPicture(src);
     const prefix = p?.prefix ?? here();
     const a = await uploadFile(new File([blob], shotName(draw.meta.path), { type: "image/png" }), prefix);
@@ -349,10 +348,7 @@ async function addShot() {
     } else if (await reworkTodo(t)) {
       hidePreview();
     }
-  } finally {
-    draw.busy = false;
-    $("#draw-add").disabled = false;
-  }
+  }).finally(() => { draw.busy = false; });
 }
 
 // attachShot is a commit preview's Draw → Attach to chat: the picture goes
@@ -362,8 +358,7 @@ async function attachShot(tab) {
   const src = drawnSource();
   if (!src || src.todo || draw.busy) return;
   draw.busy = true;
-  for (const b of $$("#draw-attach button")) b.disabled = true;
-  try {
+  await busy($$("#draw-attach button"), async () => {
     const { attachToChat, chatTargets } = await chatPane();
     tab ||= chatTargets()[0].tab;
     const { blob, hints } = await shotPicture(src);
@@ -372,10 +367,7 @@ async function attachShot(tab) {
     endDraw();
     attachToChat(tab, [file], text);
     toast("Picture added to the chat: say what to change, and send");
-  } finally {
-    draw.busy = false;
-    for (const b of $$("#draw-attach button")) b.disabled = false;
-  }
+  }).finally(() => { draw.busy = false; });
 }
 
 // The ▾ beside Attach to chat: which chat the picture goes to.

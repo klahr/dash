@@ -3,7 +3,7 @@ import { latestOnly } from "../commitnav.js";
 import { $, $$, dateTimeText, debounce, fill, h, ib, ico, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
-import { copy, fail, toast } from "./dialogs.js";
+import { busy, copy, fail, toast } from "./dialogs.js";
 import { detailPane } from "./detailpane.js";
 import { cp, hist, state, tryState } from "./state.js";
 import { baseBranch, projectKey } from "./events.js";
@@ -99,9 +99,8 @@ export async function refreshHistory() {
   const p = state.project, btns = $$("#graph-refresh, #cd-refresh");
   if (!p || refreshing) return;
   refreshing = true;
-  for (const b of btns) { b.disabled = true; b.setAttribute("aria-busy", "true"); }
   const before = new Set(hist.commits.map((c) => c.hash));
-  try {
+  await busy(btns, async () => {
     const st = p.remote_url ? await loadRemote(true, true, { wait: true }) : null;
     if (projectKey(state.project) !== projectKey(p)) return;
     await loadGraph();
@@ -109,12 +108,7 @@ export async function refreshHistory() {
     if (st?.error) { toast(`Can't fetch origin: ${st.error}`, { tone: "error" }); return; }
     const fresh = hist.commits.filter((c) => !before.has(c.hash)).length;
     toast(!p.remote_url ? "History refreshed" : fresh ? `${plural(fresh, "new commit")} from origin` : "Up to date");
-  } catch (e) {
-    fail(e);
-  } finally {
-    refreshing = false;
-    for (const b of btns) { b.disabled = false; b.removeAttribute("aria-busy"); }
-  }
+  }).catch(fail).finally(() => { refreshing = false; });
 }
 // The commit pane has its own Refresh: on desktop it lies over the page's.
 for (const id of ["#graph-refresh", "#cd-refresh"]) $(id).addEventListener("click", () => refreshHistory());

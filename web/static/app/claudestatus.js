@@ -1,7 +1,7 @@
 import { $, dateTimeText, fill, h, ico } from "./dom.js";
 import { COMPONENT, IMPACT, affectedServices, claudePillText, claudePillTone, label, serviceTone } from "../claudepill.js";
 import { api } from "./api.js";
-import { ask, attempt, toast } from "./dialogs.js";
+import { ask, attempt, lockUntilFail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { orgSection } from "./accountsheet.js";
 import { copyBlock } from "./prefs.js";
@@ -248,12 +248,10 @@ function componentPicker(a) {
     h("span", { class: `hint claude-${c.status && c.status !== "operational" ? (c.status === "major_outage" || c.status === "partial_outage" ? "bad" : "warn") : "muted"}` },
       c.status ? label(COMPONENT, c.status) : "Not heard of yet"))));
   list.addEventListener("change", attempt(async (e) => {
-    boxes.forEach((b) => { b.disabled = true; });
     try {
-      await save({ components: boxes.filter((b) => b.checked).map((b) => b.value) });
+      await lockUntilFail(boxes, () => save({ components: boxes.filter((b) => b.checked).map((b) => b.value) }));
     } catch (err) {
       e.target.checked = !e.target.checked;
-      boxes.forEach((b) => { b.disabled = false; });
       throw err;
     }
     toast("Saved", { tone: "ok" });

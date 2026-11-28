@@ -89,21 +89,45 @@ if (toastBox.showPopover) {
 }
 export const fail = (e) => toast(e.message || String(e), true);
 export const attempt = (fn) => async (...a) => { try { await fn(...a); } catch (e) { fail(e); } };
-// Runs fn with btn disabled (and, given a label, showing it in place of the
-// button's text, its last child) so a double click doesn't run it twice.
-// Pass e.currentTarget, not e.target: a click on the button's icon targets the SVG.
+const lock = (b) => { b.disabled = true; b.setAttribute("aria-busy", "true"); };
+const unlock = (b) => { b.disabled = false; b.removeAttribute("aria-busy"); };
+
+// Runs fn with btn (a button or a list of them) disabled and aria-busy (and,
+// given a label, showing it in place of each button's text, its last child)
+// so a double click doesn't run it twice. Buttons still in the page are
+// enabled again after. Pass e.currentTarget, not e.target: a click on the
+// button's icon targets the SVG.
 export async function busy(btn, fn, { label } = {}) {
-  const text = btn.lastChild;
-  const before = text?.textContent;
-  btn.disabled = true;
-  if (label != null && text) text.textContent = label;
+  const btns = [btn].flat();
+  const texts = btns.map((b) => [b.lastChild, b.lastChild?.textContent]);
+  btns.forEach(lock);
+  if (label != null) for (const [text] of texts) if (text) text.textContent = label;
   try {
     return await fn();
   } finally {
-    if (btn.isConnected) {
-      btn.disabled = false;
+    btns.forEach((b, i) => {
+      if (!b.isConnected) return;
+      unlock(b);
+      const [text, before] = texts[i];
       if (label != null && text) text.textContent = before;
-    }
+    });
+  }
+}
+
+// lockUntilFail is busy for a button whose work, once done, ends what it is
+// on (an answered question, a saved choice): the buttons stay disabled after
+// fn succeeds, and are enabled again only if it throws (in the page or not:
+// a kept card may be shown again).
+export async function lockUntilFail(btn, fn) {
+  const btns = [btn].flat();
+  btns.forEach(lock);
+  try {
+    const res = await fn();
+    for (const b of btns) b.removeAttribute("aria-busy");
+    return res;
+  } catch (e) {
+    btns.forEach(unlock);
+    throw e;
   }
 }
 

@@ -1,6 +1,6 @@
 import { $, h, ib, ico, plural } from "./dom.js";
 import { api, here } from "./api.js";
-import { ask, attempt, busy, toast } from "./dialogs.js";
+import { ask, attempt, busy, lockUntilFail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import * as store from "./store.js";
 import { baseBranch } from "./events.js";
@@ -98,13 +98,7 @@ function commentBox(start, end, t, text = "") {
     ev.preventDefault();
     const body = { ...where, text: ta.value.trim() };
     if (!body.text) return close();
-    add.disabled = true;
-    let res;
-    try {
-      res = await api("POST", `/api/todos/${t.id}/comments`, body);
-    } finally {
-      add.disabled = false;
-    }
+    const res = await busy(add, () => api("POST", `/api/todos/${t.id}/comments`, body));
     close();
     applyTodo(res);
     diffLine(where.file, last.dataset.side, last.dataset.ln)?.querySelector(".ln-comment")?.focus();
@@ -179,13 +173,7 @@ function editRow(c, t) {
     ev.preventDefault();
     const text = ta.value.trim();
     if (!text) return close();
-    save.disabled = true;
-    let res;
-    try {
-      res = await api("PATCH", `/api/todos/${t.id}/comments/${c.id}`, { text });
-    } finally {
-      save.disabled = false;
-    }
+    const res = await busy(save, () => api("PATCH", `/api/todos/${t.id}/comments/${c.id}`, { text }));
     editing.delete(c.id);
     applyTodo(res);
   }));
@@ -543,13 +531,7 @@ function questionCard(p, where, prefix) {
   const t = state.todos.get(p.todo_id);
   const { qs, groups, answers, focusMissing } = questionGroups(p, `ask-${p.id}-${where[0]}`);
   const send = (body, done) => attempt(async () => {
-    buttons.forEach((b) => { b.disabled = true; });
-    try {
-      await api("POST", `/api/permissions/${p.id}`, body, prefix);
-    } catch (e) {
-      buttons.forEach((b) => { b.disabled = false; });
-      throw e;
-    }
+    await lockUntilFail(buttons, () => api("POST", `/api/permissions/${p.id}`, body, prefix));
     toast(done);
   })();
   const submit = ib({ class: "btn allow", type: "submit" }, "check", "Submit");
