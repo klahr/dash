@@ -119,10 +119,10 @@ func TestBrowserPlanningAddCard(t *testing.T) {
 
 	b.do("type a title and a description",
 		chromedp.SendKeys(chromedp.CSS(box), "Export reports as PDF"),
-		chromedp.KeyEvent("\r", chromedp.KeyModifiers(kb.ModifierShift)),
+		enterKey(chromedp.ModifierShift),
 		chromedp.SendKeys(chromedp.CSS(box), "So **finance** can file them."))
 	b.waitJS("Shift+Enter is a new line", fmt.Sprintf(`document.querySelector(%q).value === "Export reports as PDF\nSo **finance** can file them."`, box))
-	b.do("press Enter", chromedp.KeyEvent("\r"))
+	b.do("press Enter", enterKey(0))
 	b.waitJS("the card is added", `[...document.querySelectorAll("#view-planning .col[data-col=planned] .pl-card:not(.pl-composer) .todo-title")].map((x) => x.textContent).join() === "Export reports as PDF"`)
 	b.waitJS("an empty one under it, focused", fmt.Sprintf(`document.activeElement === document.querySelector(%q) && document.activeElement.value === "" && document.querySelector("#view-planning .col[data-col=planned] .pl-cards").lastElementChild.matches(".pl-composer")`, box))
 	b.waitJS("its pane stays closed", `document.querySelector("#card-detail").hidden`)
@@ -132,7 +132,7 @@ func TestBrowserPlanningAddCard(t *testing.T) {
 		t.Fatalf("cards = %+v", cards)
 	}
 
-	b.do("press Enter on nothing", chromedp.SendKeys(chromedp.CSS(box), "   "), chromedp.KeyEvent("\r"))
+	b.do("press Enter on nothing", chromedp.SendKeys(chromedp.CSS(box), "   "), enterKey(0))
 	b.waitJS("nothing is added", `document.querySelectorAll("#view-planning .pl-card:not(.pl-composer)").length === 1`)
 
 	b.do("type and press Esc", chromedp.SendKeys(chromedp.CSS(box), "Throw this away"), chromedp.KeyEvent(kb.Escape))
@@ -420,7 +420,7 @@ func TestBrowserPlanningBoards(t *testing.T) {
 	const box = `#view-planning .col[data-col=ideas] .pl-composer textarea`
 	b.until("Add card", fmt.Sprintf(`document.activeElement === document.querySelector(%q)`, box),
 		chromedp.Click(chromedp.CSS(`#view-planning .pl-add[data-col=ideas]`)))
-	b.do("type a card", chromedp.SendKeys(box, "Offline mode"), chromedp.KeyEvent(kb.Enter))
+	b.do("type a card", chromedp.SendKeys(box, "Offline mode"), enterKey(0))
 	b.waitJS("the card on the board", `[...document.querySelectorAll("#view-planning .pl-card .todo-title")].some((x) => x.textContent === "Offline mode")`)
 	b.do("close the new card", chromedp.KeyEvent(kb.Escape))
 	if got := titles(mobile.ID); len(got) != 2 || got[1] != "Offline mode" {
