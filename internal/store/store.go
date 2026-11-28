@@ -752,35 +752,20 @@ func (s *Store) checkDepsLocked(t model.Todo) error {
 		}
 	}
 	// A cycle needs a path from one of t's dependencies back to t.
-	seen := map[string]bool{}
-	var reaches func(id string) bool
-	reaches = func(id string) bool {
-		if id == t.ID {
-			return true
-		}
-		if seen[id] {
-			return false
-		}
-		seen[id] = true
+	id, ok := closesCycle(t.ID, waitsFor(t), func(id string) []string {
 		if d, ok := s.data.Todos[id]; ok {
-			for _, n := range waitsFor(*d) {
-				if reaches(n) {
-					return true
-				}
-			}
+			return waitsFor(*d)
 		}
-		return false
+		return nil
+	})
+	if !ok {
+		return nil
 	}
-	for _, id := range waitsFor(t) {
-		if reaches(id) {
-			title := s.data.Todos[id].Title
-			if title == "" {
-				title = id
-			}
-			return fmt.Errorf("%w: %q already waits for this task, which would make a cycle", ErrBadDependency, title)
-		}
+	title := s.data.Todos[id].Title
+	if title == "" {
+		title = id
 	}
-	return nil
+	return fmt.Errorf("%w: %q already waits for this task, which would make a cycle", ErrBadDependency, title)
 }
 
 // waitsFor is the ids of the todos t waits for: its dependencies and the

@@ -428,26 +428,15 @@ func (o *OrgStore) checkDeps(tx *sql.Tx, id string, deps []string) error {
 		return err
 	}
 	graph[id] = deps
-	seen := map[string]bool{}
-	var reaches func(from string) bool // whether from depends on id
-	reaches = func(from string) bool {
-		if from == id {
-			return true
-		}
-		if seen[from] {
-			return false
-		}
-		seen[from] = true
-		return slices.ContainsFunc(graph[from], reaches)
+	d, ok := closesCycle(id, deps, func(from string) []string { return graph[from] })
+	if !ok {
+		return nil
 	}
-	for _, d := range deps {
-		if reaches(d) {
-			var title string
-			_ = tx.QueryRow("SELECT title FROM planning_cards WHERE id = ?", d).Scan(&title)
-			return fmt.Errorf("%w: %q already depends on this card", ErrBadDependency, title)
-		}
+	var title string
+	if err := tx.QueryRow("SELECT title FROM planning_cards WHERE id = ?", d).Scan(&title); err != nil || title == "" {
+		title = d
 	}
-	return nil
+	return fmt.Errorf("%w: %q already depends on this card", ErrBadDependency, title)
 }
 
 // setDeps makes the card's dependencies deps: those no longer in it go, new
