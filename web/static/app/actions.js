@@ -6,7 +6,7 @@ import { title } from "./branches.js";
 import { agoText } from "../time.js";
 import { setStatus } from "./status.js";
 import { openDetail } from "./detail.js";
-import { buildEtaText, buildProgress } from "../buildeta.js";
+import { buildEtaText, buildHistory, buildProgress } from "../buildeta.js";
 import { renderTryButton } from "./try.js";
 import { deployEnvs, deployFromBuilds } from "./deploys.js";
 import { deployableCommit } from "../deploypick.js";
@@ -30,10 +30,9 @@ const RELEASE_LABEL = { building: "building", published: "published", failed: "f
 // A release counts as news in the top bar while it builds, and for a day if it failed.
 const releaseShown = (rel) => rel && (rel.state === "building" || (rel.state === "failed" && Date.now() - new Date(rel.pushed) < 864e5));
 
-// ciHistory is every run the sheet knows, newest first: what a running
-// build's progress is measured against.
-const ciHistory = () => [...(state.ci?.runs || []), ...(state.ci?.release?.runs || [])]
-  .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+// ciHistory is every run the sheet knows, newest first, with past release
+// builds' passed runs: what a running build's progress is measured against.
+const ciHistory = () => buildHistory(state.ci);
 
 // A run's row: a link to it on GitHub, and beside it (not in it: a button
 // can't go inside a link) the row's actions, if it has any.

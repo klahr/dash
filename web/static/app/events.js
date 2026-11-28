@@ -24,7 +24,7 @@ const permNote = (p) => isQuestion(p) ? permHead(p) : `Claude wants to ${describ
 // permLine is what a toast says request p asks: its first question, or what it would do.
 const permLine = (p) => isQuestion(p) ? describePerm(p).detail.split("\n")[0] || "Claude has a question" : describePerm(p).title;
 import { loadUsage, renderUsage } from "./usage.js";
-import { releaseNews, renderCI } from "./actions.js";
+import { loadCI, releaseNews, renderCI } from "./actions.js";
 import { loadCheckouts, renderCheckouts, renderRemote } from "./origin.js";
 import { chatRunner, chatTaskEvent, loadChat, loadChatRunners, todoChat } from "./chat.js";
 import { loadTodoChat } from "./chatpane.js";
@@ -296,8 +296,15 @@ function onEvent(ev, m = { name: "" }) {
       }
       if (state.ci?.state === "failing" && ev.data.state === "passing") toast("", { tone: "ok", where: projectName(state.project), head: `Build passing again on ${ev.data.branch}` });
       releaseNews(state.ci?.release, ev.data.release);
-      state.ci = ev.data;
-      renderCI();
+      {
+        // The event leaves out the past release builds' runs (release_history,
+        // the progress bars' history): keep those, and read them again once
+        // a new release starts, as the one before it is now one of them.
+        const prevTag = state.ci?.release?.tag;
+        state.ci = { ...ev.data, release_history: state.ci?.release_history };
+        renderCI();
+        if (prevTag !== ev.data.release?.tag) loadCI().catch(() => {});
+      }
       break;
     case "remote.updated":
       if (!mine) break;

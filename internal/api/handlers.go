@@ -18,6 +18,7 @@ import (
 
 	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/auth"
+	"github.com/klahr/dash/internal/ci"
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
@@ -1622,7 +1623,20 @@ func (s *Server) getCI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, s.CI.Status(r.PathValue("pid")))
+	writeJSON(w, http.StatusOK, s.ciStatus(r.PathValue("pid"), s.CI.Status(r.PathValue("pid"))))
+}
+
+// ciStatusJSON is a project's CI status as its endpoints send it: with the
+// successful runs of its past release builds, which the Builds sheet's
+// progress bars measure release-only workflows by (ci.ReleaseHistory).
+// ci.updated events leave them out; the browser keeps the ones it has.
+type ciStatusJSON struct {
+	ci.Status
+	ReleaseHistory []ci.HistoryRun `json:"release_history"`
+}
+
+func (s *Server) ciStatus(pid string, st ci.Status) ciStatusJSON {
+	return ciStatusJSON{Status: st, ReleaseHistory: s.CI.ReleaseHistory(pid)}
 }
 
 func (s *Server) refreshCI(w http.ResponseWriter, r *http.Request) {
@@ -1635,7 +1649,7 @@ func (s *Server) refreshCI(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, st) // a gh failure is reported in st.Error
+	writeJSON(w, http.StatusOK, s.ciStatus(r.PathValue("pid"), st)) // a gh failure is reported in st.Error
 }
 
 // releaseBuilds handles GET /api/projects/{pid}/ci/releases: the builds of
@@ -1682,7 +1696,7 @@ func (s *Server) retryCI(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fmt.Errorf("%w: %v", errBadRequest, err))
 		return
 	}
-	writeJSON(w, http.StatusOK, st)
+	writeJSON(w, http.StatusOK, s.ciStatus(r.PathValue("pid"), st))
 }
 
 // investigateCI asks Claude to look into the failing build now.

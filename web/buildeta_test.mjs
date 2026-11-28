@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BUILD_SAMPLES, buildEtaText, buildProgress, tookMs, typicalRun } from "./static/buildeta.js";
+import { BUILD_SAMPLES, buildEtaText, buildHistory, buildProgress, tookMs, typicalRun } from "./static/buildeta.js";
 
 const MIN = 60000;
 const T0 = Date.parse("2026-11-01T10:00:00Z");
@@ -58,6 +58,28 @@ test("no progress for a finished, queued or unknown run", () => {
 test("progress falls back to when the run was created", () => {
   const p = buildProgress(running(0, { started_at: undefined }), [done(1, 10)], T0 + 5 * MIN);
   assert.equal(p.frac, 0.5);
+});
+
+test("a release-only workflow goes by past release builds' runs", () => {
+  // It never runs on the default branch, and the only run of the release
+  // being built is the one in progress.
+  const now = running(0, { id: 50, workflow: "Release" });
+  const st = { runs: [done(1, 3)], release: { tag: "v1.2.0", runs: [now] } };
+  assert.equal(buildProgress(now, buildHistory(st), T0 + 5 * MIN), null);
+  // GET /ci's release_history: the passed runs of earlier releases.
+  st.release_history = [done(40, 10, { wf: "Release" }), done(30, 12, { wf: "Release" }), done(20, 8, { wf: "Release" })];
+  const p = buildProgress(now, buildHistory(st), T0 + 5 * MIN);
+  assert.deepEqual(p, { frac: 0.5, left: 5 * MIN, over: false, typical: 10 * MIN, n: 3 });
+});
+
+test("the history has each run once, newest first", () => {
+  const st = {
+    runs: [done(1, 3, { created_at: at(-2 * MIN) })],
+    release: { runs: [running(0, { id: 2 })] },
+    release_history: [done(1, 3, { created_at: at(-2 * MIN) }), done(3, 9, { created_at: at(-9 * MIN) }), done(4, 9, { created_at: at(-MIN) })],
+  };
+  assert.deepEqual(buildHistory(st).map((r) => r.id), [2, 4, 1, 3]);
+  assert.deepEqual(buildHistory(null), []);
 });
 
 test("the time left is worded", () => {

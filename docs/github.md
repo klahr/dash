@@ -217,8 +217,10 @@ When the project is on GitHub, Dash follows the GitHub Actions runs on the defau
 **Re-run build**, and after a failure **Retry failed jobs** and **Ask Claude to fix it**.
 
 A running build in the sheet has a progress bar and says how long it has left ("about 3m left").
-The estimate is the median time of the workflow's last 10 successful runs that the sheet lists.
-With no successful run to go by, there is no bar. A build that takes longer than that says
+The estimate is the median time of the workflow's last 10 successful runs: those the sheet lists,
+and those of the last 5 release builds before the one building now. So a workflow that runs only
+on release tags gets a bar from the second release on. With no successful run to go by, there is
+no bar. A build that takes longer than that says
 **longer than usual**.
 
 When a build fails, Dash queues a task asking Claude to fix it ("Fix failing build: …"), unless

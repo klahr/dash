@@ -510,6 +510,52 @@ func (w *Watcher) ReleaseBuild(projectID, tag string) (Release, error) {
 	return w.Store.ReleaseBuild(projectID, tag)
 }
 
+// HistoryBuilds is how many of the latest saved release builds
+// ReleaseHistory takes its runs from.
+const HistoryBuilds = 5
+
+// HistoryRun is a finished, successful run of a past release build, with
+// only what the Builds sheet needs to say how long its workflow takes.
+type HistoryRun struct {
+	ID         int64     `json:"id"`
+	Workflow   string    `json:"workflow"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	CreatedAt  time.Time `json:"created_at"`
+	StartedAt  time.Time `json:"started_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// ReleaseHistory is the successful runs of a project's latest
+// HistoryBuilds saved release builds, leaving out the release followed now
+// (its runs are in Status.Release): how long a release-only workflow,
+// which never runs on the default branch, usually takes.
+func (w *Watcher) ReleaseHistory(projectID string) []HistoryRun {
+	out := []HistoryRun{}
+	bs, err := w.Store.ReleaseBuilds(projectID, HistoryBuilds+1)
+	if err != nil {
+		return out
+	}
+	cur, following := w.followed(projectID)
+	n := 0
+	for _, b := range bs {
+		if following && b.Tag == cur.Tag {
+			continue
+		}
+		if n++; n > HistoryBuilds {
+			break
+		}
+		for _, r := range b.Runs {
+			if r.Status != "completed" || r.Conclusion != "success" || r.StartedAt.IsZero() || r.UpdatedAt.IsZero() {
+				continue
+			}
+			out = append(out, HistoryRun{ID: r.ID, Workflow: r.Workflow, Status: r.Status, Conclusion: r.Conclusion,
+				CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, UpdatedAt: r.UpdatedAt})
+		}
+	}
+	return out
+}
+
 // sameRelease reports whether two statuses show the same release news.
 func sameRelease(a, b *Release) bool {
 	if a == nil || b == nil {

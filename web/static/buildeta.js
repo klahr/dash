@@ -27,6 +27,20 @@ export function typicalRun(r, list) {
   }, BUILD_SAMPLES);
 }
 
+// buildHistory is every run a CI status (GET /api/projects/{id}/ci) knows,
+// newest first and each once: the default branch's runs, the current
+// release's, and the passed runs of past release builds (release_history),
+// which are all a workflow that runs only on release tags has to go by.
+export function buildHistory(st) {
+  const seen = new Set(), out = [];
+  for (const r of [...(st?.runs || []), ...(st?.release?.runs || []), ...(st?.release_history || [])]) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    out.push(r);
+  }
+  return out.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
 // buildProgress says how far running run r is at now (ms since the epoch),
 // from list (runs, newest first): { frac, left, over, typical, n }: frac is
 // 0..1 of the typical time, left is ms to go, over is true once it has taken
