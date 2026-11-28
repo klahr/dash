@@ -695,6 +695,17 @@ func writeSandboxed(w http.ResponseWriter, contentType, cacheControl string, b [
 	_, _ = w.Write(b)
 }
 
+// plainErr is err's message without the kind it wraps (errForbidden, …).
+func plainErr(err error) string {
+	msg := err.Error()
+	for _, k := range []error{errForbidden, errConflict, errBadRequest} {
+		if errors.Is(err, k) {
+			msg = strings.TrimPrefix(msg, k.Error()+": ")
+		}
+	}
+	return msg
+}
+
 func writeErr(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	var inv model.ErrInvalidTransition

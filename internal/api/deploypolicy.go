@@ -378,7 +378,7 @@ func (s *Server) policyFor(c Caller, p model.Project, i int, deploys []model.Dep
 	if live != nil && out.PromoteTo != "" {
 		to, _ := p.Environment(out.PromoteTo)
 		if err := s.mayDeploy(c, to); err != nil {
-			out.PromoteBlocked = append(out.PromoteBlocked, strings.TrimPrefix(err.Error(), errForbidden.Error()+": "))
+			out.PromoteBlocked = append(out.PromoteBlocked, plainErr(err))
 		}
 		out.PromoteBlocked = append(out.PromoteBlocked, s.deployBlocks(p, to, live.Commit, now)...)
 	}

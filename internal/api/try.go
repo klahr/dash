@@ -310,7 +310,7 @@ func (s *Server) getTry(w http.ResponseWriter, r *http.Request) {
 		st.Default = runs[0].ID
 	}
 	if _, err := s.tryKind(p, model.PreviewWeb); err != nil {
-		st.WebDisabled = strings.TrimPrefix(err.Error(), errBadRequest.Error()+": ")
+		st.WebDisabled = plainErr(err)
 	}
 	if s.hub() {
 		if s.tries.get(p.ID) == "" {

@@ -174,7 +174,7 @@ func (sv *service) prepareRelease(ctx context.Context, p model.Project, sha stri
 	info.CommitURL = gitops.CommitPage(p.RemoteURL, info.SHA)
 	switch err := sv.canRelease(); {
 	case err != nil:
-		info.CantTag = strings.TrimPrefix(err.Error(), errForbidden.Error()+": ")
+		info.CantTag = plainErr(err)
 	case !info.Pushed:
 		info.CantTag = "Push first: origin doesn't have this commit yet."
 	default:
@@ -517,17 +517,6 @@ func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release, env str
 	return out
 }
 
-// plainErr is err's message without the kind it wraps (errForbidden, …).
-func plainErr(err error) string {
-	msg := err.Error()
-	for _, k := range []error{errForbidden, errConflict, errBadRequest} {
-		if errors.Is(err, k) {
-			msg = strings.TrimPrefix(msg, k.Error()+": ")
-		}
-	}
-	return msg
-}
-
 // createTag handles POST /api/projects/{pid}/tags: tag a commit as a release
 // and push the tag, then deploy it where it goes (releaseDeploys).
 func (s *Server) createTag(w http.ResponseWriter, r *http.Request) {
@@ -576,7 +565,7 @@ func (s *Server) tagFormatInfo(w http.ResponseWriter, r *http.Request) {
 	}{Format: format}
 	f, err := s.checkTagFormat(r.Context(), format)
 	if err != nil {
-		out.Error = strings.TrimPrefix(err.Error(), errBadRequest.Error()+": ")
+		out.Error = plainErr(err)
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
