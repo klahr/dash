@@ -283,7 +283,12 @@ function scanCard(s) {
         ico("clock"), live ? describeCron(sch.cron) : "Not scheduled"),
       h("div", { class: "scan-btns" },
         running
-          ? ib({ type: "button", class: "btn small", onclick: attempt(() => api("POST", `/api/scan-runs/${running.id}/cancel`)) }, "stop", "Stop")
+          // Stop takes Run now's place, so a double-click on Run now lands
+          // here: ask before throwing the run away.
+          ? ib({ type: "button", class: "btn small", onclick: attempt(async () => {
+              if (!await ask({ title: `Stop ${s.title}?`, body: "The run is canceled before it finishes.",ok: "Stop scan", danger: true })) return;
+              await api("POST", `/api/scan-runs/${running.id}/cancel`);
+            }) }, "stop", "Stop")
           : ib({ type: "button", class: "btn small primary", onclick: attempt(async () => {
               const run = await api("POST", `/api/projects/${state.project.id}/scans/${encodeURIComponent(s.name)}/run`);
               s.running = run.id;
