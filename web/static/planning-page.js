@@ -16,6 +16,7 @@ import { attempt, fail, toast } from "./app/dialogs.js";
 import * as store from "./app/store.js";
 import { state } from "./app/state.js";
 import { desktop, wsURL } from "./app/viewport.js";
+import { initMenuDrawer, menuOpen, setMenu, setSideCollapsed, sideCollapsed } from "./app/menudrawer.js";
 import { cardError, cardId, claudeChanged, closeCard, loadPlanning, mountPlanning, onPlanningEvent, openCard, pickBoard, planningFilters, setPlanningFilters } from "./app/planning.js";
 import { askAbout, chatShown, claudeNeeded, loadClaude, onClaudeChange, openRunners } from "./app/plannerclaude.js";
 import { openFeatureBrief } from "./app/planner.js";
@@ -201,46 +202,22 @@ function showMe(m) {
   showAccountMenu(m);
 }
 
-// ---- the sidebar (desktop) and the menu drawer (phone), as in the app
-// (app/projects.js): the menu button collapses the sidebar to its icons on
+// ---- the sidebar (desktop) and the menu drawer (phone), shared with the app
+// (app/menudrawer.js): the menu button collapses the sidebar to its icons on
 // desktop and opens the drawer on a phone, where the drawer is modal.
-const app = $(".app");
-const menuBtn = $("#menu-open");
-const menuOpen = () => app.classList.contains("menu-open");
-const sideCollapsed = () => app.classList.contains("side-collapsed");
-function syncMenuBtn() {
-  const label = !desktop.matches ? "Menu" : sideCollapsed() ? "Expand sidebar" : "Collapse sidebar";
-  menuBtn.setAttribute("aria-expanded", String(desktop.matches ? !sideCollapsed() : menuOpen()));
-  menuBtn.setAttribute("aria-label", label);
-  menuBtn.title = desktop.matches ? `${label} ([)` : "";
-}
-function setSideCollapsed(on) {
-  app.classList.toggle("side-collapsed", on);
-  store.setFlag("dash.sideCollapsed", on);
-  syncMenuBtn();
-}
-function setMenu(open) {
-  open = open && !desktop.matches;
-  const wasOpen = menuOpen();
-  const menu = $("#menu");
-  app.classList.toggle("menu-open", open);
-  $("#menu-scrim").hidden = !open;
-  if (open !== wasOpen) {
-    for (const el of [$(".topbar"), $("#planning-main"), $("#chat-main")]) el.inert = open;
-    if (open) { menu.setAttribute("role", "dialog"); menu.setAttribute("aria-modal", "true"); menu.setAttribute("aria-label", "Menu"); }
-    else { menu.removeAttribute("role"); menu.removeAttribute("aria-modal"); menu.removeAttribute("aria-label"); }
-    if (open) $(".menu-view", menu).focus();
-    else if (!document.activeElement || document.activeElement === document.body || menu.contains(document.activeElement)) menuBtn.focus();
-  }
-  syncMenuBtn();
+initMenuDrawer({
+  background: () => [$(".topbar"), $("#planning-main"), $("#chat-main"),
+    ...$$(".nav > *").filter((el) => el.id !== "menu" && el.id !== "menu-scrim")],
+});
+function openMenu() {
+  setMenu(true);
+  ($("#menu .menu-view.active") || $("#menu .menu-view")).focus();
 }
 function closeMenus() {
   $("#foot-menu").open = false;
   setMenu(false);
 }
-app.classList.toggle("side-collapsed", store.flag("dash.sideCollapsed"));
-syncMenuBtn();
-menuBtn.addEventListener("click", () => desktop.matches ? setSideCollapsed(!sideCollapsed()) : setMenu(!menuOpen()));
+$("#menu-open").addEventListener("click", () => desktop.matches ? setSideCollapsed(!sideCollapsed()) : menuOpen() ? setMenu(false) : openMenu());
 $("#menu-close").addEventListener("click", () => setMenu(false));
 $("#menu-scrim").addEventListener("click", () => setMenu(false));
 desktop.addEventListener("change", () => setMenu(false));

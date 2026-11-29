@@ -39,6 +39,7 @@ import { gp, loadGoals, resetGoals, showGoal } from "./goals.js";
 import { planner } from "./planner.js";
 import { agentReadyOn, agentSetup, agentTitle, loadAgents, signInState, suggestAgent, withCode } from "./agents.js";
 import { followProject } from "./planning.js";
+import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed } from "./menudrawer.js";
 import { loadPeople } from "./people.js";
 import { isStarred, loadStars, othersOpen, setOthersOpen, setStar, starsOn } from "./stars.js";
 
@@ -1103,56 +1104,21 @@ $("#delete-project").addEventListener("submit", attempt(async (e) => {
 }));
 
 // Phones open the sidebar's projects, actions and status as a drawer from the
-// top bar; on desktop the same button collapses the sidebar to its icons.
-export const menuOpen = () => $(".app").classList.contains("menu-open");
-export const sideCollapsed = () => $(".app").classList.contains("side-collapsed");
-function syncMenuBtn() {
-  const btn = $("#menu-open");
-  const label = !desktop.matches ? "Menu" : sideCollapsed() ? "Expand sidebar" : "Collapse sidebar";
-  btn.setAttribute("aria-expanded", String(desktop.matches ? !sideCollapsed() : menuOpen()));
-  btn.setAttribute("aria-label", label);
-  btn.title = desktop.matches ? `${label} ([)` : "";
-  // The project name opens the dropdown on desktop and the drawer on phones.
-  $("#project-switch").setAttribute("aria-controls", desktop.matches ? "project-picker" : "menu");
-}
+// top bar; on desktop the same button collapses the sidebar to its icons
+// (app/menudrawer.js).
 // While the phone drawer is open it is modal: everything behind the scrim
 // (the top bar, main, the chat pane and the bottom nav's own buttons, which
-// share #menu's parent) is inert. An open task panel keeps its own inert state.
-const menuBackground = () => [...[".topbar", "main", "#chat-pane"].map((s) => $(s)).filter(Boolean),
-  ...$$(".nav > *").filter((el) => el.id !== "menu" && el.id !== "menu-scrim")];
-export function setSideCollapsed(on) {
-  $(".app").classList.toggle("side-collapsed", on);
-  store.setFlag("dash.sideCollapsed", on);
-  syncMenuBtn();
-}
-let menuClosing = 0;
-export function setMenu(open) {
-  open = open && !desktop.matches;
-  const wasOpen = menuOpen();
-  const menu = $("#menu"), app = $(".app");
-  app.classList.toggle("menu-open", open);
-  if (open !== wasOpen) {
-    // style.css: the drawer slides out only while this class is on.
-    clearTimeout(menuClosing);
-    app.classList.toggle("menu-closing", !open);
-    if (!open) menuClosing = setTimeout(() => app.classList.remove("menu-closing"), 300);
-  }
-  $("#menu-scrim").hidden = !open;
-  $("#project-switch").setAttribute("aria-expanded", String(open));
-  if (open !== wasOpen) {
-    // The task panel makes the top bar, main and chat pane inert itself (and the
-    // whole .nav), so closing the drawer over it leaves those inert.
-    for (const el of menuBackground()) el.inert = open || (!!state.detail && !el.closest(".nav"));
-    if (open) { menu.setAttribute("role", "dialog"); menu.setAttribute("aria-modal", "true"); menu.setAttribute("aria-label", "Menu"); }
-    else { menu.removeAttribute("role"); menu.removeAttribute("aria-modal"); menu.removeAttribute("aria-label"); }
-    // Closing returns focus to the menu button, unless the caller already moved it
-    // somewhere outside the drawer (a section button, the palette).
-    const a = document.activeElement;
-    if (!open && (!a || a === document.body || menu.contains(a))) $("#menu-open").focus();
-  }
-  syncMenuBtn();
-}
-$(".app").classList.toggle("side-collapsed", store.flag("dash.sideCollapsed"));
+// share #menu's parent) is inert. An open task panel keeps its own inert state:
+// it makes the top bar, main and chat pane inert itself (and the whole .nav),
+// so closing the drawer over it leaves those inert.
+initMenuDrawer({
+  background: () => [...[".topbar", "main", "#chat-pane"].map((s) => $(s)).filter(Boolean),
+    ...$$(".nav > *").filter((el) => el.id !== "menu" && el.id !== "menu-scrim")],
+  keepInert: (el) => !!state.detail && !el.closest(".nav"),
+  // The project name opens the dropdown on desktop and the drawer on phones.
+  onSync: () => $("#project-switch").setAttribute("aria-controls", desktop.matches ? "project-picker" : "menu"),
+  onMenu: (open) => $("#project-switch").setAttribute("aria-expanded", String(open)),
+});
 
 // Desktop: drag the sidebar's right edge to resize it, like the chat pane. The
 // width survives collapsing; CSS also caps it at 40vw so main stays usable.
@@ -1167,7 +1133,6 @@ const setSideWidth = resizeHandle($("#side-resize"), $(".sidebar"), {
   },
 });
 setSideWidth(Number(store.get("dash.sideW")) || null, false);
-syncMenuBtn();
 export function openProjects() {
   if (desktop.matches && sideCollapsed()) return setPicker(true);
   renderProjectList();

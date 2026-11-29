@@ -7,7 +7,7 @@ import { popMenu } from "./drawmode.js";
 import { href } from "./routes.js";
 import { projectFirst, state, tryState } from "./state.js";
 import { showView } from "./nav.js";
-import { setMenu } from "./projects.js";
+import { setMenu } from "./menudrawer.js";
 import { closeDetail } from "./detail.js";
 import { PV_ARROWS, PV_KEYS } from "./preview.js";
 import { agoText } from "../time.js";

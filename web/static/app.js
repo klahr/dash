@@ -21,6 +21,7 @@ import "./app/autosave.js";
 import "./app/sheetdraft.js";
 import "./app/todoform.js";
 import "./app/state.js";
+import "./app/menudrawer.js";
 import "./app/nav.js";
 import { connectAll } from "./app/events.js";
 import "./app/github.js";
