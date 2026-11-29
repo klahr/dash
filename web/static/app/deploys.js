@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, openSheet, toast } from "./dialogs.js";
 import { detailPane } from "./detailpane.js";
 import { state } from "./state.js";
-import { projectKey } from "./events.js";
+import { eventFor, latest, projectKey } from "./events.js";
 import { agoText } from "../time.js";
 import { duration } from "./activity.js";
 import { detailBackground, openDetail } from "./detail.js";
@@ -69,17 +69,26 @@ export const commitLabel = (d) => {
   return d.tag ? (c && d.tag !== c ? `${d.tag} (${c})` : d.tag) : c;
 };
 
-// loadDeploys reads the project's environments and deploys.
+// loadDeploys reads the project's environments and deploys. Reads overlap
+// (each deploy.updated refreshes History, which reads them again): an answer
+// older than one already taken is dropped, and the deploy.updated events
+// seen while a read was on its way are replayed over its answer.
+let deploysSeq = 0, deploysTaken = 0;
 export async function loadDeploys() {
   const p = state.project;
   if (!p) return resetDeploys();
-  const [envs, list] = await Promise.all([
+  const seq = ++deploysSeq;
+  const { data: [envs, list], seen } = await latest(() => Promise.all([
     readEnvs(p),
     api("GET", `/api/projects/${p.id}/deploys`, null, p.prefix || ""),
-  ]);
-  if (projectKey(state.project) !== projectKey(p)) return;
+  ]));
+  if (projectKey(state.project) !== projectKey(p) || seq < deploysTaken) return;
+  deploysTaken = seq;
   takeEnvs(p, envs);
   dp.list = list || [];
+  for (const { ev, m } of seen) {
+    if (ev.type === "deploy.updated" && ev.data?.id && eventFor(p, ev, m)) putDeploy(ev.data);
+  }
   dp.loaded = true;
   renderDeploys();
   if (dp.open && !dp.list.some((d) => d.id === dp.open)) closeDeploy();
@@ -717,12 +726,17 @@ export function onDeployEvent(ev) {
 }
 
 function mergeDeploy(d) {
+  putDeploy(d);
+  renderList();
+}
+
+// putDeploy puts deploy d in the list, over what the list had of it.
+function putDeploy(d) {
   const i = dp.list.findIndex((x) => x.id === d.id);
   if (i >= 0) dp.list[i] = { ...dp.list[i], ...d };
   else dp.list.unshift(d);
   // By time, not as strings: RFC 3339 times vary in fractional digits and offset.
   dp.list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  renderList();
 }
 
 async function loadEnvs() {

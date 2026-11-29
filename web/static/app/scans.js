@@ -2,7 +2,7 @@ import { $, dateTimeText, h, ib, ico, money, plural, setModelField } from "./dom
 import { api, here, on } from "./api.js";
 import { ask, attempt, copy, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
-import { projectKey, projectName } from "./events.js";
+import { eventFor, latest, projectKey, projectName } from "./events.js";
 import { showView } from "./nav.js";
 import { changed } from "./routes.js";
 import { selectProject } from "./projects.js";
@@ -30,12 +30,22 @@ export const SCAN_KINDS = {
 const SCAN_SCOPES = { repo: "Whole repository", since_last_scan: "Changes since the last scan", since_main: "Branch vs. main", path: "One path" };
 export const scans = { list: [], problems: [], builtin: false, dir: ".dash/scans", loaded: false, history: new Map(), open: new Set() };
 
+// loadScans reads the project's scans. Reads overlap (a finished run reads
+// them again): an answer older than one already taken is dropped, and the
+// scan.run events seen while a read was on its way are replayed over its
+// answer, so a run that ended meanwhile doesn't show as running again.
+let scansSeq = 0, scansTaken = 0;
 export async function loadScans() {
   const p = state.project;
   if (!p) return;
-  const r = await api("GET", `/api/projects/${p.id}/scans`);
-  if (projectKey(state.project) !== projectKey(p)) return;
+  const seq = ++scansSeq;
+  const { data: r, seen } = await latest(() => api("GET", `/api/projects/${p.id}/scans`));
+  if (projectKey(state.project) !== projectKey(p) || seq < scansTaken) return;
+  scansTaken = seq;
   Object.assign(scans, { list: r.scans, problems: r.problems, builtin: r.builtin, dir: r.dir, loaded: true });
+  for (const { ev, m } of seen) {
+    if (ev.type === "scan.run" && ev.data && eventFor(p, ev, m)) takeRun(ev.data);
+  }
   for (const name of scans.history.keys()) loadScanHistory(name).catch(() => {});
   renderScans();
 }
@@ -57,7 +67,15 @@ async function loadScanHistory(name) {
 
 export function onScanRun(ev) {
   const run = ev.data;
-  const s = scans.list.find((x) => x.name === run.scan);
+  const s = takeRun(run);
+  if (run.status !== "running" && s && !s.running) loadScans().catch(() => {}); // the next run time moved
+  renderScans();
+  scanFinished(run, state.project);
+}
+
+// takeRun puts run in its scan's card and history; it returns the scan.
+function takeRun(run) {
+  const s = (scans.list || []).find((x) => x.name === run.scan);
   if (s) {
     if (!s.last_run || s.last_run.id === run.id || new Date(run.started_at) >= new Date(s.last_run.started_at)) {
       if (s.last_run?.status === "succeeded" && s.last_run.id !== run.id) s.last_report = s.last_run;
@@ -72,9 +90,7 @@ export function onScanRun(ev) {
     const i = hist.findIndex((x) => x.id === run.id);
     if (i >= 0) hist[i] = run; else hist.unshift(run);
   }
-  if (run.status !== "running" && s && !s.running) loadScans().catch(() => {}); // the next run time moved
-  renderScans();
-  scanFinished(run, state.project);
+  return s;
 }
 
 // scanFinished tells about a run that just ended: always for one started by
