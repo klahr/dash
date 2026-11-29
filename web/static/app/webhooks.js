@@ -1,6 +1,6 @@
 import { $, dateTimeText, h } from "./dom.js";
 import { api } from "./api.js";
-import { ask, attempt, busy, fail, toast } from "./dialogs.js";
+import { ask, attempt, busy, fail, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { accountSection } from "./accountsheet.js";
 import { copyBlock } from "./prefs.js";
@@ -194,6 +194,7 @@ function editWebhook(w = null, sc = hookScopes.project) {
   $("#webhook-events").replaceChildren(...(sc.info?.events || Object.keys(WEBHOOK_EVENTS).filter((e) => e !== "webhook.test" && e !== "summary")).map((e) =>
     h("label", { class: "toggle" }, h("input", { type: "checkbox", name: "event", value: e, checked: on.has(e) }), h("span", {}, WEBHOOK_EVENTS[e] || e))));
   syncWebhookForm();
+  webhookFormWas = webhookFormValues(f);
   $("#webhook-sheet").returnValue = "";
   $("#webhook-sheet").showModal();
   // Its name is kept in this browser until saved; never the URL (for Slack it is
@@ -202,6 +203,13 @@ function editWebhook(w = null, sc = hookScopes.project) {
 }
 $("#webhook-form").url.dataset.nodraft = "";
 const webhookDraft = sheetDraft($("#webhook-sheet"), { keep: true });
+
+// The sheet asks before it drops what was typed (Esc, its backdrop, ×): a
+// pasted Slack URL or token isn't kept anywhere else.
+let webhookFormWas = "";
+const webhookFormValues = (f) => JSON.stringify([...new FormData(f)]);
+guardDiscard($("#webhook-sheet"), $("#webhook-form"), () => webhookFormValues($("#webhook-form")) !== webhookFormWas,
+  () => (hooks.editing ? `Discard your changes to ${hooks.editing.name || webhookHost(hooks.editing.url)}?` : "Discard this webhook?"));
 
 function syncWebhookForm() {
   const f = $("#webhook-form");
