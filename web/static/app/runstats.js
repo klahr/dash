@@ -4,8 +4,16 @@ import { $, dateTimeText, h, money, plural } from "./dom.js";
 // The tokens each Claude run on a task took, one line per run and a total,
 // in the task's detail (#d-runs). Tasks from before Dash kept them have none.
 
-// fmtTokens writes a token count short: 950, 1.2k, 28k, 1.4M.
-export const fmtTokens = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(n);
+// fmtTokens writes a token count short: 950, 1.2k, 28k, 1.4M. It rounds
+// before it picks the unit, so 9,960 is "10k" and 999,950 is "1.0M".
+export function fmtTokens(n) {
+  if (n < 1e3) return String(n);
+  const tenths = Math.round(n / 100) / 10;
+  if (tenths < 10) return `${tenths.toFixed(1)}k`;
+  const k = Math.round(n / 1e3);
+  if (k < 1000) return `${k}k`;
+  return `${(n / 1e6).toFixed(1)}M`;
+}
 
 const KIND = { first: "first run", notes: "with notes", interrupted: "after interruption", retry: "fresh retry" };
 
