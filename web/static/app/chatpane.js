@@ -745,6 +745,14 @@ renderChatPane();
 // the files) is kept here while another is shown, and put back when it is.
 let todoChatId = null;
 const todoDrafts = new Map();
+// todoChatOwner is the task whose draft the composer holds now.
+export const todoChatOwner = () => todoChatId;
+// keepTodoDraft adds d ({q, files}) to the kept draft of task id, which isn't
+// the one shown: a Rework that failed after its task was left comes back there.
+export function keepTodoDraft(id, d) {
+  const had = todoDrafts.get(id);
+  todoDrafts.set(id, had ? { q: [d.q, had.q].filter((q) => q.trim()).join("\n\n"), files: [...d.files, ...had.files] } : d);
+}
 export async function loadTodoChat() {
   const id = state.detail;
   // Reopening the todo whose reply is still streaming keeps it on screen.

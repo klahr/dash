@@ -12,7 +12,7 @@ import { applyChatDelta, chatCloseReason, duration, placeToolCall, savedToolCall
 import { closeDetail } from "./detail.js";
 import { canRework, reworkLabel, reworkTodo, takeReviewNext } from "./drawmode.js";
 import { commentsFor } from "./review.js";
-import { loadTodoChat, renderChatBadge, renderChatDots, renderChatHead, renderChatPane, viewingChat } from "./chatpane.js";
+import { keepTodoDraft, loadTodoChat, renderChatBadge, renderChatDots, renderChatHead, renderChatPane, todoChatOwner, viewingChat } from "./chatpane.js";
 import { timeline } from "./timeline.js";
 import { fmtTokens } from "./runstats.js";
 import { confirmRunAs } from "./people.js";
@@ -354,11 +354,17 @@ function chatComposer(c, { form, mode, shell, clear }) {
       c.busyButton();
     };
     if (q || files.length) empty("", []);
+    // The composer may hold another's draft by the time the send fails (the
+    // task chat, shown for another task): what wasn't sent goes to its owner's.
+    const owner = m.owner?.();
     let sent = false;
     try {
       sent = await m.send(q, files);
     } finally {
-      if (!sent && (q || files.length) && !composing()) empty(q, files);
+      if (!sent && (q || files.length)) {
+        if (m.owner && m.owner() !== owner) m.keep(owner, { q, files });
+        else if (!composing()) empty(q, files);
+      }
     }
   }
   // attach adds files to the composer (uploaded to the chat's computer) and
@@ -1335,7 +1341,9 @@ const TODO_MODES = {
     // How the button reads once Claude has answered in the side chat (see chatSendButton).
     reply: { text: "Reply", label: "Reply to Claude in the side chat", title: "Reply to Claude in the side chat: the agent doesn't see it" } },
   rework: { text: "Rework", label: "Rework: send this to the agent", title: "Rework: the agent continues in its worktree with this",
-    placeholder: "Tell the agent what to change", inputLabel: "Rework notes for the agent, which continues in its worktree", send: sendRework },
+    placeholder: "Tell the agent what to change", inputLabel: "Rework notes for the agent, which continues in its worktree", send: sendRework,
+    // Notes that failed to go after their task was left go back to its draft.
+    owner: todoChatOwner, keep: keepTodoDraft },
 };
 // todoModes keeps each task's mode while this page is open, as its draft is
 // kept (see loadTodoChat): rework notes written for one task stay that task's.
