@@ -395,7 +395,7 @@ function chatTurns(c, { stale, onState }) {
 
   // settleTurn ends the reply cur: done, failed or stopped. What it said,
   // and the tasks it made, stay in the history; a reply with neither takes
-  // its question back out. A reply that's done with something in it sends
+  // its question back out, into the composer. A reply that's done with something in it sends
   // what's queued. The tasks' cards go under the answer, where assistant()
   // puts them when the chat is loaded again: the server has saved the answer
   // with them by now (by the time a stopped one's card is used, at least),
@@ -416,7 +416,17 @@ function chatTurns(c, { stale, onState }) {
       c.history.push(m);
       c.nodes.set(m, cur.el);
     } else {
-      c.history.pop(); // keep history alternating
+      // The question wasn't answered and the server took it back out: as
+      // with a lost connection, it leaves the conversation shown and goes
+      // back in the composer (finish puts the queue there) to send again.
+      const m = c.history.at(-1);
+      if (m?.role === "user") {
+        c.history.pop(); // keep history alternating
+        c.queue.unshift({ q: m.content || "", files: m.attachments || [] });
+        (c.nodes.get(m) || c.lastUser)?.remove();
+      }
+      cur.el.remove();
+      if (failed) toast(`${cur.reply.lastChild?.textContent || "The reply failed."} Your message is back in the box: send it again.`, { head: "Not sent", tone: "error" });
     }
     finish(!stopped && !failed && kept);
   };
