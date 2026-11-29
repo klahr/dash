@@ -15,7 +15,8 @@ import { accountSection } from "./accountsheet.js";
 // pinned to one org.
 accountSection("tokens", loadTokens);
 async function loadTokens() {
-  $("#token-secret").hidden = true;
+  // A new token's secret stays until the sheet closes (below), not until
+  // this section loads again: glancing at another section mustn't lose it.
   const orgs = state.me?.orgs || [];
   $("#token-org").replaceChildren(...orgs.map((o) => h("option", { value: o.id, selected: o.id === state.me?.org?.id }, o.name)));
   $("#token-org").hidden = orgs.length < 2;

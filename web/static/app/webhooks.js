@@ -62,11 +62,10 @@ export async function loadWebhooks(sc = hookScopes.project) {
 // The personal webhooks are part of Account → Notifications.
 accountSection("notifications", loadMyWebhooks);
 async function loadMyWebhooks() {
-  const sc = hookScopes.personal;
-  $(sc.secret).hidden = true;
-  await loadWebhooks(sc);
+  await loadWebhooks(hookScopes.personal);
 }
-// A signing secret is shown once: it goes when its sheet closes.
+// A signing secret is shown once: it goes when its sheet closes, not when
+// its section loads again (switching sections mustn't lose it).
 const dropSecret = (sc) => () => { $(sc.secret).hidden = true; $(sc.secret).replaceChildren(); };
 $("#settings-sheet").addEventListener("close", dropSecret(hookScopes.project));
 $("#account-sheet").addEventListener("close", dropSecret(hookScopes.personal));

@@ -151,7 +151,12 @@ $("#account-delete").addEventListener("click", attempt(async () => {
 }));
 
 // ---- two-factor sign-in (the shared steps are in twofactor.js)
-accountSection("signin", () => renderTwoFactor());
+// New recovery codes (or setup half done) aren't redrawn when the section
+// loads again: they're shown once, and the old codes no longer work. They go
+// when the sheet closes.
+const twoFactorPending = () => !!$("#twofactor-body").querySelector(".recovery-codes, .totp-enrol");
+accountSection("signin", () => (twoFactorPending() ? undefined : renderTwoFactor()));
+$("#account-sheet").addEventListener("close", () => { if (twoFactorPending()) $("#twofactor-body").replaceChildren(); });
 
 async function renderTwoFactor() {
   const body = $("#twofactor-body");
