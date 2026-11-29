@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/auth"
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/preview"
@@ -445,21 +446,11 @@ func (a peerAPI) Call(method, path string, body, out any) error {
 	}
 	w := httptest.NewRecorder()
 	a.s.Peers.ServeHTTP(w, r)
-	if w.Code >= 400 {
-		var e struct{ Error string }
-		if json.Unmarshal(w.Body.Bytes(), &e) == nil && e.Error != "" {
-			return errors.New(e.Error)
-		}
+	err = httpjson.Decode(w.Code, w.Body.Bytes(), out)
+	if re := (*httpjson.ReplyError)(nil); errors.As(err, &re) && re.Message == "" {
 		return fmt.Errorf("%s %s: %d %s", method, path, w.Code, strings.TrimSpace(w.Body.String()))
 	}
-	switch o := out.(type) {
-	case nil:
-	case *string:
-		*o = w.Body.String()
-	default:
-		return json.Unmarshal(w.Body.Bytes(), out)
-	}
-	return nil
+	return err
 }
 
 // board is this computer's task board, as one caller may use it, for the

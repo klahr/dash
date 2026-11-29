@@ -1416,8 +1416,8 @@ func (h *Hub) dialErr(name string, err error) error {
 }
 
 // Call makes a request to runner id over its tunnel: in is sent as JSON
-// (unless nil; an io.Reader is sent as it is, a file) and the JSON answer
-// decoded into out (unless nil; a *[]byte gets the raw body).
+// (unless nil; an io.Reader is sent as it is, a file) and the answer read
+// into out as httpjson.Decode does (a *[]byte or *string gets the raw body).
 func (h *Hub) Call(ctx context.Context, id, method, path string, in, out any) error {
 	name, err := h.target(id)
 	if err != nil {
@@ -1449,26 +1449,17 @@ func (h *Hub) Call(ctx context.Context, id, method, path string, in, out any) er
 		return h.dialErr(name, err)
 	}
 	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
+	b, err := httpjson.ReadBody(res.Body, 32<<20)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", name, err)
 	}
-	if res.StatusCode >= 300 {
-		var e struct{ Error string }
-		_ = json.Unmarshal(b, &e)
-		if e.Error == "" {
-			e.Error = res.Status
-		}
-		return &CallError{Status: res.StatusCode, Msg: name + ": " + e.Error}
-	}
-	switch o := out.(type) {
-	case nil:
-	case *[]byte:
-		*o = b
-	default:
-		if err := json.Unmarshal(b, out); err != nil {
-			return fmt.Errorf("%s answered: %w", name, err)
-		}
+	err = httpjson.Decode(res.StatusCode, b, out)
+	var re *httpjson.ReplyError
+	switch {
+	case errors.As(err, &re):
+		return &CallError{Status: re.Status, Msg: name + ": " + re.Error()}
+	case err != nil:
+		return fmt.Errorf("%s answered: %w", name, err)
 	}
 	return nil
 }
@@ -1513,10 +1504,9 @@ func (h *Hub) DialWS(ctx context.Context, id, path string) (*websocket.Conn, err
 	if err != nil {
 		if res != nil {
 			defer res.Body.Close()
-			var e struct{ Error string }
-			_ = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&e)
-			if e.Error != "" {
-				return nil, &CallError{Status: res.StatusCode, Msg: name + ": " + e.Error}
+			b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+			if msg := httpjson.ErrorMessage(b); msg != "" {
+				return nil, &CallError{Status: res.StatusCode, Msg: name + ": " + msg}
 			}
 		}
 		return nil, h.dialErr(name, err)

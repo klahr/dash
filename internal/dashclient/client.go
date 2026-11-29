@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/klahr/dash/internal/httpjson"
 )
 
 // Client talks to a Dash server with a session cookie.
@@ -107,26 +109,22 @@ func (c *Client) doRaw(method, path string, body, out any) error {
 		return err
 	}
 	defer res.Body.Close()
-	data, _ := io.ReadAll(res.Body)
+	data, err := httpjson.ReadBody(res.Body, maxReply)
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", method, path, err)
+	}
 	if res.StatusCode == http.StatusUnauthorized && path != "/api/login" {
 		return ErrUnauthorized
 	}
-	if res.StatusCode >= 400 {
-		var e struct{ Error string }
-		if json.Unmarshal(data, &e) == nil && e.Error != "" {
-			return errors.New(e.Error)
-		}
+	err = httpjson.Decode(res.StatusCode, data, out)
+	if re := (*httpjson.ReplyError)(nil); errors.As(err, &re) && re.Message == "" {
 		return fmt.Errorf("%s %s: %s", method, path, res.Status)
 	}
-	switch o := out.(type) {
-	case nil:
-	case *string:
-		*o = string(data)
-	default:
-		return json.Unmarshal(data, out)
-	}
-	return nil
+	return err
 }
+
+// maxReply is the most of an answer the client reads.
+const maxReply = 32 << 20
 
 // PermRequest mirrors perm.Request.
 type PermRequest struct {

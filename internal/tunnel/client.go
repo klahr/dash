@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/klahr/dash/internal/fsutil"
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/netutil"
 )
 
@@ -116,19 +117,16 @@ func HubJSON(ctx context.Context, client *http.Client, server, token, method, pa
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	r := io.LimitReader(res.Body, limit)
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		var e struct{ Error string }
-		_ = json.NewDecoder(r).Decode(&e)
-		if e.Error == "" {
-			e.Error = res.Status
-		}
-		return res, &HubError{Status: res.StatusCode, Message: e.Error}
+	b, err := httpjson.ReadBody(res.Body, limit)
+	if err != nil {
+		return res, fmt.Errorf("the hub's answer: %w", err)
 	}
-	if out == nil || res.StatusCode == http.StatusNoContent {
-		return res, nil
-	}
-	if err := json.NewDecoder(r).Decode(out); err != nil && !errors.Is(err, io.EOF) {
+	err = httpjson.Decode(res.StatusCode, b, out)
+	var re *httpjson.ReplyError
+	switch {
+	case errors.As(err, &re):
+		return res, &HubError{Status: re.Status, Message: re.Error()}
+	case err != nil:
 		return res, fmt.Errorf("the hub's answer: %w", err)
 	}
 	return res, nil

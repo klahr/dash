@@ -650,10 +650,10 @@ func TestHubTellsTheRunnerWhomACallIsFor(t *testing.T) {
 
 	ctx := WithUser(context.Background(), 42)
 	var who string
-	if err := th.Call(ctx, c.ID, "GET", "/api/who", nil, &who); err != nil || who != "42" {
+	if err := th.Call(ctx, c.ID, "GET", "/api/who", nil, &who); err != nil || who != `"42"` {
 		t.Fatalf("Call for user 42: %q %v", who, err)
 	}
-	if err := th.Call(context.Background(), c.ID, "GET", "/api/who", nil, &who); err != nil || who != "" {
+	if err := th.Call(context.Background(), c.ID, "GET", "/api/who", nil, &who); err != nil || who != `""` {
 		t.Fatalf("Call for nobody: %q %v", who, err)
 	}
 	ws, err := th.DialWS(ctx, c.ID, "/ws/who")
