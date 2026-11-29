@@ -121,140 +121,213 @@ func (s *Server) chatWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		_ = conn.WriteJSON(d)
 	}
-
 	ctx, cancelAll := context.WithCancel(r.Context())
 	defer cancelAll()
-	var cancelTurn context.CancelFunc = func() {}
-	// stopTurn marks the running turn stopped by the user (a "cancel"), which
-	// keeps what it said so far, before cancelTurn cuts it short.
-	stopTurn := func() {}
-	// turnDone closes when the last turn has finished saving.
-	idle := make(chan struct{})
-	close(idle)
-	var turnDone <-chan struct{} = idle
-	// turnSeq numbers the turns, so a stopped turn whose save comes late
-	// (after the next send stopped waiting for it) doesn't write over the
-	// newer conversation. Guarded by turnMu, held across that late save.
-	var turnMu sync.Mutex
-	var turnSeq uint64
-	approvals := &chatApprovals{send: send, timeout: chatApprovalTimeout}
-	relay := &chatRelay{} // the turn running on the caller's runner, if any
-
+	cs := newChatSession(s, r, sv, ctx, send)
 	for {
 		var msg chatRequest
 		if err := conn.ReadJSON(&msg); err != nil {
-			cancelTurn() // denies whatever is waiting for approval
+			cs.cancelTurn() // denies whatever is waiting for approval
 			return
 		}
-		if msg.Type == "permission" {
-			if !approvals.answer(msg.ID, perm.Answer{Allow: msg.Decision == "allow", Answers: msg.Answers}) {
-				// Asked by the turn on the caller's runner.
-				relay.send(map[string]any{"type": "permission", "id": msg.ID, "decision": msg.Decision, "answers": msg.Answers})
-			}
-			continue
+		cs.handle(msg)
+	}
+}
+
+// chatSession is one chat socket's state (see chatWS): the turn running on
+// it, and how it is stopped and saved.
+type chatSession struct {
+	s    *Server
+	r    *http.Request
+	sv   *service
+	ctx  context.Context // ends with the socket
+	send func(agent.ChatDelta)
+
+	approvals *chatApprovals
+	relay     *chatRelay // the turn running on the caller's runner, if any
+
+	// Only the read loop (handle) uses these three.
+	// cancelTurn cuts the running turn short.
+	cancelTurn context.CancelFunc
+	// stopTurn marks the running turn stopped by the user (a "cancel"), which
+	// keeps what it said so far, before cancelTurn cuts it short.
+	stopTurn func()
+	// turnDone closes when the last turn has finished saving.
+	turnDone <-chan struct{}
+
+	// turnSeq numbers the turns, so a stopped turn whose save comes late
+	// (after the next send stopped waiting for it) doesn't write over the
+	// newer conversation. Guarded by turnMu, held across that late save.
+	turnMu  sync.Mutex
+	turnSeq uint64
+}
+
+func newChatSession(s *Server, r *http.Request, sv *service, ctx context.Context, send func(agent.ChatDelta)) *chatSession {
+	idle := make(chan struct{})
+	close(idle)
+	return &chatSession{
+		s: s, r: r, sv: sv, ctx: ctx, send: send,
+		approvals:  &chatApprovals{send: send, timeout: chatApprovalTimeout},
+		relay:      &chatRelay{},
+		cancelTurn: func() {},
+		stopTurn:   func() {},
+		turnDone:   idle,
+	}
+}
+
+// handle acts on one message from the client.
+func (cs *chatSession) handle(msg chatRequest) {
+	switch msg.Type {
+	case "permission":
+		if !cs.approvals.answer(msg.ID, perm.Answer{Allow: msg.Decision == "allow", Answers: msg.Answers}) {
+			// Asked by the turn on the caller's runner.
+			cs.relay.send(map[string]any{"type": "permission", "id": msg.ID, "decision": msg.Decision, "answers": msg.Answers})
 		}
-		if msg.Type == "cancel" {
-			stopTurn()
-		}
-		cancelTurn()
-		if msg.Type != "send" && msg.Type != "shell" {
-			continue
-		}
-		shell := msg.Type == "shell"
-		// Let a stopped turn save what it said before this one saves the
-		// conversation (which already has it).
-		select {
-		case <-turnDone:
-		case <-time.After(5 * time.Second):
-		}
-		if err := sv.writable(); err != nil {
-			// The chat runs Claude, which can change the projects.
-			send(agent.ChatDelta{Kind: "error", Text: err.Error()})
-			continue
-		}
-		var command string
-		if shell {
-			var err error
-			if command, err = shellRequest(msg.general(), msg.Messages); err != nil {
-				send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
-				continue
-			}
-		}
-		ct, err := s.resolveChatTurn(ctx, r, sv, msg, shell, relay)
-		if errors.Is(err, errStaleChat) {
-			send(agent.ChatDelta{Kind: "stale", ID: msg.ID, Text: err.Error()})
-			continue
-		}
-		if err != nil {
-			send(agent.ChatDelta{Kind: "error", Text: err.Error()})
-			continue
-		}
-		if shell {
-			if err := s.shellAllowed(r, ct.chatter); err != nil {
-				send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
-				continue
-			}
-		}
-		var turnCtx context.Context
-		turnCtx, cancelTurn = context.WithCancel(ctx)
-		turnCtx = agent.WithApprover(turnCtx, approvals.forTurn(turnCtx))
-		turnCtx = agent.WithPermissionMode(turnCtx, ct.mode)
-		turnCtx = agent.WithProject(turnCtx, ct.pid)
-		// The chat's tools act as its user in their org (for another Dash's
-		// request, this Dash's env account in the default org).
-		if owner := s.requestOwner(r); owner.Valid() {
-			turnCtx = mcptools.WithCaller(turnCtx, owner)
-		}
-		if ct.forHub {
-			// The hub's chat: its tools act on the hub's board.
-			turnCtx = mcptools.ForHub(turnCtx, msg.Project)
-		}
-		if ct.goal != "" {
-			// A goal's coordinator: read-only, with its goal's tools.
-			turnCtx = agent.AsCoordinator(mcptools.WithGoal(turnCtx, ct.goal))
-		}
-		// From here this turn's conversation is the newest: a stopped turn
-		// still saving finishes first, a later one skips its save.
-		turnMu.Lock()
-		turnSeq++
-		seq := turnSeq
-		turnMu.Unlock()
-		// saveIfNewest saves a turn that ends late, unless a newer turn
-		// already has the conversation.
-		saveIfNewest := func(turn []agent.ChatMessage) {
-			turnMu.Lock()
-			defer turnMu.Unlock()
-			if turnSeq == seq {
-				if err := ct.save(turn); err != nil {
-					slog.Error("save chat", "err", err)
-				}
-			}
-		}
-		if shell {
-			stopTurn = func() {}
-			sh := chatShell{chatter: ct.chatter, dir: ct.dir, command: command, id: msg.ID, timeout: s.ChatCommandTimeout, send: send}
-			turnDone = runShellTurn(turnCtx, sh, ct.history, ct.running, saveIfNewest)
-			continue
-		}
-		var stopped atomic.Bool
-		stopTurn = func() { stopped.Store(true) }
-		// suggestNext guesses the user's next message once the reply is
-		// saved. A runner answering its hub leaves that to the hub, which
-		// asks it as a short call. The turn's context ends with the next
-		// message: a late guess is dropped.
-		var suggestNext func([]agent.ChatMessage, []string)
-		if msg.Suggest && !ct.forHub {
-			suggestNext = func(answered []agent.ChatMessage, done []string) {
-				go sendSuggestion(turnCtx, sv, answered, done, func(text string) {
-					turnMu.Lock()
-					defer turnMu.Unlock()
-					if turnSeq == seq && turnCtx.Err() == nil {
-						send(agent.ChatDelta{Kind: "suggestion", Text: text})
+		return
+	case "cancel":
+		cs.stopTurn()
+	}
+	cs.cancelTurn()
+	if msg.Type != "send" && msg.Type != "shell" {
+		return
+	}
+	// Let a stopped turn save what it said before this one saves the
+	// conversation (which already has it).
+	select {
+	case <-cs.turnDone:
+	case <-time.After(5 * time.Second):
+	}
+	if err := cs.sv.writable(); err != nil {
+		// The chat runs Claude, which can change the projects.
+		cs.send(agent.ChatDelta{Kind: "error", Text: err.Error()})
+		return
+	}
+	if msg.Type == "shell" {
+		cs.startShellTurn(msg)
+	} else {
+		cs.startClaudeTurn(msg)
+	}
+}
+
+// resolve is resolveChatTurn for msg, telling the client when it fails.
+func (cs *chatSession) resolve(msg chatRequest, shell bool) (chatSetup, bool) {
+	ct, err := cs.s.resolveChatTurn(cs.ctx, cs.r, cs.sv, msg, shell, cs.relay)
+	if errors.Is(err, errStaleChat) {
+		cs.send(agent.ChatDelta{Kind: "stale", ID: msg.ID, Text: err.Error()})
+		return ct, false
+	}
+	if err != nil {
+		cs.send(agent.ChatDelta{Kind: "error", Text: err.Error()})
+		return ct, false
+	}
+	return ct, true
+}
+
+// startShellTurn runs msg's "!" command (see chatShell).
+func (cs *chatSession) startShellTurn(msg chatRequest) {
+	command, err := shellRequest(msg.general(), msg.Messages)
+	if err != nil {
+		cs.send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
+		return
+	}
+	ct, ok := cs.resolve(msg, true)
+	if !ok {
+		return
+	}
+	if err := cs.s.shellAllowed(cs.r, ct.chatter); err != nil {
+		cs.send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
+		return
+	}
+	turnCtx := cs.beginTurn(ct, msg)
+	_, saveIfNewest := cs.newTurn(ct.save)
+	cs.stopTurn = func() {}
+	sh := chatShell{chatter: ct.chatter, dir: ct.dir, command: command, id: msg.ID, timeout: cs.s.ChatCommandTimeout, send: cs.send}
+	cs.turnDone = runShellTurn(turnCtx, sh, ct.history, ct.running, saveIfNewest)
+}
+
+// startClaudeTurn streams Claude's reply to msg (see runClaudeTurn).
+func (cs *chatSession) startClaudeTurn(msg chatRequest) {
+	ct, ok := cs.resolve(msg, false)
+	if !ok {
+		return
+	}
+	turnCtx := cs.beginTurn(ct, msg)
+	seq, saveIfNewest := cs.newTurn(ct.save)
+	var stopped atomic.Bool
+	cs.stopTurn = func() { stopped.Store(true) }
+	// suggestNext guesses the user's next message once the reply is
+	// saved. A runner answering its hub leaves that to the hub, which
+	// asks it as a short call. The turn's context ends with the next
+	// message: a late guess is dropped.
+	var suggestNext func([]agent.ChatMessage, []string)
+	if msg.Suggest && !ct.forHub {
+		suggestNext = func(answered []agent.ChatMessage, done []string) {
+			go sendSuggestion(turnCtx, cs.sv, answered, done, func(text string) {
+				cs.ifNewest(seq, func() {
+					if turnCtx.Err() == nil {
+						cs.send(agent.ChatDelta{Kind: "suggestion", Text: text})
 					}
 				})
-			}
+			})
 		}
-		turnDone = s.runClaudeTurn(turnCtx, sv.c, ct, &stopped, send, saveIfNewest, suggestNext)
+	}
+	cs.turnDone = cs.s.runClaudeTurn(turnCtx, cs.sv.c, ct, &stopped, cs.send, saveIfNewest, suggestNext)
+}
+
+// beginTurn is the context of ct's turn, which the next message (or the
+// socket closing) ends: cancelTurn ends it.
+func (cs *chatSession) beginTurn(ct chatSetup, msg chatRequest) context.Context {
+	turnCtx, cancel := context.WithCancel(cs.ctx)
+	cs.cancelTurn = cancel
+	turnCtx = agent.WithApprover(turnCtx, cs.approvals.forTurn(turnCtx))
+	return cs.s.chatTurnContext(turnCtx, cs.r, ct, msg)
+}
+
+// chatTurnContext adds to ctx what ct's turn's tools act with: its
+// permission mode, its project, and who they act as.
+func (s *Server) chatTurnContext(ctx context.Context, r *http.Request, ct chatSetup, msg chatRequest) context.Context {
+	ctx = agent.WithPermissionMode(ctx, ct.mode)
+	ctx = agent.WithProject(ctx, ct.pid)
+	// The chat's tools act as its user in their org (for another Dash's
+	// request, this Dash's env account in the default org).
+	if owner := s.requestOwner(r); owner.Valid() {
+		ctx = mcptools.WithCaller(ctx, owner)
+	}
+	if ct.forHub {
+		// The hub's chat: its tools act on the hub's board.
+		ctx = mcptools.ForHub(ctx, msg.Project)
+	}
+	if ct.goal != "" {
+		// A goal's coordinator: read-only, with its goal's tools.
+		ctx = agent.AsCoordinator(mcptools.WithGoal(ctx, ct.goal))
+	}
+	return ctx
+}
+
+// newTurn makes the turn starting now the newest: a stopped turn still
+// saving finishes first, a later one skips its save. saveIfNewest saves
+// with save a turn that ends late, unless a newer turn already has the
+// conversation.
+func (cs *chatSession) newTurn(save func([]agent.ChatMessage) error) (seq uint64, saveIfNewest func([]agent.ChatMessage)) {
+	cs.turnMu.Lock()
+	cs.turnSeq++
+	seq = cs.turnSeq
+	cs.turnMu.Unlock()
+	return seq, func(turn []agent.ChatMessage) {
+		cs.ifNewest(seq, func() {
+			if err := save(turn); err != nil {
+				slog.Error("save chat", "err", err)
+			}
+		})
+	}
+}
+
+// ifNewest runs f, holding turnMu, if turn seq is still the newest.
+func (cs *chatSession) ifNewest(seq uint64, f func()) {
+	cs.turnMu.Lock()
+	defer cs.turnMu.Unlock()
+	if cs.turnSeq == seq {
+		f()
 	}
 }
 
