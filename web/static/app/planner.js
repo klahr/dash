@@ -183,6 +183,10 @@ KINDS.feature.sheet().addEventListener("close", () => {
   pl.visible = false;
   if (pl.saving) flushBrief().catch(fail);
   reset();
+  // The markup goes back to the Add project sheet (where there is one): an
+  // empty section there hides its rail item (railLayout), and with it the
+  // only way back to the planner.
+  if (KINDS.project.slot()) mount("project");
 });
 
 const projectName = (id) => (pl.projects || []).find((p) => p.id === id)?.name || "a project";
