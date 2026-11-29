@@ -438,17 +438,19 @@ export async function openGoal(id) {
 // only while the chat page isn't over it.
 document.addEventListener("chatpane", () => { if (gp.open) goalPane.setModal(); });
 
+let loadSeq = 0; // only the latest load stores and draws the goal
 async function loadGoal(id) {
+  const seq = ++loadSeq;
   try {
     const g = await api("GET", goalAPI(id), null, prefix());
-    if (gp.open !== id) return;
+    if (gp.open !== id || seq !== loadSeq) return;
     gp.detail = g;
     gp.error = "";
     state.goals.set(id, { ...g, log: undefined });
     renderGoals();
     followGoal(g, gp.project || state.project); // its title
   } catch (e) {
-    if (gp.open !== id) return;
+    if (gp.open !== id || seq !== loadSeq) return;
     gp.error = e.message;
   }
   renderGoal();

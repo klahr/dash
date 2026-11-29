@@ -24,7 +24,9 @@ import { PV_LABEL } from "./preview.js";
 // coloured lanes, as GUI git clients draw it, each commit with the
 // environments it is live in and the other deploys that shipped it. Its
 // Deploys tab is deploys.js's.
+let graphSeq = 0; // only the latest load draws: an older one can land after a Refresh
 export async function loadGraph() {
+  const seq = ++graphSeq;
   const p = state.project;
   if (!p) return renderGraph(null);
   // What each environment runs, for its marker, and the deploys, for theirs
@@ -35,6 +37,7 @@ export async function loadGraph() {
   const res = await api("GET", `/api/projects/${p.id}/graph`);
   const byCommit = liveByCommit(await live);
   await deploys;
+  if (seq !== graphSeq) return; // a newer load draws
   if (projectKey(state.project) !== projectKey(p)) return; // another project's markers stay
   hist.live = byCommit;
   renderGraph(res);
