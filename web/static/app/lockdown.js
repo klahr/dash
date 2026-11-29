@@ -12,8 +12,23 @@ import { state } from "./state.js";
 
 const root = () => $("#admin-lockdown");
 let poll = 0; // the notice's emails, while they go out
+// The result's new secrets show only once: while some aren't copied, loading
+// the section again (switching Admin sections and back) keeps the result, and
+// leaving it (Back, Esc, ×) asks first (admin.js). Closing the sheet drops them.
+let uncopied = false;
+export const lockdownSecretsPending = () => uncopied;
+$("#admin-sheet")?.addEventListener("close", () => { uncopied = false; });
+
+// leaveLockdown asks before the new secrets are lost, and says whether to go on.
+export async function leaveLockdown() {
+  if (!uncopied) return true;
+  if (!await ask({ title: "Leave without copying the new secrets?", body: "They show only now. Leaving loses them, and you would have to rotate them again.", ok: "Leave", danger: true })) return false;
+  uncopied = false;
+  return true;
+}
 
 export async function loadLockdown() {
+  if (uncopied) return;
   const st = await api("GET", "/api/admin/lockdown", undefined, "");
   renderForm(st);
 }
@@ -163,15 +178,14 @@ function renderResult(res) {
   const all = list.map((c, i) => `${i + 1}. ${c.text}${c.secret ? `\n   ${c.secret}` : ""}`).join("\n");
   // The new secrets show only here: going back without copying them loses them.
   const secrets = new Set(list.filter((c) => c.secret).map((c) => c.secret));
-  let copied = !secrets.size;
+  uncopied = secrets.size > 0;
   const secretBlock = (secret) => {
     const el = copyBlock(secret, "Secret copied");
-    el.querySelector("button")?.addEventListener("click", () => { secrets.delete(secret); if (!secrets.size) copied = true; });
+    el.querySelector("button")?.addEventListener("click", () => { secrets.delete(secret); if (!secrets.size) uncopied = false; });
     return el;
   };
   const back = async () => {
-    if (!copied && !await ask({ title: "Leave without copying the new secrets?", body: "They show only now. Going back loses them, and you would have to rotate them again.", ok: "Leave", danger: true })) return;
-    await loadLockdown();
+    if (await leaveLockdown()) await loadLockdown();
   };
   fill(root(),
     h("h3", { tabindex: "-1" }, "Incident response done"),
@@ -181,7 +195,7 @@ function renderResult(res) {
       h("h4", {}, "Still to do outside Dash"),
       h("p", { class: "hint" }, "New secrets show only now: copy them before you leave this page."),
       h("ol", { class: "lockdown-checklist" }, list.map((c) => h("li", {}, h("span", {}, c.text), c.secret ? secretBlock(c.secret) : null))),
-      h("button", { class: "btn small", type: "button", onclick: () => navigator.clipboard?.writeText(all).then(() => { copied = true; toast("Checklist copied", { tone: "ok" }); }) }, ico("copy"), "Copy the checklist"),
+      h("button", { class: "btn small", type: "button", onclick: () => navigator.clipboard?.writeText(all).then(() => { uncopied = false; toast("Checklist copied", { tone: "ok" }); }) }, ico("copy"), "Copy the checklist"),
     ] : h("p", {}, "Nothing is left to do outside Dash."),
     h("p", {}, h("button", { class: "btn", type: "button", onclick: attempt(back) }, "Back to incident response")));
   root().querySelector("h3").focus();

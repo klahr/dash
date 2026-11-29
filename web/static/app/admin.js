@@ -5,7 +5,7 @@ import { askPassword } from "./myaccount.js";
 import { copyBlock } from "./prefs.js";
 import { state } from "./state.js";
 import { ROLES, ROLE_LABEL, roleSelect } from "./roles.js";
-import { loadLockdown } from "./lockdown.js";
+import { leaveLockdown, loadLockdown, lockdownSecretsPending } from "./lockdown.js";
 
 // The Admin sheet (account menu → Admin, platform admins only): every
 // account and organization on this Dash, a list with the chosen one's
@@ -120,10 +120,25 @@ function closeDetail(k, refocus = true) {
   if (refocus && was) split.querySelector(`.admin-row[data-id="${was}"]`)?.focus();
 }
 
-// Esc closes the pane first, then the sheet.
+// Esc closes the pane first, then the sheet; Esc and × ask first while
+// Incident response's new secrets aren't copied (lockdown.js).
+let leaving = false;
+const closeAfterAsking = attempt(async () => {
+  if (leaving) return;
+  leaving = true;
+  try {
+    if (await leaveLockdown()) sheet.close("cancel");
+  } finally { leaving = false; }
+});
 sheet?.addEventListener("cancel", (e) => {
   const k = current();
-  if (detailOf(k)?.hidden === false) { e.preventDefault(); closeDetail(k); }
+  if (detailOf(k)?.hidden === false) { e.preventDefault(); closeDetail(k); return; }
+  if (lockdownSecretsPending()) { e.preventDefault(); closeAfterAsking(); }
+});
+sheet?.querySelector(".sheet-head")?.addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "cancel" || !lockdownSecretsPending()) return;
+  e.preventDefault();
+  closeAfterAsking();
 });
 
 // Back on a phone and in a narrow sheet; Close where the pane is beside the list (style.css).
