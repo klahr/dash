@@ -36,9 +36,14 @@ export async function pushUnsubscribe() {
   await api("DELETE", "/api/push/subscription", { endpoint: sub.endpoint }).catch(() => {});
   await sub.unsubscribe();
 }
-// pushTest pushes a test notification to this browser.
+// pushTest pushes a test notification to this browser. The browser can
+// drop its subscription while state.pushOn is still true (it lapsed, or
+// site data was cleared); then subscribe again before the test.
 export async function pushTest() {
-  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && await pushSubscribe()) sub = await reg.pushManager.getSubscription();
+  if (!sub) throw new Error("This browser is no longer subscribed to pushes. Turn push off and on again (Account → Notifications → Push to this browser).");
   const res = await api("POST", "/api/push/test", { endpoint: sub.endpoint });
   if (!res.ok) throw new Error(`The push didn't go through: ${res.error}`);
 }
