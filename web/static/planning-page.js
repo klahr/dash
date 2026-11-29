@@ -198,6 +198,7 @@ function followCards() {
 // The Account sheet reads state.me.
 function showMe(m) {
   state.me = m;
+  store.claimPrivate(m.user?.id); // another user's unsent drafts go (app/store.js)
   $("#pl-org").textContent = m.org.name;
   showAccountMenu(m);
 }

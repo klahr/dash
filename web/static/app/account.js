@@ -4,6 +4,7 @@ import { ask, attempt, railOf, toast } from "./dialogs.js";
 import { savedNote } from "./autosave.js";
 import { changed } from "./routes.js";
 import { state } from "./state.js";
+import { claimPrivate } from "./store.js";
 import { copyBlock } from "./prefs.js";
 import { loadBilling, offerSubscription, renderOrgBilling } from "./billing.js";
 import { avatar } from "./avatar.js";
@@ -23,6 +24,7 @@ export async function loadMe() {
   if (!res.ok) return;
   const me = await res.json();
   state.me = me;
+  claimPrivate(me.user?.id); // another user's unsent drafts go (store.js)
   const name = me.username;
   if (!name) return;
   showAccountMenu(me); // name, picture, org switch, Google section (myaccount.js)

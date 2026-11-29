@@ -201,8 +201,10 @@ export function commentsBar(t) {
 
 // Comments this browser kept before they were stored with the task: moved
 // to it the first time the task's diff shows.
-const legacy = store.getJSON("dash.comments", null);
+// Read when first needed, after the signed-in user claimed this browser's
+// private keys (store.claimPrivate), so another user's are already gone.
 function moveLegacy(t) {
+  const legacy = store.getJSON("dash.comments", null);
   const list = legacy?.[t.id];
   if (!list) return;
   delete legacy[t.id];

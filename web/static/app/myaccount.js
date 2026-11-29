@@ -5,6 +5,7 @@ import { state } from "./state.js";
 import { accountSection } from "./accountsheet.js";
 import { showOwnAvatar } from "./avatar.js";
 import { pushUnsubscribe } from "./pushsub.js";
+import { clearPrivate } from "./store.js";
 
 // ------------------------------------------------------------------ your own account
 // The Account sheet's sections about the signed-in user that every role may
@@ -69,9 +70,11 @@ export async function switchOrg(o) {
   location.replace("/");
 }
 
-// logout signs out, and this browser stops getting the account's notifications.
+// logout signs out, and this browser stops getting the account's
+// notifications and forgets its unsent drafts (store.js).
 export async function logout() {
   await pushUnsubscribe().catch(() => {});
+  clearPrivate();
   await fetch("/api/logout", { method: "POST" });
   location.replace("/login.html");
 }
@@ -147,6 +150,7 @@ $("#account-delete").addEventListener("click", attempt(async () => {
   if (pw == null) return;
   await api("DELETE", "/api/account", { password: pw }, "");
   await accountHooks.deleted().catch(() => {});
+  clearPrivate();
   location.replace("/login.html");
 }));
 

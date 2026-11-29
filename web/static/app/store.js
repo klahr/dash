@@ -29,6 +29,33 @@ export function getJSON(key, fallback = null) {
 
 export const setJSON = (key, value) => set(key, JSON.stringify(value));
 
+// ---- what the signed-in user typed and hasn't sent
+// Unsent drafts (sheetdraft.js), the planner's typed ideas (planner.js) and
+// review comments kept before the server stored them (review.js) are the
+// user's own and may hold secrets: they go when the user signs out, and
+// when someone else signs in on this browser (a session that ran out, then
+// another account), so the next user of a shared computer never sees them.
+const PRIVATE = ["dash.draft.", "dash.planIdea.", "dash.comments"];
+const OWNER = "dash.draftOwner";
+
+// clearPrivate removes every private key.
+export function clearPrivate() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k === OWNER || PRIVATE.some((p) => k?.startsWith(p))) localStorage.removeItem(k);
+    }
+  } catch { /* storage blocked: nothing kept to clear */ }
+}
+
+// claimPrivate is called with the signed-in user's id once it is known: the
+// private keys of another user are removed first.
+export function claimPrivate(userId) {
+  if (userId == null) return;
+  const id = String(userId);
+  if (get(OWNER) !== id) { clearPrivate(); set(OWNER, id); }
+}
+
 // flag reads an on/off setting stored as "1"; setFlag writes it.
 export const flag = (key) => get(key) === "1";
 export const setFlag = (key, on) => set(key, on ? "1" : "0");
