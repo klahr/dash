@@ -1,7 +1,7 @@
 import { $, dateText, dayText, h, plural } from "./dom.js";
 import { api } from "./api.js";
 import * as store from "./store.js";
-import { ask, attempt, openSheet, railOf, toast } from "./dialogs.js";
+import { ask, attempt, busy, lockUntilFail, openSheet, railOf, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { labelAccountMenu, switchOrg } from "./myaccount.js";
 import { setStatus } from "./status.js";
@@ -88,14 +88,23 @@ async function chooseFree() {
   toast("Thanks for trying Dash. Use it free for as long as you need.", { tone: "ok" });
 }
 
+// The Stripe buttons stay disabled once their session is made, while the
+// page leaves for Stripe (lockUntilFail), so a double click doesn't make two;
+// they come back if the request fails, or when Back restores this page.
+const toStripe = (fn) => attempt((e) => lockUntilFail(e.currentTarget, fn));
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  for (const btn of document.querySelectorAll(".billing-actions button[data-stripe]")) btn.disabled = false;
+});
+
 function billingButtons(b) {
   if (!b?.can_manage) return [];
   const individual = !!b.individual;
   return [
-    b.can_subscribe && (individual || !freeText(b)) ? h("button", { class: "btn small primary", type: "button", onclick: attempt(startCheckout) },
+    b.can_subscribe && (individual || !freeText(b)) ? h("button", { class: "btn small primary", type: "button", "data-stripe": "", onclick: toStripe(startCheckout) },
       individual || !b.trial_days ? "Subscribe" : `Start ${b.trial_days}-day trial`) : null,
-    individual && b.ask ? h("button", { class: "btn small", type: "button", onclick: attempt(chooseFree) }, "I can't pay right now") : null,
-    b.has_account ? h("button", { class: "btn small", type: "button", onclick: attempt(openBillingPortal) }, "Manage billing") : null,
+    individual && b.ask ? h("button", { class: "btn small", type: "button", onclick: attempt((e) => busy(e.currentTarget, chooseFree)) }, "I can't pay right now") : null,
+    b.has_account ? h("button", { class: "btn small", type: "button", "data-stripe": "", onclick: toStripe(openBillingPortal) }, "Manage billing") : null,
   ].filter(Boolean);
 }
 
