@@ -1,7 +1,7 @@
 // Tests for the shared time wording (web/static/time.js). Run with `node --test web/`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DAY, HOUR, MIN, SECOND, ago, agoText, clockText, durationText, resetText, untilText } from "./static/time.js";
+import { DAY, HOUR, MIN, SECOND, ago, agoText, byTime, clockText, durationText, resetText, untilText } from "./static/time.js";
 
 const now = Date.parse("2026-01-01T12:00:00Z");
 const at = (ms) => new Date(now + ms).toISOString();
@@ -15,6 +15,16 @@ test("ago and agoText", () => {
   assert.equal(ago(at(-800 * DAY), now), "2y");
   assert.equal(agoText(at(-10 * SECOND), now), "just now");
   assert.equal(agoText(at(-5 * MIN), now), "5m ago");
+});
+
+test("byTime sorts by the instant, not the text", () => {
+  const sorted = (xs) => [...xs].sort(byTime);
+  // "." sorts before "Z" as text, so string order would put .5 first.
+  assert.deepEqual(sorted(["2026-01-01T12:00:05.5Z", "2026-01-01T12:00:05Z"]), ["2026-01-01T12:00:05Z", "2026-01-01T12:00:05.5Z"]);
+  // 13:00+02:00 is 11:00Z, before 12:00Z.
+  assert.deepEqual(sorted(["2026-01-01T12:00:00Z", "2026-01-01T13:00:00+02:00"]), ["2026-01-01T13:00:00+02:00", "2026-01-01T12:00:00Z"]);
+  assert.equal(byTime(undefined, "2026-01-01T12:00:00Z") < 0, true);
+  assert.equal(byTime(undefined, ""), 0);
 });
 
 test("untilText", () => {

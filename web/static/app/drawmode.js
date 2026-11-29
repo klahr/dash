@@ -11,7 +11,7 @@ import { state } from "./state.js";
 import { baseBranch, multi, projectKey } from "./events.js";
 import { selectProject } from "./projects.js";
 import { closable, title } from "./branches.js";
-import { agoText } from "../time.js";
+import { agoText, byTime } from "../time.js";
 import { loadDiff, renderActions } from "./detail.js";
 import { PV_LABEL, commitShown, hidePreview, isTermPreview, paneIn, previewOf, previewTodo, pv, renderPreview, shownPreview } from "./preview.js";
 import { canEditDiff, openDiffEdit } from "./diffedit.js";
@@ -522,7 +522,7 @@ export function openPreviews() {
   });
   const projectFor = (p) => (state.projects || []).find((x) => x.id === p.project_id && x.machine === p.machine);
   const render = () => {
-    const list = [...state.previews.values()].sort((a, b) => b.started_at.localeCompare(a.started_at));
+    const list = [...state.previews.values()].sort((a, b) => byTime(b.started_at, a.started_at));
     if (!list.length) return d.close();
     body.replaceChildren(...list.map((p) => {
       const proj = projectFor(p);

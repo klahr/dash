@@ -1,5 +1,5 @@
 import { $, $$, avatar, dateTimeText, h, ib, ico, plural } from "./dom.js";
-import { ago, agoText, clockText } from "../time.js";
+import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
 import { api, here, on } from "./api.js";
 import { EASE, art, ask, attempt, busy, reduceMotion, toast } from "./dialogs.js";
@@ -165,7 +165,7 @@ export const title = (t) => t.title || t.prompt.split("\n")[0];
 // Queue order: prioritised tasks first, lower before higher, oldest first
 // among equals; then those without a priority (null), oldest first.
 export const hasPriority = (t) => t.priority != null;
-export const byPriority = (a, b) => (hasPriority(b) - hasPriority(a)) || (a.priority ?? 0) - (b.priority ?? 0) || a.created_at.localeCompare(b.created_at);
+export const byPriority = (a, b) => (hasPriority(b) - hasPriority(a)) || (a.priority ?? 0) - (b.priority ?? 0) || byTime(a.created_at, b.created_at);
 
 const isOld = (t) => t.status === "merged" && Date.now() - new Date(t.finished_at || t.updated_at) > DAY;
 
@@ -186,7 +186,7 @@ export function laneItems(all = false) {
     if (lane) out[lane.key].push(t);
   }
   for (const k in out) {
-    out[k].sort(k === "done" ? (a, b) => b.updated_at.localeCompare(a.updated_at) : byPriority);
+    out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : byPriority);
   }
   return out;
 }

@@ -14,6 +14,11 @@ export function ago(iso, now = Date.now()) {
   return `${Math.floor(s / (365 * 86400))}y`;
 }
 
+// Sorts two RFC 3339 times oldest first, by the instant rather than the text:
+// Go drops trailing zeros in fractional seconds ("…:05Z" vs "…:05.5Z") and
+// offsets differ, so the strings don't sort. A missing or bad time sorts first.
+export const byTime = (a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0);
+
 // "just now", "2m ago".
 export const agoText = (iso, now = Date.now()) => { const a = ago(iso, now); return a === "now" ? "just now" : `${a} ago`; };
 

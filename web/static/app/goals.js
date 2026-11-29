@@ -8,7 +8,7 @@ import { detailPane } from "./detailpane.js";
 import { statusLabel, projectFirst, state } from "./state.js";
 import { eventFor, latest, projectKey, projectName } from "./events.js";
 import { renderBoard, title } from "./branches.js";
-import { agoText } from "../time.js";
+import { agoText, byTime } from "../time.js";
 import { detailBackground, openDetail, renderDetail } from "./detail.js";
 import { openGoalPlan } from "./todoform.js";
 import { followGoal, openGoalChat, pane as chatPane } from "./chatpane.js";
@@ -220,7 +220,7 @@ function waitText(g) {
 // open, even once it is done (or active again). With no goals, the page is
 // a title and New goal….
 const isDone = (g) => g.status === "done";
-const byNeed = (a, b) => (STATUS_ORDER.indexOf(shownStatus(a)) - STATUS_ORDER.indexOf(shownStatus(b))) || (b.updated_at || "").localeCompare(a.updated_at || "");
+const byNeed = (a, b) => (STATUS_ORDER.indexOf(shownStatus(a)) - STATUS_ORDER.indexOf(shownStatus(b))) || byTime(b.updated_at, a.updated_at);
 
 function listed(all) {
   const goals = new Map(all ? gp.all || [] : []);
