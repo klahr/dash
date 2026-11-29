@@ -389,8 +389,22 @@ async function deleteUserAccount(m) {
   return true;
 }
 
+// pendingOffer is the subscription offer that follows the last invitation.
+// Its Checkout leaves the page, and the invitation link is shown only once,
+// so it waits until the link is copied or the sheet closes.
+let pendingOffer = null;
+function runPendingOffer() {
+  const notice = pendingOffer;
+  pendingOffer = null;
+  if (notice) offerSubscription(notice).catch((err) => toast(err.message, true));
+}
+
 // The invitation link is shown once: it goes when the sheet closes.
-$("#org-sheet").addEventListener("close", () => { $("#org-invite-link").hidden = true; $("#org-invite-link").replaceChildren(); });
+$("#org-sheet").addEventListener("close", () => {
+  $("#org-invite-link").hidden = true;
+  $("#org-invite-link").replaceChildren();
+  runPendingOffer();
+});
 
 export async function sendInvite() {
   const email = $("#org-invite-email").value.trim();
@@ -399,11 +413,13 @@ export async function sendInvite() {
   const pw = await askPassword(`Invite ${email} as ${ROLE_LABEL[role].toLowerCase()}?`);
   if (pw == null) return;
   const res = await api("POST", `/api/orgs/${state.me.org.id}/invitations`, { email, role, password: pw, any_email: $("#org-invite-any").checked });
-  if (res.billing) offerSubscription(res.billing).catch((err) => toast(err.message, true));
+  pendingOffer = res.billing || null;
   const link = (state.me?.org_domains?.base_url || location.origin) + res.path; // invitations open on the base domain
+  const copyRow = copyBlock(link, "Invitation link copied", { pre: true });
+  copyRow.querySelector("button")?.addEventListener("click", () => setTimeout(runPendingOffer, 600));
   $("#org-invite-link").replaceChildren(
     h("p", {}, `Send ${email} this link. Dash doesn't email it.`),
-    copyBlock(link, "Invitation link copied", { pre: true }),
+    copyRow,
     h("p", { class: "hint" }, `Whoever opens it can join as ${ROLE_LABEL[role].toLowerCase()}, so share it only with them. It works once, for 7 days.`));
   $("#org-invite-link").hidden = false;
   $("#org-invite-email").value = "";
