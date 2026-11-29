@@ -302,29 +302,18 @@ function chatComposer(c, { form, mode, shell, clear }) {
     if (mode()?.send) c.endEdit();
     c.busyButton(); suggestion.show(); shellMode();
   };
+  // modeSending is set while a mode's send (Rework) runs: a second Enter then
+  // does nothing, where it would find the composer empty and send "" (which
+  // opens the Rework sheet) on top of the rework already going.
+  let modeSending = false;
   form.addEventListener("submit", attempt(async (e) => {
     e.preventDefault();
     stopSpeaking(); // a new message stops what is read aloud
     const m = mode();
     if (m?.send) {
-      await att.settled();
-      const q = input.value.trim(), files = att.items();
-      // The composer empties as it goes, not once the server answers (a second
-      // Enter meanwhile sends nothing twice); what wasn't sent comes back.
-      const empty = (text, items) => {
-        recall.end();
-        input.value = text;
-        att.reset(items);
-        autoGrow();
-        c.busyButton();
-      };
-      if (q || files.length) empty("", []);
-      let sent = false;
-      try {
-        sent = await m.send(q, files);
-      } finally {
-        if (!sent && (q || files.length) && !composing()) empty(q, files);
-      }
+      if (modeSending) return;
+      modeSending = true;
+      try { await sendInMode(m); } finally { modeSending = false; }
       return;
     }
     // With nothing written, only a press of the button stops a reply: Enter in the text field doesn't.
@@ -346,6 +335,27 @@ function chatComposer(c, { form, mode, shell, clear }) {
     if (!files.length && shellOn() && isShell(q)) { c.endEdit(); return c.shell.run(q); }
     c.editing ? c.resend(q, files) : c.send(q, files);
   }));
+  // sendInMode sends the composer through mode m's own send (Rework).
+  async function sendInMode(m) {
+    await att.settled();
+    const q = input.value.trim(), files = att.items();
+    // The composer empties as it goes, not once the server answers (a second
+    // Enter meanwhile sends nothing twice); what wasn't sent comes back.
+    const empty = (text, items) => {
+      recall.end();
+      input.value = text;
+      att.reset(items);
+      autoGrow();
+      c.busyButton();
+    };
+    if (q || files.length) empty("", []);
+    let sent = false;
+    try {
+      sent = await m.send(q, files);
+    } finally {
+      if (!sent && (q || files.length) && !composing()) empty(q, files);
+    }
+  }
   // attach adds files to the composer (uploaded to the chat's computer) and
   // text after what is written there: the preview's Draw → Attach to chat.
   const attach = (files, text = "") => {
