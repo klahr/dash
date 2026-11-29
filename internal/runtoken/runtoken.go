@@ -4,6 +4,8 @@ package runtoken
 
 import (
 	"crypto/rand"
+	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -32,6 +34,32 @@ func (t *Map[V]) Register(v V) (token string, release func()) {
 		delete(t.m, token)
 		t.mu.Unlock()
 	}
+}
+
+// FromRequest authenticates a call to an MCP endpoint: it takes only POST
+// and a bearer token registered in m (which may be nil: then no token is).
+// It returns the token's value, or answers 405 or 401 and returns false.
+func FromRequest[V any](w http.ResponseWriter, r *http.Request, m *Map[V]) (v V, ok bool) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "this MCP server only accepts POST", http.StatusMethodNotAllowed)
+		return v, false
+	}
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if ok && token != "" && m != nil {
+		v, ok = m.Lookup(token)
+	} else {
+		ok = false
+	}
+	if !ok {
+		Unauthorized(w)
+	}
+	return v, ok
+}
+
+// Unauthorized answers 401 for a token that is unknown or no longer valid.
+func Unauthorized(w http.ResponseWriter) {
+	http.Error(w, "unknown or expired token", http.StatusUnauthorized)
 }
 
 // Lookup returns the value registered for token, if it is still registered.

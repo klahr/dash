@@ -57,18 +57,8 @@ func (g *GitMCP) Register(dir string) (token string, release func()) {
 }
 
 func (g *GitMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "this MCP server only accepts POST", http.StatusMethodNotAllowed)
-		return
-	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	var dir string
-	if ok && token != "" {
-		dir, ok = g.tokens.Lookup(token)
-	}
+	dir, ok := runtoken.FromRequest(w, r, &g.tokens)
 	if !ok {
-		http.Error(w, "unknown or expired token", http.StatusUnauthorized)
 		return
 	}
 	var env []string

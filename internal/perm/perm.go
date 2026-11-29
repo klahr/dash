@@ -338,20 +338,13 @@ func (b *Broker) ask(ctx context.Context, rn run, tool string, input json.RawMes
 
 // ServeMCP handles POST /mcp/permissions. Auth is the per-run bearer token.
 func (b *Broker) ServeMCP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "this MCP server only accepts POST", http.StatusMethodNotAllowed)
+	rn, ok := runtoken.FromRequest(w, r, &b.tokens)
+	if !ok {
 		return
 	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	var rn run
-	if ok && token != "" {
-		rn, ok = b.tokens.Lookup(token)
-	}
 	// Every run acts as a user in an org, and only while they belong to it.
-	ok = ok && rn.owner.Valid() && (b.Member == nil || b.Member(rn.owner))
-	if !ok {
-		http.Error(w, "unknown or expired token", http.StatusUnauthorized)
+	if !rn.owner.Valid() || (b.Member != nil && !b.Member(rn.owner)) {
+		runtoken.Unauthorized(w)
 		return
 	}
 	srv := &mcptools.Server{Name: ServerName, Tools: []mcptools.Tool{{

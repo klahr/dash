@@ -1289,13 +1289,6 @@ func (t *Tokens) register(sc Scope) (token string, release func()) {
 	return t.m.Register(sc)
 }
 
-func (t *Tokens) lookup(token string) (sc Scope, ok bool) {
-	if t == nil {
-		return sc, false
-	}
-	return t.m.Lookup(token)
-}
-
 // Handler serves POST /mcp/dash for the chat's Claude Code runs.
 type Handler struct {
 	Tokens *Tokens
@@ -1308,18 +1301,12 @@ type Handler struct {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "this MCP server only accepts POST", http.StatusMethodNotAllowed)
-		return
+	var tokens *runtoken.Map[Scope]
+	if h.Tokens != nil {
+		tokens = &h.Tokens.m
 	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	var sc Scope
-	if ok && token != "" {
-		sc, ok = h.Tokens.lookup(token)
-	}
+	sc, ok := runtoken.FromRequest(w, r, tokens)
 	if !ok {
-		http.Error(w, "unknown or expired token", http.StatusUnauthorized)
 		return
 	}
 	if sc.Todo == "" {
