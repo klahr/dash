@@ -212,6 +212,9 @@ function savedReply(el, m) {
 // wire is a message as sent with a turn: without its saved tool calls,
 // which the server keeps (and Claude doesn't see).
 const wire = ({ tools, ...m }) => m;
+// stopGrace (ms): how long after the send button turns into Stop a press of it
+// is taken as the rest of a double-click on Send, not as Stop.
+const stopGrace = 400;
 
 // chatComposer wires up the composer, form: its send button (mode() says
 // where it sends, see makeChat), dictation, shell mode (with shell), the
@@ -317,7 +320,9 @@ function chatComposer(c, { form, mode, shell, clear }) {
       return;
     }
     // With nothing written, only a press of the button stops a reply: Enter in the text field doesn't.
-    if (c.current && !composing()) return e.submitter === sendBtn ? c.stop() : undefined;
+    // A press just after the button turned into Stop is the second click of a
+    // double-click on Send: it doesn't stop the reply that click asked for.
+    if (c.current && !composing()) return e.submitter === sendBtn && performance.now() - (c.stopSince || 0) >= stopGrace ? c.stop() : undefined;
     await att.settled();
     const files = att.items();
     // An empty composer sends the suggested message, if it shows.
@@ -482,7 +487,9 @@ function chatTurns(c, { stale, onState }) {
     c.onState();
     const ws = c.socket(prefix);
     ws.fields = fields;
-    const go = () => ws.send(JSON.stringify({ type: "send", ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }));
+    const cur = c.current;
+    // A turn stopped (or replaced) while the socket connects isn't sent.
+    const go = () => c.current === cur && ws.send(JSON.stringify({ type: "send", ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }));
     ws.readyState === 1 ? go() : ws.addEventListener("open", go, { once: true });
   };
 
@@ -511,7 +518,8 @@ function chatTurns(c, { stale, onState }) {
 // chatSendButton sets c.busyButton, which shows the send button for the
 // moment: while a reply streams it stops it instead, unless there's something
 // in the composer (composing()): then it queues that. mode() is the chat's
-// mode (see makeChat). It returns the button.
+// mode (see makeChat). c.stopSince is when the button last turned into Stop
+// (0 while it isn't). It returns the button.
 function chatSendButton(c, form, mode, composing) {
   const sendBtn = form.querySelector("button:not([type=button])");
   const look = sendStopButton(sendBtn);
@@ -521,6 +529,8 @@ function chatSendButton(c, form, mode, composing) {
     // A message sent elsewhere doesn't wait for the reply, so it's never queued.
     const replying = !!c.current && !m?.send;
     const stopping = replying && !composing();
+    if (stopping && !c.stopSince) c.stopSince = performance.now();
+    if (!stopping) c.stopSince = 0;
     sendBtn.disabled = false;
     const what = c.current?.shell ? "command" : "reply";
     look(stopping, {
