@@ -39,7 +39,7 @@ export async function loadMe() {
       body: me.orgs?.length ? "Pick an organization from the account menu." :
         "Your account isn't a member of any organization any more. Ask an owner or admin for an invitation link, or sign out.",
       ok: "Sign out",
-    }) && logout();
+    }) && attempt(logout)();
   }
 }
 
@@ -426,4 +426,4 @@ export async function sendInvite() {
   await renderOrg();
 }
 
-$("#logout").addEventListener("click", logout);
+$("#logout").addEventListener("click", attempt(logout));
