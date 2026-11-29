@@ -354,17 +354,20 @@ $("#todo-sheet").addEventListener("close", attempt(async () => {
 // saveTodoForm saves the task form, closed with action ("draft" or "queue");
 // false when the person chose not to (confirmRunAs).
 async function saveTodoForm(action) {
-  const f = $("#todo-form");
-  await todoAttach.settled();
-  const body = { title: f.title.value.trim(), prompt: f.prompt.value.trim(), priority: levelPriority(f.priority.value, editing?.priority), model: f.model.value, attachments: todoAttach.ids(), depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value() };
-  if (editing) {
-    if (!await confirmRunAs(editing, body, action === "queue" && editing.status !== "queued")) return false;
-    await updateTodo(editing, body, { asked: true });
-    if (action === "queue" && editing.status !== "queued") await api("POST", `/api/todos/${editing.id}/enqueue`);
+  // Read the form before the first await: it may be opened again (for this
+  // task or another) while the uploads finish, and then it holds that one.
+  const f = $("#todo-form"), t = editing;
+  const body = { title: f.title.value.trim(), prompt: f.prompt.value.trim(), priority: levelPriority(f.priority.value, t?.priority), model: f.model.value, depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value() };
+  const p = !t && ((pickProject && state.projects.find((x) => projectKey(x) === f.project.value)) || state.project);
+  if (!t && !body.title && !body.prompt) throw new Error("Add a title or instructions before saving.");
+  const attached = todoAttach.take();
+  body.attachments = await attached();
+  if (t) {
+    if (!await confirmRunAs(t, body, action === "queue" && t.status !== "queued")) return false;
+    await updateTodo(t, body, { asked: true });
+    if (action === "queue" && t.status !== "queued") await api("POST", `/api/todos/${t.id}/enqueue`);
     toast(action === "queue" ? "Saved and queued" : "Saved");
   } else {
-    if (!body.title && !body.prompt) throw new Error("Add a title or instructions before saving.");
-    const p = (pickProject && state.projects.find((x) => projectKey(x) === f.project.value)) || state.project;
     // Attachments are uploaded to the current project's computer.
     if (body.attachments.length && p.prefix !== here()) throw new Error(`Attachments can't be sent to ${p.name} on ${p.machine}; remove them or pick a project on this computer.`);
     const other = projectKey(p) !== projectKey(state.project);

@@ -35,40 +35,44 @@ export function attachThumb(a, onRemove, prefix = here()) {
 // empty; files arrive by paste, drop onto zone or pick() (the composer's own
 // attach button). prefix names the computer that stores the uploads.
 export function attachBox(el, textarea, onChange = () => {}, { zone = el.closest("dialog") || el, compact = false, prefix = here } = {}) {
-  let items = [], pending = 0, busy = Promise.resolve();
+  // g is the current generation: its files, its uploads under way and their
+  // chain. reset starts a new one; uploads started before it land nowhere,
+  // unless take() kept that generation for a save still waiting on them.
+  const generation = (items = []) => ({ items, pending: 0, busy: Promise.resolve(), kept: false });
+  let g = generation();
   const input = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: () => { add(input.files); input.value = ""; } });
   const render = () => {
-    if (compact) el.hidden = !items.length && !pending;
+    if (compact) el.hidden = !g.items.length && !g.pending;
     el.replaceChildren(
-      ...items.map((a) => attachThumb(a, () => { items = items.filter((x) => x !== a); render(); onChange(); }, prefix())),
-      ...(pending ? [h("span", { class: "chip uploading" }, h("span", { class: "spinner", "aria-hidden": "true" }), `Uploading ${pending}…`)] : []),
+      ...g.items.map((a) => attachThumb(a, () => { g.items = g.items.filter((x) => x !== a); render(); onChange(); }, prefix())),
+      ...(g.pending ? [h("span", { class: "chip uploading" }, h("span", { class: "spinner", "aria-hidden": "true" }), `Uploading ${g.pending}…`)] : []),
       ...(compact ? [] : [h("button", { type: "button", class: "btn small attach-btn", onclick: () => input.click() },
         clip(),
         "Attach file")]),
       input);
   };
   const off = () => !compact && el.hidden;
-  // gen counts resets: uploads started before one land nowhere, and don't count.
-  let gen = 0;
   const add = (files) => {
     files = [...files];
     if (!files.length) return;
-    const g = gen;
-    pending += files.length;
+    const mine = g, gone = () => mine !== g && !mine.kept;
+    mine.pending += files.length;
     render();
     const at = prefix();
-    busy = busy.then(async () => {
+    mine.busy = mine.busy.then(async () => {
       for (const f of files) {
-        if (g !== gen) return;
+        if (gone()) return;
         let a = null;
-        try { a = await uploadFile(f, at); } catch (e) { if (g === gen) fail(e); }
-        if (g !== gen) return;
-        if (a) { items.push(a); onChange(); }
-        pending--;
-        render();
+        try { a = await uploadFile(f, at); } catch (e) { if (mine === g || mine.kept) fail(e); }
+        if (gone()) return;
+        if (a) mine.items.push(a);
+        mine.pending--;
+        if (mine === g) { if (a) onChange(); render(); }
       }
     });
   };
+  // settle waits for every upload of generation x, those started while waiting too.
+  const settle = async (x) => { for (let b; b !== x.busy;) { b = x.busy; await b; } };
   textarea?.addEventListener("paste", (e) => {
     const files = [...(e.clipboardData?.files || [])];
     if (files.length) { e.preventDefault(); add(files); }
@@ -89,13 +93,21 @@ export function attachBox(el, textarea, onChange = () => {}, { zone = el.closest
   return {
     // reset replaces the files and drops the uploads still under way; set
     // replaces the files and lets those uploads join them.
-    reset(list = []) { gen++; items = [...list]; pending = 0; render(); },
-    set(list = []) { items = [...list]; render(); },
+    reset(list = []) { g = generation([...list]); render(); },
+    set(list = []) { g.items = [...list]; render(); },
     add, // uploads files and adds them, as a paste does
-    ids: () => items.map((a) => a.id),
-    items: () => [...items],
+    ids: () => g.items.map((a) => a.id),
+    items: () => [...g.items],
     // settled waits for every upload, those started while waiting too.
-    settled: async () => { for (let b; b !== busy;) { b = busy; await b; } },
+    settled: () => settle(g),
+    // take keeps the files shown now for a save that waits on their uploads:
+    // it answers a function that waits for them and answers their ids, even
+    // when the box was reset (the form opened again) meanwhile.
+    take() {
+      const mine = g;
+      mine.kept = true;
+      return async () => { await settle(mine); return mine.items.map((a) => a.id); };
+    },
     pick: () => input.click(),
   };
 }
