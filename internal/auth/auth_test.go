@@ -306,16 +306,17 @@ func TestConfirmPasswordEmptyDoesNotCount(t *testing.T) {
 
 func TestLoadDotEnv(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".env")
-	os.WriteFile(path, []byte("# comment\nexport DASH_T_A=one\nDASH_T_B=\"two words\"\nDASH_T_C='three'\nDASH_T_PRESET=fromfile\n"), 0o600)
+	long := strings.Repeat("k", 100<<10) // a line over bufio's 64 KiB default
+	os.WriteFile(path, []byte("# comment\nDASH_T_LONG="+long+"\nnot a pair\nexport DASH_T_A=one\nDASH_T_B=\"two words\"\nDASH_T_C='three'\nDASH_T_PRESET=fromfile\n"), 0o600)
 	t.Setenv("DASH_T_PRESET", "fromenv")
-	for _, k := range []string{"DASH_T_A", "DASH_T_B", "DASH_T_C"} {
+	for _, k := range []string{"DASH_T_A", "DASH_T_B", "DASH_T_C", "DASH_T_LONG"} {
 		t.Setenv(k, "") // registers cleanup …
 		os.Unsetenv(k)  // … but start unset
 	}
 	if err := LoadDotEnv(path); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"DASH_T_A": "one", "DASH_T_B": "two words", "DASH_T_C": "three", "DASH_T_PRESET": "fromenv"}
+	want := map[string]string{"DASH_T_A": "one", "DASH_T_B": "two words", "DASH_T_C": "three", "DASH_T_PRESET": "fromenv", "DASH_T_LONG": long}
 	for k, v := range want {
 		if got := os.Getenv(k); got != v {
 			t.Errorf("%s = %q, want %q", k, got, v)

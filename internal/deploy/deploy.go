@@ -11,7 +11,6 @@
 package deploy
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -27,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/textutil"
@@ -76,39 +76,15 @@ func ReadEnvFile(dir, env string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	pairs, err := fsutil.ParseEnv(bytes.NewReader(b), false)
+	if err != nil {
+		return nil, fmt.Errorf("%s.env: %w", env, err)
+	}
 	var out []string
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "export ")
-		k, v, ok := strings.Cut(line, "=")
-		k = strings.TrimSpace(k)
-		if !ok || !validKey(k) {
-			return nil, fmt.Errorf("%s.env line %d: want KEY=VALUE", env, n)
-		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
-			v = v[1 : len(v)-1]
-		}
-		out = append(out, k+"="+v)
+	for _, kv := range pairs {
+		out = append(out, kv[0]+"="+kv[1])
 	}
-	return out, sc.Err()
-}
-
-func validKey(k string) bool {
-	if k == "" || k[0] >= '0' && k[0] <= '9' {
-		return false
-	}
-	for _, c := range k {
-		if !(c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
+	return out, nil
 }
 
 // minSecret is the shortest value masked: shorter ones ("1", "on") would
