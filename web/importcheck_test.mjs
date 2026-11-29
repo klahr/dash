@@ -15,6 +15,7 @@
 //
 // Run with `node --test web/`. A name that is a real global but missing from
 // BROWSER_GLOBALS below goes in that list. A script's own `window.Name = …`
+// (or `globalThis.Name = …`, as projecticon.js has it for sw.js too)
 // makes Name a global for every script (as pagekit.js does with DashPage).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -104,7 +105,7 @@ function analyze(file) {
     exports: new Set(),
     reexports: [], // {spec, imported, exported}; imported "*" is `export *`
     members: [], // {ns, name, line}: ns.name on a namespace import
-    windowDefs: [...src.matchAll(/\bwindow\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map((m) => m[1]),
+    windowDefs: [...src.matchAll(/\b(?:window|globalThis)\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map((m) => m[1]),
   };
 
   // Every definition and read in a subtree.

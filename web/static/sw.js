@@ -1,8 +1,10 @@
 // Dash service worker: makes Dash installable and opens it offline, but
 // always prefers the network, so an online app is never an old cached copy.
 // The page itself compares versions and offers a reload after an update.
+importScripts("/projecticon.js"); // ProjectIcon: draws a pushed notification's icon
+const { DASH_ICON, ICON_PX } = ProjectIcon;
 const CACHE = "dash-shell-2"; // -2: drops a shell an older worker cached from another page
-const SHELL = ["/", "/style.css", "/app.js", "/pagekit.js", "/twofactor.js", "/editor.js", "/codehl.js", "/markdown.js", "/draw.js", "/groups.js", "/graphlayout.js", "/commitnav.js", "/runnerversion.js", "/activityclear.js", "/usagetime.js", "/eta.js", "/deployeta.js", "/buildeta.js", "/deploypick.js", "/claudepill.js", "/tagtext.js", "/time.js", "/voiceloop.js", "/billingstate.js", "/brandcolor.js", "/needslogic.js",
+const SHELL = ["/", "/style.css", "/app.js", "/pagekit.js", "/twofactor.js", "/editor.js", "/codehl.js", "/markdown.js", "/draw.js", "/groups.js", "/graphlayout.js", "/commitnav.js", "/runnerversion.js", "/activityclear.js", "/usagetime.js", "/eta.js", "/deployeta.js", "/buildeta.js", "/deploypick.js", "/claudepill.js", "/tagtext.js", "/time.js", "/voiceloop.js", "/billingstate.js", "/brandcolor.js", "/needslogic.js", "/projecticon.js",
   // app.js's modules (web/static/app/)
   "/app/account.js", "/app/accountsheet.js", "/app/admin.js", "/app/actions.js", "/app/activity.js", "/app/agents.js", "/app/api.js", "/app/attachments.js", "/app/autosave.js", "/app/avatar.js", "/app/backend.js", "/app/billing.js", "/app/board.js", "/app/branches.js", "/app/carddrag.js", "/app/chat.js", "/app/chatpane.js", "/app/chatparts.js", "/app/claudefiles.js", "/app/claudestatus.js", "/app/commitpreview.js", "/app/deploys.js", "/app/detail.js", "/app/detailpane.js", "/app/dialogs.js", "/app/dictation.js", "/app/diffedit.js", "/app/dnd.js", "/app/dom.js", "/app/drawmode.js", "/app/events.js", "/app/files.js", "/app/github.js", "/app/glide.js", "/app/goals.js", "/app/hints.js", "/app/history.js", "/app/hovercard.js", "/app/inlineedit.js", "/app/install.js", "/app/labelpicker.js", "/app/lightbox.js", "/app/livesocket.js", "/app/lockdown.js", "/app/myaccount.js", "/app/nav.js", "/app/needs.js", "/app/notice.js", "/app/notifications.js", "/app/notifysettings.js", "/app/origin.js", "/app/palette.js", "/app/people.js", "/app/planner.js", "/app/plannerclaude.js", "/app/planning.js", "/app/planningview.js", "/app/popmenu.js", "/app/prefs.js", "/app/pushsub.js", "/app/preview.js", "/app/projects.js", "/app/releaseform.js", "/app/releases.js", "/app/review.js", "/app/roles.js", "/app/router.js", "/app/routes.js", "/app/runners.js", "/app/runstats.js", "/app/scans.js", "/app/screenshots.js", "/app/settings.js", "/app/sheetdraft.js", "/app/spending.js", "/app/speech.js", "/app/stars.js", "/app/state.js", "/app/status.js", "/app/store.js", "/app/tags.js", "/app/teamsetup.js", "/app/teamusage.js", "/app/terminal.js", "/app/timeline.js", "/app/todoform.js", "/app/todos.js", "/app/tokens.js", "/app/try.js", "/app/updates.js", "/app/usage.js", "/app/viewport.js", "/app/vim.js", "/app/voice.js", "/app/voicemode.js", "/app/wallview.js", "/app/webhooks.js",
   "/vendor/codemirror.js", "/vendor/xterm/xterm.js", "/vendor/xterm/addon-fit.js", "/vendor/xterm/xterm.css", "/vendor/fonts/fonts.css", "/favicon.svg", "/manifest.webmanifest", "/img/icon-192.png"];
@@ -69,46 +71,31 @@ self.addEventListener("push", (e) => {
   })());
 });
 
-// A pushed notification about a project shows its icon, as a PNG (many
-// platforms don't show an SVG): its image (src, which needs the session the
-// fetch sends), else its initial on its color, as the sidebar has it; Dash's
-// own icon when neither can be drawn. The page draws its own alike
-// (app/notifications.js). A worker can't decode an SVG: those get the initial.
-const DASH_ICON = "/img/icon-192.png", ICON_PX = 192;
-const icons = new Map(); // what an icon is drawn from → a promise of its data: URL
+// A pushed notification about a project shows its icon (projecticon.js
+// draws it, as the page does its own): its image (src, which needs the
+// session the fetch sends), else its initial on its color. A worker can't
+// decode an SVG: those get the initial.
 function projectIcon(src, initial, color) {
-  if ((!src && !initial) || typeof OffscreenCanvas === "undefined") return Promise.resolve(DASH_ICON);
-  const key = `${src}|${initial}|${color}`;
-  if (!icons.has(key)) icons.set(key, drawIcon(src, initial, color).catch(() => DASH_ICON));
-  return icons.get(key);
+  if (typeof OffscreenCanvas === "undefined") return Promise.resolve(DASH_ICON);
+  return ProjectIcon.iconURL(src, initial, color, drawIcon);
 }
 async function drawIcon(src, initial, color) {
   const c = new OffscreenCanvas(ICON_PX, ICON_PX);
   const g = c.getContext("2d");
-  if (g.roundRect) { g.beginPath(); g.roundRect(0, 0, ICON_PX, ICON_PX, ICON_PX * 0.2); g.clip(); }
+  ProjectIcon.clip(g);
   let drawn = false;
   if (src) {
     try {
       const res = await fetch(src, { credentials: "same-origin" });
       if (!res.ok) throw new Error(res.statusText);
       const img = await createImageBitmap(await res.blob());
-      const s = Math.max(ICON_PX / img.width, ICON_PX / img.height);
-      g.drawImage(img, (ICON_PX - img.width * s) / 2, (ICON_PX - img.height * s) / 2, img.width * s, img.height * s);
+      ProjectIcon.coverImage(g, img, img.width, img.height);
       drawn = true;
     } catch { /* gone, or an SVG: the initial */ }
   }
   if (!drawn) {
     if (!initial) return DASH_ICON;
-    const bg = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7280";
-    const n = parseInt(bg.slice(1), 16);
-    const light = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160;
-    g.fillStyle = bg;
-    g.fillRect(0, 0, ICON_PX, ICON_PX);
-    g.fillStyle = light ? "#1f2328" : "#ffffff";
-    g.font = `700 ${Math.round(ICON_PX * 0.56)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-    g.textAlign = "center";
-    const m = g.measureText(initial);
-    g.fillText(initial, ICON_PX / 2, ICON_PX / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    ProjectIcon.drawInitial(g, initial, color);
   }
   // A worker has no object URLs a notification could show: a data: URL.
   const bytes = new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer());

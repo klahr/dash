@@ -10,6 +10,7 @@ import { projectKey } from "./events.js";
 import { showGoal, waitingGoals } from "./goals.js";
 import { go } from "./router.js";
 import { pushSubscribe, pushTest, pushUnsubscribe } from "./pushsub.js";
+import "../projecticon.js"; // sets ProjectIcon
 
 // ------------------------------------------------------------------ notifications & tab title
 export const notifyOn = () => store.flag("dash.notify");
@@ -61,58 +62,32 @@ function show(head, where, detail, tag, p, open) {
   }).catch((e) => console.warn("notification", e));
 }
 
-// A notification about a project shows its icon, as a PNG (many platforms
-// don't show an SVG): its image, else its initial on its color, as the
-// sidebar has it; Dash's own icon when neither can be drawn. sw.js draws
-// the pushed ones' alike.
-const DASH_ICON = "/img/icon-192.png", ICON_PX = 192;
-const icons = new Map(); // what an icon is drawn from → a promise of its data: URL
+// A notification about project p shows its icon, which projecticon.js draws
+// (as sw.js does the pushed ones'); Dash's own icon without a project.
 function projectIconURL(p) {
-  if (!p) return Promise.resolve(DASH_ICON);
+  if (!p) return Promise.resolve(ProjectIcon.DASH_ICON);
   const src = p.icon ? on(p.prefix || "", `/api/uploads/${p.icon}`) : "";
   const initial = [...(p.name || "")][0]?.toUpperCase() || "";
-  const key = `${src}|${initial}|${p.color || ""}`;
-  if (!icons.has(key)) icons.set(key, drawIcon(src, initial, p.color || "").catch(() => DASH_ICON));
-  return icons.get(key);
+  return ProjectIcon.iconURL(src, initial, p.color || "", drawIcon);
 }
 async function drawIcon(src, initial, color) {
   const c = document.createElement("canvas");
-  c.width = c.height = ICON_PX;
+  c.width = c.height = ProjectIcon.ICON_PX;
   const g = c.getContext("2d");
-  if (g.roundRect) { g.beginPath(); g.roundRect(0, 0, ICON_PX, ICON_PX, ICON_PX * 0.2); g.clip(); }
+  ProjectIcon.clip(g);
   if (src) {
     try {
       // The upload needs the session: an <img> of the same origin sends it.
       const img = new Image();
       img.src = src;
       await img.decode();
-      coverImage(g, img, img.naturalWidth, img.naturalHeight, ICON_PX);
+      ProjectIcon.coverImage(g, img, img.naturalWidth, img.naturalHeight);
       return c.toDataURL("image/png");
     } catch { /* gone, or not an image it can draw: the initial */ }
   }
-  if (!initial) return DASH_ICON;
-  drawInitial(g, initial, color, ICON_PX);
+  if (!initial) return ProjectIcon.DASH_ICON;
+  ProjectIcon.drawInitial(g, initial, color);
   return c.toDataURL("image/png");
-}
-// coverImage draws img (w×h) to fill the size×size square, cropped to it.
-function coverImage(g, img, w, h, size) {
-  if (!w || !h) { g.drawImage(img, 0, 0, size, size); return; } // an SVG with no size of its own
-  const s = Math.max(size / w, size / h);
-  g.drawImage(img, (size - w * s) / 2, (size - h * s) / 2, w * s, h * s);
-}
-// drawInitial fills the square with color ("#rrggbb"; gray without one) and
-// draws initial on it, light on a dark color, dark on a light one.
-function drawInitial(g, initial, color, size) {
-  const bg = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7280";
-  const n = parseInt(bg.slice(1), 16);
-  const light = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160;
-  g.fillStyle = bg;
-  g.fillRect(0, 0, size, size);
-  g.fillStyle = light ? "#1f2328" : "#ffffff";
-  g.font = `700 ${Math.round(size * 0.56)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  g.textAlign = "center";
-  const m = g.measureText(initial);
-  g.fillText(initial, size / 2, size / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
 }
 // The events the user wants pushed (Account → Notifications); null until
 // known, or on an older hub: all of them.

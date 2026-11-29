@@ -885,6 +885,7 @@ var public = map[string]bool{
 	"/favicon.svg":          true,
 	"/manifest.webmanifest": true,
 	"/sw.js":                true, // service worker updates must not hit the login redirect
+	"/projecticon.js":       true, // sw.js imports it
 	"/wall.js":              true, // the wall view's script: a TV with a wall token has no session
 	"/time.js":              true, // wall.js imports it
 	"/walllogic.js":         true, // wall.js imports it
