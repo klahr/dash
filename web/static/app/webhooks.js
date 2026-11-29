@@ -1,5 +1,5 @@
 import { $, dateTimeText, h } from "./dom.js";
-import { api } from "./api.js";
+import { api, here } from "./api.js";
 import { ask, attempt, busy, fail, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { accountSection } from "./accountsheet.js";
@@ -31,11 +31,13 @@ export const WEBHOOK_EVENTS = {
 const OPT_IN = ["checkout.behind", "issue.new"];
 export const WEBHOOK_FORMATS = { json: "JSON", slack: "Slack", ntfy: "ntfy" };
 // A scope is one list of webhooks: where it shows, and where it's read and added.
+// prefix: the computer its webhooks live on. /api/webhooks/{id} isn't hub-only,
+// so a personal webhook's calls must name the hub (""), not the open project's computer.
 const hookScopes = {
   project: { list: [], info: null, el: "#settings-webhooks", hint: "#settings-webhooks-hint", secret: "#webhook-secret",
-    path: () => `/api/projects/${state.project.id}/webhooks`, owner: () => state.project },
+    path: () => `/api/projects/${state.project.id}/webhooks`, owner: () => state.project, prefix: here },
   personal: { list: [], info: null, el: "#me-webhooks", hint: "#me-webhooks-hint", secret: "#me-webhook-secret",
-    path: () => "/api/me/webhooks", owner: () => "me", personal: true },
+    path: () => "/api/me/webhooks", owner: () => "me", personal: true, prefix: () => "" },
 };
 // editing: the webhook in the edit sheet (null: a new one), in scope;
 // history: webhook id → its deliveries, for the rows showing them.
@@ -46,7 +48,7 @@ export async function loadWebhooks(sc = hookScopes.project) {
   const owner = sc.owner();
   let res;
   try {
-    res = await api("GET", sc.path());
+    res = await api("GET", sc.path(), undefined, sc.prefix());
   } catch (e) {
     if (sc.personal) throw e;
     $("#settings-webhooks-field").hidden = true; // e.g. an older Dash on another computer
@@ -99,7 +101,7 @@ function webhookHistory(w, sc) {
 async function loadWebhookHistory(w, sc) {
   let res;
   try {
-    res = await api("GET", `/api/webhooks/${w.id}/deliveries`);
+    res = await api("GET", `/api/webhooks/${w.id}/deliveries`, undefined, sc.prefix());
   } catch (e) {
     // Not left on "Loading…": the row closes, and History opens it again.
     if (hooks.history.get(w.id) === null) { hooks.history.delete(w.id); renderWebhooks(sc); }
@@ -131,13 +133,13 @@ function renderWebhooks(sc = hookScopes.project) {
       h("input", { type: "checkbox", checked: w.enabled, title: w.enabled ? "On: click to pause" : "Paused: click to turn on", "aria-label": `${w.name || webhookHost(w.url)} on`,
         onchange: attempt(async (e) => {
           const box = e.target;
-          try { done(await api("PATCH", `/api/webhooks/${w.id}`, { enabled: box.checked })); } catch (err) { box.checked = !box.checked; throw err; }
+          try { done(await api("PATCH", `/api/webhooks/${w.id}`, { enabled: box.checked }, sc.prefix())); } catch (err) { box.checked = !box.checked; throw err; }
         }) }),
       h("span", { class: "runner-name" }, w.name || webhookHost(w.url), h("span", { class: "hint" }, ` · ${WEBHOOK_FORMATS[w.format] || w.format}${w.enabled ? "" : " · paused"}`)),
       webhookStatus(w),
       h("span", { class: "webhook-actions" },
         h("button", { class: "btn small", type: "button", onclick: attempt((e) => busy(e.currentTarget, async () => {
-          const res = await api("POST", `/api/webhooks/${w.id}/test`);
+          const res = await api("POST", `/api/webhooks/${w.id}/test`, undefined, sc.prefix());
           if (res.webhook) done(res.webhook);
           if (res.ok) toast("Test notification delivered", { tone: "ok" });
           else throw new Error(`Test failed: ${res.error}`);
@@ -151,12 +153,12 @@ function renderWebhooks(sc = hookScopes.project) {
         h("button", { class: "btn small", type: "button", onclick: () => editWebhook(w, sc) }, "Edit…"),
         w.format === "json" ? h("button", { class: "btn small", type: "button", onclick: attempt(async () => {
           if (!await ask({ title: "Rotate the signing secret?", body: "The current secret stops working at once: update your receiver with the new one.", ok: "Rotate" })) return;
-          const res = await api("POST", `/api/webhooks/${w.id}/rotate`);
+          const res = await api("POST", `/api/webhooks/${w.id}/rotate`, undefined, sc.prefix());
           showWebhookSecret(res.secret, sc);
         }) }, "Rotate secret…") : null,
         h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
           if (!await ask({ title: `Delete ${w.name || webhookHost(w.url)}?`, body: "Dash stops sending notifications to it, and forgets its history.", ok: "Delete", danger: true })) return;
-          await api("DELETE", `/api/webhooks/${w.id}`);
+          await api("DELETE", `/api/webhooks/${w.id}`, undefined, sc.prefix());
           sc.list = sc.list.filter((x) => x.id !== w.id);
           hooks.history.delete(w.id);
           if (sc.owner() === owner) renderWebhooks(sc);
@@ -248,11 +250,11 @@ $("#webhook-sheet").addEventListener("close", attempt(async () => {
   else if (f.token_clear.checked) body.token = "";
   try {
     if (w) {
-      const saved = await api("PATCH", `/api/webhooks/${w.id}`, body);
+      const saved = await api("PATCH", `/api/webhooks/${w.id}`, body, sc.prefix());
       sc.list = sc.list.map((x) => (x.id === saved.id ? saved : x));
       toast("Webhook saved");
     } else {
-      const res = await api("POST", sc.path(), body);
+      const res = await api("POST", sc.path(), body, sc.prefix());
       sc.list = [...sc.list, res.webhook];
       if (res.webhook.format === "json") showWebhookSecret(res.secret, sc);
       toast("Webhook added: try Send test", { tone: "ok" });
