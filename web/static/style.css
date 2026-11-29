@@ -448,9 +448,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .todo-sub.activity .act-label { font-family: var(--ui); font-weight: 600; font-size: var(--fs-s); }
 .todo-sub.activity .act-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .todo-sub.activity .act-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.act-spin { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--running) 30%, transparent); border-top-color: var(--running); animation: spin .8s linear infinite; vertical-align: -1px; }
-@media (prefers-reduced-motion: reduce) { .act-spin { animation-duration: 2.4s; } }
-/* The side column may shrink (.todo's minmax(0, auto)) so the title keeps its width; what
+.act-spin { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--running) 30%, transparent); border-top-color: var(--running); animation: spin .8s linear infinite; vertical-align: -1px; }/* The side column may shrink (.todo's minmax(0, auto)) so the title keeps its width; what
    is in it then keeps inside it, and the long ones (a link, a runner's name) end in an ellipsis. */
 .todo-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding-top: 2px; }
 .todo-side > * { max-width: 100%; }
@@ -966,9 +964,7 @@ button.shot-img { cursor: crosshair; }
 .page-head { display: flex; align-items: center; gap: 8px; padding: 10px var(--pad-x) 0; }
 .graph-refresh { margin-left: auto; }
 @media (pointer: fine) { .graph-refresh { width: 36px; height: 36px; } }
-.graph-refresh[aria-busy="true"] svg { animation: spin .8s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .graph-refresh[aria-busy="true"] svg { animation-duration: 2.4s; } }
-.code-head { flex: none; }
+.graph-refresh[aria-busy="true"] svg { animation: spin .8s linear infinite; }.code-head { flex: none; }
 .deploys .cl-head .deploys-title { font-family: var(--ui); font-size: var(--fs-l); }
 
 /* ---------- run ---------- */
@@ -3533,6 +3529,8 @@ a.claude-incident-name:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .toast-bar { display: none; }
+  /* A frozen spinner looks like a hang, so loading spinners keep turning, slowly. */
+  .spinner, .act-spin, .graph-refresh[aria-busy="true"] svg { animation: spin 2.4s linear infinite !important; }
 }
 
 /* Task dependencies: the form's picker and the "waiting for" line. */
