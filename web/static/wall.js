@@ -754,6 +754,22 @@ let failures = 0;
 let timer = 0, inflight = false;
 let seen = ""; // the last response, without its "now", to skip drawing the same data again
 
+// fetch, with the whole request (body included) given up after ms. Without
+// this, a request that hangs (a network drop, a TV waking from sleep) keeps
+// poll's inflight set and nothing schedules the next poll. A timer, not
+// AbortSignal.timeout: TV browsers are often too old for that.
+const FETCH_TIMEOUT_MS = 15000;
+async function fetchText(url, ms = FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { credentials: "same-origin", cache: "no-store", signal: ctl.signal });
+    return { res, text: await res.text() };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 function schedule(ms) {
   clearTimeout(timer);
   timer = 0;
@@ -766,15 +782,18 @@ async function poll() {
   inflight = true;
   let next = POLL_MS;
   try {
-    const res = await fetch(apiURL(), { credentials: "same-origin", cache: "no-store" });
+    const { res, text } = await fetchText(apiURL());
     if (res.status === 401 || res.status === 403) {
       $("error").textContent = params.get("token") ? "This wall link is invalid or was revoked." : "Sign in to see the wall.";
       $("error").classList.add("on");
       if (!params.get("token")) location.href = "/login.html?next=" + encodeURIComponent(location.pathname + location.search);
       next = 60000;
     } else {
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-      const text = await res.text();
+      if (!res.ok) {
+        let msg = "";
+        try { msg = JSON.parse(text).error; } catch {}
+        throw new Error(msg || res.statusText);
+      }
       const d = JSON.parse(text);
       skew = new Date(d.now) - Date.now();
       // Good data: the board is live again (checkStale, in render's tick).
@@ -797,7 +816,7 @@ async function poll() {
     // Before the first good answer there's no board to grey out: say what's
     // wrong (a mistyped ?project=, a server that's down), not just "Loading…".
     if (!lastOk) {
-      $("error").textContent = e instanceof TypeError ? "Can't reach the Dash server. Trying again…" : `${e.message}. Trying again…`;
+      $("error").textContent = e instanceof TypeError || e.name === "AbortError" ? "Can't reach the Dash server. Trying again…" : `${e.message}. Trying again…`;
       $("error").classList.add("on");
     }
     tick(); // grey out now, not at the next second
@@ -904,7 +923,7 @@ poll();
 // would leave the TV on the browser's error page, with no script to recover.
 async function reloadWhenUp() {
   try {
-    const res = await fetch(location.href, { credentials: "same-origin", cache: "no-store" });
+    const { res } = await fetchText(location.href);
     if (res.ok) {
       location.reload();
       return;
