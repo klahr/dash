@@ -189,9 +189,13 @@ const savePace = (e) => saveField(e.target, async () => {
   if (p?.hub) {
     state.usage = await api("PUT", "/api/queue/pace", { follow: $("#pace-follow").checked, max_boost: Number($("#pace-boost").value) || 0, account: p.account || "" });
   } else {
-    const v = $("#pace-max").value.trim();
+    // The field's own range: from the usual tasks at once (fewer would mean
+    // nothing, as the pace never runs fewer) to 64, or empty for twice the usual.
+    const field = $("#pace-max");
+    const v = field.value.trim();
+    const lo = Number(field.min) || 1, hi = Number(field.max) || 64;
     const max = v === "" ? 0 : Math.round(Number(v));
-    if (!Number.isFinite(max) || max < 0 || max > 64) throw new Error("Enter a number from 1 to 64.");
+    if (!Number.isFinite(max) || (v !== "" && (max < lo || max > hi))) throw new Error(`Enter a number from ${lo} to ${hi}, or leave it empty.`);
     state.usage = await api("PUT", "/api/queue/pace", { follow: $("#pace-follow").checked, max_parallel: max });
   }
   renderUsage(); // shows what was saved
