@@ -720,7 +720,8 @@ function mergeDeploy(d) {
   const i = dp.list.findIndex((x) => x.id === d.id);
   if (i >= 0) dp.list[i] = { ...dp.list[i], ...d };
   else dp.list.unshift(d);
-  dp.list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // By time, not as strings: RFC 3339 times vary in fractional digits and offset.
+  dp.list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   renderList();
 }
 
