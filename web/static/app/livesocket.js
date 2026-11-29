@@ -35,14 +35,23 @@ export function onReturn(fn) {
 // can't be trusted.
 export const stale = (ws, away) => ws.readyState > 1 || (away > 15000 && ws.readyState === 1);
 
+// retryDelay is how long to wait before connecting again after fails failed
+// attempts in a row: retryMs doubled per failure, capped at maxMs, the later
+// ones jittered down by up to a half so that tabs don't retry in step.
+export function retryDelay(retryMs, maxMs, fails, rand = Math.random) {
+  const d = Math.min(maxMs, retryMs * 2 ** Math.min(fails, 16));
+  return fails ? Math.round(d * (0.5 + rand() / 2)) : d;
+}
+
 // liveSocket opens a WebSocket to url and keeps it open. onOpen runs on each
 // (re)connect, onMessage(data) with each message's parsed JSON. When it closes,
 // onDown runs (returning false stops it for good); then signed out goes to the
 // login page, and anything else (server down or restarting) connects again
-// after retryMs. It reconnects on its own when the page comes back, unless
+// after retryMs, then after twice as long each time it fails again (with
+// jitter, up to maxRetryMs), back to retryMs once it opens. It reconnects on its own when the page comes back, unless
 // revive is false: the caller then calls revive(away) itself.
-export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, revive = true } = {}) {
-  let gen = 0, timer = 0, closed = false;
+export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, maxRetryMs = 30000, revive = true } = {}) {
+  let gen = 0, timer = 0, closed = false, fails = 0;
   const sock = {
     ws: null,
     live: false, // open, and not closed since
@@ -71,6 +80,7 @@ export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, rev
     ws.onopen = () => {
       if (mine !== gen || closed) return ws.close();
       sock.live = true;
+      fails = 0;
       onOpen?.();
     };
     ws.onmessage = (msg) => { if (mine === gen) onMessage?.(JSON.parse(msg.data)); };
@@ -81,7 +91,7 @@ export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, rev
       const me = await fetch("/api/me").catch(() => null);
       if (me?.status === 401) { signIn(); return; } // back here after signing in
       if (mine !== gen || closed) return; // revived while we asked
-      timer = setTimeout(() => { if (mine === gen && !closed) connect(); }, retryMs);
+      timer = setTimeout(() => { if (mine === gen && !closed) connect(); }, retryDelay(retryMs, maxRetryMs, fails++));
     };
   }
   connect();
