@@ -191,8 +191,10 @@ function workerNode(parent, e) {
       cur.el.append(e.is_error
         ? h("p", { class: "tl-error" }, e.text)
         // An agent that reports neither turns nor cost (Codex): just done.
-        : h("p", { class: "agent-meta" }, !e.turns && !e.cost_usd ? "Finished"
-          : `${plural(e.turns, "turn")}${e.cost_usd ? ` · ≈${money(e.cost_usd)}` : ""}`));
+        : h("p", { class: "agent-meta" }, [
+          e.turns && plural(e.turns, "turn"),
+          e.cost_usd && `≈${money(e.cost_usd)}`,
+        ].filter(Boolean).join(" · ") || "Finished"));
       worker.cur = null;
       break;
   }
