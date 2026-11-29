@@ -249,13 +249,16 @@ function onEvent(ev, m = { name: "" }) {
     case "todo.deleted":
       if (!mine) break;
       state.todos.delete(ev.todo_id);
+      state.lastLine.delete(ev.todo_id);
       if (state.detail === ev.todo_id) closeDetail();
       renderBoard();
       scanTasksChanged(ev.todo_id);
       break;
     case "todo.output":
+      // Only the open project's cards show it; selectProject clears the map.
+      if (!mine) break;
       state.lastLine.set(ev.todo_id, String(ev.data).split("\n").pop());
-      if (mine) updateLiveLine(ev.todo_id);
+      updateLiveLine(ev.todo_id);
       break;
     case "todo.event":
       if (mine) trackActivity(ev.todo_id, ev.data);
@@ -362,13 +365,18 @@ export const projectStatus = (p) => {
 // Things that happen in projects you're not looking at, possibly on another
 // computer: tell the user about the ones that need them.
 const seen = new Map(); // "machine/todo" → last status
+// A task in one of these won't toast again; forgetting it keeps seen small.
+const finalStatus = new Set(["done", "merged", "cancelled", "canceled"]);
 function elsewhere(ev, m) {
   const p = (state.projects || []).find((x) => x.id === ev.project_id && x.machine === m.name);
   const where = p ? projectName(p) : m.name;
+  if (ev.type === "todo.deleted") seen.delete(`${m.name}/${ev.todo_id}`);
+  if (ev.type === "goal.deleted" && ev.data?.id) seen.delete(`${m.name}/goal/${ev.data.id}`);
   if (ev.type === "todo.updated") {
     const key = `${m.name}/${ev.todo_id}`;
     const prev = seen.get(key);
-    seen.set(key, ev.data.status);
+    if (finalStatus.has(ev.data.status)) seen.delete(key);
+    else seen.set(key, ev.data.status);
     if (!prev || prev === ev.data.status) return;
     const go = p ? { label: "Go", run: async () => { await selectProject(p); await openDetail(ev.todo_id); } } : null;
     if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where, head: "Ready for review", action: go }); notify("Ready for review", ev.data, "", false, "task.review", p || null, where); speakStatus("Ready for review", ev.data, where); }

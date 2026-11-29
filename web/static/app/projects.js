@@ -102,6 +102,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   }
   state.project = p;
   state.todos = new Map();
+  state.lastLine.clear(); // the last project's tasks' live lines
   state.todosOf = null;
   state.goals = new Map();
   state.goalFilter = null;
