@@ -745,8 +745,10 @@ renderChatPane();
 // the files) is kept here while another is shown, and put back when it is.
 let todoChatId = null;
 const todoDrafts = new Map();
-// todoChatOwner is the task whose draft the composer holds now.
-export const todoChatOwner = () => todoChatId;
+// todoChatOwner is the task whose draft the composer holds now. A function
+// declaration, not a const: chat.js (which this module imports, and which
+// imports it back) reads it at load, in TODO_MODES, before this module runs.
+export function todoChatOwner() { return todoChatId; }
 // keepTodoDraft adds d ({q, files}) to the kept draft of task id, which isn't
 // the one shown: a Rework that failed after its task was left comes back there.
 export function keepTodoDraft(id, d) {
