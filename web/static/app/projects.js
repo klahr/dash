@@ -97,7 +97,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   // Sheets opened for the last project (Back/Forward can switch while one is
   // open) close, so they can't act on this one.
   if (projectKey(p) !== projectKey(state.project)) {
-    for (const id of ["#delete-project-sheet", "#scan-sheet"]) if ($(id)?.open) $(id).close();
+    for (const id of ["#delete-project-sheet", "#scan-sheet", "#settings-sheet", "#webhook-sheet"]) if ($(id)?.open) $(id).close();
   }
   state.project = p;
   state.todos = new Map();
@@ -144,6 +144,17 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   if (follow && p && !p.prefix) followProject(p.id);
   if (!p) { state.perms = []; renderBoard(); renderProcs(); renderPerms(); renderGraph(null); renderFileTree(); renderFile(); return; }
   await Promise.all([loadTodos(), loadGoals(), loadProcs(), loadPerms(), loadCI(), shows("history") && loadGraph(), shows("files") && loadFiles(), shows("deploys") && loadDeploys().catch(fail), loadScans().catch(() => {})]);
+}
+
+// refreshProject reads the open project's tasks, goals, permission requests and
+// CI again, and the shown view's data: the server doesn't replay events, so a
+// live socket that reconnects calls it for what it missed while it was down.
+// Each load replays the events that arrive while it's on its way (latest).
+export function refreshProject() {
+  if (!state.project) return Promise.resolve();
+  const shows = (v) => state.view === v;
+  return Promise.all([loadTodos(), loadGoals(), loadPerms(), loadCI(), loadScans().catch(() => {}),
+    shows("history") && loadGraph(), shows("deploys") && loadDeploys().catch(fail)]);
 }
 
 async function loadPerms() {

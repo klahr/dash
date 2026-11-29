@@ -20,8 +20,16 @@ import { docsLabels, labelPicker, matchList, setLabels } from "./labelpicker.js"
 import { loadSpendTrend, readSpending, showSpending, spendingHint } from "./spending.js";
 
 // ------------------------------------------------------------------ project settings
+// sheetKey is the project the settings sheet was last opened for: its saves,
+// its close and Approve commands act on that one, even when another project
+// is open by the time they run (Back or Forward switched with the sheet open).
+let sheetKey = null;
+// sheetProject is that project as now known (a save replaces it in state.projects).
+const sheetProject = () => state.projects?.find((x) => projectKey(x) === sheetKey) || state.project;
+
 export function openSettings() {
   const p = state.project;
+  sheetKey = projectKey(p);
   const f = $("#settings-form");
   f.elements.name.value = p.name || "";
   f.test_command.value = p.test_command || "";
@@ -418,7 +426,7 @@ async function removeEnv(i) {
 
 // saveEnvs saves the environments as they are now, to the project they are of.
 function saveEnvs() {
-  const p = state.project, el = $("#settings-envs"), draft = envDraft, shownThen = shownEnvs;
+  const p = sheetProject(), el = $("#settings-envs"), draft = envDraft, shownThen = shownEnvs;
   const v = cleanEnvs(draft), json = JSON.stringify(v), closing = !$("#settings-sheet").open;
   return queueSave(async () => {
     const here = isOpenProject(p);
@@ -578,7 +586,7 @@ $("#settings-form").addEventListener("change", (e) => {
 });
 const settingsIcon = (icon) => {
   $("#settings-form").icon.value = icon;
-  projectIcon({ ...state.project, icon }, $("#settings-icon"));
+  projectIcon({ ...sheetProject(), icon }, $("#settings-icon"));
   saveSetting("icon");
 };
 $("#settings-icon-pick").addEventListener("click", () => $("#settings-icon-file").click());
@@ -587,7 +595,7 @@ $("#settings-icon-file").addEventListener("change", attempt(async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  const a = await uploadFile(file, state.project.prefix || "");
+  const a = await uploadFile(file, sheetProject().prefix || "");
   if (!a.type.startsWith("image/")) throw new Error("Choose a PNG, JPEG, GIF, WebP or SVG image.");
   settingsIcon(`${a.id}/${a.name}`);
 }));
@@ -621,7 +629,7 @@ const FIELDS = {
   },
   close_no_changes: { read: (f) => f.close_no_changes.checked },
   // On: the zone it is on in already, else this browser's; off: "".
-  clear_merged_zone: { read: (f) => (f.clear_merged_zone.checked ? state.project.clear_merged_zone || browserZone() || "UTC" : "") },
+  clear_merged_zone: { read: (f) => (f.clear_merged_zone.checked ? sheetProject().clear_merged_zone || browserZone() || "UTC" : "") },
   merge_mode: { read: (f) => f.merge_mode.value },
   merge_method: { read: (f) => f.merge_method.value },
   merge_batch: { read: (f) => Math.min(10, Math.max(1, Math.round(Number(f.merge_batch.value) || 1))) },
@@ -676,7 +684,7 @@ function savedProject(p, saved) {
 // saveSetting saves the field key as it is now, to the project it is of,
 // even when the save waits in the queue until another project is open.
 function saveSetting(key) {
-  const f = $("#settings-form"), field = FIELDS[key], el = fieldEl(f, key), p = state.project;
+  const f = $("#settings-form"), field = FIELDS[key], el = fieldEl(f, key), p = sheetProject();
   if (field.skip?.()) return Promise.resolve();
   const v = field.read(f), json = JSON.stringify(v), shownThen = shown[key];
   let invalid = null;
@@ -761,8 +769,8 @@ $("#settings-sheet").addEventListener("close", () => {
 // shown while a command someone else set waits for your approval.
 const COMMAND_FIELDS = { run: "run_command", test: "test_command", deploy: "environments", setup: "setup_command", preview: "preview_command", screenshot: "screenshots" };
 const COMMAND_EMPTY = { deploy: [], screenshot: {} };
-function unapproved() {
-  const p = state.project, me = state.me?.user?.id, admin = ["owner", "admin"].includes(state.me?.org?.role);
+function unapproved(p = sheetProject()) {
+  const me = state.me?.user?.id, admin = ["owner", "admin"].includes(state.me?.org?.role);
   return Object.entries(p.commands_by || {}).filter(([, by]) => !by.admin && by.user !== me && (admin || !(by.approved || []).includes(me)));
 }
 function renderApprove() {
@@ -775,9 +783,9 @@ function renderApprove() {
     (admin ? "Runners don't run them until an admin approves them." : "Your runners don't run them until you approve them.");
 }
 $("#settings-approve-commands").addEventListener("click", (e) => queueSave(() => saveField(e.currentTarget, async () => {
-  const p = state.project;
+  const p = sheetProject();
   // Saved again unchanged: the deploy command is the environments.
-  const body = Object.fromEntries(unapproved().map(([k]) => [COMMAND_FIELDS[k], p[COMMAND_FIELDS[k]] || (COMMAND_EMPTY[k] ?? "")]).filter(([k]) => k));
+  const body = Object.fromEntries(unapproved(p).map(([k]) => [COMMAND_FIELDS[k], p[COMMAND_FIELDS[k]] || (COMMAND_EMPTY[k] ?? "")]).filter(([k]) => k));
   const saved = await api("PATCH", `/api/projects/${p.id}`, body, p.prefix || "");
   if (savedProject(p, saved)) renderApprove();
 })));

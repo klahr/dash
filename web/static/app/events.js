@@ -5,7 +5,7 @@ import { api, here, on } from "./api.js";
 import { liveSocket, onReturn, stale } from "./livesocket.js";
 import { fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
-import { grouped, loadProjects, projectWhere, renderSideProjects, selectProject } from "./projects.js";
+import { grouped, loadProjects, projectWhere, refreshProject, renderSideProjects, selectProject } from "./projects.js";
 import { loadUnpushed } from "./board.js";
 import { closedNoChanges, renderBoard, title, updateLiveLine } from "./branches.js";
 import { trackActivity } from "./activity.js";
@@ -72,8 +72,11 @@ function connectEvents(m) {
 }
 
 // opened runs each time computer m's event stream (re)connects.
+const openedOnce = new Set(); // names of the computers whose stream has opened before
 function opened(m) {
   refreshLive();
+  const again = openedOnce.has(m.name);
+  openedOnce.add(m.name);
   if (m.local) {
     checkForUpdate(); // a reconnect often means Dash restarted, maybe updated
     loadChat().catch(() => {});
@@ -81,7 +84,14 @@ function opened(m) {
   }
   // Dash restarted (a deploy of Dash itself does): its runners kept their processes.
   // Needs you is this Dash's: read again, in case events were missed meanwhile.
-  loadProjects().then(() => Promise.all([loadProcs(), m.local && loadNeeds()])).catch(fail);
+  // The server doesn't replay what was sent while this was down: on a reconnect,
+  // the open project's tasks, goals, requests and CI are read again too (unless
+  // loadProjects switched project, which loads them anyway).
+  const before = projectKey(state.project);
+  loadProjects().then(() => Promise.all([
+    loadProcs(), m.local && loadNeeds(),
+    again && state.project?.machine === m.name && projectKey(state.project) === before && refreshProject(),
+  ])).catch(fail);
   loadPreviews(m).catch(() => {});
 }
 

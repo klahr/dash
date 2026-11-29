@@ -176,7 +176,16 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
       if (!p) {
         toast("That project isn't on this dashboard, or you can't see it.", { tone: "error" });
         if (r.view !== "planning") r = { ...r, view: startup ? state.view : r.view, task: null, goal: null, sha: null, issue: null, deploy: null, sheet: null };
-      } else if (projectKey(p) !== projectKey(state.project)) await selectProject(p);
+      } else if (projectKey(p) !== projectKey(state.project)) {
+        // Sheets close before the switch: what the last project's settings
+        // still had to save goes to it (settings.js), not to p. A project's
+        // sheet the route names opens again below, for p.
+        for (const k of SHEETS) {
+          const d = $(`#${SHEET_ID(k)}`);
+          if (d?.open && (k !== r.sheet || k === "settings" || k === "scans")) d.close();
+        }
+        await selectProject(p);
+      }
     }
     for (const k of SHEETS) {
       const d = $(`#${SHEET_ID(k)}`);
