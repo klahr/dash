@@ -276,8 +276,10 @@ document.addEventListener("keydown", (e) => {
 // off, and a box where Enter or a comma adds what is typed and Backspace in
 // the empty box takes the last one off. The project's other tags are offered
 // as you type. tags() gives the tags shown; save(next) sets them (it may be
-// async; render again once they change). The task pane and the task form use it.
-export function tagInput(el, { tags, save }) {
+// async; render again once they change). bind(), if given, gives { tags, save }
+// held to what is edited now, for an Undo that comes after another task opens.
+// The task pane and the task form use it.
+export function tagInput(el, { tags, save, bind = () => ({ tags, save }) }) {
   const input = h("input", { class: "tag-input", placeholder: "Add tag", "aria-label": "Add a tag", autocomplete: "off", maxlength: MAX_TAG_LEN, list: "task-tag-options" });
   const add = attempt(async () => {
     const v = input.value;
@@ -294,9 +296,10 @@ export function tagInput(el, { tags, save }) {
       const cur = tags();
       if (!cur.length) return;
       const gone = cur.at(-1);
+      const was = bind(); // the task the tag came off, whichever is open at Undo
       attempt(async () => {
-        await save(cur.slice(0, -1));
-        toast(`Removed the tag ${gone}`, { action: { label: "Undo", run: () => { const now = tags(); return now.includes(gone) ? null : save([...now, gone]); } } });
+        await was.save(cur.slice(0, -1));
+        toast(`Removed the tag ${gone}`, { action: { label: "Undo", run: () => { const now = was.tags(); return now.includes(gone) ? null : was.save([...now, gone]); } } });
       })();
     }
   });
@@ -341,6 +344,13 @@ export function renderDetailTags(t) {
   detailTags ||= tagInput($("#d-tags"), {
     tags: () => detailTask?.tags || [],
     save: async (tags) => { if (detailTask) await api("PATCH", `/api/todos/${detailTask.id}`, { tags }); },
+    bind: () => {
+      const id = detailTask?.id;
+      return {
+        tags: () => (detailTask?.id === id ? detailTask : state.todos.get(id))?.tags || [],
+        save: async (tags) => { if (id != null) await api("PATCH", `/api/todos/${id}`, { tags }); },
+      };
+    },
   });
   detailTags.render();
 }
