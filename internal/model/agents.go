@@ -60,7 +60,7 @@ type AgentStatus struct {
 	Installed bool `json:"installed"`
 	LoggedIn  bool `json:"logged_in"`
 	// SignIn is SignedIn, SignedOut or SignInUnknown ("" from an older
-	// runner, or when it isn't installed: see SignInState).
+	// runner, or when it isn't installed).
 	SignIn   string   `json:"sign_in,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 	// Features are the optional abilities it has (FeatureResume, …).
@@ -75,21 +75,6 @@ type AgentStatus struct {
 // moment).
 func (a AgentStatus) Ready() bool {
 	return a.CheckedAt.IsZero() || a.Installed && a.LoggedIn
-}
-
-// SignInState is a's sign-in state (SignedIn, SignedOut or SignInUnknown),
-// "" when it isn't installed or wasn't checked yet. From a runner older than
-// SignIn it is read from LoggedIn.
-func (a AgentStatus) SignInState() string {
-	switch {
-	case a.CheckedAt.IsZero() || !a.Installed:
-		return ""
-	case a.SignIn != "":
-		return a.SignIn
-	case a.LoggedIn:
-		return SignedIn
-	}
-	return SignedOut
 }
 
 // Has reports whether a has feature f.

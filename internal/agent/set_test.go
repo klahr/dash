@@ -49,8 +49,8 @@ func TestStatusOf(t *testing.T) {
 		{claudecli.Status{Version: "2.1.0", CheckedAt: now, Auth: &claudecli.Auth{Method: claudecli.AuthSubscription}}, true, true, model.SignedIn},
 	} {
 		s := ClaudeStatus(x.st)
-		if s.SignIn != x.signIn || s.SignInState() != x.signIn {
-			t.Errorf("%+v: sign-in %q (%q), want %q", x.st, s.SignIn, s.SignInState(), x.signIn)
+		if s.SignIn != x.signIn {
+			t.Errorf("%+v: sign-in %q, want %q", x.st, s.SignIn, x.signIn)
 		}
 		if s.Name != "claude" || s.Version != x.st.Version || s.Installed != x.installed || s.LoggedIn != x.loggedIn ||
 			!slices.Equal(s.Warnings, x.st.Warnings) || !s.CheckedAt.Equal(now) || len(s.Features) != 5 {
