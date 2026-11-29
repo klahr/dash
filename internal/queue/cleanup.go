@@ -90,7 +90,8 @@ func (m *MergeQueue) cleanup(ctx context.Context, p model.Project) (CleanupRepor
 			inUse[t.Worktree.Path], inUse[t.Worktree.Branch] = true, true
 			continue
 		}
-		size := dirSize(t.Worktree.Path)
+		n, _ := disk.DirSize(t.Worktree.Path)
+		size := int64(n)
 		if err := m.Git.RemoveWorktree(ctx, p.ID, p.Path, *t.Worktree); err != nil {
 			inUse[t.Worktree.Path], inUse[t.Worktree.Branch] = true, true
 			continue
@@ -112,7 +113,8 @@ func (m *MergeQueue) cleanup(ctx context.Context, p model.Project) (CleanupRepor
 		if !d.IsDir() || inUse[path] {
 			continue
 		}
-		size := dirSize(path)
+		n, _ := disk.DirSize(path)
+		size := int64(n)
 		if os.RemoveAll(path) == nil {
 			r.Worktrees++
 			r.Bytes += size
@@ -193,7 +195,8 @@ func (m *MergeQueue) cleanupFiles() CleanupReport {
 			continue
 		}
 		path := filepath.Join(m.Log.Root, f.Name())
-		size := dirSize(path)
+		n, _ := disk.DirSize(path)
+		size := int64(n)
 		if os.Remove(path) == nil {
 			r.Logs++
 			r.Bytes += size
@@ -205,26 +208,14 @@ func (m *MergeQueue) cleanupFiles() CleanupReport {
 			continue
 		}
 		path := filepath.Join(m.UploadRoot, d.Name())
-		size := dirSize(path)
+		n, _ := disk.DirSize(path)
+		size := int64(n)
 		if os.RemoveAll(path) == nil {
 			r.Uploads++
 			r.Bytes += size
 		}
 	}
 	return r
-}
-
-func dirSize(path string) int64 {
-	var n int64
-	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if info, err := d.Info(); err == nil {
-				n += info.Size()
-			}
-		}
-		return nil
-	})
-	return n
 }
 
 func humanDuration(d time.Duration) string {
