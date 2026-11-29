@@ -18,6 +18,14 @@ import { attempt } from "./dialogs.js";
 // Arrow keys move, Enter picks, Esc or a click outside closes it and
 // focus returns to anchor. Resolves once the picked choice has run.
 let popOpen = null; // the open menu's close function
+
+// closePopMenu closes the open menu, if there is one, without moving the focus:
+// for something that opens over it (the command palette), which its key
+// handler on document would otherwise keep the keys from.
+export function closePopMenu() {
+  popOpen?.(false);
+}
+
 export function popMenu(anchor, groups, { heading = "" } = {}) {
   const wasOpen = popOpen?.anchor === anchor;
   popOpen?.(false);

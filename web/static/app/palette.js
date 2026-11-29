@@ -18,6 +18,7 @@ import { openQuickAdd, openTodoForm } from "./todos.js";
 import { closeDetail, openDetail } from "./detail.js";
 import { hidePreview, pv } from "./preview.js";
 import { renderPane, startDraw } from "./drawmode.js";
+import { closePopMenu } from "./popmenu.js";
 import { toggleViewedKey } from "./review.js";
 import { toggleInvisibles, toggleVim } from "./diffedit.js";
 import { openPrefs, showTipsAgain } from "./prefs.js";
@@ -206,6 +207,7 @@ function updatePalette() {
 function openPalette(prefill = "") {
   setPicker(false);
   setMenu(false);
+  closePopMenu();
   const input = $("#palette-input");
   input.value = prefill;
   updatePalette();
