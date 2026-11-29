@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, $$, dateTimeText, fill, h, ib, ico, nameHue, plural } from "./dom.js";
+import { $, $$, dateTimeText, fill, h, ib, ico, money, nameHue, plural } from "./dom.js";
 import { chatBeside } from "./viewport.js";
 import { api, on } from "./api.js";
 import { attempt, busy, copy, fail, guardDiscard, toast } from "./dialogs.js";
@@ -682,7 +682,7 @@ function spend(g) {
   if (!runs.length) return "";
   const tokens = runs.reduce((n, r) => n + (r.input_tokens || 0) + (r.output_tokens || 0) + (r.cache_read_tokens || 0) + (r.cache_creation_tokens || 0), 0);
   const cost = runs.reduce((n, r) => n + (r.cost_usd || 0), 0);
-  return `${fmtTokens(tokens)} tokens · $${cost.toFixed(2)}`;
+  return `${fmtTokens(tokens)} tokens · ${money(cost)}`;
 }
 
 // Budget, only with a limit: each limit as a meter of what is used of it,

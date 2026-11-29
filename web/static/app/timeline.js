@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, atEnd, clockTime, entering, h, ib, plural, timeLocale } from "./dom.js";
+import { $, atEnd, clockTime, entering, h, ib, money, plural, timeLocale } from "./dom.js";
 import { attempt, copy } from "./dialogs.js";
 import { state } from "./state.js";
 import { duration } from "./activity.js";
@@ -192,7 +192,7 @@ function workerNode(parent, e) {
         ? h("p", { class: "tl-error" }, e.text)
         // An agent that reports neither turns nor cost (Codex): just done.
         : h("p", { class: "agent-meta" }, !e.turns && !e.cost_usd ? "Finished"
-          : `${plural(e.turns, "turn")}${e.cost_usd ? ` · ≈$${e.cost_usd.toFixed(2)}` : ""}`));
+          : `${plural(e.turns, "turn")}${e.cost_usd ? ` · ≈${money(e.cost_usd)}` : ""}`));
       worker.cur = null;
       break;
   }

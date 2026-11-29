@@ -1,4 +1,4 @@
-import { $, dateTimeText, h, ib, ico, plural, setModelField } from "./dom.js";
+import { $, dateTimeText, h, ib, ico, money, plural, setModelField } from "./dom.js";
 import { api, here, on } from "./api.js";
 import { ask, attempt, copy, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -583,7 +583,7 @@ function scanReport(r, compact = false, lead = false) {
     RUN_TRIGGER[r.trigger] || "by hand",
     r.commit ? (r.incremental && r.since ? `${r.since.slice(0, 7)}…${r.commit.slice(0, 7)}` : r.commit.slice(0, 7)) : null,
     r.finished_at ? `${Math.max(1, Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 1000))}s` : null,
-    r.cost_usd ? `≈$${r.cost_usd.toFixed(2)}` : null,
+    r.cost_usd ? `≈${money(r.cost_usd)}` : null,
     r.invalid ? `${r.invalid} dropped` : null,
   ].filter(Boolean);
   let body;

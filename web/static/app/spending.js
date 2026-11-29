@@ -1,4 +1,4 @@
-import { $, h, timeLocale } from "./dom.js";
+import { $, h, money, timeLocale } from "./dom.js";
 import { api } from "./api.js";
 import { attempt } from "./dialogs.js";
 import { state } from "./state.js";
@@ -13,8 +13,6 @@ import { openSettings } from "./settings.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
-// money writes dollars short: $0.42, $12.50, $1,240.
-export const money = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString(timeLocale) : n.toFixed(2)}`;
 const capText = (n) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 // showSpending fills the caps' fields from project p.

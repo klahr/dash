@@ -1,4 +1,4 @@
-import { $, dateTimeText, h, plural } from "./dom.js";
+import { $, dateTimeText, h, money, plural } from "./dom.js";
 
 // ------------------------------------------------------------------ run stats
 // The tokens each Claude run on a task took, one line per run and a total,
@@ -17,7 +17,7 @@ function runParts(r) {
     `${fmtTokens(r.output_tokens || 0)} out`];
   if (r.turns) parts.push(plural(r.turns, "turn"));
   // An agent that reports no cost (Codex) gets Dash's estimate from its tokens, marked ≈.
-  if (r.turns || r.cost_usd) parts.push(`${r.cost_estimated ? "≈" : ""}$${(r.cost_usd || 0).toFixed(2)}${r.cost_estimated ? " (estimate)" : ""}`);
+  if (r.turns || r.cost_usd) parts.push(`${r.cost_estimated ? "≈" : ""}${money(r.cost_usd || 0)}${r.cost_estimated ? " (estimate)" : ""}`);
   return parts;
 }
 

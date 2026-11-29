@@ -63,6 +63,8 @@ export function sizeText(n) {
   const [v, unit] = n < 2 ** 30 ? [n / 2 ** 20, "MB"] : [n / 2 ** 30, "GB"];
   return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${unit}`;
 }
+// money writes dollars short: $0.42, $12.50, $1,240.
+export const money = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString(timeLocale) : n.toFixed(2)}`;
 // debounce calls fn once calls to the function it returns stop for ms.
 export function debounce(fn, ms = 200) {
   let t;

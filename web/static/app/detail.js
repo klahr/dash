@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, $$, dateText, dateTimeText, h, ib, ico, plural } from "./dom.js";
+import { $, $$, dateText, dateTimeText, h, ib, ico, money, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, leave, toast } from "./dialogs.js";
@@ -209,7 +209,7 @@ export function renderDetail() {
     buildsOnMeta(t),
     conflictMeta(t),
     agentMeta(t),
-    t.runs ? h("span", {}, `${plural(t.runs, "run")}${t.cost_usd ? ` · ≈$${t.cost_usd.toFixed(2)}` : ""}`) : null,
+    t.runs ? h("span", {}, `${plural(t.runs, "run")}${t.cost_usd ? ` · ≈${money(t.cost_usd)}` : ""}`) : null,
     t.auto_fixes ? h("span", {}, `Fixed automatically ${t.auto_fixes}×`) : null,
     t.status === "queued" && t.start_now ? h("span", { class: "start-now-tag", title: "It starts as soon as a lane is free, while the queue waits for the weekly pace. A usage limit or a paused queue still holds it back." }, "Starts now, despite the pace") : null,
     t.status === "in_progress" && t.started_now ? h("span", { class: "start-now-tag", title: "This run counts toward usage, so the queue may wait a little longer for the pace afterwards." }, "Started now, despite the pace") : null,
@@ -361,8 +361,8 @@ function retryButton(t, b, post, project) {
     // Stopped at its spending cap: Retry raises the cap for this task, once.
     const step = project?.spending?.task_usd || t.cap_hit;
     const next = Math.max(t.cost_usd || 0, t.cap_hit) + step;
-    const btn = b("redo", "Retry", post("enqueue", null, `Queued again, with a $${next.toFixed(2)} cap`), "primary grow");
-    btn.title = `Raises this task's spending cap to $${next.toFixed(2)}, once, and queues it again`;
+    const btn = b("redo", "Retry", post("enqueue", null, `Queued again, with a ${money(next)} cap`), "primary grow");
+    btn.title = `Raises this task's spending cap to ${money(next)}, once, and queues it again`;
     return btn;
   }
   const btn = b("redo", "Retry", post("enqueue", null, "Queued again"), "primary grow");

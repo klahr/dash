@@ -1,4 +1,4 @@
-import { $, $$, fill, h, plural, timeLocale } from "./dom.js";
+import { $, $$, fill, h, money, plural, timeLocale } from "./dom.js";
 import { api } from "./api.js";
 import { attempt } from "./dialogs.js";
 import { orgSection } from "./accountsheet.js";
@@ -11,7 +11,6 @@ import { fmtTokens } from "./runstats.js";
 let period = "week";
 
 const query = (extra = {}) => new URLSearchParams({ period, tz: String(new Date().getTimezoneOffset()), ...extra }).toString();
-const money = (n) => `$${n.toFixed(2)}`;
 const tokensOf = (s) => s.input_tokens + s.output_tokens + s.cache_read_tokens + s.cache_creation_tokens;
 
 function periodLabel(day) {
