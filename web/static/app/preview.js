@@ -454,7 +454,7 @@ async function sendBackWithLog(t) {
   const cmd = state.project?.preview_command;
   const note = term
     ? `The terminal preview (${cmd ? `\`${cmd}\`` : "a shell"} in the task's worktree, with ./.dash-bin on PATH as $DASH_BIN) ${how}. Make it work. The end of its output:\n\n${fence(log)}`
-    : `The preview server (\`${state.project?.run_command || "run_command"}\`, with $PORT set) ${how}. Make it start and serve the app. The end of its log:\n\n\`\`\`\n${log}\n\`\`\``;
+    : `The preview server (\`${state.project?.run_command || "run_command"}\`, with $PORT set) ${how}. Make it start and serve the app. The end of its log:\n\n${fence(log)}`;
   if (await reworkTodo(t, note)) hidePreview();
 }
 
