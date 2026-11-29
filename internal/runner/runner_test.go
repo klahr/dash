@@ -100,7 +100,11 @@ func TestTaskLeftoversEndWithIt(t *testing.T) {
 	if got, _ := m.Get(p.ID); got.Running || got.ExitCode == nil || *got.ExitCode != 0 {
 		t.Fatalf("want exited with 0, got %+v", got)
 	}
-	deadline := time.Now().Add(3 * time.Second) // SIGTERM ends sleep at once
+	// SIGTERM usually ends sleep at once, but it can miss (it lands while
+	// bash's forked child hasn't exec'd sleep yet, or a busy machine is slow
+	// to reap the orphan): the SIGKILL after leftoverGrace is the guarantee,
+	// so wait past it.
+	deadline := time.Now().Add(leftoverGrace + 5*time.Second)
 	for time.Now().Before(deadline) {
 		if gone(pid) {
 			return
