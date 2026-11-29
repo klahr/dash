@@ -10,6 +10,7 @@ import (
 
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/perm"
+	"github.com/klahr/dash/internal/store"
 )
 
 // askPerm has the run of task todo in project p ask for tool with input, and
@@ -101,4 +102,114 @@ func TestNeedsAcrossProjects(t *testing.T) {
 			t.Errorf("need %d waited longer than need %d: not oldest first", i, i-1)
 		}
 	}
+}
+
+// A deploy awaiting approval needs those who may approve it, by the rules
+// approve checks: an approver sees it, a member (who may not approve) doesn't,
+// nor does the one who asked for it, unless the org has a single admin; a
+// freeze lists it with why Approve is refused for now; once decided, it is gone.
+func TestNeedsDeploysAwaitingApproval(t *testing.T) {
+	s, _, web := boardServer(t)
+	h := s.Routes()
+	owner := loggedIn(t, h)
+	if _, err := raw(s).UpdateProject(web.ID, func(p *model.Project) error {
+		p.Environments = []model.Environment{{Name: "staging", DeployCommand: "true"}, {Name: "production", DeployCommand: "true"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ownerID := testOwner(t, s).User
+	awaiting := func(env string, by int64, name string) model.Deploy {
+		t.Helper()
+		d, err := raw(s).CreateDeploy(model.Deploy{ProjectID: web.ID, Environment: env, Ref: "abc1234", Trigger: model.DeployByUser,
+			By: by, ByName: name, Status: model.DeployAwaiting, NeedsApproval: model.RoleAdmin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	deployNeeds := func(as http.Handler, query string) []need {
+		t.Helper()
+		w := do(t, as, "GET", "/api/needs"+query, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /api/needs%s: %d %s", query, w.Code, w.Body)
+		}
+		var all, out []need
+		if err := json.Unmarshal(w.Body.Bytes(), &all); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range all {
+			if n.Kind == "deploy" {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	ids := func(ns []need) []string {
+		out := []string{}
+		for _, n := range ns {
+			if n.Deploy == nil || n.ProjectID != web.ID {
+				t.Errorf("deploy need without its deploy: %+v", n)
+				continue
+			}
+			out = append(out, n.Deploy.ID)
+		}
+		return out
+	}
+	same := func(what string, got []string, want ...string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s: got %v, want %v", what, got, want)
+		}
+	}
+
+	// Alone, the owner is the org's only admin: their own deploy waits on them.
+	mine := awaiting("production", ownerID, "u")
+	same("the single admin's own deploy", ids(deployNeeds(owner, "")), mine.ID)
+	// A queued deploy waits on nobody.
+	if _, err := raw(s).CreateDeploy(model.Deploy{ProjectID: web.ID, Environment: "staging", Trigger: model.DeployByUser, By: ownerID}); err != nil {
+		t.Fatal(err)
+	}
+
+	member := joinAs(t, s, h, "mia", store.RoleMember)
+	admin := joinAs(t, s, h, "ada", store.RoleAdmin)
+	ada, _, err := raw(s).Accounts().UserByEmail("ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := awaiting("production", ada.ID, "ada")
+
+	// Two admins now: someone else approves one's own.
+	same("the owner sees", ids(deployNeeds(owner, "")), theirs.ID)
+	same("the other admin sees", ids(deployNeeds(admin, "")), mine.ID)
+	same("a member sees", ids(deployNeeds(member, "")))
+	same("the owner asks about theirs", ids(deployNeeds(owner, "?deploy="+theirs.ID)), theirs.ID)
+	same("the owner asks about their own", ids(deployNeeds(owner, "?deploy="+mine.ID)))
+	same("a member asks about theirs", ids(deployNeeds(member, "?deploy="+theirs.ID)))
+
+	// A freeze refuses Approve for now: still listed (it may be rejected), with why.
+	now := time.Now().UTC()
+	if _, err := raw(s).UpdateProject(web.ID, func(p *model.Project) error {
+		p.Environments[1].Freezes = []model.Freeze{{From: now.Add(-time.Hour).Format("2006-01-02 15:04"), To: now.Add(time.Hour).Format("2006-01-02 15:04"), Note: "release party"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := deployNeeds(owner, ""); len(got) != 1 || !strings.Contains(strings.Join(got[0].Blocked, " "), "release party") {
+		t.Errorf("a frozen deploy's need: %+v", got)
+	}
+
+	// Decided, it is gone: rejected through the API, approved (queued).
+	if w := do(t, admin, "POST", "/api/deploys/"+mine.ID+"/reject", `{"note":"not today"}`); w.Code != http.StatusOK {
+		t.Fatalf("reject: %d %s", w.Code, w.Body)
+	}
+	same("the other admin, once rejected", ids(deployNeeds(admin, "")))
+	if _, err := raw(s).UpdateDeploy(theirs.ID, func(d *model.Deploy) error {
+		d.SetStatus(model.DeployQueued, time.Now())
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	same("the owner, once approved", ids(deployNeeds(owner, "")))
+	same("the owner asks about it, once approved", ids(deployNeeds(owner, "?deploy="+theirs.ID)))
 }

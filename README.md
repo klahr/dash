@@ -64,7 +64,7 @@ shows, on this computer or another one. It looks like this:
 3. When the task is in *Review*, read the diff. Click a line to comment on it, then **Rework…** to
    send it back, or **Approve** to merge it.
 4. With several projects, open **Needs you** (<kbd>g</kbd> <kbd>i</kbd>): every task to review,
-   question from Claude and failed task, in one list. See [Needs you](docs/tasks.md#needs-you).
+   question from Claude, failed task and deploy to approve, in one list. See [Needs you](docs/tasks.md#needs-you).
 
 Queue as many tasks as you like: they run in parallel. See [Tasks](docs/tasks.md) for the
 details: test commands, priorities, follow-up tasks, pacing and pausing.

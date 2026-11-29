@@ -1,6 +1,6 @@
 import { renderMarkdown } from "../editor.js";
 import { stepCommit } from "../commitnav.js";
-import { KIND_LABEL, applyEvent, needKey, nextKey, sortNeeds, waitedText } from "../needslogic.js";
+import { KIND_LABEL, applyEvent, deployToCheck, needKey, nextKey, sortNeeds, waitedText } from "../needslogic.js";
 import { $, dateTimeText, fill, h } from "./dom.js";
 import { api } from "./api.js";
 import { fail } from "./dialogs.js";
@@ -16,15 +16,20 @@ import { detailPane } from "./detailpane.js";
 import { changed, href } from "./routes.js";
 import { go } from "./router.js";
 import { showView } from "./nav.js";
+import { approveButtons, commitLabel, startedBy } from "./deploys.js";
+import { ROLE_WORD } from "../deploypick.js";
+import { agoText } from "../time.js";
 
 // ------------------------------------------------------------------ needs you
 // One list of what waits on the user across every project: tasks in Review,
-// Claude's questions and permission requests, and failed tasks, oldest
-// first (GET /api/needs, kept current by the event stream: onNeedsEvent).
+// Claude's questions and permission requests, failed tasks, and deploys
+// awaiting the user's approval, oldest first (GET /api/needs, kept current
+// by the event stream: onNeedsEvent).
 // Its nav entry counts them. j/k move between the rows and Enter opens one
 // in a pane beside the list (full screen on a phone, with Back), where the
 // task pane's own buttons act on it (detail.js fillActions) and the board's
-// cards answer a request (review.js permCard). Once the open item is dealt
+// cards answer a request (review.js permCard), and a deploy has History →
+// Deploys' Approve and Reject (deploys.js approveButtons). Once the open item is dealt
 // with, here or anywhere, the pane moves on to the next row.
 //
 // Only this Dash's projects are listed: on a hub that is every project its
@@ -37,9 +42,14 @@ function nd() { return state.needs; }
 // project is need n's project, as the project list has it.
 const projectOf = (n) => (state.projects || []).find((p) => p.id === n.project_id && !p.prefix) || null;
 
-// needTitle is what a row and the pane call need n: its task's title, else
-// what the request asks.
+// deployTitle is what a deploy need is called: "Deploy v1.4.0 (a1b2c3d) to
+// production".
+const deployTitle = (d) => `${d.rollback ? "Roll back" : "Deploy"} ${commitLabel(d) || "the tip"} to ${d.environment}`;
+
+// needTitle is what a row and the pane call need n: its deploy, else its
+// task's title, else what the request asks.
 function needTitle(n) {
+  if (n.deploy) return deployTitle(n.deploy);
   if (n.todo) return title(n.todo);
   if (isQuestion(n.perm)) return describePerm(n.perm).detail.split("\n")[0] || "Claude has a question";
   return `Claude wants to ${describePerm(n.perm).title}`;
@@ -53,19 +63,54 @@ const askLine = (n) => (n.perm ? (isQuestion(n.perm) ? "Claude has a question" :
 export async function loadNeeds() {
   const { data, seen } = await latest(() => api("GET", "/api/needs", null, ""));
   let list = sortNeeds(data || []);
-  for (const { ev, m } of seen) if (m.local) list = applyEvent(list, ev);
+  const check = [];
+  for (const { ev, m } of seen) {
+    if (!m.local) continue;
+    list = applyEvent(list, ev, { approvable });
+    track(ev);
+    if (deployToCheck(list, ev)) check.push(ev.data.id);
+  }
   setNeeds(list);
   nd().loaded = true;
   renderNeeds();
+  for (const id of check) checkDeploy(id);
 }
 
 // onNeedsEvent keeps the list current from this Dash's events.
 export function onNeedsEvent(ev) {
   if (!nd().loaded) return;
-  let list = applyEvent(nd().list, ev);
+  track(ev);
+  const check = deployToCheck(nd().list, ev);
+  if (check) checkDeploy(check);
+  let list = applyEvent(nd().list, ev, { approvable });
   if (list === nd().list) return;
   if (ev.type === "permission.updated" && !ev.data.decision && ev.data.todo_id) list = withTask(list, ev.data);
   setNeeds(list);
+}
+
+// A deploy that starts waiting for an approval is listed once the server
+// says the user may give it (GET /api/needs?deploy=id: the event doesn't say
+// who may). waiting is the latest of each deploy the events said awaits an
+// approval, so an answer that comes after it was decided adds nothing;
+// approved, the server's needs of the deploys checked.
+const waiting = new Map(), approved = new Map(), checking = new Set();
+const approvable = (d) => approved.get(d.id) || null;
+function track(ev) {
+  const d = ev.type === "deploy.updated" ? ev.data : null;
+  if (!d?.id) return;
+  if (d.status === "awaiting_approval") waiting.set(d.id, d);
+  else { waiting.delete(d.id); approved.delete(d.id); }
+}
+function checkDeploy(id) {
+  if (checking.has(id)) return;
+  checking.add(id);
+  api("GET", `/api/needs?deploy=${encodeURIComponent(id)}`, null, "").then((got) => {
+    const n = (got || []).find((x) => x.deploy?.id === id);
+    if (!n || !waiting.has(id)) return;
+    approved.set(id, n);
+    const list = applyEvent(nd().list, { type: "deploy.updated", data: waiting.get(id) }, { approvable });
+    if (list !== nd().list) setNeeds(list);
+  }).catch(() => {}).finally(() => checking.delete(id));
 }
 
 // withTask gives request p's need its task, which a live request doesn't
@@ -123,7 +168,8 @@ export function renderNeeds() {
           h("span", { class: "need-title" }, needTitle(n)),
           h("span", { class: "need-sub" },
             p ? h("span", { class: "need-project" }, projectDot(p), projectName(p)) : null,
-            n.todo && n.perm ? h("span", { class: "need-ask" }, askLine(n)) : null)),
+            n.todo && n.perm ? h("span", { class: "need-ask" }, askLine(n)) : null,
+            n.deploy && startedBy(n.deploy) ? h("span", { class: "need-ask" }, `Asked ${startedBy(n.deploy)}`) : null)),
         h("span", { class: "need-age", title: `Waiting since ${dateTimeText(n.since)}` }, waitedText(n.since, now))));
   }));
   if (focused) $(`#needs-list li[data-key="${CSS.escape(focused)}"] .need-open`)?.focus({ preventScroll: true });
@@ -198,7 +244,8 @@ export async function openNeed(key, { moved = false } = {}) {
 // focusPane puts focus where the open item is acted on: its question's first
 // answer, else its main button, else Close (Back).
 function focusPane() {
-  const el = $("#nd-body .perm :is(input, textarea)") || $("#nd-body .perm .btn") || $("#nd-actions .btn.grow:not([disabled])") || $("#nd-close");
+  const el = $("#nd-body .perm :is(input, textarea)") || $("#nd-body .perm .btn") || $("#nd-actions .btn.grow:not([disabled])")
+    || $('#nd-actions [data-act="approve"]:not([disabled])') || $("#nd-close");
   el?.focus({ preventScroll: true });
 }
 
@@ -213,6 +260,11 @@ export function closeNeed() {
 $("#nd-close").addEventListener("click", closeNeed);
 $("#nd-open").addEventListener("click", () => {
   const n = openedNeed(), p = n && projectOf(n);
+  if (n?.deploy && p) {
+    showView("deploys", { now: true });
+    go(href({ view: "deploys", deploy: n.deploy.id }, p)).catch(fail);
+    return;
+  }
   if (!n?.todo || !p) return;
   // On the Board: a task opened from here would open over this page.
   showView("board", { now: true });
@@ -244,6 +296,10 @@ function diffOf(t) {
 export function renderNeed() {
   const n = openedNeed();
   if (!n || $("#need-detail").hidden) return;
+  if (n.deploy) return renderDeployNeed(n);
+  $("#nd-deploy").hidden = true;
+  $("#nd-open").setAttribute("aria-label", "Open task");
+  $("#nd-open").title = "Open the task in its project";
   const t = n.todo, p = projectOf(n);
   $("#nd-title").textContent = needTitle(n);
   fill($("#nd-meta"),
@@ -254,6 +310,7 @@ export function renderNeed() {
     t?.pr ? h("a", { class: "pr-link", href: t.pr.url, target: "_blank", rel: "noopener" }, `Pull request #${t.pr.number}`) : null);
   $("#nd-open").hidden = !t || !p;
   const actions = $("#nd-actions");
+  delete actions.dataset.deploy; // renderDeployNeed's
   if (t && !n.perm) fillActions(actions, t, { project: p, taskPane: false });
   else actions.replaceChildren();
   actions.hidden = !actions.children.length;
@@ -280,6 +337,49 @@ export function renderNeed() {
   $("#nd-diff").dataset.at = at;
   $("#nd-diffstat").replaceChildren();
   fill($("#nd-diff"), diffView(t, text));
+}
+
+// renderDeployNeed draws a deploy awaiting approval: where it goes, what it
+// deploys, who asked, and Approve and Reject (History → Deploys' own: the
+// server listed it only for one who may approve it; it checks again). Why
+// Approve is refused now (a freeze) shows above.
+function renderDeployNeed(n) {
+  const d = n.deploy, p = projectOf(n);
+  $("#nd-title").textContent = needTitle(n);
+  fill($("#nd-meta"),
+    h("span", { class: "need-kind k-deploy" }, KIND_LABEL.deploy),
+    p ? h("span", { class: "need-project" }, projectDot(p), projectName(p)) : null,
+    h("span", { title: dateTimeText(n.since) }, `waiting ${waitedText(n.since)}`));
+  $("#nd-open").hidden = !p;
+  $("#nd-open").setAttribute("aria-label", "Open deploy");
+  $("#nd-open").title = "Open the deploy in its project";
+  const actions = $("#nd-actions");
+  // Rebuilt only when the deploy changes: a button busy() disabled stays so.
+  const key = JSON.stringify([d.id, d.status, d.commit, d.tag]);
+  if (actions.dataset.deploy !== key) {
+    actions.dataset.deploy = key;
+    fill(actions, ...approveButtons(d, { can_approve: true }, { prefix: p?.prefix || "", onDecided: (x) => setNeeds(applyEvent(nd().list, { type: "deploy.updated", data: x })) }));
+  }
+  actions.hidden = !actions.children.length;
+  fill($("#nd-perm"));
+  $("#nd-perm").hidden = true;
+  const why = n.blocked?.length ? `Approve is refused for now: ${n.blocked.join("; ")}` : "";
+  $("#nd-error").hidden = !why;
+  $("#nd-error").textContent = why;
+  fill($("#nd-checks"));
+  $("#nd-prompt-wrap").hidden = $("#nd-diff-wrap").hidden = true;
+  const row = (label, ...value) => [h("dt", {}, label), h("dd", {}, ...value)];
+  const role = ROLE_WORD[d.needs_approval];
+  fill($("#nd-deploy"), ...[
+    p ? row("Project", projectName(p)) : null,
+    row("Environment", d.environment),
+    row(d.tag ? "Release" : "Commit", h("code", { title: d.commit || d.ref || "" }, commitLabel(d) || "the tip of the branch"), d.subject ? ` ${d.subject}` : ""),
+    d.promote ? row("Promoted from", d.promoted_env || "another environment") : null,
+    d.prev_commit ? row("Replaces", h("code", {}, d.prev_commit.slice(0, 7))) : null,
+    row("Requested", startedBy(d) || "by Dash", " ", h("span", { class: "hint", title: dateTimeText(d.created_at) }, agoText(d.created_at))),
+    role ? row("Needs approval", `from one of the ${role}`) : null,
+  ].filter(Boolean).flat());
+  $("#nd-deploy").hidden = false;
 }
 
 // diffView is task t's changes: a fold per file, as in the task pane.

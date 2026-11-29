@@ -4064,6 +4064,7 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .need.k-review { --c: var(--review); }
 .need.k-question, .need.k-permission { --c: var(--accent); }
 .need.k-failed { --c: var(--failed); }
+.need.k-deploy { --c: var(--accent2); }
 .need-open {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; text-align: left;
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); transition: border-color .15s, background-color .15s;
@@ -4075,6 +4076,7 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .need-kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); }
 .k-review.need-kind { --c: var(--review); } .k-failed.need-kind { --c: var(--failed); }
 :is(.k-question, .k-permission).need-kind { --c: var(--accent); }
+.k-deploy.need-kind { --c: var(--accent2); }
 .need-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .need-title { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .need-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-s); color: var(--muted); }

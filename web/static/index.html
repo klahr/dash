@@ -110,7 +110,7 @@
       <!-- Needs you and Planning are across projects, not this project's: below a divider of their own. -->
       <div class="nav-sep" role="presentation"><span>Organization</span></div>
       <!-- Needs you: what waits on you in every project; its badge counts it (app/needs.js) -->
-      <button data-view="needs" title="Needs you: reviews, questions and failed tasks of every project (gi)">
+      <button data-view="needs" title="Needs you: reviews, questions, failed tasks and deploys to approve of every project (gi)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         <span>Needs you</span><span class="badge" id="needs-badge" hidden></span>
       </button>
@@ -338,7 +338,7 @@
       <section class="view" id="view-planning" aria-label="Planning"></section>
 
       <!-- Needs you: every project's tasks in Review, Claude's questions and permission
-           requests, and failed tasks, oldest first; one opens in #need-detail beside the list
+           requests, failed tasks, and deploys awaiting the user's approval, oldest first; one opens in #need-detail beside the list
            (app/needs.js) -->
       <section class="view" id="view-needs" aria-label="Needs you">
         <div class="page needs">
@@ -347,7 +347,7 @@
             <span class="cl-state" id="needs-state" aria-live="polite"></span>
           </header>
           <ul class="needs-list" id="needs-list" aria-label="Waiting on you, oldest first"></ul>
-          <div class="empty" id="needs-empty" hidden><p class="empty-title">Nothing needs you</p><p>Tasks to review, Claude's questions and failed tasks of every project show here.</p></div>
+          <div class="empty" id="needs-empty" hidden><p class="empty-title">Nothing needs you</p><p>Tasks to review, Claude's questions, failed tasks and deploys to approve of every project show here.</p></div>
         </div>
       </section>
 
@@ -719,7 +719,8 @@
     </aside>
     <!-- An item of Needs you: beside the list on desktop, full screen with Back on a phone (like
          a History commit). What it is and where, the task pane's buttons or the request's card,
-         then the task, why it failed, its tests and its changes (app/needs.js). -->
+         then the task, why it failed, its tests and its changes; for a deploy awaiting approval,
+         Approve and Reject and what it deploys (app/needs.js). -->
     <aside class="detail need-detail" id="need-detail" hidden aria-labelledby="nd-title">
       <header class="detail-head">
         <button class="icon-btn" id="nd-close" type="button" aria-label="Back" title="Close (Esc)">
@@ -736,6 +737,7 @@
       <div class="detail-body" id="nd-body">
         <div class="need-perm" id="nd-perm" hidden></div>
         <p class="error-note" id="nd-error" hidden></p>
+        <dl class="commit-facts" id="nd-deploy" hidden></dl>
         <div class="need-checks" id="nd-checks"></div>
         <section class="goal-section" id="nd-prompt-wrap" aria-labelledby="nd-prompt-head" hidden>
           <h3 class="commit-files-head" id="nd-prompt-head">Task</h3>

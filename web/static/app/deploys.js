@@ -677,16 +677,22 @@ async function promoteTo(from, to, live) {
 }
 
 // approveButtons are Approve and Reject for deploy d awaiting approval,
-// when the caller's role may approve deploys to its environment.
-function approveButtons(d, pol) {
+// when the caller's role may approve deploys to its environment (pol: its
+// policy, as GET /environments has it). Needs you shows them too, for a
+// deploy of any project: prefix is that project's (its computer's), and
+// onDecided(deploy) is told once one is decided.
+export function approveButtons(d, pol, { prefix: pre = prefix(), onDecided = null } = {}) {
   if (d.status !== "awaiting_approval" || !pol?.can_approve) return [];
+  const run = (approve) => attempt((ev) => busy(ev.currentTarget, () => decide(d, approve, { prefix: pre, onDecided })));
   return [
-    ib({ type: "button", class: "btn small primary", "data-act": "approve", title: "Queue it: it runs when its turn comes", onclick: attempt((ev) => busy(ev.currentTarget, () => decide(d, true))) }, "check", "Approve"),
-    ib({ type: "button", class: "btn small danger", "data-act": "reject", title: "Refuse it: it doesn't run", onclick: attempt((ev) => busy(ev.currentTarget, () => decide(d, false))) }, "x", "Reject"),
+    ib({ type: "button", class: "btn small primary", "data-act": "approve", title: "Queue it: it runs when its turn comes", onclick: run(true) }, "check", "Approve"),
+    ib({ type: "button", class: "btn small danger", "data-act": "reject", title: "Refuse it: it doesn't run", onclick: run(false) }, "x", "Reject"),
   ];
 }
 
-async function decide(d, approve) {
+// decide approves (or rejects) deploy d, once asked; the server checks the
+// approver's role, their own deploy, and freezes and requirements.
+export async function decide(d, approve, { prefix: pre = prefix(), onDecided = null } = {}) {
   let body = null;
   if (approve) {
     const what = commitLabel(d) || "the tip";
@@ -696,9 +702,12 @@ async function decide(d, approve) {
     if (note == null) return;
     body = { note };
   }
-  const x = await api("POST", `/api/deploys/${d.id}/${approve ? "approve" : "reject"}`, body, prefix());
-  mergeDeploy(x);
+  const x = await api("POST", `/api/deploys/${d.id}/${approve ? "approve" : "reject"}`, body, pre);
   toast(approve ? `Deploy to ${d.environment} approved` : `Deploy to ${d.environment} rejected`);
+  onDecided?.(x);
+  // History → Deploys shows it when it is of the project there.
+  if (dp.project?.id !== x.project_id || (dp.project?.prefix || "") !== pre) return;
+  mergeDeploy(x);
   loadEnvs().catch(() => {});
 }
 

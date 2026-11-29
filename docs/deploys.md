@@ -164,8 +164,8 @@ Each lets that role and the roles above it. Dash checks them on the hub, whateve
 
 - **Who may deploy** also may roll back. A rollback needs no approval, and a freeze or a
   requirement doesn't stop it.
-- **Needs approval from**: a deploy waits as **Awaiting approval** on the environment's card and in
-  the list. Someone with that role presses **Approve** (it is queued) or **Reject** (it doesn't
+- **Needs approval from**: a deploy waits as **Awaiting approval** on the environment's card, in
+  the list, and in [**Needs you**](tasks.md#needs-you) of everyone who may approve it. Someone with that role presses **Approve** (it is queued) or **Reject** (it doesn't
   run; they may say why). You can't approve your own deploy, unless the org has only one admin.
 - **Who may change settings**: changing or removing an environment needs it. You can't set a role
   above your own.

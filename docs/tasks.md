@@ -278,8 +278,11 @@ It lists, oldest first:
   left out until a person has to act on it, as on the [Wall](wall.md).
 - **Question** and **Permission**: Claude asks you something, or asks to run a tool.
 - **Failed**: tasks that failed.
+- **Deploy**: deploys [awaiting your approval](deploys.md#roles-and-approvals). Only the deploys you
+  may approve show: you have the environment's **Needs approval from** role, and it isn't your
+  own deploy (unless the org has only one admin).
 
-Each row shows the kind, the task, its project and how long it has waited. The list updates as
+Each row shows the kind, the task or deploy, its project and how long it has waited. The list updates as
 items arrive or are dealt with.
 
 Work through it:
@@ -287,13 +290,18 @@ Work through it:
 1. Press <kbd>j</kbd> and <kbd>k</kbd> to move between rows, and <kbd>Enter</kbd> to open one.
    It opens beside the list (full screen on a phone, with **Back**).
 2. Act on it there: **Approve** or **Rework…** a review, **Retry** a failed task, answer a
-   question and **Submit**, or **Allow** or **Deny** a request (<kbd>y</kbd>, <kbd>A</kbd>,
-   <kbd>X</kbd>).
+   question and **Submit**, **Allow** or **Deny** a request (<kbd>y</kbd>, <kbd>A</kbd>,
+   <kbd>X</kbd>), or **Approve** or **Reject** a deploy.
 3. The next row opens. <kbd>Esc</kbd> closes the pane.
 
 The pane shows the task's prompt, why it failed, its test result and its changes. To comment on
 lines or see the timeline, click **Open task** (the arrow at the top): the task opens on its
 project's board.
+
+For a deploy, the pane shows its project, environment, release or commit, and who asked for it.
+During a freeze, or while a requirement isn't met, it says why **Approve** is refused for now;
+you can still **Reject** it. Click **Open deploy** (the arrow at the top) to open it on its
+project's **History → Deploys**.
 
 On a hub, the list covers the hub's projects. Projects on another computer of the hub (which
 only platform admins see) aren't in it.

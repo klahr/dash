@@ -5,15 +5,41 @@
 // the event stream keeps it current. Pure, with only time.js imported.
 import { durationText } from "./time.js";
 
-// A need is { kind, project_id, since, todo?, perm? }: kind is review,
-// failed, question or permission; todo is the task (none for a request
-// outside a task), perm the request of a question or permission.
+// A need is { kind, project_id, since, todo?, perm?, deploy?, blocked? }:
+// kind is review, failed, question, permission or deploy; todo is the task
+// (none for a request outside a task), perm the request of a question or
+// permission, deploy the deploy awaiting the user's approval (blocked: why
+// Approve is refused now, as a freeze).
 
-export const KIND_LABEL = { review: "Review", failed: "Failed", question: "Question", permission: "Permission" };
+export const KIND_LABEL = { review: "Review", failed: "Failed", question: "Question", permission: "Permission", deploy: "Deploy" };
 
 // needKey names need n in the list and its URL: its request's id, else its
-// task's.
-export const needKey = (n) => n.perm?.id || n.todo?.id || "";
+// deploy's, else its task's.
+export const needKey = (n) => n.perm?.id || n.deploy?.id || n.todo?.id || "";
+
+// awaitingSince is since when deploy d has waited for an approval, as the
+// server's: when it last entered that status, else when it was created.
+export function awaitingSince(d) {
+  const ph = (d.phases || []).filter((p) => p.status === "awaiting_approval").pop();
+  return ph?.at || d.created_at;
+}
+
+// deployNeed is the need of deploy d, awaiting an approval, or null when it
+// doesn't await one. Who may give it the server knows (GET /api/needs).
+export function deployNeed(d) {
+  if (d?.status !== "awaiting_approval") return null;
+  return { kind: "deploy", project_id: d.project_id, since: awaitingSince(d), deploy: d };
+}
+
+// deployToCheck is the id of the deploy event ev says started waiting for
+// an approval, when needs doesn't list it yet ("" otherwise): the client
+// asks the server whether it waits on the user (GET /api/needs?deploy=id),
+// as the event doesn't say who may approve it.
+export function deployToCheck(needs, ev) {
+  const d = ev.type === "deploy.updated" ? ev.data : null;
+  if (!d?.id || d.status !== "awaiting_approval" || needs.some((n) => n.deploy?.id === d.id)) return "";
+  return d.id;
+}
 
 // reviewSince is since when task t, in review, has waited on a person, or
 // null when it doesn't: as the server's reviewWait, a pull request open on
@@ -52,10 +78,13 @@ export const sortNeeds = (needs) => [...needs].sort(byAge);
 // applyEvent is needs after live event ev: a task's update (todo.updated)
 // adds, moves or drops its need and refreshes the task its requests show;
 // a deleted task (todo.deleted) drops its needs; a request
-// (permission.updated) is added while pending and dropped once decided.
+// (permission.updated) is added while pending and dropped once decided; a
+// deploy (deploy.updated) is added when it starts waiting for an approval
+// the user may give (approvable(d): the server's need for it, else null)
+// and dropped once approved, rejected, cancelled or replaced.
 // Other events, and those of tasks that neither need you nor have requests
 // listed, leave needs as they are (the same array).
-export function applyEvent(needs, ev) {
+export function applyEvent(needs, ev, { approvable = () => null } = {}) {
   let out;
   const listed = () => needs.some((n) => (n.todo?.id || n.perm?.todo_id) === ev.todo_id);
   switch (ev.type) {
@@ -76,6 +105,21 @@ export function applyEvent(needs, ev) {
       const p = ev.data;
       out = needs.filter((n) => n.perm?.id !== p.id);
       if (!p.decision) out.push(permNeed(p, needs.find((n) => n.todo?.id === p.todo_id)?.todo));
+      break;
+    }
+    case "deploy.updated": {
+      const d = ev.data;
+      if (!d?.id) return needs;
+      const had = needs.find((n) => n.deploy?.id === d.id);
+      const n = deployNeed(d);
+      if (!had && !n) return needs;
+      out = needs.filter((x) => x !== had);
+      if (n && had) out.push({ ...had, since: n.since, deploy: { ...had.deploy, ...d } });
+      else if (n) {
+        const got = approvable(d);
+        if (!got) return needs;
+        out.push({ ...n, blocked: got.blocked });
+      }
       break;
     }
     default:

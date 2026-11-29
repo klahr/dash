@@ -239,27 +239,41 @@ func (s *Server) decideDeploy(w http.ResponseWriter, r *http.Request, approve bo
 	writeJSON(w, http.StatusOK, out)
 }
 
-// decide approves (or rejects) deploy d of p for c.
-func (s *Server) decide(c Caller, p model.Project, d model.Deploy, approve bool, note string) (model.Deploy, error) {
+// mayDecide says why c may not approve (or reject) deploy d of p (nil: they
+// may), and gives d's environment: d must await an approval, c have the
+// role it needs, and c may not approve their own deploy unless the org has
+// a single admin. Claude never decides. Freezes and requirements are not
+// checked here (deployBlocks): they refuse an approval for now, not who
+// may give it. Needs you lists the deploys an approver may decide (needs.go).
+func (s *Server) mayDecide(c Caller, p model.Project, d model.Deploy, approve bool) (model.Environment, error) {
 	if c.Agent {
-		return d, fmt.Errorf("%w: Claude can't approve or reject deploys: a person decides", errForbidden)
+		return model.Environment{}, fmt.Errorf("%w: Claude can't approve or reject deploys: a person decides", errForbidden)
 	}
 	if d.Status != model.DeployAwaiting {
-		return d, fmt.Errorf("%w: it isn't waiting for an approval", errConflict)
+		return model.Environment{}, fmt.Errorf("%w: it isn't waiting for an approval", errConflict)
 	}
 	e, ok := p.Environment(d.Environment)
 	if !ok {
-		return d, fmt.Errorf("%w: the project no longer has the environment %s", errConflict, d.Environment)
+		return e, fmt.Errorf("%w: the project no longer has the environment %s", errConflict, d.Environment)
 	}
 	need := d.NeedsApproval
 	if need == "" {
 		need = e.WhoApproves()
 	}
 	if need != "" && !s.hasRole(c, need) {
-		return d, fmt.Errorf("%w: only %s of the org may approve deploys to %s", errForbidden, roleWord(need), e.Name)
+		return e, fmt.Errorf("%w: only %s of the org may approve deploys to %s", errForbidden, roleWord(need), e.Name)
 	}
 	if approve && d.By != 0 && d.By == c.User && s.orgAdmins(c.Org) > 1 {
-		return d, fmt.Errorf("%w: someone else must approve your own deploy (the org has more than one admin)", errForbidden)
+		return e, fmt.Errorf("%w: someone else must approve your own deploy (the org has more than one admin)", errForbidden)
+	}
+	return e, nil
+}
+
+// decide approves (or rejects) deploy d of p for c.
+func (s *Server) decide(c Caller, p model.Project, d model.Deploy, approve bool, note string) (model.Deploy, error) {
+	e, err := s.mayDecide(c, p, d, approve)
+	if err != nil {
+		return d, err
 	}
 	if approve {
 		if whys := s.deployBlocks(p, e, d.Ref, time.Now()); len(whys) > 0 {

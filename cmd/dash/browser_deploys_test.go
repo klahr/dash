@@ -246,3 +246,76 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the checks fit the phone", `[...document.querySelectorAll("#settings-envs .env-checks")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth)`)
 	shot("settings-deploy-narrow")
 }
+
+// A deploy awaiting approval in Needs you, against a real hub and runner:
+// with the page open, a deploy that starts waiting shows up as a row (the
+// event, then the server saying the owner may approve it), counted on the
+// nav entry. Opened, the pane beside the list says what it deploys and who
+// asked, with Approve and Reject; on a phone's screen it is full screen
+// with Back. Approved, the row is gone and the deploy runs.
+//
+// $DASH_TEST_SHOTS, if set, is a folder its screenshots are saved in.
+func TestBrowserNeedsYouDeploy(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	api, pid := h.api, h.project.ID
+	api.must("PATCH", "/api/projects/"+pid, map[string]any{"environments": []map[string]any{
+		{"name": "production", "deploy_command": "echo deploying $DASH_ENV at $DASH_COMMIT"},
+	}}, http.StatusOK, nil)
+	first := strings.TrimSpace(run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "rev-parse", "main"))
+	run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "tag", "1.0.0", first)
+
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+	shot := func(name string) {
+		dir := os.Getenv("DASH_TEST_SHOTS")
+		if dir == "" {
+			return
+		}
+		time.Sleep(time.Second) // panes done sliding
+		ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
+		defer cancel()
+		if png, err := chromedp.Run(ctx, chromedp.FullScreenshot(90)); err == nil {
+			_ = os.WriteFile(filepath.Join(dir, name+".png"), png, 0o644)
+		}
+	}
+	b.until("open Needs you", `document.querySelector("#view-needs.active")`, chromedp.Click(chromedp.CSS(`.nav [data-view=needs]`)))
+	b.waitJS("nothing needs you", `!document.querySelector("#needs-empty").hidden`)
+
+	// The owner, the org's only admin, may approve their own deploy.
+	var d model.Deploy
+	api.must("POST", "/api/projects/"+pid+"/deploys", map[string]any{"environment": "production", "commit": first}, http.StatusCreated, &d)
+	if d.Status != model.DeployAwaiting {
+		t.Fatalf("the deploy doesn't await approval: %+v", d)
+	}
+	rows := `[...document.querySelectorAll("#needs-list li")]`
+	b.waitJS("the deploy comes in, counted", rows+`.length === 1 && `+rows+`[0].querySelector(".need-kind").textContent === "Deploy" && document.querySelector("#needs-badge").textContent === "1"`)
+	b.waitJS("named by where it goes", rows+`[0].querySelector(".need-title").textContent.endsWith("to production") && `+rows+`[0].textContent.includes("app")`)
+	b.waitJS("the switch over", `!document.getAnimations().some((a) => a.effect?.pseudoElement?.startsWith("::view-transition"))`)
+
+	b.until("open it", `!document.querySelector("#need-detail").hidden`, chromedp.Click(chromedp.CSS(`#needs-list li .need-open`)))
+	b.waitJS("the list beside the pane", `document.querySelector("#needs-list").getBoundingClientRect().right <= document.querySelector("#need-detail").getBoundingClientRect().left + 1`)
+	b.waitJS("what it deploys and who asked", `(() => { const t = document.querySelector("#nd-deploy").textContent; return !document.querySelector("#nd-deploy").hidden && t.includes("production") && t.includes("Requested") && t.includes("by admin"); })()`)
+	b.waitJS("Approve and Reject", `[...document.querySelectorAll("#nd-actions button")].map((e) => e.textContent).join("|") === "Approve|Reject"`)
+	b.waitJS("the URL names it", `location.pathname === "/needs/`+d.ID+`"`)
+	b.waitJS("no task's sections", `document.querySelector("#nd-prompt-wrap").hidden && document.querySelector("#nd-diff-wrap").hidden`)
+	shot("needs-deploy-wide")
+
+	// A phone: full screen, with Back.
+	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
+	b.waitJS("full screen", `(() => { const r = document.querySelector("#need-detail").getBoundingClientRect(); return r.left <= 0 && r.width >= innerWidth - 1; })()`)
+	b.waitJS("Approve on screen", `(() => { const r = document.querySelector('#nd-actions [data-act="approve"]')?.getBoundingClientRect(); return !!r && r.width > 0 && r.right <= innerWidth; })()`)
+	shot("needs-deploy-phone")
+	b.do("go back", chromedp.Click(chromedp.ID("nd-close")))
+	b.waitJS("the list again", `document.querySelector("#need-detail").hidden && document.querySelector("#view-needs.active")`)
+	b.do("a wide screen again", chromedp.EmulateViewport(1600, 1000))
+
+	// Approve it: asked first; then the row is gone and the deploy runs.
+	b.until("open it again", `!document.querySelector("#need-detail").hidden`, chromedp.Click(chromedp.CSS(`#needs-list li .need-open`)))
+	b.until("ask to approve it", `document.querySelector("#ask-sheet").open && document.querySelector("#ask-title").textContent.endsWith("to production?")`,
+		chromedp.Click(chromedp.CSS(`#nd-actions [data-act="approve"]`)))
+	b.until("approve it", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
+	b.waitJS("the row gone, the pane closed", rows+`.length === 0 && document.querySelector("#need-detail").hidden && document.querySelector("#needs-badge").hidden`)
+	waitStatus(t, api, "/api/deploys/"+d.ID, "live", nil)
+}

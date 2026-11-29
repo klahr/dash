@@ -2,10 +2,11 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyEvent, needKey, nextKey, permNeed, reviewSince, sortNeeds, taskNeed, waitedText } from "./static/needslogic.js";
+import { KIND_LABEL, applyEvent, awaitingSince, deployNeed, deployToCheck, needKey, nextKey, permNeed, reviewSince, sortNeeds, taskNeed, waitedText } from "./static/needslogic.js";
 
 const task = (id, status, finished, more = {}) => ({ id, project_id: "p1", status, title: id, finished_at: finished, updated_at: finished, ...more });
 const perm = (id, todo, created, more = {}) => ({ id, todo_id: todo, project_id: "p1", tool: "Bash", created, ...more });
+const deploy = (id, status, created, more = {}) => ({ id, project_id: "p1", environment: "production", status, created_at: created, phases: [{ status, at: created }], ...more });
 const keys = (needs) => needs.map(needKey);
 
 test("reviews and failed tasks need you; other statuses don't", () => {
@@ -83,4 +84,44 @@ test("how long it waited", () => {
   const now = Date.parse("2026-01-01T12:00:00Z");
   assert.equal(waitedText("2026-01-01T11:59:30Z", now), "<1m");
   assert.equal(waitedText("2026-01-01T09:45:00Z", now), "2h 15m");
+});
+
+test("a deploy awaiting approval is a need of its own kind", () => {
+  assert.equal(KIND_LABEL.deploy, "Deploy");
+  const n = deployNeed(deploy("d1", "awaiting_approval", "2026-01-01T10:00:00Z"));
+  assert.equal(n.kind, "deploy");
+  assert.equal(needKey(n), "d1");
+  assert.equal(n.since, "2026-01-01T10:00:00Z");
+  for (const s of ["queued", "deploying", "live", "rejected", "superseded", "failed"]) assert.equal(deployNeed(deploy("d", s, "2026-01-01T10:00:00Z")), null, s);
+  const later = deploy("d2", "awaiting_approval", "2026-01-01T09:00:00Z", { phases: [{ status: "waiting_build", at: "2026-01-01T09:00:00Z" }, { status: "awaiting_approval", at: "2026-01-01T09:20:00Z" }] });
+  assert.equal(awaitingSince(later), "2026-01-01T09:20:00Z", "since it started waiting for the approval");
+  assert.equal(awaitingSince({ created_at: "2026-01-01T08:00:00Z" }), "2026-01-01T08:00:00Z", "else since it was created");
+});
+
+test("a deploy that starts waiting is listed only once the server says the user may approve it", () => {
+  const needs = [taskNeed(task("a", "review", "2026-01-01T08:00:00Z"))];
+  const ev = { type: "deploy.updated", data: deploy("d1", "awaiting_approval", "2026-01-01T09:00:00Z") };
+  assert.equal(deployToCheck(needs, ev), "d1", "ask the server");
+  assert.equal(applyEvent(needs, ev), needs, "the event alone doesn't say who may approve it");
+  assert.equal(applyEvent(needs, ev, { approvable: () => null }), needs, "nor does a server that says no");
+  const added = applyEvent(needs, ev, { approvable: (d) => (d.id === "d1" ? { blocked: ["frozen until 18:00"] } : null) });
+  assert.deepEqual(keys(added), ["a", "d1"], "in its place, oldest first");
+  assert.equal(added[1].kind, "deploy");
+  assert.deepEqual(added[1].blocked, ["frozen until 18:00"], "with why Approve is refused for now");
+  assert.equal(deployToCheck(added, ev), "", "listed: nothing to ask");
+  assert.equal(deployToCheck(added, { type: "deploy.updated", data: deploy("d2", "queued", "2026-01-01T09:00:00Z") }), "", "a deploy that doesn't wait");
+  assert.equal(deployToCheck(added, { type: "todo.updated", todo_id: "a", data: {} }), "");
+  const other = { type: "deploy.updated", data: deploy("d3", "deploying", "2026-01-01T09:00:00Z") };
+  assert.equal(applyEvent(added, other), added, "other deploys change nothing");
+});
+
+test("a deploy leaves the list once approved, rejected, cancelled or replaced", () => {
+  const ev = (status, more) => ({ type: "deploy.updated", data: deploy("d1", status, "2026-01-01T09:00:00Z", more) });
+  const listed = applyEvent([], ev("awaiting_approval"), { approvable: () => ({}) });
+  assert.deepEqual(keys(listed), ["d1"]);
+  const updated = applyEvent(listed, ev("awaiting_approval", { subject: "fix the cart", tag: "v1.4.0" }));
+  assert.equal(updated[0].deploy.tag, "v1.4.0", "still waiting: it shows the deploy as it is now");
+  for (const [status, more] of [["queued"], ["rejected"], ["failed", { cancelled: true }], ["superseded"]]) {
+    assert.deepEqual(keys(applyEvent(updated, ev(status, more))), [], status);
+  }
 });
