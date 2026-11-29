@@ -208,8 +208,15 @@ async function submitQuick(enqueue) {
       done++;
     }
   } catch (e) {
-    // Give back what wasn't saved so nothing typed is lost.
-    if (projectKey(state.project) === projectKey(p)) openQuickAdd(texts.slice(done));
+    // Give back what wasn't saved so nothing typed is lost: in the sheet if
+    // the project is still open, else as that project's quick draft (after
+    // any text typed there since), which its New task brings back.
+    const left = texts.slice(done);
+    if (projectKey(state.project) === projectKey(p)) openQuickAdd(left);
+    else {
+      const k = `quick/${projectKey(p)}`;
+      quickDraft.put(k, { texts: [...(quickDraft.get(k)?.texts || []), ...left] });
+    }
     throw e;
   }
   const n = texts.length;

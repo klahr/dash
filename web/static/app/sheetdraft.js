@@ -67,6 +67,10 @@ export function drafts({ read, write, onStatus }) {
     },
     discard() { if (key) draftStore.del(key); },
     has: (k) => !!draftStore.get(k),
+    get: (k) => draftStore.get(k),
+    // put keeps d as the draft under k, whatever is open now (a failed save
+    // gives its text back to a form that is no longer on screen).
+    put: (k, d) => draftStore.set(k, { ...d, at: Date.now() }),
   };
 }
 
