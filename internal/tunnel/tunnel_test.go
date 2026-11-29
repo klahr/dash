@@ -587,7 +587,11 @@ func TestCheckServer(t *testing.T) {
 		"https://hub.example.com":  true,
 		"https://hub.example.com/": true,
 		"http://127.0.0.1:7788":    true,
+		"http://127.0.0.2:7788":    true,
+		"http://LOCALHOST:7788":    true,
+		"http://[::1]:7788":        true,
 		"http://hub.example.com":   false,
+		"http://10.0.0.1":          false,
 		"hub.example.com":          false,
 		"ftp://hub":                false,
 	} {

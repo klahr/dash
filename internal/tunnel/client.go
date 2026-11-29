@@ -49,11 +49,8 @@ func CheckServer(raw string) (*url.URL, error) {
 	if !ok {
 		return nil, fmt.Errorf("--server %q: want https://host[:port]", raw)
 	}
-	if u.Scheme == "http" {
-		h := u.Hostname()
-		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
-			return nil, fmt.Errorf("--server %q: use https (plain http only for localhost)", raw)
-		}
+	if u.Scheme == "http" && !netutil.LoopbackHost(u.Hostname()) {
+		return nil, fmt.Errorf("--server %q: use https (plain http only for localhost)", raw)
 	}
 	return u, nil
 }
