@@ -33,7 +33,7 @@ import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
-import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectChip, renderAllBar, shownProjects, swimHead, swimRows } from "./allboard.js";
+import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, shownProjects, swimHead, swimRows } from "./allboard.js";
 
 // ------------------------------------------------------------------ branches
 // The open switcher's GET /branches answer, for the project it was opened on.
@@ -1011,10 +1011,11 @@ export function todoRow(t, li = -1, ri = -1) {
   },
     h("span", { class: "node", "aria-hidden": "true" }),
     h("span", { class: "todo-main" },
-      h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t))),
+      projectHead(t),
+      h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t)), projectLabel(t)),
       h("span", { class: subClass }, sub),
       linkRow(t),
-      tagRow(t, [projectChip(t), prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
+      tagRow(t, [prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
       goalChip(t)),
     // A draft's Queue and pick box: on hover or focus, the box on every draft while picking.
     t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), state.all ? null : pickBox(t)) : null,

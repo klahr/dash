@@ -4778,14 +4778,23 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 
 /* ---------- all projects (app/allboard.js) ----------
    The Board with every project's tasks. Each card has a stripe in its project's color and
-   a chip with its icon and name (color alone can't tell two projects apart); the chips above
-   the board show and hide projects; Group by project gives each project a row (a swimlane). */
+   a small head line with its icon and name (color alone can't tell two projects apart); the
+   chips above the board show and hide projects; Group by project gives each project a row (a
+   swimlane), and its cards no head line. */
 .todo.all-card { box-shadow: inset 4px 0 0 var(--project, var(--faint)); }
 .todo.all-card.cursor { box-shadow: inset 4px 0 0 var(--project, var(--faint)), inset 7px 0 0 var(--brand); }
-.all-project-chip { gap: 5px; max-width: 16ch; padding-left: 3px; color: var(--text); border-color: color-mix(in srgb, var(--project, var(--faint)) 55%, var(--line)); }
-.all-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .side-project-icon.all-chip-icon { width: 14px; height: 14px; border-radius: 4px; font-size: 9px; }
-.all-project-chip .all-chip-icon { width: 13px; height: 13px; border-radius: 50%; }
+/* The card's head: a quiet label above the title, not one of its tags. */
+.all-card-head {
+  --head-h: 14px;
+  --project: var(--faint); /* the icon's tile without a project color (projectIcon sets its own) */
+  display: flex; align-items: center; gap: 5px; max-width: 100%; height: var(--head-h); margin-bottom: 3px;
+  color: var(--muted); font-size: var(--fs-2xs); line-height: var(--head-h);
+}
+.side-project-icon.all-head-icon { width: 13px; height: 13px; border-radius: 3px; font-size: 8px; }
+.all-head-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The dot stays beside the title, below the head (14px + 3px). */
+.todo:has(> .todo-main > .all-card-head) > .node { margin-top: 21px; }
 /* The project filter: a row of chips under the board's header, scrolling sideways. */
 .all-projects {
   display: flex; align-items: center; gap: 6px; padding: 8px var(--pad-x, 16px); overflow-x: auto; scrollbar-width: none;

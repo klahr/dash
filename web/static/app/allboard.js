@@ -180,15 +180,25 @@ export function cardClass(t) {
   return p ? { cls: " all-card", style: p.color ? `--project: ${p.color}` : null } : { cls: "", style: null };
 }
 
-// projectChip is the card's chip with its project's icon and name: color
-// isn't enough to tell projects apart. Not in Group by project, whose row
-// says which project it is.
-export function projectChip(t) {
-  const p = cardProject(t);
-  if (!p || all.group) return null;
-  return h("span", { class: "meta-chip all-project-chip", title: `In ${p.name}`, style: p.color ? `--project: ${p.color}` : null },
-    projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })),
-    h("span", { class: "all-project-name" }, p.name));
+// headProject is the project a card names in its head: on the all-projects
+// board, not in Group by project, whose row says which project it is.
+const headProject = (t) => (all.group ? null : cardProject(t));
+
+// projectHead is the small line at the top of the card with its project's
+// icon and name: color isn't enough to tell projects apart. Screen readers
+// hear it with the title instead (projectLabel).
+export function projectHead(t) {
+  const p = headProject(t);
+  if (!p) return null;
+  return h("span", { class: "all-card-head", title: `In ${p.name}`, "aria-hidden": "true" },
+    projectIcon(p, h("span", { class: "side-project-icon all-head-icon", "aria-hidden": "true" })),
+    h("span", { class: "all-head-name" }, p.name));
+}
+
+// projectLabel is the project in the card title's accessible name.
+export function projectLabel(t) {
+  const p = headProject(t);
+  return p ? h("span", { class: "sr-only" }, `, in ${p.name}`) : null;
 }
 
 // swimHead is the head of project p's row in Group by project: its icon,

@@ -19,9 +19,10 @@ project's: they open the project of the open task, else the last project you had
 Each card has:
 
 - a stripe down its left edge in its project's color,
-- a chip with the project's icon and name.
+- a small line above its title with the project's icon and name.
 
-Two projects can have similar colors, so the chip names it too. Set a project's color and icon in
+Two projects can have similar colors, so the card names the project too. In **Group by project**
+the card leaves that line off: the row's head names the project. Set a project's color and icon in
 **Project settings → General** (see [Project color](project-color.md)).
 
 ## Show and hide projects
