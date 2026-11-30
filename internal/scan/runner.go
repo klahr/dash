@@ -961,6 +961,10 @@ func rulePath(p string) string {
 	return "/" + strings.TrimPrefix(s, "/")
 }
 
+// FileRule is the permission rule for tool on the one file p, in the path
+// form Claude Code matches rules against.
+func FileRule(tool, p string) string { return pathRule(tool, p, false) }
+
 // PathRules are the permission rules for tool on everything below dir (and
 // below its real path, when dir is reached through a link): what confines
 // a file tool, an editing one too, to a worktree.

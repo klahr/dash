@@ -792,7 +792,7 @@ func liveExecRequest(dir, prompt, modelName string, pics []string) agent.ExecReq
 	}
 	var addDirs []string
 	for _, p := range pics {
-		allow = append(allow, "Read(/"+filepath.ToSlash(p)+")")
+		allow = append(allow, scan.FileRule("Read", p))
 		if d := filepath.Dir(p); !slices.Contains(addDirs, d) {
 			addDirs = append(addDirs, d)
 		}

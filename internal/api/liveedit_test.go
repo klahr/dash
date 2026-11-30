@@ -20,6 +20,7 @@ import (
 	"github.com/klahr/dash/internal/peer"
 	"github.com/klahr/dash/internal/preview"
 	"github.com/klahr/dash/internal/runner"
+	"github.com/klahr/dash/internal/scan"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tunnel"
 )
@@ -217,8 +218,12 @@ func TestLiveEditCommitPreviewThroughTheHub(t *testing.T) {
 	if req.Dir != dir || !req.Unattended || req.Model != "haiku" || !strings.Contains(req.Prompt, "make the button green") || !strings.Contains(req.Prompt, "/settings") {
 		t.Errorf("edit run: dir %q unattended %v model %q prompt %q", req.Dir, req.Unattended, req.Model, req.Prompt)
 	}
+	var confined []string // the rules that keep a file tool in the worktree, in the rule builder's path form
+	for _, tool := range []string{"Read", "Grep", "Glob", "Edit", "MultiEdit", "Write"} {
+		confined = append(confined, scan.PathRules(tool, dir)...)
+	}
 	for _, rule := range req.AllowedTools {
-		if !strings.Contains(rule, "(/") || !strings.Contains(rule, filepath.ToSlash(dir)) && !strings.Contains(rule, "drawing") {
+		if !slices.Contains(confined, rule) && !(strings.HasPrefix(rule, "Read(/") && strings.Contains(rule, "drawing")) {
 			t.Errorf("allowed tool not confined to the worktree: %s", rule)
 		}
 	}
