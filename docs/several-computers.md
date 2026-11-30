@@ -672,10 +672,13 @@ the org sees it and adds tasks to it, and each member's tasks run on their own r
 - A task runs on the runners of the member who created it. Labels pick which of their runners.
 - A later run of a task is for whoever started it: queueing it, sending it back with feedback,
   retrying, continuing or resuming it, or changing what it gives Claude (its title, instructions,
-  attachments, file edits or **Build on**). If that is someone else than
+  attachments, file edits or **Build on**) while it is queued. If that is someone else than
   the task's creator, the run needs a runner that does both members' work: a shared runner.
   Before you save such a change to another member's queued task, or queue their draft, Dash asks
-  you to confirm. The task then waits: "needs a runner with the labels Linux that takes both
+  you to confirm.
+- Editing a task that isn't queued (a draft, a failed task, one in review) doesn't change whose
+  it is: it runs again only when someone queues, retries or reworks it, and the run is for them.
+  So fixing a typo in a teammate's draft leaves it theirs. The task then waits: "needs a runner with the labels Linux that takes both
   alice's and bob's tasks (a shared runner)".
 - A task Dash makes itself (a failing build's fix, a card from the project's tracker) is a
   member's, so their runners take it. The hub gives it, when it first looks for a runner for it,
@@ -689,23 +692,33 @@ the org sees it and adds tasks to it, and each member's tasks run on their own r
   The task still shows as made by Dash, and notifications say so. A task Dash made that a member
   then queues is theirs. So is one whose **Runner** a member picks while nobody owns it yet (a
   scan's finding, an issue Claude reported, a tracker card, a failed build's fix): their own
-  runner then takes it. Only a member who may queue the task can do this, not a planner.
+  runner then takes it. Only a member who may queue the task can do this, not a planner. If they
+  pick **Any** again before anything else happens to the task, it is no one's again (and doesn't
+  count as theirs). Once they or someone else queued it, it stays theirs.
   Tasks Dash queued before this rule get an owner the same way.
 - A task that is no one's needs a shared runner: one whose author's account was deleted, or one
   Dash made when none of those above is a member. A goal's
   tasks are the goal's owner's.
 - Removing a member moves their queued tasks back to **Drafts**, as no runner would take them
-  any more (see [Removing people](users.md#removing-people)).
+  any more (see [Removing people](users.md#removing-people)). Tasks set to run on one of their
+  runners go back to **Any**, with a note. So do tasks on a deleted account's runners.
 - A scan run is for the member who pressed **Run**. A scheduled run is for the member who last
   turned its schedule on or changed it.
 - **Run tests again**, and the project's start server, test and deploy commands and previews, run
   only on a runner of the member who starts them, or on a shared runner.
 - **Runner** in the task form (and `run_on` in the API and board tools) only takes the task
-  owner's runners and shared runners. The list shows the others greyed out, saying why
-  ("laptop (bob's: it doesn't take your task)"). Picking one through the API is refused, naming
-  whose task it is ("laptop is bob's runner and only takes bob's tasks; this task is alice's. Pick
-  one of alice's runners or a shared one."). A runner that can no longer take the task makes it
-  wait, saying why.
+  owner's runners and shared runners. The list comes from the hub and shows the others greyed out,
+  saying why ("laptop (bob's: it doesn't take your task)", or "build-box (shared, but signs in
+  with a Claude Max subscription, not an API key)"). On a read-only board the list is disabled
+  and says so. Picking one through the API is refused, naming whose task it is ("laptop is bob's
+  runner and only takes bob's tasks; this task is alice's. Pick one of alice's runners or a shared
+  one."). A runner that can no longer take the task makes it wait, saying why.
+- When a task's owners change (someone else queues, retries, resumes or reworks it, or the runner's
+  owner leaves the org), Dash checks its **Runner** again. If that runner doesn't take the task
+  any more, the task goes back to **Any** and its pane says so: "Runner set back to Any: laptop is
+  bob's runner and only takes bob's tasks; this task is now bob's and alice's." The queue, retry
+  or rework itself still goes through. Pick a runner again to clear the note. A copy of a task
+  (**Duplicate**) is yours: its runner is checked against you the same way.
 - Terminals, `!` commands and chats on a runner stay its owner's alone.
 - The rest of a project's pages read the project's clone on one of its runners: **History**,
   **Files**, branches, releases. A read goes to a runner of yours first, then to a

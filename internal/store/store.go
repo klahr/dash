@@ -110,6 +110,10 @@ type Store struct {
 	// Planning (see emitTo). Its own lock: emitTo runs under mu.
 	planMu    sync.Mutex
 	planLinks map[string][]planRef
+
+	// runOnCheck checks a task's runner against its owners (SetRunOnCheck);
+	// nil: no check (not a hub).
+	runOnCheck RunOnCheck
 }
 
 func NewID() string {
@@ -538,6 +542,8 @@ func (s *Store) createTodo(t model.Todo, status model.TodoStatus) (model.Todo, e
 	if err := s.checkDepsLocked(t); err != nil {
 		return t, err
 	}
+	t.RunOnNote = ""
+	s.recheckRunOnLocked(nil, &t) // a copy's runner may not take its new owner's work
 	s.data.Todos[t.ID] = &t
 	if err := s.writeLocked(func(tx *sql.Tx) error { return putTodo(tx, &t) }); err != nil {
 		return t, err
@@ -629,6 +635,7 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 	if cp.Status != model.StatusQueued {
 		cp.Rejoin = false // only a queued todo waits to rejoin its runner
 	}
+	s.recheckRunOnLocked(t, &cp) // its owners may have changed
 	if r, ok := model.EndReview(*t, cp, time.Now()); ok {
 		cp.Reviews = append(cp.Reviews, r)
 	}

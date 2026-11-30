@@ -407,7 +407,8 @@ a task runs only on its owner's runners or a shared one (see
 them any more. This counts the tasks they made and the ones they queued for someone else. A task
 they made stays theirs: queued again, it needs a shared runner. Dash's own tasks that were theirs
 (a failing build's fix, a tracker card) stay queued and go to the next member in line. Their tasks
-in other states stay as they are.
+in other states stay as they are. Any task in the org set to run on one of their runners goes
+back to **Runner → Any**, with a note on the task saying so.
 
 To delete an account altogether, see [Your data](privacy.md): everyone can delete their own in
 **Account → Profile**, and platform admins can delete someone else's from the members list or

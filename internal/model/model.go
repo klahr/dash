@@ -676,6 +676,16 @@ type Todo struct {
 	// must run on (empty: any of them, the least busy). It waits queued
 	// while that runner can't take it.
 	RunOn string `json:"run_on,omitempty"`
+	// RunOnNote says which runner Dash set the task's RunOn back to Any
+	// from, and why: its owners (WorkFor) changed and that runner doesn't
+	// do their work (see store.Store.SetRunOnCheck). Cleared when someone
+	// picks its runner again.
+	RunOnNote string `json:"run_on_note,omitempty"`
+	// RunByPicked: RunBy is set only because a member picked the task's
+	// runner while nobody owned it (see the api package's runOn), so
+	// picking Any again gives it back to no one. Cleared as soon as
+	// anything else changes RunBy or CreatedBy, or the task leaves Drafts.
+	RunByPicked bool `json:"run_by_picked,omitempty"`
 	// Waiting is why a queued todo isn't starting, e.g. all of its
 	// project's runners are offline.
 	Waiting string `json:"waiting,omitempty"`

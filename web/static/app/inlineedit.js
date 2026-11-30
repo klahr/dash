@@ -6,7 +6,7 @@ import { attachBox } from "./attachments.js";
 import { state } from "./state.js";
 import { title } from "./branches.js";
 import { editable, openTodoForm, updateTodo } from "./todos.js";
-import { buildOnOptions, depOptions, draft, promptEditor, runOnOptions, setModelField, todoAttach } from "./todoform.js";
+import { buildOnOptions, depOptions, draft, markRunOnChoices, promptEditor, runOnOptions, setModelField, todoAttach } from "./todoform.js";
 import { levelPriority, priorityLevel } from "./dnd.js";
 import { agentCan, cantSay } from "./agents.js";
 import { openDetail, renderDetail } from "./detail.js";
@@ -259,6 +259,7 @@ function renderMeta(t) {
     sel.value = t.run_on || "";
     sel.addEventListener("change", save((t) => updateTodo(t, { run_on: sel.value }), (t) => { sel.value = t.run_on || ""; }));
     kids.push(h("label", { class: "meta-ctl" }, h("span", {}, "Runner"), sel));
+    markRunOnChoices(sel, state.project, t);
   }
 
   const opts = depOptions(t, t.depends_on || []);

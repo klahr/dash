@@ -54,6 +54,9 @@ type Data interface {
 	// AddEnvChanges records the environments' settings history.
 	AddEnvChanges(projectID string, uid int64, name string, at time.Time, changes []model.EnvChange) error
 	Accounts() *store.Accounts
+	// SetRunOnCheck sets how a task's runner is checked again when its
+	// owners change (runOnRefuses).
+	SetRunOnCheck(fn store.RunOnCheck)
 }
 
 // Caller is who a request or tool call is made for.
@@ -219,7 +222,7 @@ func (sv *service) addTodo(t model.Todo, enqueue bool) (model.Todo, error) {
 		return t, err
 	}
 	if adopt != 0 {
-		t.RunBy = adopt // created by no one (Dash itself): the picker's now
+		t.RunBy, t.RunByPicked = adopt, true // created by no one (Dash itself): the picker's now
 	}
 	if err := sv.sendable(t.ProjectID, len(t.Edits) > 0); err != nil {
 		return t, err
@@ -260,12 +263,12 @@ func (sv *service) runOn(t model.Todo, id string) (runOn string, adopt int64, er
 	if !sv.s.servesProject(p, id) {
 		return "", 0, fmt.Errorf("%w: runner %q is not one of this project's runners (it lacks the labels the project runs on)", errBadRequest, id)
 	}
-	users := t.WorkFor()
+	users := sv.runOnUsers(&t)
 	if ownerless(t) && sv.mayOwn() {
-		adopt, users = sv.c.User, []int64{sv.c.User}
+		adopt = sv.c.User
 	}
 	if r, ok := sv.s.fleet().Get(id); ok {
-		if ok, why := r.WorksFor(users); !ok {
+		if why := runnerRefuses(r, users); why != "" {
 			return "", 0, fmt.Errorf("%w: %s; %s", errBadRequest, why, sv.whoseTask(users))
 		}
 	}
@@ -538,13 +541,21 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 			return fmt.Errorf("%w: the runner can only be changed while draft, queued or failed", errBadRequest)
 		}
 		switch {
+		case u.RunOn == nil:
+		case adopt == 0 && *u.RunOn == "" && t.RunByPicked && t.RunBy == sv.c.User && t.CreatedBy == 0 && t.Status == model.StatusDraft:
+			// They owned it only by picking its runner, and nothing has
+			// happened since: Any gives it back to no one.
+			t.RunBy, t.RunByPicked = 0, false
 		case adopt == 0:
 		case ownerless(*t):
-			t.RunBy = adopt
+			t.RunBy, t.RunByPicked = adopt, true
 		case *u.RunOn != t.RunOn:
 			// Someone queued it meanwhile: it is theirs now, so the runner
 			// was checked for the wrong person.
 			return fmt.Errorf("%w: someone else queued this task meanwhile; pick its runner again", errBadRequest)
+		}
+		if u.RunOn != nil {
+			t.RunOnNote = "" // seen to: its runner was picked again
 		}
 		set(&t.RunOn, u.RunOn)
 		set(&t.BuildsOn, u.BuildsOn) // validated by the store

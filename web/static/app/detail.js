@@ -263,6 +263,9 @@ export function renderDetail() {
     : t.status === "queued" && t.waiting ? t.waiting : "";
   $("#d-error").hidden = !why;
   $("#d-error").textContent = why;
+  // Dash set its runner back to Any when its owners changed: say so until a runner is picked again.
+  $("#d-runon-note").hidden = !t.run_on_note;
+  $("#d-runon-note").textContent = t.run_on_note || "";
   renderActions(t);
   renderTodoChatMode(t);
   renderPane();

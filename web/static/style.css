@@ -574,6 +574,8 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .msg .copy-raw { float: right; margin: -2px -6px 4px 10px; color: var(--muted); }
 .msg .copy-raw:hover { color: var(--text); }
 .feedback-list { margin: 10px 0 0; padding-left: 18px; color: var(--muted); }
+/* A note on a task that isn't an error: e.g. Dash set its runner back to Any. */
+.info-note { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); padding: 10px 12px; border-radius: 0 var(--r-s) var(--r-s) 0; margin-bottom: 12px; overflow-wrap: anywhere; }
 .error-note { border-left: 3px solid var(--failed); background: color-mix(in srgb, var(--failed) 10%, transparent); padding: 10px 12px; border-radius: 0 var(--r-s) var(--r-s) 0; margin-bottom: 12px; overflow-wrap: anywhere; }
 
 .pane-tabs { position: sticky; top: calc(-1 * var(--pad-t)); z-index: 5; margin: -12px calc(-1 * var(--pad-x)) 0; padding: 12px var(--pad-x) 0; background: var(--bg); }

@@ -723,16 +723,30 @@ func (a *Accounts) setRole(actor int64, platform bool, orgID, target int64, role
 // the org's projects and their plans there. Their sessions in that org move on at their next
 // request. Their queued tasks there go back to Drafts, as no runner would take them any more
 // (see orphanedQueued); Dash's own tasks that were theirs stay queued, for the next member
-// (DashWorkFor).
+// (DashWorkFor). The org's tasks set to run on one of their runners go back to Any, with a note
+// on the task saying so (model.Todo.RunOnNote).
 func (a *Accounts) RemoveMember(actor, orgID, target int64) error {
 	return a.removeMember(actor, false, orgID, target)
 }
 
 func (a *Accounts) removeMember(actor int64, platform bool, orgID, target int64) error {
+	// The org's tasks set to run on target's runners go back to Any: those
+	// runners do no work in the org any more.
+	runners, err := a.runnersOf(target, orgID)
+	if err != nil {
+		return err
+	}
+	who := "a former member"
+	if u, err := a.User(target); err == nil && u.Username != "" {
+		who = u.Username
+	}
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	orphans := a.s.orphanedQueuedLocked(orgID, target)
-	err := inTx(a.db, func(tx *sql.Tx) error {
+	orphans = a.s.freeRunOnLocked(orgID, runners, func(runner string) string {
+		return runner + " is " + who + "'s runner, and " + who + " left the organization"
+	}, orphans)
+	err = inTx(a.db, func(tx *sql.Tx) error {
 		for _, t := range orphans {
 			if err := putTodo(tx, t); err != nil {
 				return err

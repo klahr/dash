@@ -127,20 +127,61 @@ function taskUsers(t) {
   return r && r !== creator ? [creator, r] : [creator];
 }
 
-// refuses says why runner r wouldn't take work for users ("" when it
+// refuses guesses why runner r wouldn't take work for users ("" when it
 // would), as the hub does (tunnel.Runner.WorksFor): only its owner's work,
-// unless it takes other members' tasks.
+// unless it takes other members' tasks. markRunOnChoices then puts the
+// hub's own answer in its place.
 function refuses(r, users) {
   if (r.claude_only) return "a planner's runner: it runs no tasks";
   if (r.takes_others) return "";
   const owner = r.owner?.user_id || 0;
   if (owner > 0 && users.length && users.every((u) => u === owner)) return "";
+  if (r.shared) return r.sign_in && r.sign_in !== "unknown" && r.sign_in !== "an API key" ? `shared, but signs in with ${r.sign_in}, not an API key` : "shared, but can't take other members' tasks now";
   const whose = owner === myID() ? "yours" : `${r.owner?.username || "another member"}'s`;
   const task = users.length === 1 && users[0] === myID() ? "your" : users.length === 1 && users[0] > 0 ? `${creatorName(users[0])}'s` : "this";
   return `${whose}: it doesn't take ${task} task`;
 }
 
 const creatorName = (id) => people.byId.get(id)?.username || "another member";
+
+// runOnChoices is the hub's answer for markRunOnChoices, kept a few
+// seconds per version of the task: the board redraws the pane on every event.
+const choicesCache = new Map();
+function runOnChoices(p, t) {
+  const key = `${p.id}/${t?.id || ""}/${t?.updated_at || ""}`;
+  const hit = choicesCache.get(key);
+  if (hit && Date.now() - hit.at < 15000) return hit.res;
+  for (const [k, v] of choicesCache) if (Date.now() - v.at >= 15000) choicesCache.delete(k);
+  const res = api("GET", `/api/projects/${encodeURIComponent(p.id)}/run-on${t?.id ? `?todo=${encodeURIComponent(t.id)}` : ""}`);
+  choicesCache.set(key, { at: Date.now(), res });
+  res.catch(() => choicesCache.delete(key));
+  return res;
+}
+
+// markRunOnChoices asks the hub which of p's runners the viewer may pick
+// for task t (null: a new task), and why not the others (GET
+// /api/projects/{id}/run-on, the check picking one makes), and marks sel's
+// options so. Where the runner can't be changed at all (a read-only board)
+// it disables sel, saying why in note (an element, or null).
+export async function markRunOnChoices(sel, p, t, note = null) {
+  if (!sel || !p || p.prefix || !state.runners) return;
+  const key = `${p.id}/${t?.id || ""}`;
+  sel.dataset.choices = key;
+  let res;
+  try { res = await runOnChoices(p, t); } catch { return; } // the guess stays
+  if (sel.dataset.choices !== key || !sel.isConnected) return; // another task's by now
+  const by = new Map((res.runners || []).map((c) => [c.id, c]));
+  for (const o of sel.options) {
+    const c = by.get(o.value);
+    if (!c) continue;
+    o.disabled = !!c.why && o.value !== sel.value;
+    o.title = c.why || "";
+    o.textContent = c.short ? `${c.name} (${c.short})` : c.name;
+  }
+  sel.disabled = !!res.locked;
+  if (res.locked) sel.title = res.locked;
+  if (note) { note.hidden = !res.locked; note.textContent = res.locked || ""; }
+}
 
 export const runOnPicker = (() => {
   const field = $("#todo-runon-field"), sel = $("#todo-form").run_on;
@@ -151,8 +192,12 @@ export const runOnPicker = (() => {
     const opts = usable ? runOnOptions(state.project, id, t) : null;
     sel.replaceChildren(...(opts || []));
     sel.value = id || "";
+    sel.disabled = false;
     field.hidden = !opts;
+    if (opts) markRunOnChoices(sel, state.project, t, note);
   };
+  const note = h("span", { class: "hint runon-locked", hidden: true });
+  field.append(note);
   $("#todo-form").project.addEventListener("change", () => reset(self, ""));
   // undefined (left out of the request) while hidden: the task's runner stays.
   return { reset, value: () => field.hidden ? undefined : sel.value };

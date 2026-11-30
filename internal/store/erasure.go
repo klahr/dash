@@ -144,6 +144,9 @@ func (a *Accounts) DeleteUser(uid int64) (DeletedAccount, error) {
 		if err := forgetUser(tx, uid); err != nil {
 			return err
 		}
+		if err := freeRunOnOf(tx, d.Tokens); err != nil {
+			return err
+		}
 		_, err = tx.Exec("DELETE FROM users WHERE id = ?", uid) // the rest cascades
 		return err
 	})
@@ -217,6 +220,24 @@ func forgetUser(tx *sql.Tx, uid int64) error {
 		`UPDATE auth_events SET actor_id = NULL, ip = '' WHERE actor_id = ?1`,
 	} {
 		if _, err := tx.Exec(q, uid, model.DeletedUser); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// freeRunOnOf sets the tasks set to run on one of the runners whose tokens
+// are going (a deleted account's) back to Any, with a note saying so
+// (model.Todo.RunOnNote): the runners are revoked with the account.
+func freeRunOnOf(tx *sql.Tx, tokens []Token) error {
+	for _, t := range tokens {
+		if t.Kind != TokenRunner || t.RunnerID == "" {
+			continue
+		}
+		name := strings.TrimPrefix(t.Name, "Runner ")
+		note := runOnNote(name + " belonged to an account that was deleted, and was removed with it")
+		if _, err := tx.Exec(`UPDATE todos SET data = json_set(json_remove(data, '$.run_on'), '$.run_on_note', ?2)
+			WHERE json_extract(data, '$.run_on') = ?1`, t.RunnerID, note); err != nil {
 			return err
 		}
 	}

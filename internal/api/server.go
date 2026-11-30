@@ -251,6 +251,11 @@ func (s *Server) buildMux() *http.ServeMux {
 	if s.Hub != nil && s.Hub.ProjectOrg == nil && s.Store != nil {
 		s.Hub.ProjectOrg = s.Store.ProjectOrg // events go to their project's org
 	}
+	if s.Store != nil {
+		// Whenever a task's owners change, its runner is checked again
+		// the way the runner picker checks it (see runon.go).
+		s.Store.SetRunOnCheck(s.runOnRefuses)
+	}
 
 	// Emails and the connector's page name the same Dash; signed-out
 	// visitors to / see the landing page when it's on.
@@ -339,6 +344,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("GET /api/todos", s.listAllTodos) // the all-projects board (alltodos.go)
 	mux.HandleFunc("POST /api/projects/{pid}/todos", s.createTodo)
 	mux.HandleFunc("GET /api/todos/{tid}", s.getTodo)
+	mux.HandleFunc("GET /api/projects/{pid}/run-on", s.runOnPicker)
 	mux.HandleFunc("PATCH /api/todos/{tid}", s.updateTodo)
 	mux.HandleFunc("DELETE /api/todos/{tid}", s.deleteTodo)
 	mux.HandleFunc("POST /api/todos/{tid}/enqueue", s.enqueueTodo)
