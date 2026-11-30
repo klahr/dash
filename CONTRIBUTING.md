@@ -145,8 +145,8 @@ git push origin main:cla-signatures
 
 The repository owner and bot accounts (`*[bot]`) are exempt.
 
-CI runs the checks in parallel jobs: **Lint** (gofmt, tidy, vet, staticcheck, govulncheck, the
-build and `node --check`) and three test jobs, **Test (internal/api)**, **Test (cmd/dash)** with
+CI runs the checks in parallel jobs: **Lint** (gofmt, tidy, vet, staticcheck, govulncheck,
+`npm audit` in `web/editor-bundle` and `scripts/tutorials`, the build and `node --check`) and three test jobs, **Test (internal/api)**, **Test (cmd/dash)** with
 the browser tests, and **Test (other)** for every other package. The **Go** job passes only when
 all four did, so branch protection requires that one check rather than each job. When you give
 another package a test job of its own, add it to the matrix and to the `go list` that the

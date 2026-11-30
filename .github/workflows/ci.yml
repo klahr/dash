@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Formatting, tidiness, vet, staticcheck, govulncheck, the build and the
+  # Formatting, tidiness, vet, staticcheck, govulncheck, npm audit, the build and the
   # JavaScript syntax check. No tests, so no Chrome.
   lint:
     name: Lint
@@ -67,6 +67,15 @@ jobs:
       # vulnerable module in go.sum.
       - name: Govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+
+      # The npm lock files are not at the root, so audit each directory.
+      # npm audit reads only package-lock.json; nothing is installed.
+      - name: npm audit
+        run: |
+          for d in web/editor-bundle scripts/tutorials; do
+            echo "== $d"
+            (cd "$d" && npm audit --audit-level=high)
+          done
 
       - name: Build
         run: go build ./...
