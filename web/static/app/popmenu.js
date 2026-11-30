@@ -9,8 +9,9 @@ import { attempt } from "./dialogs.js";
 // menu (.foot-menu-list). groups are lists of choices, separated by a line
 // (empty ones are skipped); a group with a heading property shows it above
 // its choices. A choice is [icon, label, fn] or
-// [icon, label, fn, { disabled, note, danger, title, keys, tone, checked, keep }]: icon is an
-// icon's name or an element; checked makes it a menuitemcheckbox, ticked or not; a disabled one shows why
+// [icon, label, fn, { disabled, note, danger, title, keys, tone, checked, box, keep }]: icon is an
+// icon's name or an element; checked makes it a menuitemcheckbox, ticked or not (box: a
+// checkbox before it, ticked or empty, instead of a check mark after it); a disabled one shows why
 // (note, or title as its tooltip); keys is its keyboard shortcut, shown at the end;
 // tone ("running", "ok" or "bad") colors its icon and note with how it last went;
 // keep runs fn with the menu left open, to pick more than one (filters): groups
@@ -36,13 +37,14 @@ export function popMenu(anchor, groups, { heading = "" } = {}) {
   const rows = () => groupsNow().flatMap((g, i) => [
     i ? h("hr", { class: "menu-sep", role: "separator" }) : null,
     g.heading ? h("div", { class: "pop-menu-head", role: "presentation" }, g.heading) : null,
-    ...g.map(([icon, label, fn, { disabled = false, note = "", danger = false, title = "", keys = "", tone = "", checked, keep = false } = {}]) => h("button", {
+    ...g.map(([icon, label, fn, { disabled = false, note = "", danger = false, title = "", keys = "", tone = "", checked, box = false, keep = false } = {}]) => h("button", {
       type: "button", role: checked === undefined ? "menuitem" : "menuitemcheckbox", "aria-checked": checked === undefined ? null : String(!!checked),
       class: [danger && "danger", tone && `tone-${tone}`].filter(Boolean).join(" ") || null,
       disabled, title: title || note || null, tabindex: -1,
       onclick: keep ? (e) => pickKept(fn, e.currentTarget) : () => { picked = fn; close(true); },
-    }, typeof icon === "string" ? ico(icon) : icon, h("span", { class: "menu-label" }, label), note ? h("em", { class: "menu-note" }, note) : null,
-    checked ? ico("check") : null,
+    }, box ? h("span", { class: `menu-box${checked ? " on" : ""}`, "aria-hidden": "true" }, checked ? ico("check") : null) : null,
+    typeof icon === "string" ? ico(icon) : icon, h("span", { class: "menu-label" }, label), note ? h("em", { class: "menu-note" }, note) : null,
+    checked && !box ? ico("check") : null,
     keys ? h("kbd", { class: "menu-key", "aria-hidden": "true" }, keys) : null)),
   ]);
   const el = h("div", { class: "foot-menu-list pop-menu", role: "menu", popover: "manual", "aria-label": heading || anchor.getAttribute("aria-label") || "Actions" },

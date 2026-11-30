@@ -94,7 +94,7 @@ The board's columns follow a task: *Drafts*, *Queued*, *Running*, *Review*, *Mer
 - The magnifier at the top searches the cards' titles and instructions as you type.
   <kbd>Esc</kbd> clears it.
 - The filters show beside it once there is something to filter: **Mine**, **From scans (N)** and
-  **Tag**, a list of the project's tags.
+  **Tag**, a list of the project's tags with a box each.
 - The **–** button in a column's head minimizes the column to a thin strip. Click the strip to
   open it again.
 - Click a card to open the task in a pane beside the board. The card stays marked; click another
@@ -111,8 +111,10 @@ severity tags (`critical`, `high`, …) have their severity's colour. Set them u
 the task form, or with `#tag` in **New task**; edit them under **Tags** in the task. Type a tag
 and press <kbd>Enter</kbd> or a comma to add it; <kbd>Backspace</kbd> in the empty box takes the
 last one off. The project's other tags are offered as you type. A task has at most 20 tags, each
-at most 40 characters. Click a tag on a card, or pick one under **Tag** above the board, to show
-only tasks with that tag; click its chip above the board to show every task again.
+at most 40 characters. Click a tag on a card, or tick it under **Tag** above the board, to show
+only tasks with that tag. Tick more tags to show tasks with any of them; the list stays open while
+you pick. Each tag picked shows as a chip above the board: click it to take it off, or pick
+**Clear tags** in the list.
 
 ## Drafts from reported problems
 

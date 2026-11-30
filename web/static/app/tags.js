@@ -14,7 +14,7 @@ import { groupAndCombine } from "./groupcombine.js";
 // Tasks carry short tags. A draft made from a reported issue (a scan's
 // finding, Claude's report_issue) has its type, severity and source as tags,
 // and its issues in t.finding. Here: the tags on cards and in a task's pane,
-// the Board's filters (From scans (N): only what scans added; a tag filter),
+// the Board's filters (From scans (N): only what scans added; the tags filtered to),
 // and picking drafts to Combine.
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"];
@@ -44,18 +44,18 @@ const fromScan = (t) => (t.tags || []).some((x) => x.toLowerCase().startsWith("s
 // those only under From scans, so a scan's volume doesn't bury the rest.
 export const quietDraft = (t) => t.status === "draft" && !!t.finding && fromScan(t) && sevRank(worstSeverity(t)) > 1;
 
-// boardFilter is the Board's tag filter and whether it shows only the tasks
-// scans added (From scans, quiet drafts included), for the project open
-// (both reset when another project opens).
-// q is what the board's search holds (also reset with the project).
-export const boardFilter = { project: null, tag: "", showScans: false, q: "" };
+// boardFilter is the Board's tag filter (the tags picked: a task with any of
+// them shows) and whether it shows only the tasks scans added (From scans,
+// quiet drafts included), for the project open (both reset when another
+// project opens). q is what the board's search holds (also reset with the project).
+export const boardFilter = { project: null, tags: [], showScans: false, q: "" };
 
 function sameProject() {
   // On the all-projects board, opening a task (its project) keeps the filters.
   const id = state.all ? "*all" : state.project?.id ?? null;
   if (boardFilter.project === id) return;
   boardFilter.project = id;
-  boardFilter.tag = "";
+  boardFilter.tags = [];
   boardFilter.showScans = false;
   boardFilter.q = "";
   picked.clear();
@@ -80,7 +80,7 @@ export function setSearch(q) {
 // onBoard reports whether the Board shows t under its filters.
 export function onBoard(t) {
   sameProject();
-  if (boardFilter.tag && !hasTag(t, boardFilter.tag)) return false;
+  if (!tagged(t)) return false;
   if (!matchesSearch(t)) return false;
   return boardFilter.showScans ? fromScan(t) : !quietDraft(t);
 }
@@ -93,22 +93,41 @@ export function setScanFilter(on = !boardFilter.showScans) {
   renderBoard();
 }
 
-export function setTagFilter(tag) {
+// tagged: whether t has one of the tags picked (or none is picked).
+const tagged = (t) => !boardFilter.tags.length || boardFilter.tags.some((x) => hasTag(t, x));
+const tagOn = (tag) => boardFilter.tags.some((x) => x.toLowerCase() === tag.toLowerCase());
+
+// setTagFilter puts tag in the filter, or takes it out (on: true puts it in,
+// false takes it out, else the other way). "" clears the filter.
+export function setTagFilter(tag, on = !tagOn(tag || "")) {
   sameProject();
-  boardFilter.tag = boardFilter.tag.toLowerCase() === (tag || "").toLowerCase() ? "" : tag || "";
+  const others = tag ? boardFilter.tags.filter((x) => x.toLowerCase() !== tag.toLowerCase()) : [];
+  boardFilter.tags = tag && on ? [...others, tag] : others;
   state.lane = null; // an empty lane gives way to one with tasks, as with the other filters
   renderBoard();
 }
 
+// tagMenu drops down the project's tags with a box each, ticked for those
+// picked; a pick leaves the menu open, to pick more.
+function tagMenu(anchor) {
+  return popMenu(anchor, () => {
+    const list = projectTags();
+    // A tag picked that no task has any more stays in the list, to take it off.
+    for (const x of boardFilter.tags) if (!list.some((y) => y.name.toLowerCase() === x.toLowerCase())) list.push({ name: x, n: 0 });
+    const keep = { keep: true, box: true };
+    return [list.map((x) => ["tag", x.name, () => setTagFilter(x.name), { ...keep, checked: tagOn(x.name), note: String(x.n) }]),
+      boardFilter.tags.length ? [["x", "Clear tags", () => setTagFilter(""), { keep: true }]] : []];
+  }, { heading: "Tags" });
+}
+
 // renderTagFilter fills the filter bar's tag part: From scans (N), while
-// scans added drafts (or it is on); then the tag filtered to, which a press
-// clears, or else Tag, a menu of the project's tags. It reports whether
-// there is anything to show.
+// scans added drafts (or it is on); then each tag filtered to, which a press
+// takes off; and Tags, a menu of the project's tags with a box each. It
+// reports whether there is anything to show.
 export function renderTagFilter() {
   sameProject();
   const el = $("#tag-filter");
   const all = [...state.todos.values()];
-  const tagged = (t) => !boardFilter.tag || hasTag(t, boardFilter.tag);
   const drafts = all.filter((t) => t.status === "draft" && fromScan(t) && tagged(t)).length;
   const kids = [];
   if (state.project && (drafts || boardFilter.showScans)) {
@@ -117,18 +136,18 @@ export function renderTagFilter() {
       onclick: () => setScanFilter(),
     }, ico("bug"), `From scans (${drafts})`));
   }
-  if (boardFilter.tag) {
-    const look = tagLook(boardFilter.tag);
-    kids.push(h("button", { type: "button", class: `filter-chip tag-active${look.style ? " hued" : ""}`, style: look.style, "aria-pressed": "true", "aria-label": `Tag ${boardFilter.tag}: show every task`, onclick: () => setTagFilter("") },
-      ico("tag"), boardFilter.tag, h("span", { class: "x", "aria-hidden": "true" }, "×")));
-  } else {
-    const list = projectTags();
-    if (list.length) {
-      kids.push(h("button", {
-        type: "button", class: "filter-chip tag-filter-pick", "aria-haspopup": "menu", "aria-expanded": "false",
-        onclick: (e) => popMenu(e.currentTarget, [list.map((x) => ["tag", x.name, () => setTagFilter(x.name), { note: String(x.n) }])], { heading: "Tag" }),
-      }, ico("tag"), "Tag", ico("down")));
-    }
+  for (const x of boardFilter.tags) {
+    const look = tagLook(x);
+    kids.push(h("button", { type: "button", class: `filter-chip tag-active${look.style ? " hued" : ""}`, style: look.style, "aria-pressed": "true", "aria-label": `Tag ${x}: take it off the filter`, onclick: () => setTagFilter(x, false) },
+      ico("tag"), x, h("span", { class: "x", "aria-hidden": "true" }, "×")));
+  }
+  if (boardFilter.tags.length || projectTags().length) {
+    const n = boardFilter.tags.length;
+    kids.push(h("button", {
+      type: "button", class: "filter-chip tag-filter-pick", "aria-haspopup": "menu", "aria-expanded": "false",
+      "aria-label": n ? `Tags: ${n} picked` : "Filter by tags",
+      onclick: (e) => tagMenu(e.currentTarget),
+    }, ico("tag"), n ? "Tags" : "Tag", n ? h("span", { class: "n" }, String(n)) : null, ico("down")));
   }
   el.replaceChildren(...kids);
   el.hidden = !kids.length;
@@ -162,7 +181,7 @@ export function tagRow(t, lead = []) {
   const sevTag = sev && (t.tags || []).find((x) => x.toLowerCase() === sev);
   if (!lead.length && !tags.length && !sev) return null;
   const shown = tags.slice(0, 5);
-  const on = (x) => boardFilter.tag.toLowerCase() === x.toLowerCase();
+  const on = tagOn;
   const chip = (x, label = x) => {
     const look = tagLook(x);
     return h("button", {
@@ -264,7 +283,7 @@ export function pickDrafts(ids) {
     picked.add(id);
     if (quietDraft(t)) boardFilter.showScans = true;
   }
-  boardFilter.tag = "";
+  boardFilter.tags = [];
   state.lane = "draft";
   renderBoard();
 }

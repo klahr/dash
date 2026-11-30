@@ -139,7 +139,7 @@ const quickDraftKey = () => `quick/${state.all ? "*all" : projectKey(state.proje
 // all-projects board the one picked in it, else the open one.
 const quickProject = () => (state.all ? allProject($("#quick-project").value) : state.project);
 // hiddenHere notes, for a toast, that a task added to p doesn't show on
-// the all-projects board, whose chips hide p.
+// the all-projects board, whose Projects filter hides p.
 const hiddenHere = (p) => (state.all && p && !allShows(p.id) ? ` · ${p.name} is hidden on this board` : "");
 // The project picked: what it needs (a runner) is said under the title.
 $("#quick-project").addEventListener("change", () => showRunnerNeeded($("#quick-runner-note"), quickProject()));

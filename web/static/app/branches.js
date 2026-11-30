@@ -181,7 +181,7 @@ export function laneItems(all = false) {
   for (const x of state.todos.values()) {
     const t = shownTodo(x);
     if (!state.showOld && isOld(t)) continue;
-    if (!all && state.all && !allShows(t.project_id)) continue; // the project chips (allboard.js)
+    if (!all && state.all && !allShows(t.project_id)) continue; // the Projects filter (allboard.js)
     if (!all && state.goalFilter && t.goal_id !== state.goalFilter) continue;
     if (!all && mine && t.created_by !== mine) continue;
     if (!all && !onBoard(t)) continue;
@@ -330,7 +330,7 @@ function renderNoBoard() {
   $("#board-head").hidden = true;
   $("#board-filters").hidden = true;
   $("#combine-bar").hidden = true;
-  $("#all-projects").hidden = $("#all-group").hidden = true;
+  $("#project-filter").hidden = $("#all-group").hidden = true;
   $("#runner-banner").hidden = true;
   // Until the projects and runners are in, don't flash a welcome, a board
   // or "create your first project" that one of the others then replaces.
@@ -358,11 +358,11 @@ function renderBoardChrome() {
   renderGoalFilter();
   renderMineFilter();
   const tagged = renderTagFilter();
+  const projects = renderAllBar(laneItems(true));
   // The filters show only while there is something to filter.
-  $("#board-filters").hidden = $("#goal-filter").hidden && $("#mine-filter").hidden && !tagged;
+  $("#board-filters").hidden = $("#goal-filter").hidden && $("#mine-filter").hidden && !tagged && !projects;
   renderBoardSearch();
   renderCombineBar();
-  renderAllBar(laneItems(true));
 }
 
 // renderFirstTask shows a project with no tasks how to add its first.

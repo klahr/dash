@@ -592,7 +592,7 @@ export function renderPerms() {
   forgetQuestionCards("board", ids);
   forgetQuestionCards("task", ids);
   const banner = $("#perm-banner");
-  // On the all-projects board, the projects its chips show.
+  // On the all-projects board, the projects its Projects filter shows.
   const shown = state.all ? state.perms.filter((p) => allShows(p.project_id)) : state.perms;
   banner.hidden = !shown.length;
   banner.replaceChildren(...shown.map((p) => permCard(p, "board")));

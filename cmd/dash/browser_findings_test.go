@@ -62,10 +62,17 @@ func TestBrowserFindingDrafts(t *testing.T) {
 		chromedp.Click(chromedp.CSS(cardSel(plain.ID)+` .todo-tags .tag-chip`)))
 	b.until("clear the tag filter", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector("#tag-filter .tag-active")`, cardSel(high)),
 		chromedp.Click(chromedp.CSS(`#tag-filter .tag-active`)))
-	// Tag, in the filters, is a menu of the project's tags.
-	b.until("open Tag", `[...document.querySelectorAll(".pop-menu [role=menuitem]")].some((e) => e.textContent.startsWith("backend"))`,
+	// Tag, in the filters, is a menu of the project's tags, a box each; it
+	// stays open to pick more, and a task with any tag picked shows.
+	b.until("open Tag", `[...document.querySelectorAll(".pop-menu [role=menuitemcheckbox]")].some((e) => e.textContent.startsWith("backend") && e.getAttribute("aria-checked") === "false" && e.querySelector(".menu-box:not(.on)"))`,
 		chromedp.Click(chromedp.CSS(`#tag-filter .tag-filter-pick`)))
-	b.clickTextUntil(".pop-menu [role=menuitem] .menu-label", "backend", fmt.Sprintf(`!document.querySelector(%q) && !!document.querySelector("#tag-filter .tag-active")`, cardSel(high)))
+	b.clickTextUntil(".pop-menu [role=menuitemcheckbox] .menu-label", "backend", fmt.Sprintf(`!document.querySelector(%q) && document.querySelectorAll("#tag-filter .tag-active").length === 1 &&
+		[...document.querySelectorAll(".pop-menu [role=menuitemcheckbox]")].some((e) => e.textContent.startsWith("backend") && e.getAttribute("aria-checked") === "true" && e.querySelector(".menu-box.on"))`, cardSel(high)))
+	b.clickTextUntil(".pop-menu [role=menuitemcheckbox] .menu-label", "high", fmt.Sprintf(`!!document.querySelector(%q) && !!document.querySelector(%q) && document.querySelectorAll("#tag-filter .tag-active").length === 2 &&
+		document.querySelector("#tag-filter .tag-filter-pick .n")?.textContent === "2"`, cardSel(high), cardSel(plain.ID)))
+	b.until("Esc closes the menu", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
+	b.until("one tag off", fmt.Sprintf(`!document.querySelector(%q) && document.querySelectorAll("#tag-filter .tag-active").length === 1`, cardSel(plain.ID)),
+		chromedp.Click(chromedp.CSS(`#tag-filter .tag-active`)))
 	b.until("clear it again", `!document.querySelector("#tag-filter .tag-active")`, chromedp.Click(chromedp.CSS(`#tag-filter .tag-active`)))
 
 	// Pick two drafts and merge them. Cards glide to new places as the

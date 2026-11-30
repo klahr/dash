@@ -27,12 +27,14 @@ the card leaves that line off: the row's head names the project. Set a project's
 
 ## Show and hide projects
 
-The row of project chips above the board shows each project's icon, name and number of tasks.
+Click **Projects** in the board's filters. It lists each project with its icon, name and number
+of tasks, and a box that is ticked while the project shows.
 
-- Click a chip to hide that project's tasks, or show them again. A shown chip has a check mark;
-  a hidden one is dashed and struck through.
-- <kbd>Alt</kbd>-click (or double-click) a chip to show only that project.
+- Tick or untick a box to show or hide that project's tasks. The list stays open, so you can pick
+  several.
 - **Show all** shows every project again.
+- The button names the project when only one shows, or says how many show, such as
+  **2 of 5 projects**.
 
 This browser keeps your choice.
 
@@ -53,7 +55,7 @@ on the board, hidden ones included.
 
 **New task** (<kbd>n</kbd>) has a **Project** field. It starts on:
 
-1. the only project shown, when the chips hide all the others;
+1. the only project shown, when **Projects** hides all the others;
 2. else the project of the open task;
 3. else the project you last added a task to from this board.
 

@@ -182,6 +182,8 @@
           <div class="lanes" role="tablist" id="lane-tabs"></div>
           <div class="board-filters" id="board-filters" role="group" aria-label="Filters" hidden>
             <button class="mine-filter" type="button" id="mine-filter" aria-pressed="false" hidden></button>
+            <!-- All projects: Projects, a menu with a box per project, which shows or hides its tasks (app/allboard.js). -->
+            <div class="project-filter" id="project-filter" hidden></div>
             <div class="goal-filter" id="goal-filter" hidden></div>
             <!-- From scans (N), while scans added drafts; the tag filter (app/tags.js) -->
             <div class="tag-filter" id="tag-filter" hidden></div>
@@ -198,8 +200,6 @@
             <span>New task</span>
           </button>
         </div>
-        <!-- All projects: a chip per project (icon and name), which shows or hides its tasks. -->
-        <div class="all-projects" id="all-projects" role="group" aria-label="Projects shown" hidden></div>
         <div class="combine-bar" id="combine-bar" role="toolbar" aria-label="Selected drafts" hidden></div>
         <!-- Banners only for what blocks work; everything else is in the status popover. -->
         <div class="sync-warn disk-warn" id="disk-banner" role="alert" hidden></div>

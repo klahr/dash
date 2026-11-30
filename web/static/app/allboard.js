@@ -7,6 +7,7 @@ import { latest } from "./events.js";
 import { renderBoard } from "./branches.js";
 import { renderDetail } from "./detail.js";
 import { projectIcon } from "./projects.js";
+import { popMenu } from "./popmenu.js";
 import { renderPerms } from "./review.js";
 import { changed } from "./routes.js";
 import { desktop } from "./viewport.js";
@@ -26,9 +27,9 @@ import { desktop } from "./viewport.js";
 // open it is null. A card's own calls (/api/todos/{id}…) go to its
 // project's computer (api.js: here).
 //
-// Each card has a stripe in its project's color and a chip with its icon
-// and name, as two projects can have similar colors. The row of project
-// chips above the board shows and hides projects, and Group by project
+// Each card has a stripe in its project's color and a head with its icon
+// and name, as two projects can have similar colors. Projects, a menu in the
+// board's filters with a box per project, shows and hides projects, and Group by project
 // splits the board into a row per project (a swimlane); both are kept in
 // this browser.
 
@@ -37,7 +38,7 @@ const HIDDEN = "dash.allHidden", GROUP = "dash.allGroup", NEW = "dash.allNewProj
 
 export const all = {
   older: 0, // merged tasks GET /api/todos left out (older than a week)
-  hidden: new Set(arrayOf(store.getJSON(HIDDEN))), // project ids hidden by the chips
+  hidden: new Set(arrayOf(store.getJSON(HIDDEN))), // project ids hidden by the Projects filter
   group: store.flag(GROUP), // Group by project
 };
 function arrayOf(v) { return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; }
@@ -56,9 +57,9 @@ function index() {
 export const allProjects = () => index().list;
 // allProject is the board's project id (null: not one of them).
 export const allProject = (id) => index().byId.get(id) || null;
-// allShows reports whether the board shows project id's tasks (the chips' filter).
+// allShows reports whether the board shows project id's tasks (the Projects filter).
 export const allShows = (id) => index().byId.has(id) && !all.hidden.has(id);
-// shownProjects are the projects the chips leave shown.
+// shownProjects are the projects the Projects filter leaves shown.
 export const shownProjects = () => allProjects().filter((p) => !all.hidden.has(p.id));
 // grouping: Group by project is on (on the all-projects board).
 export const grouping = () => state.all && all.group;
@@ -109,11 +110,9 @@ export const onAllBoard = (ev, m) => state.all && allProject(ev.project_id)?.mac
 
 function saveHidden() { store.setJSON(HIDDEN, [...all.hidden]); }
 
-// toggleProject shows or hides project id's tasks; only shows it alone.
-function toggleProject(id, only = false) {
-  if (only) {
-    all.hidden = new Set(allProjects().map((p) => p.id).filter((x) => x !== id));
-  } else if (!all.hidden.delete(id)) all.hidden.add(id);
+// toggleProject shows or hides project id's tasks.
+function toggleProject(id) {
+  if (!all.hidden.delete(id)) all.hidden.add(id);
   saveHidden();
   state.lane = null; // an empty lane gives way to one with tasks, as with the other filters
   renderBoard();
@@ -134,38 +133,45 @@ export function setGrouping(on = !all.group) {
 }
 
 // counts are the tasks the board has of each project, by id, as its
-// columns would show them (without the chips' filter).
+// columns would show them (without the Projects filter).
 function counts(items) {
   const n = new Map();
   for (const list of Object.values(items)) for (const t of list) n.set(t.project_id, (n.get(t.project_id) || 0) + 1);
   return n;
 }
 
-// renderAllBar draws the project chips and Group by project, above the
-// board, on the all-projects board only. items: laneItems(true)-like lists
-// (every task the columns would show, the chips' filter aside).
+// projectMenu drops down the board's projects with a box each, ticked for
+// those shown, and how many tasks each has; a pick leaves the menu open, to
+// pick more. items: as for renderAllBar.
+function projectMenu(anchor, items) {
+  return popMenu(anchor, () => {
+    const n = counts(items), list = allProjects();
+    const keep = { keep: true, box: true };
+    return [list.map((p) => [projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })), p.name,
+      () => toggleProject(p.id), { ...keep, checked: !all.hidden.has(p.id), note: String(n.get(p.id) || 0) }]),
+    all.hidden.size ? [["eye", `Show all ${list.length}`, showEvery, { keep: true }]] : []];
+  }, { heading: "Projects" });
+}
+
+// renderAllBar draws Projects (the project filter, in the board's filters)
+// and Group by project, on the all-projects board only. items: laneItems(true)-like
+// lists (every task the columns would show, the Projects filter aside). It
+// reports whether Projects shows.
 export function renderAllBar(items) {
-  const bar = $("#all-projects"), group = $("#all-group");
-  bar.hidden = group.hidden = !state.all;
-  if (!state.all) { bar.replaceChildren(); return; }
+  const el = $("#project-filter"), group = $("#all-group");
+  el.hidden = group.hidden = !state.all;
+  if (!state.all) { el.replaceChildren(); return false; }
   group.setAttribute("aria-pressed", String(all.group));
   group.title = all.group ? "Show every project's tasks together" : "Split the board into a row per project";
-  const n = counts(items), list = allProjects();
-  const hidden = list.filter((p) => all.hidden.has(p.id)).length;
-  bar.replaceChildren(
-    ...list.map((p) => {
-      const on = !all.hidden.has(p.id);
-      return h("button", {
-        type: "button", class: "all-chip", style: p.color ? `--project: ${p.color}` : null, "aria-pressed": String(on),
-        title: `${on ? "Hide" : "Show"} ${p.name}'s tasks · Alt-click: only ${p.name}`,
-        onclick: (e) => toggleProject(p.id, e.altKey),
-        ondblclick: () => toggleProject(p.id, true),
-      }, h("span", { class: "all-chip-check", "aria-hidden": "true" }, on ? ico("check") : null),
-      projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })),
-      h("span", { class: "all-chip-name" }, p.name),
-      h("span", { class: "n", "aria-label": plural(n.get(p.id) || 0, "task") }, String(n.get(p.id) || 0)));
-    }),
-    ...(hidden ? [h("button", { type: "button", class: "link all-show-every", onclick: showEvery }, `Show all ${list.length}`)] : []));
+  const list = allProjects();
+  const shown = list.filter((p) => !all.hidden.has(p.id));
+  const label = shown.length === list.length ? "Projects" : shown.length === 1 ? shown[0].name : `${shown.length} of ${list.length} projects`;
+  el.replaceChildren(h("button", {
+    type: "button", class: "filter-chip project-filter-pick", "aria-haspopup": "menu", "aria-expanded": "false",
+    "aria-pressed": String(shown.length !== list.length), "aria-label": `Projects shown: ${shown.length} of ${list.length}`,
+    onclick: (e) => projectMenu(e.currentTarget, items),
+  }, ico("repo"), h("span", { class: "project-filter-name" }, label), ico("down")));
+  return true;
 }
 $("#all-group").addEventListener("click", () => setGrouping());
 
@@ -238,7 +244,7 @@ export function crossDrop(t, pid) {
 // ---- New task's project
 
 // newTaskProject is the project New task files into on the all-projects
-// board: the only one shown, when the chips leave one; else the open task's;
+// board: the only one shown, when the Projects filter leaves one; else the open task's;
 // else the last one a task was added to from here; else the first.
 export function newTaskProject() {
   const shown = shownProjects();
@@ -294,7 +300,7 @@ export function renderChatAllBar(projectTab) {
 export function allEmpty(newTask) {
   if (!shownProjects().length) {
     return [h("p", { class: "empty-title" }, "Every project is hidden"),
-      h("p", {}, "Pick a project above to show its tasks."),
+      h("p", {}, "Tick a project under Projects above to show its tasks."),
       h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: showEvery }, "eye", "Show every project"))];
   }
   return [h("p", { class: "empty-title" }, "No tasks yet"),
