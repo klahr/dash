@@ -2,6 +2,7 @@ import { $, dateTimeText, h } from "./dom.js";
 import { api, here } from "./api.js";
 import { ask, attempt, busy, fail, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
+import { projectKey } from "./events.js";
 import { accountSection } from "./accountsheet.js";
 import { copyBlock } from "./prefs.js";
 import { agoText } from "../time.js";
@@ -35,7 +36,8 @@ export const WEBHOOK_FORMATS = { json: "JSON", slack: "Slack", ntfy: "ntfy" };
 // so a personal webhook's calls must name the hub (""), not the open project's computer.
 const hookScopes = {
   project: { list: [], info: null, el: "#settings-webhooks", hint: "#settings-webhooks-hint", secret: "#webhook-secret",
-    path: () => `/api/projects/${state.project.id}/webhooks`, owner: () => state.project, prefix: here },
+    // owner by key: state.project is a new object after each settings save or reload.
+    path: () => `/api/projects/${state.project.id}/webhooks`, owner: () => projectKey(state.project), prefix: here },
   personal: { list: [], info: null, el: "#me-webhooks", hint: "#me-webhooks-hint", secret: "#me-webhook-secret",
     path: () => "/api/me/webhooks", owner: () => "me", personal: true, prefix: () => "" },
 };
@@ -51,6 +53,7 @@ export async function loadWebhooks(sc = hookScopes.project) {
     res = await api("GET", sc.path(), undefined, sc.prefix());
   } catch (e) {
     if (sc.personal) throw e;
+    if (sc.owner() !== owner) return;
     $("#settings-webhooks-field").hidden = true; // e.g. an older Dash on another computer
     return;
   }
@@ -206,6 +209,21 @@ function editWebhook(w = null, sc = hookScopes.project) {
 $("#webhook-form").url.dataset.nodraft = "";
 const webhookDraft = sheetDraft($("#webhook-sheet"), { keep: true });
 
+// Save keeps the sheet open, busy, until the webhook is saved: it closes only
+// then, and stays with what was typed if saving fails. Meanwhile it can't be
+// closed, so no other webhook is opened in it before the answer comes.
+// (Registered before guardDiscard, so it stops its handlers while saving.)
+let webhookSaving = false;
+$("#webhook-form").addEventListener("submit", (e) => {
+  if (webhookSaving) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.submitter?.value !== "save") return;
+  e.preventDefault();
+  attempt(saveWebhook)(e.submitter);
+});
+$("#webhook-sheet").addEventListener("cancel", (e) => {
+  if (webhookSaving) { e.preventDefault(); e.stopImmediatePropagation(); }
+});
+
 // The sheet asks before it drops what was typed (Esc, its backdrop, ×): a
 // pasted Slack URL or token isn't kept anywhere else.
 let webhookFormWas = "";
@@ -234,9 +252,11 @@ function syncWebhookForm() {
 $("#webhook-form").addEventListener("change", (e) => { if (e.target.name === "format") syncWebhookForm(); });
 $("#webhook-add").addEventListener("click", () => editWebhook(null, hookScopes.project));
 $("#me-webhook-add").addEventListener("click", () => editWebhook(null, hookScopes.personal));
-$("#webhook-sheet").addEventListener("close", attempt(async () => {
+// The token isn't kept once the sheet closes, saved or not.
+$("#webhook-sheet").addEventListener("close", () => { $("#webhook-form").token.value = ""; });
+
+async function saveWebhook(btn) {
   const f = $("#webhook-form");
-  if ($("#webhook-sheet").returnValue !== "save") { f.token.value = ""; return; }
   const w = hooks.editing;
   const sc = hooks.scope;
   const body = {
@@ -248,25 +268,26 @@ $("#webhook-sheet").addEventListener("close", attempt(async () => {
   };
   if (f.token.value.trim()) body.token = f.token.value.trim();
   else if (f.token_clear.checked) body.token = "";
+  // What was typed stays in the open sheet if this fails: Save tries again.
+  webhookSaving = true;
   try {
-    if (w) {
-      const saved = await api("PATCH", `/api/webhooks/${w.id}`, body, sc.prefix());
-      sc.list = sc.list.map((x) => (x.id === saved.id ? saved : x));
-      toast("Webhook saved");
-    } else {
-      const res = await api("POST", sc.path(), body, sc.prefix());
-      sc.list = [...sc.list, res.webhook];
-      if (res.webhook.format === "json") showWebhookSecret(res.secret, sc);
-      toast("Webhook added: try Send test", { tone: "ok" });
-    }
-    webhookDraft.done();
-  } catch (e) {
-    // Keep what was typed; only Save saves again (not Esc).
-    $("#webhook-sheet").returnValue = "";
-    $("#webhook-sheet").showModal();
-    throw e;
+    await busy(btn, async () => {
+      if (w) {
+        const saved = await api("PATCH", `/api/webhooks/${w.id}`, body, sc.prefix());
+        sc.list = sc.list.map((x) => (x.id === saved.id ? saved : x));
+        toast("Webhook saved");
+      } else {
+        const res = await api("POST", sc.path(), body, sc.prefix());
+        sc.list = [...sc.list, res.webhook];
+        if (res.webhook.format === "json") showWebhookSecret(res.secret, sc);
+        toast("Webhook added: try Send test", { tone: "ok" });
+      }
+    }, { label: "Saving…" });
+  } finally {
+    webhookSaving = false;
   }
-  f.token.value = "";
+  webhookDraft.done();
+  $("#webhook-sheet").close("save");
   renderWebhooks(sc);
   changedHooks(sc);
-}));
+}

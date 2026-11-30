@@ -29,6 +29,8 @@ const runnerInfo = { hub: location.origin, version: "", canUpdate: false };
 // The "Add a runner" in progress: the runners there were before its code,
 // so the one that registers with it can be told apart.
 let runnerAdd = null;
+// Why the runners didn't load the last time ("" when they did).
+let runnersError = "";
 
 // updateCmds shows how to update a runner by hand, on any system.
 const updateCmds = () => [
@@ -50,9 +52,19 @@ export async function loadRunners() {
     state.runners = [...(res.runners || [])].sort(byName);
     runnerNeeds = res.needs || null;
     Object.assign(runnerInfo, { hub: res.hub || location.origin, version: res.version || "", canUpdate: !!res.can_update });
-  } catch {
-    state.runners = null; // this Dash has no runners (it is one, say)
-    runnerNeeds = null;
+    runnersError = "";
+  } catch (e) {
+    if (e?.status === 404 || e?.status === 405) {
+      state.runners = null; // this Dash has no runners (it is one, say)
+      runnerNeeds = null;
+      runnersError = "";
+    } else {
+      // A 502 during a deploy, a dropped connection: the last list stays
+      // (none yet: still undefined, not "no runners") and the error shows.
+      const was = runnersError;
+      runnersError = `Couldn't load the runners: ${e?.message || String(e)}`;
+      if (!was) toast(runnersError, true);
+    }
   }
   syncSettingsRunners(); // the open settings show which runners have the project's labels
   refreshLabelPickers(); // the labels they offer, too
@@ -523,6 +535,8 @@ const runnerProjects = (r) => (state.projects || []).filter((p) => !p.prefix && 
 // code) or a runner's id. Back to the overview each time it opens.
 let shown = "overview";
 const patchRunner = (r, body) => api("PATCH", `/api/runners/${encodeURIComponent(r.id)}`, body);
+// freshRunner is runner r as loadRunners last loaded it (r when it's gone).
+const freshRunner = (r) => state.runners?.find((x) => x.id === r.id) || r;
 // By name, regardless of case; runners with the same name by id, so they
 // don't swap places on each refresh.
 function byName(a, b) {
@@ -647,12 +661,15 @@ function runnerStats(list) {
 function paintOverview(list) {
   const box = $("#runners-list");
   $("#runners-add").hidden = list === null;
-  if (list === null) {
+  if (!Array.isArray(list)) {
     $("#runners-stats").replaceChildren();
-    box.replaceChildren(h("p", { class: "hint" }, "This Dash takes no runners."));
+    box.replaceChildren(runnersError ? h("p", { class: "hint warn", role: "alert" }, runnersError)
+      : h("p", { class: "hint" }, list === null ? "This Dash takes no runners." : "Loading the runners…"));
     return;
   }
-  $("#runners-stats").replaceChildren(...(list.length ? runnerStats(list) : []));
+  $("#runners-stats").replaceChildren(
+    ...(runnersError ? [h("span", { class: "hint warn", role: "alert" }, `${runnersError} (showing the last list loaded)`)] : []),
+    ...(list.length ? runnerStats(list) : []));
   if (!list.length) {
     box.replaceChildren(h("div", { class: "runners-empty" },
       ico("computer"),
@@ -1108,10 +1125,13 @@ export async function refreshRunnerLinks() {
   if (!r || $("#runners-links").hidden) return;
   try {
     const res = await api("GET", `/api/runners/${encodeURIComponent(r.id)}/links`);
-    if (links.runner !== r) return;
+    if (links.runner?.id !== r.id) return;
     links.data = res;
+    // The runner as loadRunners last saw it: its labels may have changed
+    // here or elsewhere since the panel opened.
+    links.runner = freshRunner(r);
   } catch (e) {
-    if (links.runner !== r) return;
+    if (links.runner?.id !== r.id) return;
     $("#runners-links").replaceChildren(h("h4", {}, `Projects ${r.name} builds`), h("p", { class: "hint warn" }, e.message || String(e)), linksClose());
     return;
   }
@@ -1127,7 +1147,7 @@ async function loadLinkRepos(r) {
   } catch (e) {
     ghError = e.message || String(e);
   }
-  if (links.runner !== r) return;
+  if (links.runner?.id !== r.id) return;
   if (gh) links.gh = gh;
   else links.ghError = ghError;
   renderRunnerLinks();
@@ -1158,7 +1178,14 @@ async function giveLabels(r, l) {
     body: `${r.name} gets ${l.missing.join(", ")}, so it builds ${l.name} and every other project on those labels, with ${owner}'s Claude login.`,
     ok: "Add labels" })) return;
   await withBusy(l.id, async () => {
-    await patchRunner(r, { labels: [...(r.labels || []), ...l.missing] });
+    // From its labels now, not those when the panel was drawn: labels
+    // given to it for another project since would be taken away again.
+    await loadRunners();
+    if (runnersError) throw new Error(runnersError);
+    const cur = freshRunner(r);
+    const labels = [...(cur.labels || [])];
+    for (const x of l.missing) if (!labels.includes(x)) labels.push(x);
+    await patchRunner(cur, { labels });
     toast(`${r.name} now builds ${l.name}`, { tone: "ok" });
   });
 }

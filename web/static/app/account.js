@@ -54,9 +54,10 @@ export async function openOrg() {
   // Opened afresh, it shows Set up your team (the rail's first) until every
   // item is done, then Members. A link to a section shows that one after this.
   if (!d.open && ready) railOf("org-sheet").show("members");
-  await loadOrgSection();
+  // Open before the shown section loads: one that fails says so in the sheet.
   if (!d.open) d.showModal();
   changed("push");
+  await loadOrgSection();
 }
 
 async function renderOrg() {
@@ -194,16 +195,20 @@ async function renderOrgSSO(o, mine) {
   if (RANK[mine] < RANK.admin || o.personal) { box.hidden = true; box.replaceChildren(); return; }
   const s = await api("GET", `/api/orgs/${o.id}/sso`);
   const owner = mine === "owner";
-  const patch = async (body, title, text = "") => {
+  // patch saves body after the password. Only a save draws the box again:
+  // cancelled or failed, what was typed (a pasted client ID and secret)
+  // stays, and undo puts back a toggled checkbox or a changed choice.
+  const patch = async (body, title, text = "", undo = () => {}) => {
     const pw = await askPassword(title, text);
-    if (pw == null) { await renderOrgSSO(o, mine); return; }
-    try { await api("PATCH", `/api/orgs/${o.id}/sso`, { ...body, password: pw }); }
-    finally { await renderOrgSSO(o, mine); }
+    if (pw == null) { undo(); return; }
+    try { await api("PATCH", `/api/orgs/${o.id}/sso`, { ...body, password: pw }); } catch (e) { undo(); throw e; }
+    await renderOrgSSO(o, mine);
     savedNote(box);
   };
   const check = (label, key, title, text, disabled = false) => {
     const input = h("input", { type: "checkbox", checked: !!s[key], disabled });
-    input.addEventListener("change", attempt(() => patch({ [key]: input.checked }, title(input.checked), text(input.checked))));
+    input.addEventListener("change", attempt(() => patch({ [key]: input.checked }, title(input.checked), text(input.checked),
+      () => { input.checked = !!s[key]; })));
     return h("label", { class: "org-require-2fa" }, input, " ", label);
   };
   const status = s.available
@@ -272,7 +277,9 @@ async function renderOrgSSO(o, mine) {
     h("label", { class: "org-require-2fa" }, "They join as ", (() => {
       const sel = h("select", { "aria-label": "Role of people who join by domain" },
         ...["member", "admin"].map((r) => h("option", { value: r, selected: s.join_role === r }, ROLE_LABEL[r])));
-      sel.addEventListener("change", attempt(() => patch({ join_role: sel.value }, `People join as ${ROLE_LABEL[sel.value].toLowerCase()}s?`)));
+      sel.addEventListener("change", attempt(() => patch({ join_role: sel.value }, `People join as ${ROLE_LABEL[sel.value].toLowerCase()}s?`, "",
+        () => { sel.value = was; })));
+      const was = sel.value;
       return sel;
     })()),
     check("Require Google sign-in of the domains' members (owners keep their password)", "require_google",

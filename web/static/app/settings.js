@@ -78,6 +78,8 @@ export function openSettings() {
   syncMergeHint();
   renderApprove();
   $("#webhook-secret").hidden = true;
+  // Not the last project's webhooks (their buttons act on them) while these load.
+  $("#settings-webhooks").replaceChildren(h("li", { class: "hint" }, "Loading…"));
   loadWebhooks().catch(fail);
   loadBoard().catch(fail);
   loadClaudeFiles().catch(fail);
@@ -107,7 +109,7 @@ function renderRunnerPicker(p) {
 // the project's own first if this Dash doesn't know it.
 function renderAgentPicker(p) {
   const sel = $("#settings-agent");
-  const fill = () => {
+  const fill = (p) => {
     const names = (state.agents || []).map((a) => a.name);
     if (!names.includes(projectAgent(p))) names.unshift(projectAgent(p));
     sel.replaceChildren(...names.map((n) => h("option", { value: n }, agentTitle(n))));
@@ -117,8 +119,9 @@ function renderAgentPicker(p) {
     renderAgentFallback(p.agent_fallback || []);
     markSettingSaved("agent_fallback");
   };
-  fill();
-  if (!state.agents) loadAgents().then(() => { if (state.project === p) { fill(); markSettingSaved("agent"); } });
+  fill(p);
+  // By key: state.project is a new object after a save or a reload, the same project.
+  if (!state.agents) loadAgents().then(() => { if (projectKey(state.project) === projectKey(p)) { fill(state.project); markSettingSaved("agent"); } });
 }
 
 // renderAgentHint says what the chosen agent can't do, and, on a hub, warns
@@ -275,7 +278,7 @@ async function loadEnvHistory() {
   const p = state.project;
   if (!p) return;
   const list = await api("GET", `/api/projects/${p.id}/environments/history`, null, p.prefix || "");
-  if (state.project !== p) return;
+  if (projectKey(state.project) !== projectKey(p)) return;
   const el = $("#settings-env-history");
   $("#settings-env-history-head").hidden = !list?.length;
   const short = (v) => (v.length > 120 ? `${v.slice(0, 120)}…` : v);
