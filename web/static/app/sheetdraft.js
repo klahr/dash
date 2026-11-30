@@ -24,6 +24,14 @@ const draftStore = {
   del: (k) => store.remove(PREFIX + k),
 };
 
+// live are the saves of the forms with a draft open: one pair of page
+// listeners saves them all when the page hides, and a form leaves the set
+// once it closes, so a closed sheet isn't kept alive by them.
+const live = new Set();
+const saveAll = () => { for (const save of live) save(); };
+addEventListener("pagehide", saveAll);
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveAll(); });
+
 // drafts keeps the open form saved under a key while it is being edited.
 // read() returns the form's fields, write(d) fills them.
 export function drafts({ read, write, onStatus }) {
@@ -37,12 +45,11 @@ export function drafts({ read, write, onStatus }) {
     if (now === base) { draftStore.del(key); return; } // back to what's saved on the server
     if (draftStore.set(key, { ...JSON.parse(now), at: Date.now() })) onStatus("saved");
   };
-  addEventListener("pagehide", save);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
   return {
     // open starts editing under key; returns the restored draft, if any.
     open(k) {
       key = k;
+      live.add(save);
       base = snapshot();
       const d = draftStore.get(k);
       if (!d) { onStatus(""); return null; }
@@ -54,8 +61,8 @@ export function drafts({ read, write, onStatus }) {
     changed() { clearTimeout(timer); timer = setTimeout(save, 300); onStatus("typing"); },
     flush: save,
     // done forgets the draft (after a successful save); close keeps it.
-    done() { clearTimeout(timer); if (key) draftStore.del(key); key = null; },
-    close() { save(); key = null; },
+    done() { clearTimeout(timer); if (key) draftStore.del(key); key = null; live.delete(save); },
+    close() { save(); key = null; live.delete(save); },
     // take forgets the draft now, before a save that may be slow (so opening
     // the form meanwhile doesn't bring it back), and answers a function that
     // puts it back if that save fails and no newer draft took its place.

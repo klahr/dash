@@ -33,7 +33,7 @@ const APP = new RegExp(String.raw`^\/(p\/${SEG}(\/[a-z]+(\/${SEG})?)?|planning(\
 function go() {
   const next = new URLSearchParams(location.search).get("next") || "";
   const ok = /^\/preview\/[a-z0-9-]+(\?|$)/.test(next) || /^\/invite\.html#[A-Za-z0-9_-]+$/.test(next) ||
-    /^\/go\/[a-z0-9-]+(\?|$)/.test(next) || /^\/wall(\?[A-Za-z0-9=&%_-]*)?$/.test(next) || APP.test(next);
+    /^\/go\/[a-z0-9-]+(\?|$)/.test(next) || /^\/wall(\?[A-Za-z0-9=&%_.+-]*)?$/.test(next) || APP.test(next);
   leave(ok ? next : "/");
 }
 

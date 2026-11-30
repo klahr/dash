@@ -90,8 +90,13 @@ const homeOf = (g) => (state.projects || []).find((p) => goalsOn(p) && p.id === 
 const allOffered = () => (state.projects || []).some((p) => goalsOn(p) && projectKey(p) !== projectKey(state.project));
 const allShown = () => gp.scope === "all" && allOffered();
 
+// noGoals tells a Dash from before goals (no such route) from a failed
+// read: only the first means there are none.
+const noGoals = (e) => e?.status === 404 || e?.status === 405;
+
 // loadGoals reads the project's goals. Events seen while the list was on
-// its way are replayed over it. A Dash from before goals has none.
+// its way are replayed over it. A Dash from before goals has none; any
+// other error keeps the goals shown and says so.
 export async function loadGoals() {
   const p = state.project;
   if (allShown()) loadAllGoals().catch(fail);
@@ -100,7 +105,10 @@ export async function loadGoals() {
   let list = [], seen = [];
   try {
     ({ data: list, seen } = await latest(() => api("GET", `/api/projects/${p.id}/goals`, null, p.prefix || "")));
-  } catch { /* a Dash from before goals: its tasks have none */ }
+  } catch (e) {
+    if (!noGoals(e)) { if (projectKey(state.project) === projectKey(p)) fail(e); return; }
+    // a Dash from before goals: its tasks have none
+  }
   if (projectKey(state.project) !== projectKey(p)) return; // another project's by now
   const goals = new Map((list || []).map((g) => [g.id, g]));
   for (const { ev, m } of seen) {
@@ -122,7 +130,10 @@ async function loadAllGoals() {
   let list = [], seen = [];
   try {
     ({ data: list, seen } = await latest(() => api("GET", "/api/goals")));
-  } catch { /* a Dash from before goals */ }
+  } catch (e) {
+    if (!noGoals(e)) throw e; // keep the goals shown: the caller says what failed
+    // a Dash from before goals
+  }
   const all = new Map((list || []).map((g) => [g.id, g]));
   for (const { ev, m } of seen) onAllEvent(ev, m, all);
   gp.all = all;

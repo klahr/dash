@@ -37,7 +37,7 @@ import { closeNeed, loadNeeds, openNeed } from "./needs.js";
 // var: other modules can send changes before this one has run (they are
 // ignored until start).
 var rt;
-function R() { return rt ??= { ready: false, starting: false, applying: 0, push: false, close: false, timer: 0 }; }
+function R() { return rt ??= { ready: false, starting: false, applying: 0, gen: 0, push: false, close: false, timer: 0 }; }
 
 document.addEventListener("dash:route", (e) => {
   const s = R();
@@ -155,7 +155,7 @@ window.addEventListener("popstate", () => {
 export async function go(url) {
   const r = parse(new URL(url, location.origin));
   if (!r.named) return;
-  await apply(r, { settle: false });
+  if (!await apply(r, { settle: false })) return; // another route took over
   const s = R();
   s.push = true;
   flush();
@@ -166,8 +166,11 @@ const SHEET_ID = (k) => `${k}-sheet`;
 // apply makes the page show route r, without adding history entries:
 // the URL is already r (Back, Forward), or the caller writes it (settle false).
 // taskView is the view a task was open over (Back, Forward), if known.
+// A newer apply (Back twice while the first still loads) takes over: the
+// older one stops at its next step and answers false.
 async function apply(r, { startup = false, settle = !startup, taskView = null } = {}) {
   const s = R();
+  const gen = ++s.gen, stale = () => gen !== s.gen;
   s.applying++;
   const missing = [];
   try {
@@ -185,6 +188,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
           if (d?.open && (k !== r.sheet || k === "settings" || k === "scans")) d.close();
         }
         await selectProject(p);
+        if (stale()) return false;
       }
     }
     for (const k of SHEETS) {
@@ -201,7 +205,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
 
     if (r.task) {
       if (state.detail !== r.task) {
-        if (state.todos.has(r.task)) await openDetail(r.task);
+        if (state.todos.has(r.task)) { await openDetail(r.task); if (stale()) return false; }
         else { closeDetail(); missing.push("task"); }
       }
     } else if (state.detail) closeDetail();
@@ -209,7 +213,8 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
     if (r.goal) {
       if (gp.open !== r.goal) {
         if (!state.goals.has(r.goal)) await loadGoals().catch(() => {});
-        if (state.goals.has(r.goal)) await openGoal(r.goal);
+        if (stale()) return false;
+        if (state.goals.has(r.goal)) { await openGoal(r.goal); if (stale()) return false; }
         else missing.push("goal");
       }
     } else if (gp.open) closeGoal();
@@ -217,7 +222,8 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
     if (r.deploy) {
       if (dp.open !== r.deploy) {
         if (!dp.loaded || dp.project?.id !== state.project?.id) await loadDeploys().catch(() => {});
-        if (dp.list.some((d) => d.id === r.deploy)) await openDeploy(r.deploy);
+        if (stale()) return false;
+        if (dp.list.some((d) => d.id === r.deploy)) { await openDeploy(r.deploy); if (stale()) return false; }
         else missing.push("deploy");
       }
     } else if (dp.open) closeDeploy();
@@ -225,6 +231,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
     if (r.sha) {
       if (cp.sha !== r.sha) {
         await selectCommit(r.sha);
+        if (stale()) return false;
         if (cp.error) { closeCommit(); missing.push("commit"); }
       }
     } else if (cp.sha) closeCommit();
@@ -233,35 +240,40 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
     // else the board.
     if (r.issue) {
       const t = [...state.todos.values()].find((x) => x.id === r.issue || x.finding?.legacy_ids?.includes(r.issue));
-      if (t && state.detail !== t.id) await openDetail(t.id);
+      if (t && state.detail !== t.id) { await openDetail(t.id); if (stale()) return false; }
     }
 
     if (r.need) {
       if (state.needs.open !== r.need) {
         if (!state.needs.loaded) await loadNeeds().catch(() => {});
-        if (!await openNeed(r.need)) { closeNeed(); missing.push("item"); }
+        if (stale()) return false;
+        const opened = await openNeed(r.need);
+        if (stale()) return false;
+        if (!opened) { closeNeed(); missing.push("item"); }
       }
     } else if (state.needs.open) closeNeed();
 
     if (r.card) {
       if (cardId() !== r.card) {
         await openCard(r.card);
+        if (stale()) return false;
         if (cardError()) { closeCard(); missing.push("card"); }
       }
     } else if (cardId()) closeCard();
 
-    if (r.sheet) await openSheet(r.sheet, r.section);
+    if (r.sheet) { await openSheet(r.sheet, r.section); if (stale()) return false; }
   } finally {
     s.applying--;
   }
   if (missing.length) toast(`That ${missing[0]} isn't here any more, or you can't see it.`, { tone: "error" });
-  if (!settle || s.applying) return; // start() and go() write the URL
+  if (!settle || s.applying) return true; // start() and go() write the URL
   // What couldn't open drops out of the URL; something closed while it
   // loaded (Esc on a card still coming in) goes back, as a close does.
   const url = hrefNow();
-  if (url === location.pathname + location.search) return;
+  if (url === location.pathname + location.search) return true;
   if (!missing.length && history.state?.dash && history.state.back === url) history.back();
   else history.replaceState(history.state, "", url);
+  return true;
 }
 
 // Sections that moved from Account to the Organization sheet (the wall view,

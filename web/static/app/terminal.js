@@ -6,7 +6,7 @@ import { projectFirst, state } from "./state.js";
 import { showView } from "./nav.js";
 import { isHub } from "./projects.js";
 import { servesProject } from "../groups.js";
-import { clockText } from "../time.js";
+import { byTime, clockText } from "../time.js";
 import { closeDetail } from "./detail.js";
 import { loadProcs, renderProcs } from "./try.js";
 import { setMode } from "./vim.js";
@@ -234,7 +234,7 @@ $("#shell-runner").addEventListener("change", attempt(async (e) => {
 // The latest running shell in the project's checkout, on runner id when given.
 function latestShell(id = "") {
   return state.procs.filter((x) => x.kind === "pty" && x.running && inMain(x) && (!id || procRunner(x) === id))
-    .reduce((a, b) => (!a || b.started_at > a.started_at ? b : a), null);
+    .reduce((a, b) => (!a || byTime(b.started_at, a.started_at) > 0 ? b : a), null);
 }
 
 // openShellOn opens the Shell view's terminal, on runner id when given, or
@@ -356,7 +356,7 @@ function quickProc(spec) {
   const [kind, preset] = spec.split(":");
   const mine = quickStarted.get(spec);
   return state.procs.filter((x) => x.id === mine || (x.kind === kind && inMain(x) && (x.preset ? x.preset === preset : !!cmd && x.command === cmd)))
-    .reduce((a, b) => (!a || b.started_at > a.started_at ? b : a), null);
+    .reduce((a, b) => (!a || byTime(b.started_at, a.started_at) > 0 ? b : a), null);
 }
 
 // testStatus says how the project's last test run went, for the Run ▾ menu (try.js):

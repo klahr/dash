@@ -46,7 +46,7 @@ function runRow(r, actions = []) {
       h("span", { class: "run-main" }, h("strong", {}, r.workflow), h("span", { class: "run-title" }, r.title), bar),
       h("span", { class: "run-side" }, h("span", { class: "run-label" }, label),
         h("span", { class: "run-sha" }, `${r.sha.slice(0, 7)} · `,
-          h("time", { datetime: r.created_at, title: dateTimeText(r.created_at) }, `${whenText(r.created_at)} ·${agoText(r.created_at)}`)))),
+          h("time", { datetime: r.created_at, title: dateTimeText(r.created_at) }, `${whenText(r.created_at)} · ${agoText(r.created_at)}`)))),
     acts.length ? h("div", { class: "run-actions" }, ...acts) : null);
   if (bar) renderProgress(bar, r);
   return li;
