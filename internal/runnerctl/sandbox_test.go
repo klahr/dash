@@ -99,58 +99,38 @@ func binWith(t *testing.T, scripts ...string) string {
 	return filepath.Join(dir, "dash")
 }
 
-// The hint gives the exact command for the script beside dash, only where
-// one fits and no sandbox is set.
-func TestSandboxHint(t *testing.T) {
-	bin := binWith(t, "claude-seatbelt", "claude-bwrap")
-	dir := filepath.Dir(bin)
+// SandboxOf reads the sandbox from the environment first, else the last
+// one runner.env sets.
+func TestSandboxOf(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "runner data")
 	none := func(string) string { return "" }
-
-	got := SandboxHint("darwin", bin, data, true, none, lookPathOf())
-	// Paths are quoted for the shell: data has a space (and, on Windows,
-	// every path a backslash).
-	want := "To sandbox it: echo " + ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(dir, "claude-seatbelt")) + " >> " + ShellQuote(filepath.Join(data, "runner.env")) +
-		" && dash runner install --data " + ShellQuote(data)
-	if !strings.Contains(got, "unsandboxed") || !strings.HasSuffix(got, want) {
-		t.Errorf("macOS hint:\n%s\nwant it to end with\n%s", got, want)
+	if got := SandboxOf(none, data); got != "" {
+		t.Errorf("nothing set: %q", got)
 	}
-	if got := SandboxHint("linux", bin, data, false, none, lookPathOf("bwrap")); !strings.Contains(got, ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(dir, "claude-bwrap"))) ||
-		strings.Contains(got, "dash runner install") || !strings.Contains(got, "restart the runner") {
-		t.Errorf("Linux hint without the service: %s", got)
-	}
-	if got := SandboxHint("linux", bin, data, true, none, lookPathOf()); got != "" {
-		t.Errorf("hint on Linux without bubblewrap: %s", got)
-	}
-	if got := SandboxHint("windows", bin, data, true, none, lookPathOf()); got != "" {
-		t.Errorf("hint on Windows: %s", got)
-	}
-	if got := SandboxHint("darwin", binWith(t), data, true, none, lookPathOf()); !strings.Contains(got, "docs/sandbox.md") || strings.Contains(got, "echo") {
-		t.Errorf("hint without the script beside dash: %s", got)
-	}
-
-	// A sandbox already set, in the environment or runner.env: no hint.
 	set := func(k string) string {
 		if k == SandboxEnv {
-			return "/opt/my-sandbox"
+			return " /opt/my-sandbox "
 		}
 		return ""
 	}
-	if got := SandboxHint("darwin", bin, data, true, set, lookPathOf()); got != "" {
-		t.Errorf("hint with DASH_CLAUDE_SANDBOX set: %s", got)
+	if got := SandboxOf(set, data); got != "/opt/my-sandbox" {
+		t.Errorf("from the environment: %q", got)
 	}
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(EnvPath(data), []byte("# mine\nexport DASH_CLAUDE_SANDBOX='/opt/x y'\n"), 0o600); err != nil {
+	if err := os.WriteFile(EnvPath(data), []byte("# mine\nDASH_CLAUDE_SANDBOX=/opt/old\nexport DASH_CLAUDE_SANDBOX='/opt/x y'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := SandboxHint("darwin", bin, data, true, none, lookPathOf()); got != "" {
-		t.Errorf("hint with DASH_CLAUDE_SANDBOX in runner.env: %s", got)
+	if got := SandboxOf(none, data); got != "/opt/x y" {
+		t.Errorf("from runner.env: %q", got)
+	}
+	if got := SandboxOf(set, data); got != "/opt/my-sandbox" {
+		t.Errorf("the environment wins: %q", got)
 	}
 }
 
-// Setup prints the hint and never turns the sandbox on.
+// Setup prints the doctor's sandbox fix and never turns the sandbox on.
 func TestSetupSaysHowToSandboxClaude(t *testing.T) {
 	t.Setenv(SandboxEnv, "")
 	tc := newTestCLI(t)
@@ -166,7 +146,7 @@ func TestSetupSaysHowToSandboxClaude(t *testing.T) {
 		t.Fatalf("setup exited %d", code)
 	}
 	data := filepath.Join(tc.Home, ".local", "share", "dash-runner")
-	want := "To sandbox it: echo " + ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(filepath.Dir(bin), "claude-bwrap")) + " >> " + ShellQuote(filepath.Join(data, "runner.env")) + " && dash runner install"
+	want := "→ echo " + ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(filepath.Dir(bin), "claude-bwrap")) + " >> " + ShellQuote(filepath.Join(data, "runner.env")) + " && dash runner install"
 	if !strings.Contains(tc.out.String(), want) {
 		t.Errorf("setup output lacks %q", want)
 	}

@@ -22,9 +22,9 @@ import (
 
 // Commands are the `dash runner <command>`s handled here; plain `dash
 // runner` (and `dash runner --server … --code …`) runs the runner itself.
-var Commands = []string{"setup", "install", "uninstall", "status", "update"}
+var Commands = []string{"setup", "install", "uninstall", "status", "update", "doctor"}
 
-// CLI runs `dash runner setup|install|uninstall|status|update`. Zero fields
+// CLI runs `dash runner setup|install|uninstall|status|update|doctor`. Zero fields
 // default to the real environment; tests set them.
 type CLI struct {
 	Version    string
@@ -42,9 +42,12 @@ type CLI struct {
 	// HubVersion asks the hub at server which version it runs (nil: GET
 	// <server>/runner/version).
 	HubVersion func(ctx context.Context, server string) (string, error)
-	// Terminal opens the terminal passphrases are asked on (nil: the
-	// controlling terminal, never stdin).
+	// Terminal opens the terminal questions are asked on, such as whether
+	// to run a doctor's fix (nil: the controlling terminal, never stdin).
 	Terminal func() (in io.Reader, out io.Writer, close func(), err error)
+	// RunFix runs a doctor's fix command, with bin the dash binary (nil:
+	// in the system's shell).
+	RunFix func(ctx context.Context, fix, bin string, in io.Reader, stdout, stderr io.Writer) error
 	// Agent connects to ssh-agent (nil: SSH_AUTH_SOCK's).
 	Agent func() (agent.Agent, error)
 }
@@ -103,6 +106,8 @@ func (c *CLI) Main(ctx context.Context, command string, args []string) int {
 		err = c.status(ctx, args)
 	case "update":
 		err = c.update(ctx, args)
+	case "doctor":
+		err = c.doctor(ctx, args)
 	default:
 		err = fmt.Errorf("unknown command %q (want one of %s)", command, strings.Join(Commands, ", "))
 	}
@@ -140,6 +145,7 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	service := fs.Bool("service", true, "install and start the background service")
 	skip := fs.Bool("skip-checks", false, "register even if the checks fail")
 	claudeBin := fs.String("claude", "claude", "Claude Code binary the runner uses")
+	fix := fs.Bool("fix", false, "at the end, ask whether to run each fix the doctor suggests")
 	if err := c.parse(fs, args, data); err != nil {
 		return err
 	}
@@ -227,11 +233,9 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	} else if err := c.installService(svc); err != nil {
 		return err
 	}
-	// Claude would run as the user: say how to sandbox it, never doing it.
-	abs, _ := filepath.Abs(*data)
-	if hint := SandboxHint(c.Preflight.goos(), svc.Bin, abs, *service, os.Getenv, c.Preflight.lookPath); hint != "" {
-		fmt.Fprintln(c.Out, hint)
-	}
+	// What the runner would lose (gh, Chrome, a sandbox for Claude): say
+	// how to fix each, and with --fix offer to.
+	c.setupDoctor(ctx, c.newDoctor(u.String(), *claudeBin, svc.Bin, *data, *service), *fix)
 	return nil
 }
 

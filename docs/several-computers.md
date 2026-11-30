@@ -193,7 +193,11 @@ That's all. The script, served by the hub (it holds no secrets, so it needs no s
    Linux, a LaunchAgent (`com.github.klahr.dash-runner`) on macOS, a scheduled task (`Dash runner`)
    on Windows. It reconnects by itself,
    waiting longer between attempts while the hub is down (up to a minute). `--no-service` skips
-   this and runs the runner in the terminal instead.
+   this and runs the runner in the terminal instead;
+5. runs the [doctor](#the-runners-doctor)'s optional checks (`gh` logged in, a headless Chrome,
+   a [sandbox](sandbox.md) for Claude) and lists what is missing, each with the command that
+   fixes it. It asks, one by one, whether to run each fix now (`y` runs it, Enter skips it).
+   `--no-fix` only lists them, as does a run with no terminal to ask on.
 
 The dialog says **Connected ✓** when the runner comes online, then lists the git repositories it
 finds in its projects directory to add as [its own projects](#projects-of-a-runners-own).
@@ -260,6 +264,7 @@ dash runner status      # registration, hub, connection, service
 dash runner install     # (re)install and start the background service
 dash runner uninstall   # stop and remove it; the registration is kept
 dash runner update      # install the hub's version (or --version X) and restart the service
+dash runner doctor      # check this computer's setup; --fix asks whether to run each fix
 ```
 
 Environment variables for the runner (`ANTHROPIC_API_KEY` for a [shared
@@ -292,7 +297,11 @@ The checks come in three groups:
 
 Each failed check has a fix command for the runner's system (macOS, Windows, or the Linux
 distribution's package manager), with a **Copy** button. Run it on the runner, then click **Check
-again**. The doctor never installs anything itself.
+again**. The doctor never installs anything by itself.
+
+On the runner's computer, `dash runner doctor` runs the required and feature checks in the
+terminal. `dash runner doctor --fix` asks, one by one, whether to run each fix, and runs only
+those you answer `y`. The install script does the same for the feature checks when it ends.
 
 When the hub picks a runner for a task, it prefers one that has all the tools of the task's
 project.
@@ -313,7 +322,7 @@ PowerShell command next to the one for Linux and macOS:
 ```
 
 It does what `install.sh` does, with PowerShell parameters (`-Name`, `-Projects`, `-Data`,
-`-Prefix`, `-NoService`, `-SkipChecks`), and needs no administrator rights:
+`-Prefix`, `-NoService`, `-SkipChecks`, `-NoFix`), and needs no administrator rights:
 
 - `dash.exe` goes to `%LOCALAPPDATA%\Programs\dash`, which is added to your PATH;
 - the checks include bash;

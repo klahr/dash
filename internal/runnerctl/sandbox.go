@@ -52,24 +52,25 @@ func FindSandboxScript(bin, script string) string {
 // executable bits: there any file may.
 func executable(m os.FileMode) bool { return runtime.GOOS == "windows" || m&0o111 != 0 }
 
-// SandboxSet reports whether a runner with data directory data has a
-// -claude-sandbox: DASH_CLAUDE_SANDBOX in its environment (getenv) or in
-// its runner.env.
-func SandboxSet(getenv func(string) string, data string) bool {
-	if strings.TrimSpace(getenv(SandboxEnv)) != "" {
-		return true
+// SandboxOf is the -claude-sandbox of a runner with data directory data
+// ("": none): DASH_CLAUDE_SANDBOX in its environment (getenv), else the
+// last one set in its runner.env.
+func SandboxOf(getenv func(string) string, data string) string {
+	if s := strings.TrimSpace(getenv(SandboxEnv)); s != "" {
+		return s
 	}
 	b, err := os.ReadFile(EnvPath(data))
 	if err != nil {
-		return false
+		return ""
 	}
+	var out string
 	for _, l := range strings.Split(string(b), "\n") {
 		l = strings.TrimPrefix(strings.TrimSpace(l), "export ")
-		if k, v, ok := strings.Cut(l, "="); ok && strings.TrimSpace(k) == SandboxEnv && strings.Trim(strings.TrimSpace(v), `"'`) != "" {
-			return true
+		if k, v, ok := strings.Cut(l, "="); ok && strings.TrimSpace(k) == SandboxEnv {
+			out = strings.Trim(strings.TrimSpace(v), `"'`)
 		}
 	}
-	return false
+	return out
 }
 
 // SandboxCommand is the command that turns script on for the runner with
@@ -87,23 +88,4 @@ func SandboxCommand(script, data string, service bool) string {
 		cmd += " --data " + ShellQuote(data)
 	}
 	return cmd
-}
-
-// SandboxHint is the line `dash runner setup` prints when Claude would run
-// unsandboxed though a bundled script fits this computer: how to turn it
-// on ("" when a sandbox is set, or none fits). It never turns it on.
-func SandboxHint(goos, bin, data string, service bool, getenv func(string) string, lookPath func(string) (string, error)) string {
-	script, needs := SandboxScript(goos, lookPath)
-	if script == "" || needs != "" || SandboxSet(getenv, data) {
-		return ""
-	}
-	path := FindSandboxScript(bin, script)
-	if path == "" {
-		return "Claude runs tasks unsandboxed, as you. To sandbox it, install " + script + " from the release archive: see docs/sandbox.md"
-	}
-	hint := "Claude runs tasks unsandboxed, as you. To sandbox it: " + SandboxCommand(path, data, service)
-	if !service {
-		hint += " (then restart the runner)"
-	}
-	return hint
 }

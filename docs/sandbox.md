@@ -22,8 +22,10 @@ must keep Claude's standard input and output, run it in the worktree and exit wi
 ## Turn it on
 
 `dash runner setup` tells you when Claude would run unsandboxed and a bundled script fits the
-computer, with the command that turns it on. It never turns it on by itself. The runner's
-**Doctor** (**Runners** → the runner) shows the same as a yellow **Sandbox** check.
+computer, with the command that turns it on (on Linux, after installing bubblewrap). It never
+turns it on by itself: the install script asks whether to run the command, and `dash runner
+doctor --fix` asks again later. The runner's **Doctor** (**Runners** → the runner) shows the
+same as a yellow **Sandbox** check.
 
 The command adds `DASH_CLAUDE_SANDBOX` to `runner.env` in the runner's data directory, which
 the runner reads each time it starts, under systemd and launchd alike. Then it restarts the

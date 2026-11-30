@@ -234,7 +234,7 @@ func TestScriptInstallsAndRegisters(t *testing.T) {
 		t.Fatalf("dash not installed executable at %s: %v", bin, err)
 	}
 	// Every value reaches dash as one argument, unchanged.
-	want := "[runner][setup][--server][http://127.0.0.1:7788][--code][AB'CD $(x)][--name][work pc][--projects][/srv/my projects][--data][/srv/dash data]\n"
+	want := "[runner][setup][--server][http://127.0.0.1:7788][--code][AB'CD $(x)][--name][work pc][--projects][/srv/my projects][--data][/srv/dash data][--fix]\n"
 	if r.log != want {
 		t.Fatalf("dash called with\n%s\nwant\n%s\noutput:\n%s", r.log, want, r.out)
 	}
@@ -258,12 +258,13 @@ func TestScriptInstallsAndRegisters(t *testing.T) {
 	if !strings.Contains(r.out, "already installed") {
 		t.Errorf("re-install output:\n%s", r.out)
 	}
-	if want := "[runner][setup][--server][http://127.0.0.1:7788]\n"; r.log != want {
+	if want := "[runner][setup][--server][http://127.0.0.1:7788][--fix]\n"; r.log != want {
 		t.Errorf("re-install called %s, want %s", r.log, want)
 	}
 
-	// --no-service registers without a service, then runs the runner here.
-	r = runScript(t, f, "v1.2.3", home, "--no-service", "--skip-checks", "--prefix", filepath.Join(home, ".local", "bin"))
+	// --no-service registers without a service, then runs the runner here;
+	// --no-fix doesn't ask about the doctor's fixes.
+	r = runScript(t, f, "v1.2.3", home, "--no-service", "--skip-checks", "--no-fix", "--prefix", filepath.Join(home, ".local", "bin"))
 	if want := "[runner][setup][--server][http://127.0.0.1:7788][--skip-checks][--service=false]\n[runner]\n"; r.err != nil || r.log != want {
 		t.Errorf("--no-service called %s (%v), want %s\n%s", r.log, r.err, want, r.out)
 	}

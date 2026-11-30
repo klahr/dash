@@ -13,6 +13,11 @@
 #   -NoService      don't install the scheduled task; run the runner in this
 #                   window instead
 #   -SkipChecks     register even if git, bash, claude or the hub look wrong
+#   -NoFix          don't ask whether to run the fixes the doctor suggests
+#
+# At the end, `dash runner setup --fix` checks what the runner would lose
+# (gh, Chrome) and asks in this window whether to run each fix; -NoFix only
+# prints them.
 #
 # Run it again without -Code to update Dash to the hub's version; the
 # registration is kept. It needs no administrator rights. The runner runs
@@ -29,7 +34,8 @@ param(
 	[string]$Data = "",
 	[string]$Prefix = "",
 	[switch]$NoService,
-	[switch]$SkipChecks
+	[switch]$SkipChecks,
+	[switch]$NoFix
 )
 
 $Hub = {{psq .Hub}}
@@ -136,6 +142,7 @@ function Main {
 	if ($Data) { $runArgs += @("--data", $Data) }
 	if ($SkipChecks) { $runArgs += "--skip-checks" }
 	if ($NoService) { $runArgs += "--service=false" }
+	if (-not $NoFix) { $runArgs += "--fix" }
 	& $bin @runArgs
 	if ($LASTEXITCODE -ne 0) { Fail "dash runner setup failed (exit status $LASTEXITCODE)" }
 	if ($NoService) {
