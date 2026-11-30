@@ -3221,6 +3221,8 @@ dialog.voice-mode::backdrop { background: var(--bg); }
 .voice-mode[data-state="dictating"] .vm-state { --c: var(--failed); }
 .voice-mode[data-state="dictating"] .vm-state::before { animation: dictate-breathe 1s ease-in-out infinite; }
 .voice-mode[data-state="confirming"] .vm-state { --c: var(--running); }
+.voice-mode[data-state="asking"] .vm-state { --c: var(--running); }
+.voice-mode[data-state="asking"] .vm-state::before { animation: dictate-breathe 1s ease-in-out infinite; }
 .voice-mode[data-state="speaking"] .vm-state { --c: var(--merged); }
 .voice-mode[data-state="paused"] .vm-state, .voice-mode[data-state="off"] .vm-state { --c: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .vm-state::before { animation: none !important; } }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -41,7 +42,8 @@ const fakeHandsFree = `(() => {
 // only "yes" queues it; pause ignores everything but resume; the browser
 // ending a listen on an error starts another; a microphone that isn't
 // allowed is shown and said; Esc and "exit voice mode" leave and stop
-// listening. It fits a phone.
+// listening. What is no command is asked in the project chat at once, can be
+// cancelled, and its answer is read. It fits a phone.
 func TestBrowserVoiceMode(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -77,6 +79,26 @@ func TestBrowserVoiceMode(t *testing.T) {
 	b.waitJS("ignored while paused", `e2eSay("g", "new task") && `+st("paused"))
 	b.until("resume with the button", `(e2eEnd(), `+st("listening")+`)`, chromedp.Click(chromedp.ID("vm-pause")))
 
+	// What is no command is a question: asked in the project chat at once,
+	// shown as Asking…, and "cancel" drops it while the answer streams.
+	hold := h.calls + ".chat-hold"
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(hold) })
+	const chatUser = `[...document.querySelectorAll("#chat-pane .chat-panel:not([hidden]) .msg.user")].at(-1)?.textContent || ""`
+	b.waitJS("a question is asked at once", `e2eSay("q1", "what tasks are queued here") && `+st("asking")+` && `+text("#vm-state")+` === "Asking…" &&
+		`+text("#vm-note")+`.includes("Asking") && `+chatUser+`.includes("what tasks are queued here")`)
+	shot(b, "voice-mode-asking-wide")
+	b.waitJS("cancel drops it", `e2eSay("q2", "cancel") && e2eHeard("Question cancelled.") && (e2eEnd(), `+st("listening")+`) &&
+		!document.querySelector("#chat-pane .msg.assistant.pending")`)
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	b.waitJS("the answer is read", `e2eSay("q3", "what is running right now") && e2eHeard("Hello from the runner")`)
+	b.waitJS("asking ends with the answer", `(e2eEnd(), `+st("listening")+`)`)
+	b.waitJS("a stray word isn't asked", `e2eSay("q4", "hello") && `+text("#vm-note")+`.includes("not a command") && `+st("listening"))
+
 	// A network error: it listens again (after a backoff), without a word.
 	b.waitJS("a network error", `(window.e2eFailed ||= (e2eEnd(), e2eRec().fail("network"), e2eRecs.length)) && e2eRecs.length > e2eFailed && e2eRec().state === "listening" && `+vm+`.open && document.querySelector("#vm-error").hidden`)
 	// The microphone not allowed: shown and said, and no more listening.
@@ -90,12 +112,22 @@ func TestBrowserVoiceMode(t *testing.T) {
 	// On a phone: the item and the view fit; "exit voice mode" leaves.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.topMenu("voicemode-open", vm+`.open`)
-	b.waitJS("the view fits", `(() => { const l = document.querySelector("#vm-leave").getBoundingClientRect(), d = `+vm+`.getBoundingClientRect();
-		return l.right <= innerWidth && d.width === innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`)
+	fits := `(() => { const l = document.querySelector("#vm-leave").getBoundingClientRect(), d = ` + vm + `.getBoundingClientRect();
+		return l.right <= innerWidth && d.width === innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`
+	b.waitJS("the view fits", fits)
 	// A task's toast goes to the bottom edge, clear of the state and what Dash said.
 	b.run("a toast", `import("/app/dialogs.js").then((m) => { window.e2eToast = m.toast("Ready for review", { tone: "review", head: "A task" }); }); true`)
 	b.waitJS("the toast at the bottom", `(() => { const t = document.querySelector("#voice-mode > #toasts .toast"); if (!t) return false;
 		const r = t.getBoundingClientRect(); return r.top >= document.querySelector("#vm-said").getBoundingClientRect().bottom && r.bottom <= innerHeight && r.bottom >= innerHeight - 40; })()`)
 	b.run("the toast away", `e2eToast.dismiss(); true`)
+	// Asking fits too.
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.waitJS("asking on a phone", `e2eSay("p1", "what tasks are queued on my phone") && `+st("asking")+` && `+fits)
+	shot(b, "voice-mode-asking-phone")
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
 	b.waitJS("exit voice mode", `e2eSay("h", "exit voice mode") && !`+vm+`.open && e2eRec().state !== "listening"`)
 }

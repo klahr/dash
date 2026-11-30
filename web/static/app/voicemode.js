@@ -9,7 +9,7 @@ import { commandOf, describeCommand, runVoiceCommand, stopCommands } from "./voi
 import { todoChat } from "./chat.js";
 import { projectChatFor, toggleChatPane } from "./chatpane.js";
 import { showNewTasks } from "./todos.js";
-import { afterEnd, backoff, classify, hints, initial, modeWord, step } from "../voiceloop.js";
+import { afterEnd, backoff, classify, hints, initial, modeWord, statusLine, step } from "../voiceloop.js";
 
 // ------------------------------------------------------------------ voice mode (docs/dictation.md#voice-mode)
 // A full-screen view for working hands-free. Starting it (⋯ → Start voice
@@ -20,6 +20,8 @@ import { afterEnd, backoff, classify, hints, initial, modeWord, step } from "../
 // confirming, speaking, paused); this module carries out its effects. The
 // app's voice commands (voice.js) work too, and what changes something
 // (queueing, sending, approving) is read back and done only on "yes".
+// Anything else of a few words is a question: it goes to the chat at once
+// (asking), and the answer is read in short.
 //
 // Turn-taking: while Dash speaks (speech.js, with hands.on everything is read
 // in short), only "stop", "pause" and "exit voice mode" are heard, so Dash
@@ -33,7 +35,7 @@ import { afterEnd, backoff, classify, hints, initial, modeWord, step } from "../
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const dlg = $("#voice-mode");
-const LABEL = { listening: "Listening", dictating: "Dictating", confirming: "Say yes or no", speaking: "Speaking", paused: "Paused", off: "Not listening" };
+const LABEL = { listening: "Listening", asking: "Asking…", dictating: "Dictating", confirming: "Say yes or no", speaking: "Speaking", paused: "Paused", off: "Not listening" };
 const FATAL = {
   "not-allowed": "Dash can't use the microphone. Allow it in the browser's site settings, then start voice mode again.",
   "service-not-allowed": "This browser doesn't allow speech recognition here.",
@@ -42,7 +44,8 @@ const FATAL = {
 };
 
 // vm is voice mode while it is on: { m (the machine), rec, run (the current
-// listen), timer, bo (backoff), fatal, interim, audio, off, ticker }.
+// listen), timer, bo (backoff), fatal, interim, audio, off, ticker, asked
+// (the chat a question went to, until its answer is done) }.
 let vm = null;
 
 // What the machine asks of the app (voiceloop.js step's ctx).
@@ -63,7 +66,7 @@ export function startVoiceMode() {
   stopCommands();
   stopDictation();
   stopSpeaking();
-  const s = vm = { m: initial(), rec: null, run: null, timer: 0, bo: backoff(), fatal: "", interim: "", audio: null, off: new AbortController(), ticker: 0, shown: "" };
+  const s = vm = { m: initial(), rec: null, run: null, timer: 0, bo: backoff(), fatal: "", interim: "", audio: null, off: new AbortController(), ticker: 0, shown: "", asked: null };
   // Made on the click or key that starts voice mode: browsers allow sound then.
   try { s.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no sounds */ }
   hands.on = true;
@@ -86,7 +89,7 @@ export function startVoiceMode() {
     if (!document.hidden && vm === s && !s.rec && !s.fatal) listen();
   }, { signal });
   addEventListener("pagehide", stopVoiceMode, { signal });
-  s.ticker = setInterval(renderWhere, 1000);
+  s.ticker = setInterval(() => { renderWhere(); checkAnswered(); }, 1000);
 
   $("#vm-error").hidden = true;
   showSaid("");
@@ -140,6 +143,9 @@ function effect(e) {
     case "exit": return stopVoiceMode();
     case "run": return run(e.id);
     case "act": return act(e.action);
+    case "ask": return ask(e.text);
+    case "cancelAsk": return cancelAsk();
+    case "status": return status();
   }
 }
 
@@ -183,14 +189,60 @@ async function act(a) {
   }
 }
 
-// sendMessage sends text to the open task's side chat (Ask: the agent
-// doesn't see it), or else to the project's chat. What is written in the
-// composer and its mode stay. It returns "sent" or "queued" (a reply runs).
-function sendMessage(text) {
-  if (openTask()) return todoChat.post(text);
+// chatFor is where a message goes: the open task's side chat (Ask: the
+// agent doesn't see it), or else the project's chat (shown).
+function chatFor() {
+  if (openTask()) return todoChat;
   if (!state.project) throw new Error("Open a project first.");
   toggleChatPane(true, "project");
-  return projectChatFor(state.project).chat.post(text);
+  return projectChatFor(state.project).chat;
+}
+
+// sendMessage sends text to chatFor(). What is written in the composer and
+// its mode stay. It returns "sent" or "queued" (a reply runs).
+const sendMessage = (text) => chatFor().post(text);
+
+// ask sends a question heard to chatFor(), as a dictated message goes but
+// without a read-back: it changes nothing. The chat reads the answer in
+// short (speech.js, hands.on); checkAnswered sees it end.
+function ask(text) {
+  const s = vm;
+  try {
+    const chat = chatFor();
+    chat.post(text);
+    s.asked = chat;
+  } catch (e) {
+    s.asked = null;
+    dispatch({ type: "answered" });
+    speak(`That didn't work. ${e.message || e}`);
+  }
+}
+
+// checkAnswered ends asking once the chat's reply (and what was queued
+// after it) is done, failed or stopped.
+function checkAnswered() {
+  const s = vm;
+  if (!s?.asked || s.asked.busy) return;
+  s.asked = null;
+  dispatch({ type: "answered" });
+}
+
+// cancelAsk stops the reply to the question ("cancel" while asking).
+function cancelAsk() {
+  const s = vm, chat = s?.asked;
+  if (!chat) return;
+  s.asked = null;
+  stopSpeaking();
+  chat.stop();
+}
+
+// status says the project's running and queued tasks, from the board
+// Dash already has: no call to Claude.
+function status() {
+  const p = state.project;
+  if (!p) return speak("Open a project first.");
+  const todos = [...state.todos.values()].filter((t) => !t.project_id || t.project_id === p.id);
+  speak(statusLine(p.name, todos.map((t) => ({ title: title(t), status: t.status }))));
 }
 
 // ---- listening

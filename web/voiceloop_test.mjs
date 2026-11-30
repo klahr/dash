@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED, afterEnd, backoff, classify, hints, initial, matchAlternatives, modeWord, normalize, phrases, readBack, shorten, step } from "./static/voiceloop.js";
+import { CONFIRMED, afterEnd, backoff, classify, hints, initial, isQuestion, matchAlternatives, modeWord, normalize, phrases, readBack, shorten, statusLine, step } from "./static/voiceloop.js";
 
 // A context with a project open and an approval waiting.
 const ctx = {
@@ -174,6 +174,68 @@ test("read it all, repeat and help", () => {
   const l = run(["send", "repeat"]);
   assert.equal(said(l.out)[1], said(l.out)[0]);
   assert.match(said(run(["help"]).out)[0], /new task/);
+});
+
+test("what is no command is a question: sent at once, no read-back", () => {
+  const q = "what tasks are queued in project X";
+  const r = run([q]);
+  assert.equal(r.m.state, "asking");
+  assert.deepEqual(r.out[0], { do: "ask", text: q });
+  assert.ok(!r.out.some((e) => e.do === "act" || e.do === "say"), "no read-back, nothing to confirm");
+  assert.match(r.out.find((e) => e.do === "note").text, /Asking dash's chat/);
+  // The answer ends asking, also when it comes while Dash speaks or is paused.
+  assert.equal(run([{ type: "answered" }], r.m).m.state, "listening");
+  const sp = run([{ type: "speaking" }, { type: "answered" }, { type: "quiet" }], r.m);
+  assert.equal(sp.m.state, "listening");
+  const pz = run(["pause", { type: "answered" }, "resume"], r.m);
+  assert.equal(pz.m.state, "listening");
+  // An answer with nothing asked changes nothing.
+  assert.equal(run([{ type: "answered" }]).m.state, "listening");
+  assert.equal(run(["new task", { type: "answered" }]).m.state, "dictating");
+});
+
+test("cancel drops a question; commands still work while asking", () => {
+  const { m } = run(["what is running right now"]);
+  const c = run(["cancel"], m);
+  assert.equal(c.m.state, "listening");
+  assert.deepEqual(c.out[0], { do: "cancelAsk" });
+  assert.deepEqual(said(c.out), ["Question cancelled."]);
+  assert.deepEqual(run([{ type: "heard", text: "next card", cmd: "next" }], m).out, [{ do: "run", id: "next" }]);
+  assert.equal(run(["new task"], m).m.state, "dictating");
+  assert.equal(run(["pause", "resume"], m).m.state, "asking");
+  assert.equal(hints(m)[0], "cancel");
+  // Cancel with no question waiting is as before.
+  assert.deepEqual(run(["cancel"]).out, [{ do: "note", text: "Nothing waits for that." }]);
+});
+
+test("commands win over questions; short noise isn't sent", () => {
+  assert.deepEqual(run([{ type: "heard", text: "approve it", cmd: "approve" }]).m.state, "confirming");
+  assert.deepEqual(run(["new task"]).m.state, "dictating");
+  for (const noise of ["hello", "um", "the", "uh huh", "okay then", "thank you", "so um", "  "]) {
+    const r = run([noise]);
+    assert.equal(r.m.state, "listening", noise);
+    assert.ok(!r.out.some((e) => e.do === "ask"), noise);
+  }
+  assert.match(run(["banana"]).out[0].text, /not a command/);
+  assert.ok(isQuestion("what's queued in dash"));
+  assert.ok(isQuestion("why did it fail"));
+  assert.ok(!isQuestion("um okay the"));
+});
+
+test("a question without a project says so", () => {
+  const r = run(["what tasks are queued"], initial(), noProject);
+  assert.equal(r.m.state, "listening");
+  assert.deepEqual(said(r.out), ["Open a project first to ask a question."]);
+});
+
+test("status reads running and queued tasks without asking Claude", () => {
+  for (const w of ["status", "What's queued?", "what is running"]) assert.deepEqual(run([w]).out, [{ do: "status" }], w);
+  assert.equal(run(["new task", "status"]).m.draft.at(-1), "status", "while dictating, it is a word");
+  assert.equal(statusLine("dash", []), "Nothing is running or queued in dash.");
+  assert.equal(statusLine("dash", [{ title: "A", status: "in_progress" }, { title: "B", status: "queued" }, { title: "C", status: "draft" }]),
+    "In dash: 1 running: A. 1 queued: B.");
+  const many = Array.from({ length: 7 }, (_, i) => ({ title: `T${i}`, status: "queued" }));
+  assert.equal(statusLine("dash", many), "In dash: 7 queued: T0; T1; T2; T3; T4; and 2 more.");
 });
 
 test("read-backs are short", () => {

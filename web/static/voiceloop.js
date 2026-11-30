@@ -47,6 +47,7 @@ const MODE = [
   { id: "readall", say: ["read it all", "read all", "read all of it", "read everything", "read whole thing", "read it in full"] },
   { id: "repeat", say: ["repeat", "say again", "say it again", "read it back", "repeat that"] },
   { id: "help", say: ["help", "what can i say", "commands", "list commands"] },
+  { id: "status", say: ["status", "project status", "board status", "queue status", "whats queue", "whats queued", "what is queued", "whats running", "what is running"] },
   { id: "exit", say: ["exit voice mode", "leave voice mode", "stop voice mode", "end voice mode", "exit", "goodbye"] },
 ];
 const MODE_PHRASES = phrases(MODE);
@@ -56,10 +57,21 @@ export const modeWord = (text) => MODE_PHRASES.get(normalize(text))?.id || null;
 // them back and runs them only on "yes".
 export const CONFIRMED = new Set(["queue", "approve"]);
 
+// Sounds that are no question on their own: with FILLER, what an utterance
+// that is no command must have more than to go to Claude as a question.
+const NOISE = new Set(["um", "uh", "er", "erm", "ah", "oh", "hm", "hmm", "mm", "mhm", "so", "and", "well", "like", "yes", "yeah", "no", "hi", "hello", "bye", "thanks", "thank", "you"]);
+const QUESTION_WORDS = 2;
+
+// isQuestion tells whether text, which matched no command, goes to Claude as
+// a question: it has at least two words that aren't filler or noise, so a
+// stray word or sound doesn't.
+export const isQuestion = (text) => normalize(text).split(" ").filter((w) => w && !NOISE.has(w)).length >= QUESTION_WORDS;
+
 // The states: paused (only "resume" and "exit voice mode" work), listening
-// for commands, dictating (a task or a message), confirming (a read-back
-// waits for "yes") and speaking (Dash talks: only "stop", "pause" and
-// "exit voice mode" are heard, so Dash doesn't obey its own voice).
+// for commands, asking (as listening, while a question waits for its
+// answer: "cancel" drops it), dictating (a task or a message), confirming (a
+// read-back waits for "yes") and speaking (Dash talks: only "stop", "pause"
+// and "exit voice mode" are heard, so Dash doesn't obey its own voice).
 
 // initial is the machine as voice mode starts.
 export const initial = () => ({ state: "listening", target: null, draft: [], pending: null, after: null, last: "" });
@@ -89,6 +101,9 @@ export function readBack(p) {
 //   { do: "act", action }        carry out a confirmed action: { kind: "task" | "message", text, to? } or { kind: "command", id, text, ref? }
 //                                or { kind: "command", id }
 //   { do: "readAll" }            read the last thing said in short in full
+//   { do: "ask", text }          send text to the chat as a question (its answer is read in short)
+//   { do: "cancelAsk" }          stop the answer to the question asked
+//   { do: "status" }             say the project's running and queued tasks
 //   { do: "note", text }         show text (not said): what was heard and ignored
 //   { do: "exit" }               leave voice mode
 // Events:
@@ -96,6 +111,7 @@ export function readBack(p) {
 //   { type: "speaking" }         Dash started to speak
 //   { type: "quiet" }            Dash stopped speaking
 //   { type: "key" }              a key was pressed (it cuts speech off)
+//   { type: "answered" }         the question asked has its answer (or failed): asking is over
 // ctx gives what step can't know: project() is the project's name or "";
 // to() names where a message goes ("the project chat"); describe(id) is the
 // read-back of app command id ({ text }) or why it can't run ({ error }).
@@ -115,6 +131,12 @@ export function step(m, ev, ctx = {}) {
   }
   if (ev.type === "key") {
     if (n.state === "speaking") out.push({ do: "stopSpeaking" });
+    return { m: n, out };
+  }
+  if (ev.type === "answered") {
+    if (n.state === "asking") to("listening");
+    if (n.after === "asking") n.after = "listening";
+    if (n.resume === "asking") n.resume = "listening";
     return { m: n, out };
   }
   if (ev.type !== "heard") return { m: n, out };
@@ -197,7 +219,11 @@ export function step(m, ev, ctx = {}) {
           return { m: n, out };
       }
 
-    default: // listening
+    default: // listening, or asking
+      if (n.state === "asking" && word === "cancel") {
+        to("listening"); out.push({ do: "cancelAsk" }); say("Question cancelled.");
+        return { m: n, out };
+      }
       switch (word) {
         case "newtask":
           if (!ctx.project?.()) { say("Open a project first."); return { m: n, out }; }
@@ -208,7 +234,7 @@ export function step(m, ev, ctx = {}) {
           n.target = "message"; n.draft = []; to("dictating"); say(`Message to ${ctx.to()}. Speak, then say send.`);
           return { m: n, out };
         case "pause":
-          n.resume = "listening"; to("paused"); say("Paused. Say resume to go on.");
+          n.resume = n.state; to("paused"); say("Paused. Say resume to go on.");
           return { m: n, out };
         case "resume":
           say("Already listening.");
@@ -224,6 +250,9 @@ export function step(m, ev, ctx = {}) {
           return { m: n, out };
         case "help":
           say(spokenHints(n));
+          return { m: n, out };
+        case "status":
+          out.push({ do: "status" });
           return { m: n, out };
         case "send": case "done":
           say("Nothing to send. Say dictate, or new task, first.");
@@ -242,6 +271,14 @@ export function step(m, ev, ctx = {}) {
         return { m: n, out };
       }
       if (ev.cmd) { out.push({ do: "run", id: ev.cmd }); return { m: n, out }; }
+      // Anything else of some length is a question for the chat. It changes
+      // nothing, so it goes at once, without a read-back.
+      if (isQuestion(text)) {
+        if (!ctx.to?.()) { say("Open a project first to ask a question."); return { m: n, out }; }
+        to("asking");
+        out.push({ do: "ask", text }, { do: "note", text: `Asking ${ctx.to()}: “${text}”` });
+        return { m: n, out };
+      }
       out.push({ do: "note", text: `Heard “${text}”: not a command.` });
       return { m: n, out };
   }
@@ -254,10 +291,25 @@ export function hints(m) {
     case "speaking": return ["stop", "pause", "exit voice mode"];
     case "dictating": return [m.target === "task" ? "done" : "send", "scratch that", "cancel", "pause"];
     case "confirming": return ["yes", "no", "cancel", "repeat"];
-    default: return ["new task", "dictate", "approve", "deny", "next card", "previous card", "open board", "read it all", "pause", "exit voice mode"];
+    case "asking": return ["cancel", "status", "new task", "dictate", "pause", "exit voice mode"];
+    default: return ["new task", "dictate", "status", "approve", "deny", "next card", "previous card", "open board", "read it all", "pause", "exit voice mode"];
   }
 }
-const spokenHints = (m) => `You can say: ${hints(m).join(", ")}.`;
+const spokenHints = (m) => `You can say: ${hints(m).join(", ")}.${m.state === "listening" || m.state === "asking" ? " Or ask a question." : ""}`;
+
+// statusLine is what "status" says: the running and queued tasks of project
+// name (todos: { title, status }), a few by name.
+const NAMED = 5;
+export function statusLine(name, todos) {
+  const part = (label, list) => {
+    if (!list.length) return "";
+    const names = list.slice(0, NAMED).map((t) => t.title).join("; ");
+    return `${list.length} ${label}: ${names}${list.length > NAMED ? `; and ${list.length - NAMED} more` : ""}.`;
+  };
+  const running = todos.filter((t) => t.status === "in_progress"), queued = todos.filter((t) => t.status === "queued");
+  if (!running.length && !queued.length) return `Nothing is running or queued in ${name}.`;
+  return [`In ${name}:`, part("running", running), part("queued", queued)].filter(Boolean).join(" ");
+}
 
 // ---- listening again
 // classify sorts a SpeechRecognition error: "fatal" can't be recovered by

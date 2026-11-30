@@ -114,7 +114,7 @@ Nothing listens outside voice mode, except dictation and voice commands when you
 ### What it shows
 
 In large text: the project and the open task with its state, what Dash is doing (**Listening**,
-**Dictating**, **Say yes or no**, **Speaking**, **Paused**), what you dictate as you say it, the
+**Asking…**, **Dictating**, **Say yes or no**, **Speaking**, **Paused**), what you dictate as you say it, the
 last thing Dash said, and what you can say now.
 
 A short sound plays on each change, so you know the state without looking: rising when it
@@ -123,7 +123,7 @@ pauses, low when it stops.
 
 ### What to say
 
-Say a command on its own, after a pause.
+Say a command on its own, after a pause. Anything else is [a question](#ask-a-question).
 
 | Say                              | Does                                                            |
 |----------------------------------|-----------------------------------------------------------------|
@@ -131,17 +131,34 @@ Say a command on its own, after a pause.
 | "dictate"                        | dictate a message: to the open task's side chat, or else the project's chat |
 | "done", "send"                   | end dictating; Dash reads it back                              |
 | "scratch that"                   | while dictating, takes the last part out                       |
-| "cancel"                         | drops what you dictated                                         |
+| "cancel"                         | drops what you dictated, or the question you asked              |
 | "yes", "no"                      | answer a read-back. "no" goes back to dictating                 |
 | "repeat"                         | says the last thing again                                       |
 | "stop"                           | cuts Dash off                                                   |
 | "read it all"                    | reads the last thing said in short, in full                     |
+| "status", "what's queued"        | says the project's running and queued tasks, without asking Claude |
 | "pause", "resume"                | stop and start acting on what you say. Paused, only "resume" and "exit voice mode" work |
 | "help"                           | says what you can say now                                       |
 | "exit voice mode"                | leaves voice mode                                               |
 
 The [voice commands](#the-commands) work too: "approve", "deny", "queue this task", "next card",
 "previous card", "open board" and the others. While you dictate, they are words, not commands.
+
+### Ask a question
+
+Say a question as it is, without a command first:
+
+> Which tasks failed today?
+
+Dash sends it at once, with no read-back: a question changes nothing. It goes where "dictate"
+sends a message: to the open task's side chat, or else the project's chat. The screen shows
+**Asking…** until the answer comes, and Dash reads the answer in short.
+
+- Say "cancel" while it shows **Asking…** to stop the answer.
+- Commands win: what is a command runs as one.
+- A single word, or only sounds like "um", isn't sent. The screen shows it as not a command.
+
+The project chat sees its own project only. To ask about another project, open that project first.
 
 ### Read back before acting
 
