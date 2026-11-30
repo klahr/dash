@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // ---- Board backends (internal/tracker) ----
@@ -162,9 +163,7 @@ func nonNil[K comparable, V any](m map[K]V) map[K]V {
 // went through) and how far it read the tracker's changes (cursor; zero
 // keeps the stored one).
 func (s *Store) SetTrackerSync(projectID string, at time.Time, cursor time.Time, errMsg string) error {
-	if len(errMsg) > 500 {
-		errMsg = errMsg[:500]
-	}
+	errMsg = textutil.ClipNote(errMsg, 500, "")
 	var cur any
 	if !cursor.IsZero() {
 		cur = cursor.UnixNano()

@@ -216,10 +216,7 @@ const maxSuggestion = 120
 // Markdown or a "User:" label. "" for NONE, a reply too long to be a short
 // message, or one that is Claude talking rather than the user.
 func CleanSuggestion(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
+	s = textutil.FirstLine(s)
 	s = strings.TrimSpace(strings.Trim(s, "\"'`*#>“”‘’ "))
 	for _, label := range []string{"User:", "Developer:", "You:", "Next message:", "Suggestion:"} {
 		if len(s) >= len(label) && strings.EqualFold(s[:len(label)], label) {
@@ -407,10 +404,7 @@ func cleanRefined(s string) (string, error) {
 }
 
 func cleanTitle(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
+	s = textutil.FirstLine(s)
 	s = strings.Trim(s, "\"'`*# ")
 	s = strings.TrimSuffix(s, ".")
 	if s == "" || len(s) > 80 {

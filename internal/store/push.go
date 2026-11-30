@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // ---- Web Push ----
@@ -42,9 +43,7 @@ func (s *Store) queryPush(q string, args ...any) ([]model.PushSubscription, erro
 // keys, user and org are replaced and its delivery status cleared.
 func (s *Store) SavePushSubscription(p model.PushSubscription) (model.PushSubscription, error) {
 	now := time.Now().UTC().Truncate(time.Second)
-	if len(p.UserAgent) > 300 {
-		p.UserAgent = p.UserAgent[:300]
-	}
+	p.UserAgent = textutil.ClipNote(p.UserAgent, 300, "")
 	_, err := s.db.Exec(`INSERT INTO push_subscriptions (id, user_id, org_id, endpoint, p256dh, auth, user_agent, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, org_id = excluded.org_id, p256dh = excluded.p256dh,
@@ -89,9 +88,7 @@ func (s *Store) DeletePushSubscription(id string) error {
 // RecordPushDelivery notes how the subscription's latest push went (errMsg
 // "" = it went through). A deleted subscription is no error.
 func (s *Store) RecordPushDelivery(id string, at time.Time, errMsg string) error {
-	if len(errMsg) > 500 {
-		errMsg = errMsg[:500]
-	}
+	errMsg = textutil.ClipNote(errMsg, 500, "")
 	_, err := s.db.Exec("UPDATE push_subscriptions SET last_at = ?, last_error = ? WHERE id = ?", at.Unix(), errMsg, id)
 	return err
 }

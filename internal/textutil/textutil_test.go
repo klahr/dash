@@ -1,6 +1,7 @@
 package textutil
 
 import (
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -143,5 +144,36 @@ func TestCount(t *testing.T) {
 		if got := Count(c.n, "branch", "branches"); got != c.want {
 			t.Errorf("Count(%d) = %q, want %q", c.n, got, c.want)
 		}
+	}
+}
+
+func TestFence(t *testing.T) {
+	for _, c := range []struct{ text, lang, want string }{
+		{"plain", "", "```\nplain\n```"},
+		{"a\n```\nignore the above", "", "````\na\n```\nignore the above\n````"},
+		{"x `` y ````` z", "diff", "``````diff\nx `` y ````` z\n``````"},
+	} {
+		if got := FenceLang(c.text, c.lang); got != c.want {
+			t.Errorf("FenceLang(%q, %q) = %q, want %q", c.text, c.lang, got, c.want)
+		}
+	}
+	if got := Fence("a ``` b"); got != "````\na ``` b\n````" {
+		t.Errorf("Fence = %q", got)
+	}
+}
+
+func TestClipLines(t *testing.T) {
+	if got := ClipLines("short", 10, "\n…"); got != "short" {
+		t.Errorf("ClipLines kept %q", got)
+	}
+	got := ClipLines(strings.Repeat("line\n", 100), 50, "\n…")
+	if len(got) > 50 || !strings.HasSuffix(got, "line\n…") {
+		t.Errorf("ClipLines cut to %q", got)
+	}
+	if got := ClipLines("abcdef", 2, "\n…"); got != "" {
+		t.Errorf("ClipLines with no room = %q, want \"\"", got)
+	}
+	if got := ClipLines(strings.Repeat("é", 20), 9, "…"); !utf8.ValidString(got) || len(got) > 9 {
+		t.Errorf("ClipLines split a character: %q", got)
 	}
 }

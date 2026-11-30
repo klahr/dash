@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // The planner's interviewer: Claude asks about an idea for a project (or a
@@ -113,20 +114,7 @@ func (c PlanContext) clip(n int) PlanContext {
 }
 
 // cutText cuts s to at most n bytes, at a line when it can, saying so.
-func cutText(s string, n int) string {
-	const more = "\n… (cut here)"
-	if len(s) <= n {
-		return s
-	}
-	if n <= len(more) {
-		return ""
-	}
-	s = s[:n-len(more)]
-	if i := strings.LastIndexByte(s, '\n'); i > n/2 {
-		s = s[:i]
-	}
-	return strings.ToValidUTF8(s, "") + more
-}
+func cutText(s string, n int) string { return textutil.ClipLines(s, n, "\n… (cut here)") }
 
 // PlanInputWith writes a plan for the interviewer: what to do, then the
 // plan so far as JSON (the idea, the brief, the topics and the latest

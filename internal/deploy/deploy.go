@@ -122,9 +122,7 @@ func ParseOutputs(b []byte) map[string]string {
 			continue
 		}
 		v = strings.TrimSpace(v)
-		if len(v) > 500 {
-			v = v[:500]
-		}
+		v = textutil.ClipNote(v, 500, "")
 		out[k] = v
 	}
 	return out

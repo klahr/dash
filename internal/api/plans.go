@@ -16,6 +16,7 @@ import (
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/queue"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/textutil"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -568,16 +569,7 @@ func launchView(p model.Plan) planLaunchView {
 }
 
 // clipBrief cuts s to at most n bytes, at a line when it can.
-func clipBrief(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n-len("\n…")]
-	if i := strings.LastIndexByte(s, '\n'); i > n/2 {
-		s = s[:i]
-	}
-	return strings.ToValidUTF8(s, "") + "\n…"
-}
+func clipBrief(s string, n int) string { return textutil.ClipLines(s, n, "\n…") }
 
 // planName is the project's name: the plan's, or its brief's title, or
 // the idea's start.

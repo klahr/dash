@@ -22,6 +22,7 @@ import (
 	"github.com/klahr/dash/internal/branding"
 	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // OAuth is an OAuth 2.1 authorization server for remote MCP clients such as
@@ -315,9 +316,7 @@ func (o *OAuth) register(w http.ResponseWriter, r *http.Request) {
 		oauthErr(w, http.StatusBadRequest, "invalid_client_metadata", "unsupported token_endpoint_auth_method")
 		return
 	}
-	if len(req.ClientName) > 100 {
-		req.ClientName = req.ClientName[:100]
-	}
+	req.ClientName = textutil.ClipNote(req.ClientName, 100, "")
 
 	secret := ""
 	c := store.OAuthClient{ID: rand.Text(), Name: req.ClientName, RedirectURIs: req.RedirectURIs, AuthMethod: req.AuthMethod, Created: o.a.now()}

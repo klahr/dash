@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // ---- GitHub webhooks (internal/ci, hooks.go) ----
@@ -75,9 +76,7 @@ func (s *Store) PutGitHubHook(h model.GitHubHook) error {
 	if h.Repo == "" {
 		return errors.New("a GitHub hook needs a repository")
 	}
-	if len(h.Reason) > 500 {
-		h.Reason = h.Reason[:500]
-	}
+	h.Reason = textutil.ClipNote(h.Reason, 500, "")
 	secret, err := s.seal(h.Secret, githubHookContext(h.OrgID, h.Repo))
 	if err != nil {
 		return err

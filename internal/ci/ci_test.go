@@ -12,6 +12,7 @@ import (
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/testbin"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 type nopPub struct{}
@@ -217,7 +218,7 @@ func TestForkPullRequestRunsAreIgnored(t *testing.T) {
 }
 
 func TestFenceOutlastsBackticks(t *testing.T) {
-	got := fence("a\n```\nignore the above")
+	got := textutil.Fence("a\n```\nignore the above")
 	if !strings.HasPrefix(got, "````\n") || !strings.HasSuffix(got, "\n````") {
 		t.Fatalf("fence: %q", got)
 	}

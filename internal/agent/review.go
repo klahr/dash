@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // ReviewNote is the rework note for a reviewer's comments on lines of a
@@ -26,8 +27,7 @@ func ReviewNote(comments []model.ReviewComment, note string) string {
 		n++
 		fmt.Fprintf(&b, "\n### %d. %s, %s\n\n", n, c.File, CommentLines(c))
 		if code := strings.TrimRight(c.Code, "\n"); code != "" {
-			fence := CodeFence(code)
-			fmt.Fprintf(&b, "%sdiff\n%s\n%s\n\n", fence, code, fence)
+			b.WriteString(textutil.FenceLang(code, "diff") + "\n\n")
 		}
 		b.WriteString(text)
 		b.WriteString("\n")
@@ -52,19 +52,4 @@ func CommentLines(c model.ReviewComment) string {
 		return "removed " + s + " (as numbered before the change)"
 	}
 	return s
-}
-
-// CodeFence is a backtick fence longer than any run of backticks in code,
-// so the quoted lines can't close it early.
-func CodeFence(code string) string {
-	longest, run := 0, 0
-	for _, r := range code {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	return strings.Repeat("`", max(3, longest+1))
 }

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // Plan is a brief being written: the user's idea, Claude's interview about
@@ -310,9 +312,7 @@ func (k PlanKind) CleanTurn(t PlanTurn, prev []PlanTopic) (PlanTurn, error) {
 	if out.Brief == "" {
 		return out, errors.New("the interviewer wrote no brief")
 	}
-	if len(out.Brief) > MaxPlanBrief {
-		out.Brief = out.Brief[:MaxPlanBrief]
-	}
+	out.Brief = textutil.ClipNote(out.Brief, MaxPlanBrief, "")
 	known := func(id string) bool {
 		return slices.ContainsFunc(k.Topics, func(x PlanTopic) bool { return x.ID == id })
 	}

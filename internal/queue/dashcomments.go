@@ -225,8 +225,7 @@ func dashCommentBody(c model.ReviewComment, issue bool) string {
 	if issue {
 		fmt.Fprintf(&b, "On `%s`, %s (not in this pull request's diff):\n\n", c.File, agent.CommentLines(c))
 		if code := strings.TrimRight(c.Code, "\n"); code != "" {
-			fence := agent.CodeFence(code)
-			fmt.Fprintf(&b, "%sdiff\n%s\n%s\n\n", fence, code, fence)
+			b.WriteString(textutil.FenceLang(code, "diff") + "\n\n")
 		}
 	}
 	b.WriteString(strings.TrimSpace(c.Text) + "\n\n" + dashMark)

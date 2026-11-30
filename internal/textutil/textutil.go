@@ -46,6 +46,23 @@ func ClipStart(s string, n int) string {
 	return s[i:]
 }
 
+// ClipLines is s cut to at most n bytes, with note added, when it is longer:
+// cut at its last newline when that keeps more than half of n, and never
+// inside a UTF-8 character. When n leaves no room beside note it is "".
+func ClipLines(s string, n int, note string) string {
+	if len(s) <= n {
+		return s
+	}
+	if n <= len(note) {
+		return ""
+	}
+	s = s[:n-len(note)]
+	if i := strings.LastIndexByte(s, '\n'); i > n/2 {
+		s = s[:i]
+	}
+	return strings.ToValidUTF8(s, "") + note
+}
+
 // FirstLine is s's first line: s trimmed, cut at its first newline, and
 // trimmed again.
 func FirstLine(s string) string {
@@ -91,6 +108,11 @@ func OneLine(s string, n int) string {
 // Fence wraps text in a Markdown code fence longer than any run of
 // backticks in it, so nothing in it can close the fence early.
 func Fence(text string) string {
+	return FenceLang(text, "")
+}
+
+// FenceLang is Fence with lang, such as "diff", as the fence's info string.
+func FenceLang(text, lang string) string {
 	n, run := 3, 0
 	for _, c := range text {
 		if c == '`' {
@@ -101,7 +123,7 @@ func Fence(text string) string {
 		}
 	}
 	f := strings.Repeat("`", n)
-	return f + "\n" + text + "\n" + f
+	return f + lang + "\n" + text + "\n" + f
 }
 
 // Count is n followed by one or many, as n calls for: "1 commit",
