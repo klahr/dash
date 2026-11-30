@@ -4,7 +4,7 @@ import { agoText } from "../time.js";
 import { popMenu } from "./popmenu.js";
 import { api } from "./api.js";
 import { EASE, ask, attempt, busy, copy, fail, openSheet, reduceMotion, toast } from "./dialogs.js";
-import { detailPane } from "./detailpane.js";
+import { detailPane, paneClose } from "./detailpane.js";
 import { changed, linkTo } from "./routes.js";
 import * as store from "./store.js";
 import { desktop } from "./viewport.js";
@@ -218,9 +218,7 @@ export function mountPlanning(root, { planner = false, hooks = {}, paneParent = 
   paneParent.append(
     h("aside", { class: "detail card-detail", id: "card-detail", hidden: true, "aria-labelledby": "pd-title" },
       h("header", { class: "detail-head" },
-        h("button", { class: "icon-btn", id: "pd-close", type: "button", "aria-label": "Back", title: "Close (Esc)", onclick: closeCard, innerHTML:
-          '<svg class="cd-back" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-          '<svg class="cd-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>' }),
+        paneClose(h("button", { class: "icon-btn pane-close", id: "pd-close", type: "button", onclick: closeCard })),
         h("div", { class: "detail-titles" },
           h("h2", { id: "pd-title" }),
           h("div", { class: "detail-meta", id: "pd-meta" }),
@@ -1100,7 +1098,6 @@ function saveComposer(next) {
 
 const cardPane = detailPane({
   pane: paneEl,
-  closeBtn: () => $("#pd-close"),
   background: () => pl.hooks.background?.(),
   isOpen: () => !!pl.open,
   rowFor: (id) => $(`.pl-card[data-id="${id}"] .pl-open`, pl.root),

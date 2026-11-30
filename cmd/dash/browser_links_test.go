@@ -80,7 +80,10 @@ func TestBrowserLinks(t *testing.T) {
 	b.waitJS("History's URL, the task closed", `document.querySelector("#detail").hidden && `+path("/p/"+pid+"/history"))
 	b.do("go back", chromedp.NavigateBack())
 	b.waitJS("the task over the board", detailOpen+` && document.querySelector("#view-board.active") && document.querySelector(".app").classList.contains("detail-beside") && `+path(taskURL))
-	b.waitJS("its close button says Close on a desktop", `document.querySelector("#d-close").getAttribute("aria-label") === "Close"`)
+	b.waitJS("its close button is an X at the right of its head on a desktop", `(() => { const c = document.querySelector("#d-close"),
+		r = c.getBoundingClientRect(), m = document.querySelector("#d-more").getBoundingClientRect();
+		return c.getAttribute("aria-label") === "Close" && c.title === "Close (Esc)" && r.left >= m.right
+			&& c.querySelector(".pc-x").getBoundingClientRect().width > 0 && c.querySelector(".pc-back").getBoundingClientRect().width === 0; })()`)
 
 	// Esc in the composer with text in it only leaves the field; Esc again closes the task.
 	composer := `#d-chat-form textarea[name=q]`
@@ -131,7 +134,10 @@ true`, composer))
 	// On a phone, Back closes the full-screen task, as its Back button does.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.do("open the task's link", chromedp.Navigate(h.base+taskURL))
-	b.waitJS("the task full screen, with Back", detailOpen+` && document.querySelector("#d-close").getAttribute("aria-label") === "Back"`)
+	b.waitJS("the task full screen, with a back arrow at the left", detailOpen+` && (() => { const c = document.querySelector("#d-close"),
+		r = c.getBoundingClientRect(), t = document.querySelector("#d-title").getBoundingClientRect();
+		return c.getAttribute("aria-label") === "Back" && r.right <= t.left
+			&& c.querySelector(".pc-back").getBoundingClientRect().width > 0 && c.querySelector(".pc-x").getBoundingClientRect().width === 0; })()`)
 	b.do("go back", chromedp.NavigateBack())
 	b.waitJS("the task closed, in Dash", `document.querySelector("#detail").hidden && `+path(board))
 	b.do("go forward", chromedp.NavigateForward())

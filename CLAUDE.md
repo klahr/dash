@@ -46,4 +46,12 @@ existing sheet in [`web/static/index.html`](web/static/index.html).
 A page with a list and a detail opens the detail in a pane beside the list (full screen on a
 phone, with Back), as History's commit pane does; `Esc` closes it.
 
+Close controls follow one rule. A sheet, and a pane beside a list on a wide screen, closes with an
+X at the top right of its head (`aria-label="Close"`, `title="Close (Esc)"`). A pane that is full
+screen on a phone shows a back arrow at the top left (`aria-label="Back"`). For a pane, use an
+empty `button.icon-btn.pane-close` first in its `.detail-head` (or `paneClose(button)` for one
+built in JS): `paneClose` in [`web/static/app/detailpane.js`](web/static/app/detailpane.js) adds
+both icons and names it, and `.pane-close` in `style.css` shows the right one in the right place.
+Use a back arrow only where it goes back to the previous screen.
+
 Try UI changes in a narrow, phone-sized window as well as a wide one.

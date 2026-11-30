@@ -803,7 +803,6 @@ async function loadEnvs() {
 // ------------------------------------------------------------------ the deploy pane
 const deployPane = detailPane({
   pane: () => $("#deploy-detail"),
-  closeBtn: () => $("#dd-close"),
   background: () => detailBackground(),
   isOpen: () => !!dp.open,
   rowFor: (id) => $(`#deploy-list li[data-id="${id}"] .deploy-open`),

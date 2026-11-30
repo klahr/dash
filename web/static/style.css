@@ -543,6 +543,10 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
   border-bottom: 1px solid var(--line); padding-top: max(6px, env(safe-area-inset-top));
 }
 .detail-titles { flex: 1; min-width: 0; padding-top: 8px; }
+/* A pane's close button (app/detailpane.js: paneClose), the one rule for every pane:
+   full screen on a phone, a back arrow at the left of its head; beside the list on a
+   desktop, an X at the right (the 1024px block below). Sheets keep their X. */
+.pane-close .pc-x { display: none; }
 .detail-titles h2 { margin: 0; font-size: var(--fs-xl); line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; color: var(--muted); font-size: var(--fs-s); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--c, var(--muted)); }
@@ -1117,8 +1121,8 @@ button.shot-img { cursor: crosshair; }
 .file-status.st-A { color: var(--merged); }
 .file-status.st-D { color: var(--failed); }
 .file-status:is(.st-R, .st-C) { color: var(--accent); }
-/* The close button: Back on a phone, ✕ on a desktop. A phone shows the whole message (its pane scrolls). */
-#cd-close .cd-x, #gd-close .cd-x, #dd-close .cd-x, #pd-close .cd-x, #nd-close .cd-x, .commit-message-more { display: none; }
+/* A phone shows the whole message (its pane scrolls). */
+.commit-message-more { display: none; }
 .release-warnings { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .release-warnings:empty { display: none; }
 .release-warnings a { margin-left: 4px; }
@@ -2935,6 +2939,13 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .sheet > .toasts { right: 28px; }
 
   .detail { left: auto; bottom: 0; width: min(760px, 58vw); border-left: 1px solid var(--line); box-shadow: var(--shadow-pane); }
+  /* A pane beside its list closes with an X at the right of its head (.pane-close above). */
+  .pane-close .pc-back { display: none; }
+  .pane-close .pc-x { display: block; }
+  .detail-head > .pane-close { order: 9; }
+  /* The task's head: its title lines up with the body below, Close at the right. */
+  #detail > .detail-head { padding-left: var(--sp-5); }
+  #detail.previewing > .detail-head { padding-left: 16px; }
   /* The commit pane lies over the graph, leaving a sliver of it (SHAs and the
      start of subjects) to click and to show where j/k are. */
   .commit-detail { --cd-room: calc(100vw - var(--side-w)); width: calc(var(--cd-room) * .86); }
@@ -2960,9 +2971,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   /* An item of Needs you lies beside its list the same way (app/needs.js marks .need-pane). */
   .need-detail { width: var(--detail-beside-w); box-shadow: none; }
   .app.need-pane #view-needs .page.needs { margin: 0 var(--detail-beside-w) 0 0; width: auto; }
-  .need-detail .detail-head { flex-direction: row-reverse; padding: 8px 8px 12px 24px; border-bottom: 1px solid var(--line); }
-  #nd-close .cd-back { display: none; }
-  #nd-close .cd-x { display: block; }
+  .need-detail .detail-head { padding: 8px 8px 12px 24px; border-bottom: 1px solid var(--line); }
   .need-detail .detail-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; }
   .need-detail .detail-titles h2 { flex-basis: 100%; }
   .need-detail .detail-meta { margin-top: 0; }
@@ -2970,18 +2979,12 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .card-detail { width: var(--detail-beside-w); box-shadow: none; }
   .card-open > .page.planning { margin-right: var(--detail-beside-w); width: auto; }
   .card-detail .detail-head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
-  :is(#card-detail, #goal-detail) .detail-head { flex-direction: row; }
-  :is(#pd-close, #gd-close) { order: 2; }
   .card-detail .detail-body { padding: var(--sp-4) 24px var(--sp-6); }
-  :is(.commit-detail, .goal-detail, .deploy-detail, .card-detail) .detail-head { flex-direction: row-reverse; padding: 8px 8px 0 24px; border-bottom: 0; }
-  :is(#cd-close, #gd-close, #dd-close, #pd-close) .cd-back { display: none; }
-  :is(#cd-close, #gd-close, #dd-close, #pd-close) .cd-x { display: block; }
+  :is(.commit-detail, .goal-detail, .deploy-detail, .card-detail) .detail-head { padding: 8px 8px 0 24px; border-bottom: 0; }
   :is(.commit-detail, .goal-detail, .deploy-detail, .card-detail) .detail-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; }
   :is(.commit-detail, .goal-detail, .deploy-detail, .card-detail) .detail-titles h2 { flex-basis: 100%; }
   :is(.commit-detail, .goal-detail, .deploy-detail, .card-detail) .detail-meta { margin-top: 0; }
   .commit-detail .commit-actions { margin: 0 0 0 auto; }
-  /* Refresh beside Close (the head runs right to left here), the titles after them. */
-  .commit-detail .detail-titles { order: 1; }
   :is(.goal-detail, .deploy-detail) .detail-head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
   :is(.goal-detail, .deploy-detail) .detail-body { padding: var(--sp-4) 24px var(--sp-6); }
   /* Below the head: message and facts across, then the file list beside the diff, each scrolling on its own. */
@@ -3687,7 +3690,6 @@ a.claude-incident-name:hover { text-decoration: underline; }
   /* A History commit with its preview (app/commitpreview.js): the commit on the left, its
      message and files scrolling as one (the diff beside them has no room), the app on the right. */
   .commit-detail.previewing { grid-template-rows: auto minmax(0, 1fr); }
-  .commit-detail.previewing .detail-head { flex-direction: row-reverse; }
   .commit-detail.previewing .commit-actions { margin: 0; }
   .commit-detail.previewing > .detail-body { display: block; overflow-y: auto; padding-bottom: 24px; }
   .commit-detail.previewing .commit-diff { display: none; }

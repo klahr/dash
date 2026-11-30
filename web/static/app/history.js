@@ -203,7 +203,6 @@ const commitAPI = (p, sha) => `/api/projects/${p.id}/commits/${sha}`;
 // The modal parts apply on a phone only, where the pane covers everything.
 const commitPane = detailPane({
   pane: () => $("#commit-detail"),
-  closeBtn: () => $("#cd-close"),
   background: () => detailBackground(), // detail.js imports this module: read it when called
   isOpen: () => !!cp.sha,
   rowFor: (sha) => $(`#graph li[data-hash="${sha}"] .graph-commit`),

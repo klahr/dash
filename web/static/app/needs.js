@@ -212,7 +212,6 @@ export function openSelected() {
 
 const needPane = detailPane({
   pane: () => $("#need-detail"),
-  closeBtn: () => $("#nd-close"),
   background: () => detailBackground(), // detail.js imports this module: read it when called
   isOpen: () => !!nd().open,
   rowFor: (key) => $(`#needs-list li[data-key="${CSS.escape(key)}"] .need-open`),

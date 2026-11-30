@@ -412,7 +412,6 @@ export function goalTaskChanged(t) {
 const chatPage = () => !chatBeside.matches && chatPane.open;
 const goalPane = detailPane({
   pane: () => $("#goal-detail"),
-  closeBtn: () => $("#gd-close"),
   // detail.js imports this module: read it when called.
   background: () => detailBackground().filter((el) => el.id !== "chat-pane"),
   modal: () => !chatPage(),

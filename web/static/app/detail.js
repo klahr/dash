@@ -1,6 +1,7 @@
 import { renderMarkdown } from "../editor.js";
 import { $, $$, dateText, dateTimeText, h, ib, ico, money, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
+import "./detailpane.js"; // fills and names #d-close, a .pane-close
 import { api } from "./api.js";
 import { ask, attempt, copy, fail, leave, toast } from "./dialogs.js";
 import { attachThumb } from "./attachments.js";
@@ -50,8 +51,6 @@ export function syncDetailMode() {
   $(".app").classList.toggle("detail-beside", beside);
   setDetailModal(open && !beside);
   $("#scrim").hidden = !open || !desktop.matches || beside;
-  // Full screen on a phone it goes back; on a desktop it closes a pane.
-  $("#d-close").setAttribute("aria-label", desktop.matches ? "Close" : "Back");
   if (beside) requestAnimationFrame(showSelectedCard);
 }
 

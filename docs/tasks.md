@@ -97,8 +97,8 @@ The board's columns follow a task: *Drafts*, *Queued*, *Running*, *Review*, *Mer
 - The **–** button in a column's head minimizes the column to a thin strip. Click the strip to
   open it again.
 - Click a card to open the task in a pane beside the board. The card stays marked; click another
-  card to switch. <kbd>Esc</kbd> closes the pane. On a phone the task opens full screen, with
-  **Back**.
+  card to switch. The **×** at the top right of the pane or <kbd>Esc</kbd> closes it. On a phone
+  the task opens full screen, with **Back** at the top left.
 
 ## Tags
 
