@@ -3636,9 +3636,10 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .pv-path input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--text); font: var(--fs-s) var(--mono); }
 .pv-path input:focus { outline: none; border-color: var(--brand); }
 .pv-max-btn[aria-pressed="true"] { color: var(--brand); }
-/* A narrow pane (a pinned chat beside it, a laptop): the bar keeps to one line.
-   Draw, the state and Update lose their words (titles say them), then the widths go. */
-@container preview (max-width: 720px) {
+/* A narrow pane (a pinned chat beside it, a laptop beside the open sidebar): the bar keeps
+   to one line. Draw, Change, the state and Update lose their words (titles say them), then
+   the widths go. */
+@container preview (max-width: 900px) {
   .pv-bar .pv-label { display: none; }
   .pv-bar .pv-draw-btn { padding-inline: 8px; }
   .pv-path { margin-left: 6px; }
