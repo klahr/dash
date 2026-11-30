@@ -123,11 +123,9 @@ func (s *Server) runScan(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Full bool `json:"full"`
 	}
-	if r.ContentLength != 0 {
-		if err := decode(r, &req); err != nil && !errors.Is(err, io.EOF) {
-			writeErr(w, err)
-			return
-		}
+	if err := decodeOptional(r, &req); err != nil {
+		writeErr(w, err)
+		return
 	}
 	start := s.Scans.StartFor
 	if req.Full {
@@ -229,18 +227,10 @@ func (s *Server) updateScan(w http.ResponseWriter, r *http.Request) {
 			if st.Early != nil {
 				x = *st.Early
 			}
-			if e.On != nil {
-				x.On = *e.On
-			}
-			if e.When != nil {
-				x.When = *e.When
-			}
-			if e.LeadMinutes != nil {
-				x.LeadMinutes = *e.LeadMinutes
-			}
-			if e.MaxPercent != nil {
-				x.MaxPercent = *e.MaxPercent
-			}
+			set(&x.On, e.On)
+			set(&x.When, e.When)
+			set(&x.LeadMinutes, e.LeadMinutes)
+			set(&x.MaxPercent, e.MaxPercent)
 			st.Early = &x
 			if *st.Early == (model.EarlyRun{}) {
 				st.Early = nil

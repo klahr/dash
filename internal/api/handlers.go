@@ -760,9 +760,7 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	set(&p.Icon, req.Icon)
 	set(&p.ChatPermissionMode, req.ChatMode)
 	set(&p.Agent, req.Agent)
-	if req.AgentFallback != nil {
-		p.AgentFallback = *req.AgentFallback
-	}
+	set(&p.AgentFallback, req.AgentFallback)
 	// Its agent is never its own fallback, nor another way to run it
 	// (Claude Code over ACP for Claude Code).
 	p.AgentFallback, _ = model.CleanAgentFallback(p.Agent, p.AgentFallback)

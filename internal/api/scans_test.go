@@ -77,6 +77,18 @@ func TestScanEndpoints(t *testing.T) {
 	if w := do(t, h, "POST", "/api/projects/"+p.ID+"/scans/security/run", ""); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("run without runner: %d", w.Code)
 	}
+	// The run's optional body: empty is "nothing sent", chunked or not (the
+	// unknown scan then answers 404); a bad one is refused before that.
+	s.Scans = &scan.Runner{Store: raw(s)}
+	for _, body := range []string{"", " \n", `{"full":true}`} {
+		if w := doChunked(t, h, "POST", "/api/projects/"+p.ID+"/scans/nope/run", body); w.Code != http.StatusNotFound {
+			t.Fatalf("run, chunked %q: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if w := doChunked(t, h, "POST", "/api/projects/"+p.ID+"/scans/nope/run", "{"); w.Code != http.StatusBadRequest {
+		t.Fatalf("run, bad body: %d %s", w.Code, w.Body)
+	}
+	s.Scans = nil
 	if w := do(t, h, "GET", "/api/projects/"+p.ID+"/scan-runs", ""); w.Code != http.StatusOK || w.Body.String() != "[]\n" {
 		t.Fatalf("runs: %d %s", w.Code, w.Body)
 	}

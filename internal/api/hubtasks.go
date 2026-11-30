@@ -327,9 +327,7 @@ func hubSettings(req dispatch.Link, mode string) func(*model.Project) {
 			}
 		}
 		x.SetAutoApprove(req.AutoApprove, rules, time.Now())
-		if req.CloseNoChanges != nil {
-			x.CloseNoChanges = *req.CloseNoChanges
-		}
+		set(&x.CloseNoChanges, req.CloseNoChanges)
 		if req.MaxAutoFixes != nil {
 			x.MaxAutoFixes = max(0, *req.MaxAutoFixes)
 		}

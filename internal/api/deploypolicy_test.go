@@ -168,7 +168,8 @@ func TestDeployPolicy(t *testing.T) {
 	if len(envs) != 2 || len(envs[1].Policy.Awaiting) != 1 || !envs[1].Policy.CanApprove || envs[0].Policy.PromoteTo != "production" {
 		t.Errorf("environments: %+v", envs)
 	}
-	if w := do(t, owner, "POST", "/api/deploys/"+d2.ID+"/reject", `{"note":"not today"}`); w.Code != http.StatusOK {
+	// A chunked body (no Content-Length) still carries the note.
+	if w := doChunked(t, owner, "POST", "/api/deploys/"+d2.ID+"/reject", `{"note":"not today"}`); w.Code != http.StatusOK {
 		t.Fatalf("reject: %d %s", w.Code, w.Body)
 	}
 	if x, _ := raw(s).GetDeploy(d2.ID); x.Status != model.DeployRejected || !strings.Contains(x.Error, "not today") || x.Approval.Approved {

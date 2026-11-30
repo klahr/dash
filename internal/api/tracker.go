@@ -217,11 +217,9 @@ func (s *Server) testTracker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := trackerInput{Backend: saved.Backend}
-	if r.ContentLength != 0 {
-		if err := decode(r, &in); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if err := decodeOptional(r, &in); err != nil {
+		writeErr(w, err)
+		return
 	}
 	cfg, err := in.config(saved)
 	if err != nil {

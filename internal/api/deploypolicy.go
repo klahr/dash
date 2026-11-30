@@ -215,11 +215,9 @@ func (s *Server) decideDeploy(w http.ResponseWriter, r *http.Request, approve bo
 	var req struct {
 		Note string `json:"note"`
 	}
-	if r.ContentLength > 0 {
-		if err := decode(r, &req); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if err := decodeOptional(r, &req); err != nil {
+		writeErr(w, err)
+		return
 	}
 	d, err := sv.data.GetDeploy(r.PathValue("id"))
 	if err != nil {

@@ -45,24 +45,14 @@ type webhookInput struct {
 }
 
 func (in webhookInput) apply(w *model.Webhook) {
-	if in.Name != nil {
-		w.Name = *in.Name
-	}
-	if in.URL != nil {
-		w.URL = *in.URL
-	}
-	if in.Format != nil {
-		w.Format = *in.Format
-	}
+	set(&w.Name, in.Name)
+	set(&w.URL, in.URL)
+	set(&w.Format, in.Format)
 	if in.Events != nil {
 		w.Events = in.Events
 	}
-	if in.Enabled != nil {
-		w.Enabled = *in.Enabled
-	}
-	if in.Token != nil {
-		w.Token = *in.Token
-	}
+	set(&w.Enabled, in.Enabled)
+	set(&w.Token, in.Token)
 }
 
 // checkWebhook validates w before it is saved: its fields, and its URL

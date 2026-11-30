@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,6 +87,16 @@ func TestTrackerAPI(t *testing.T) {
 	}
 	if got, _ := raw(s).GetTodo(draft.ID); got.ExternalRef == nil {
 		t.Fatal("the open todo wasn't exported")
+	}
+	// Test connection with no body tests the saved settings, also when
+	// the empty body comes chunked.
+	if w := call("POST", base+"/test", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("test, saved: %d %s", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, asOwner(t, s, httptest.NewRequest("POST", base+"/test", io.MultiReader(strings.NewReader("")))))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("test, saved, chunked: %d %s", w.Code, w.Body)
 	}
 
 	// Editing the mapping keeps the saved credentials (the sync still works).
