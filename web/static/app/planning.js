@@ -1,4 +1,4 @@
-import { $, $$, avatarURL, dateText, dateTimeText, debounce, fill, h, ib, ico, nameHue, plural, sizeText } from "./dom.js";
+import { $, $$, avatarURL, dateText, dateTimeText, debounce, enterSubmits, fill, fitHeight, h, ib, ico, nameHue, plural, sizeText } from "./dom.js";
 import { previewText, renderMarkdown } from "../markdown.js";
 import { agoText } from "../time.js";
 import { popMenu } from "./popmenu.js";
@@ -989,11 +989,6 @@ async function moveCard(id, col, index) {
 
 const addButton = (col) => $(`.pl-add[data-col="${col}"]`, pl.root);
 
-function grow(ta) {
-  ta.style.height = "auto";
-  ta.style.height = `${ta.scrollHeight}px`;
-}
-
 // openComposer opens the new card in col (closing, and adding, the one open
 // in another column) and focuses it. On a phone it shows col's lane first.
 async function openComposer(col) {
@@ -1026,13 +1021,12 @@ async function openComposer(col) {
           h("span", { class: "sr-only", id: "pl-compose-help" }, "Enter adds the card, Shift+Enter starts a new line, Escape cancels."))),
       brief);
     c.li = li;
-    ta.addEventListener("input", () => grow(ta));
+    ta.addEventListener("input", () => fitHeight(ta));
+    // Enter adds the card on a touch keyboard too: a card's title is one line.
+    enterSubmits(ta, () => saveComposer(true), { touchNewline: false });
     ta.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
-      if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        saveComposer(true);
-      } else if (e.key === "Escape") {
+      if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation(); // not the card's pane, nor the keyboard's modes
         if (!c.busy) closeComposer(true);
@@ -1050,7 +1044,7 @@ async function openComposer(col) {
   renderBoard();
   pl.composer.ta.focus({ preventScroll: true });
   pl.composer.li.scrollIntoView({ block: "nearest" });
-  grow(pl.composer.ta);
+  fitHeight(pl.composer.ta);
 }
 
 // closeComposer drops the new card, unsaved; focusAdd puts the focus back
@@ -1086,7 +1080,7 @@ function saveComposer(next) {
       if (!byId(card.id)) pl.cards.push(card);
       if (next && pl.composer === c) {
         c.ta.value = "";
-        grow(c.ta);
+        fitHeight(c.ta);
         renderBoard();
         c.li.scrollIntoView({ block: "nearest" });
       } else if (pl.composer === c) closeComposer(false);

@@ -1,4 +1,5 @@
 import * as store from "./store.js";
+import { STICK_SLACK, atEnd } from "./dom.js";
 
 // ------------------------------------------------------------------ viewport & on-screen keyboard
 export const wsURL = (path) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`;
@@ -108,7 +109,7 @@ if (vv) {
   document.addEventListener("focusin", (e) => {
     if (!isComposer(e.target)) return;
     const sc = scrollerOf(e.target);
-    stick = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120 ? sc : null;
+    stick = sc && atEnd(sc, STICK_SLACK) ? sc : null;
     pageY = e.target.closest(".chat-pane, .detail") ? scrollY : null;
     overlay(true);
     fit();

@@ -188,6 +188,20 @@ export function savedToolCall(c, since = 0) {
   return t;
 }
 // A tool call is done: its spinner turns into a mark in the same space, and a long one keeps how long it took.
+// sendWhenOpen sends msg on ws, now or once it opens, if stillWanted() still
+// says so then: a turn stopped (or replaced) while the socket connects isn't sent.
+export function sendWhenOpen(ws, msg, stillWanted = () => true) {
+  const go = () => { if (stillWanted()) ws.send(JSON.stringify(msg)); };
+  ws.readyState === 1 ? go() : ws.addEventListener("open", go, { once: true });
+}
+
+// endPending ends reply cur's pending look: it stops showing as streaming,
+// and its tool calls still running stop with it.
+export function endPending(cur) {
+  cur.el.classList.remove("pending");
+  for (const t of cur.tools.values()) toolSettled(t);
+}
+
 export function toolSettled(t, end = null) {
   if (t.done) return;
   t.done = true;

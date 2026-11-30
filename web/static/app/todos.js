@@ -1,4 +1,4 @@
-import { $, $$, h } from "./dom.js";
+import { $, $$, fitHeight, h } from "./dom.js";
 import { api, here } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
 import { buildOnPicker, depPicker, runOnPicker, tagPicker, draft, draftKey, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
@@ -112,10 +112,7 @@ function quickRow(text = "") {
 }
 const quickFields = () => $$(".quick-row", quick.rows);
 const quickTexts = () => quickFields().map((r) => r.value.trim()).filter(Boolean);
-function fitQuickRow(ta) {
-  ta.style.height = "auto";
-  ta.style.height = `${ta.scrollHeight + (ta.offsetHeight - ta.clientHeight)}px`;
-}
+const fitQuickRow = fitHeight;
 // showQuickTags shows the tags of the field ta, while it has any.
 function showQuickTags(ta) {
   const el = $("#quick-tags");

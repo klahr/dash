@@ -6,13 +6,13 @@
 // Without one online, where Claude would be the page shows what's needed
 // instead (claudeNeeded): "Install a runner to use Claude here", which opens
 // the setup steps.
-import { $, docsLink, entering, fill, h, ib, ico, dateTimeText } from "./dom.js";
+import { $, STICK_SLACK, atEnd, docsLink, enterSubmits, entering, fill, fitHeight, h, ib, ico, dateTimeText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, fail, railOf, toast } from "./dialogs.js";
 import { runnerCodePane } from "./install.js";
 import { wsURL } from "./viewport.js";
 import { renderMarkdown } from "../editor.js";
-import { applyChatDelta, chatCloseReason, sendStopButton, toolSettled } from "./chatparts.js";
+import { applyChatDelta, chatCloseReason, endPending, sendStopButton, sendWhenOpen } from "./chatparts.js";
 
 const call = (method, path, body) => api(method, path, body, "");
 // onPage: this is planning.html. The app (app.js) imports this module too,
@@ -193,10 +193,10 @@ function socket() {
   return ws;
 }
 
-function sendWS(msg) {
-  const ws = socket();
-  const go = () => ws.send(JSON.stringify(msg));
-  ws.readyState === 1 ? go() : ws.addEventListener("open", go, { once: true });
+// sendWS sends msg on the chat's socket; one about turn cur is sent only while
+// cur is still the turn (one stopped while the socket connects isn't).
+function sendWS(msg, cur = null) {
+  sendWhenOpen(socket(), msg, () => !cur || ch.cur === cur);
 }
 
 // send asks Claude q, after the saved conversation.
@@ -208,10 +208,10 @@ function send(q) {
   const reply = h("div", { class: "reply" });
   const el = entering(h("div", { class: "msg assistant pending" }, thinking, reply));
   log().append(el);
-  ch.cur = { el, thinking, reply, content: "", seg: "", q, tools: new Map() };
+  const cur = ch.cur = { el, thinking, reply, content: "", seg: "", q, tools: new Map() };
   busyButton();
   toEnd();
-  sendWS({ type: "send", messages: ch.history });
+  sendWS({ type: "send", messages: ch.history }, cur);
 }
 
 // delta shows one piece of the reply (see internal/api/ws.go chatWS). The
@@ -219,7 +219,7 @@ function send(q) {
 function delta(d) {
   const cur = ch.cur;
   if (!cur) return;
-  const l = log(), atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 120;
+  const end = atEnd(log(), STICK_SLACK);
   applyChatDelta(cur, d, {
     decide: (id, decision, answers) => sendWS({ type: "permission", id, decision, answers }),
     done: () => {
@@ -228,7 +228,7 @@ function delta(d) {
     },
     error: (d) => settle(d.text || "Claude couldn't answer"),
   });
-  if (atEnd) toEnd();
+  if (end) toEnd();
 }
 
 // settle ends the reply: done, or failed with why (the question is taken
@@ -236,8 +236,7 @@ function delta(d) {
 function settle(why) {
   const cur = ch.cur;
   ch.cur = null;
-  cur.el.classList.remove("pending");
-  for (const t of cur.tools.values()) toolSettled(t);
+  endPending(cur);
   if (why) {
     if (!cur.content) {
       if (ch.history.at(-1)?.role === "user") ch.history.pop();
@@ -251,13 +250,14 @@ function settle(why) {
   busyButton();
 }
 
+// stop ends the reply now. A turn still waiting for the socket to open was
+// never sent (see send), so there is nothing to cancel.
 function stop() {
   if (!ch.cur) return;
-  sendWS({ type: "cancel" });
+  if (ch.ws?.readyState === 1) ch.ws.send(JSON.stringify({ type: "cancel" }));
   const cur = ch.cur;
   ch.cur = null;
-  cur.el.classList.remove("pending");
-  for (const t of cur.tools.values()) toolSettled(t);
+  endPending(cur);
   if (cur.content) ch.history.push({ role: "assistant", content: cur.content });
   else { ch.history.pop(); cur.el.remove(); }
   busyButton();
@@ -281,19 +281,14 @@ export function askAbout(c) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-function grow() {
-  const input = $("#pl-chat-form textarea");
-  input.style.height = "auto";
-  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-}
+const grow = () => fitHeight($("#pl-chat-form textarea"));
 
 if (onPage) {
   const form = $("#pl-chat-form");
   const input = $("textarea", form);
   input.addEventListener("input", grow);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
-  });
+  // Enter sends on devices with a hardware keyboard; on touch keyboards Enter adds a line.
+  enterSubmits(input, () => form.requestSubmit());
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const q = input.value.trim();

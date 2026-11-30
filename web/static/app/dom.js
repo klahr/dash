@@ -107,6 +107,40 @@ export const entering = (el) => { el?.classList?.add("enter"); return el; };
 // atEnd says whether a scrolled box is within slack pixels of its end, so new
 // content should keep it there.
 export const atEnd = (el, slack = 24) => el.scrollHeight - el.scrollTop - el.clientHeight < slack;
+// STICK_SLACK is how near its end a chat's log counts as at the end, so a
+// reply that grows keeps it there.
+export const STICK_SLACK = 120;
+// fitHeight grows (or shrinks) a textarea to its text. The box is border-box,
+// so the height takes the border on top of scrollHeight; without it the text
+// overflows by the border's width and a scrollbar shows.
+export function fitHeight(ta) {
+  ta.style.height = "auto";
+  ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
+}
+// enterSubmits makes Enter in input call submit; Shift+Enter (and Alt+Enter)
+// add a line, and Ctrl/⌘+Enter submits too. Enter that confirms an IME
+// composition (Japanese, Chinese, Korean) only confirms it. With touchNewline,
+// a plain Enter on a touch keyboard adds a line (the page has a Send button).
+// The Enter that submitted mustn't also add a line to the emptied box: an
+// Enter delivered as a key and a separate character (as automation and some
+// IMEs do) types its line break after the keydown's preventDefault. Add it
+// after any keydown handler of input's own that may take Enter first.
+export function enterSubmits(input, submit, { touchNewline = true } = {}) {
+  let sentByEnter = false;
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.shiftKey || e.altKey) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod && touchNewline && matchMedia("(pointer: coarse)").matches) return;
+    e.preventDefault();
+    sentByEnter = true;
+    submit();
+  });
+  input.addEventListener("beforeinput", (e) => {
+    if (sentByEnter && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) e.preventDefault();
+    sentByEnter = false;
+  });
+  input.addEventListener("keyup", (e) => { if (e.key === "Enter") sentByEnter = false; });
+}
 // followTail shows text in a live log: when it only grew, just the new tail is
 // added, so a selection in it stays; otherwise it's replaced. A log that was
 // at its end stays there.

@@ -462,7 +462,6 @@ async function pickTag(e, { tag: want = "" } = {}) {
     return;
   }
   const pol = e.policy || {};
-  const branch = p.default_branch || "main";
   const later = !!pol.promote_from;
   const offer = pol.promote;
   // The tip is past the latest release tag, untagged (a runner on an older
@@ -471,55 +470,13 @@ async function pickTag(e, { tag: want = "" } = {}) {
     ? !info.sha_tags.length && (!info.previous || info.since == null || info.since > 0)
     : !info.previous);
   if (!res.tags?.length && !fresh && !offer) {
-    fill(body,
-      h("p", {}, `${p.name} has no release tags yet${res.format ? ` (tag format ${res.format})` : ""}. Deploys ship release tags: tag one first.`),
-      h("p", {}, ib({ type: "button", class: "btn small", onclick: () => {
-        dialog.close();
-        openRelease({ sha: "", short: branch, subject: `the tip of origin/${branch}` }).catch(fail);
-      } }, "tag", "Tag release…")),
-      h("p", { class: "hint" }, "To deploy a commit that isn't tagged, open it in History and choose Deploy to…."));
+    fill(body, noTagsYet(p, res, dialog));
     return;
   }
   const approval = pol.needs?.some((n) => n.startsWith("approval"));
-  const triggered = e.trigger === "release";
-  const others = dp.envs.filter((x) => x.name !== e.name && x.trigger === "release").map((x) => x.name);
-  const pickRadio = (value, { disabled = false } = {}) =>
-    h("input", { type: "radio", name: "tag", value, disabled: disabled || null });
-
-  // A new release from the tip of origin's branch.
-  let fields = null, release = null;
-  if (fresh) {
-    const since = !info.previous ? "no release tag yet" : info.since == null ? `new commits since ${info.previous}` : `${plural(info.since, "commit")} since ${info.previous}`;
-    const title = later ? `Direct release from origin/${branch}` : `New release from origin/${branch}`;
-    const sub = [later ? `hotfix: straight to ${e.name}, skipping ${pol.promote_from}` : "", since, short(info.sha)].filter(Boolean).join(" · ");
-    fields = info.can_tag ? releaseFields(info, { rows: 5, onChange: () => sync() }) : null;
-    const warnings = releaseWarnings(info, { cantTag: false });
-    release = h("div", { class: "tag-pick-release" },
-      h("label", { class: "radio tag-pick-row" }, pickRadio("@new", { disabled: !info.can_tag }),
-        h("span", {}, h("strong", {}, title), h("em", {}, sub))),
-      info.can_tag
-        ? h("div", { class: "tag-pick-details", hidden: true },
-          warnings.length ? h("ul", { class: "release-warnings" }, ...warnings) : null,
-          fields.version, fields.notes,
-          h("p", { class: "hint tag-pick-trigger" }),
-          others.length ? h("p", { class: "hint" }, `${others.join(", ")} also ${others.length === 1 ? "deploys" : "deploy"} each release tag.`) : null)
-        : h("p", { class: "hint tag-pick-cant" }, `${info.cant_tag || "You can't tag releases"}. Deploy a release tag${offer ? " or promote" : ""} instead.`));
-  }
-
-  // Promote what is live on the environment before this one.
-  const promote = offer ? h("label", { class: "radio tag-pick-row tag-pick-promote" },
-    pickRadio("@promote", { disabled: !!offer.blocked?.length }),
-    h("span", {}, h("strong", {}, `Promote ${offer.deploy.tag || short(offer.deploy.commit)} from ${offer.from}`),
-      h("em", {}, offer.blocked?.length ? `Unavailable: ${offer.blocked.join("; ")}.`
-        : [offer.deploy.tag ? short(offer.deploy.commit) : "", `live on ${offer.from} ${agoText(liveSince(offer.deploy))}`, "no build"].filter(Boolean).join(" · ")))) : null;
-
-  const row = (t, i) => h("label", { class: "radio tag-pick-row", "data-tag": t.tag },
-    pickRadio(t.tag),
-    h("span", {}, t.tag, " ", h("code", { class: "hint" }, short(t.commit)), buildBadge(t.build),
-      h("em", {}, [i === 0 ? "newest" : "", tagDistance(t, e.name, res.live)].filter(Boolean).join(" · "))));
-  const tags = res.tags?.length
-    ? h("fieldset", { class: "field choice tag-pick-list" }, h("legend", { class: later || fresh ? "" : "sr-only" }, "Release tags"), ...res.tags.map(row))
-    : null;
+  const { el: release, fields } = fresh ? newReleaseRow(p, e, info, { later, offer, onChange: () => sync() }) : { el: null, fields: null };
+  const promote = offer ? promoteRow(offer) : null;
+  const tags = tagRows(res, e, later, fresh);
   const note = h("p", { class: "hint", hidden: true });
   fill(body,
     later ? [promote, tags, release] : [release, promote, tags],
@@ -529,29 +486,7 @@ async function pickTag(e, { tag: want = "" } = {}) {
   const radios = $$('input[name="tag"]', body);
   (radios.find((r) => want && r.value === want && !r.disabled) || radios.find((r) => !r.disabled) || {}).checked = true;
 
-  const picked = () => $('input[name="tag"]:checked', body)?.value || "";
-  function sync() {
-    const v = picked();
-    const details = $(".tag-pick-details", body);
-    if (details) details.hidden = v !== "@new";
-    note.hidden = true;
-    if (v === "@new" && fields) {
-      const r = fields.read();
-      setLabel(ok, "tag", r.tag ? (triggered ? `Tag ${r.tag}` : `Tag ${r.tag} and deploy`) : "Tag and deploy");
-      ok.disabled = !!r.error;
-      const t = $(".tag-pick-trigger", body);
-      t.hidden = !triggered;
-      t.textContent = triggered ? `${e.name} deploys each release tag on its own: pushing ${r.tag || "the tag"} deploys it there, once.` : "";
-    } else if (v === "@promote") {
-      setLabel(ok, "push", `Promote to ${e.name}`);
-      ok.disabled = false;
-      note.hidden = false;
-      note.textContent = `What is live on ${offer.from} is deployed as it is: ${offer.deploy.artifact ? `its artifact ${offer.deploy.artifact}` : "the same commit"}, and the build command doesn't run.`;
-    } else {
-      setLabel(ok, "rocket", "Deploy");
-      ok.disabled = !v;
-    }
-  }
+  function sync() { syncDeployButton(body, ok, note, { e, fields, offer }); }
   body.addEventListener("change", (ev) => { if (ev.target.name === "tag") sync(); });
   sync();
   $('input[name="tag"]:checked', body)?.focus();
@@ -559,18 +494,126 @@ async function pickTag(e, { tag: want = "" } = {}) {
 
   // A new release stays open while the tag is pushed; the rest close first.
   form.addEventListener("submit", attempt(async (ev) => {
-    if (ev.submitter?.value !== "ok" || picked() !== "@new") return;
+    if (ev.submitter?.value !== "ok" || pickedTag(body) !== "@new") return;
     ev.preventDefault();
-    const r = fields.read();
-    if (r.error) return;
-    await busy(ok, async () => {
-      const out = await api("POST", `/api/projects/${p.id}/tags`, { sha: info.sha, version: r.tag, notes: r.notes, deploy: e.name }, prefix());
-      dialog.close("done");
-      released(e.name, out);
-    }, { label: `Pushing ${r.tag}…` });
+    await pushRelease(p, e, info, fields, ok, dialog);
   }));
   if ((await closed) !== "ok") return;
-  const v = picked();
+  await submitPick(p, e, res, offer, pickedTag(body));
+}
+
+// pickRadio is one choice in Deploy's picker (pickTag): a release tag, or
+// "@new" or "@promote".
+const pickRadio = (value, { disabled = false } = {}) =>
+  h("input", { type: "radio", name: "tag", value, disabled: disabled || null });
+// pickedTag is the choice picked in Deploy's picker body.
+const pickedTag = (body) => $('input[name="tag"]:checked', body)?.value || "";
+
+// noTagsYet is what Deploy's picker says when there is nothing to deploy:
+// no release tags, no new release and nothing to promote (res: GET
+// …/deploys/tags).
+function noTagsYet(p, res, dialog) {
+  const branch = p.default_branch || "main";
+  return [
+    h("p", {}, `${p.name} has no release tags yet${res.format ? ` (tag format ${res.format})` : ""}. Deploys ship release tags: tag one first.`),
+    h("p", {}, ib({ type: "button", class: "btn small", onclick: () => {
+      dialog.close();
+      openRelease({ sha: "", short: branch, subject: `the tip of origin/${branch}` }).catch(fail);
+    } }, "tag", "Tag release…")),
+    h("p", { class: "hint" }, "To deploy a commit that isn't tagged, open it in History and choose Deploy to…."),
+  ];
+}
+
+// newReleaseRow is the picker's choice of a new release from the tip of
+// origin's branch (info: GET …/release), with its version and notes
+// (fields, null for one who can't tag) shown while it's picked. On a later
+// environment of the chain it's a direct release (a hotfix).
+function newReleaseRow(p, e, info, { later, offer, onChange }) {
+  const pol = e.policy || {};
+  const branch = p.default_branch || "main";
+  const others = dp.envs.filter((x) => x.name !== e.name && x.trigger === "release").map((x) => x.name);
+  const since = !info.previous ? "no release tag yet" : info.since == null ? `new commits since ${info.previous}` : `${plural(info.since, "commit")} since ${info.previous}`;
+  const title = later ? `Direct release from origin/${branch}` : `New release from origin/${branch}`;
+  const sub = [later ? `hotfix: straight to ${e.name}, skipping ${pol.promote_from}` : "", since, short(info.sha)].filter(Boolean).join(" · ");
+  const fields = info.can_tag ? releaseFields(info, { rows: 5, onChange }) : null;
+  const warnings = releaseWarnings(info, { cantTag: false });
+  const el = h("div", { class: "tag-pick-release" },
+    h("label", { class: "radio tag-pick-row" }, pickRadio("@new", { disabled: !info.can_tag }),
+      h("span", {}, h("strong", {}, title), h("em", {}, sub))),
+    info.can_tag
+      ? h("div", { class: "tag-pick-details", hidden: true },
+        warnings.length ? h("ul", { class: "release-warnings" }, ...warnings) : null,
+        fields.version, fields.notes,
+        h("p", { class: "hint tag-pick-trigger" }),
+        others.length ? h("p", { class: "hint" }, `${others.join(", ")} also ${others.length === 1 ? "deploys" : "deploy"} each release tag.`) : null)
+      : h("p", { class: "hint tag-pick-cant" }, `${info.cant_tag || "You can't tag releases"}. Deploy a release tag${offer ? " or promote" : ""} instead.`));
+  return { el, fields };
+}
+
+// promoteRow is the picker's choice of promoting what is live on the
+// environment before this one (offer: the policy's promote).
+function promoteRow(offer) {
+  return h("label", { class: "radio tag-pick-row tag-pick-promote" },
+    pickRadio("@promote", { disabled: !!offer.blocked?.length }),
+    h("span", {}, h("strong", {}, `Promote ${offer.deploy.tag || short(offer.deploy.commit)} from ${offer.from}`),
+      h("em", {}, offer.blocked?.length ? `Unavailable: ${offer.blocked.join("; ")}.`
+        : [offer.deploy.tag ? short(offer.deploy.commit) : "", `live on ${offer.from} ${agoText(liveSince(offer.deploy))}`, "no build"].filter(Boolean).join(" · "))));
+}
+
+// tagRows lists the release tags (res: GET …/deploys/tags), newest first,
+// each with how far it is from what e runs; null without any. Their legend
+// shows when other choices come with them.
+function tagRows(res, e, later, fresh) {
+  if (!res.tags?.length) return null;
+  const row = (t, i) => h("label", { class: "radio tag-pick-row", "data-tag": t.tag },
+    pickRadio(t.tag),
+    h("span", {}, t.tag, " ", h("code", { class: "hint" }, short(t.commit)), buildBadge(t.build),
+      h("em", {}, [i === 0 ? "newest" : "", tagDistance(t, e.name, res.live)].filter(Boolean).join(" · "))));
+  return h("fieldset", { class: "field choice tag-pick-list" }, h("legend", { class: later || fresh ? "" : "sr-only" }, "Release tags"), ...res.tags.map(row));
+}
+
+// syncDeployButton fits Deploy's picker to its choice: the new release's
+// details show while it's picked, and the button (ok) and note say what
+// pressing it does.
+function syncDeployButton(body, ok, note, { e, fields, offer }) {
+  const v = pickedTag(body);
+  const triggered = e.trigger === "release";
+  const details = $(".tag-pick-details", body);
+  if (details) details.hidden = v !== "@new";
+  note.hidden = true;
+  if (v === "@new" && fields) {
+    const r = fields.read();
+    setLabel(ok, "tag", r.tag ? (triggered ? `Tag ${r.tag}` : `Tag ${r.tag} and deploy`) : "Tag and deploy");
+    ok.disabled = !!r.error;
+    const t = $(".tag-pick-trigger", body);
+    t.hidden = !triggered;
+    t.textContent = triggered ? `${e.name} deploys each release tag on its own: pushing ${r.tag || "the tag"} deploys it there, once.` : "";
+  } else if (v === "@promote") {
+    setLabel(ok, "push", `Promote to ${e.name}`);
+    ok.disabled = false;
+    note.hidden = false;
+    note.textContent = `What is live on ${offer.from} is deployed as it is: ${offer.deploy.artifact ? `its artifact ${offer.deploy.artifact}` : "the same commit"}, and the build command doesn't run.`;
+  } else {
+    setLabel(ok, "rocket", "Deploy");
+    ok.disabled = !v;
+  }
+}
+
+// pushRelease tags the new release from the picker's fields, pushes it and
+// deploys it to e, with the picker open (and busy) until it's pushed.
+async function pushRelease(p, e, info, fields, ok, dialog) {
+  const r = fields.read();
+  if (r.error) return;
+  await busy(ok, async () => {
+    const out = await api("POST", `/api/projects/${p.id}/tags`, { sha: info.sha, version: r.tag, notes: r.notes, deploy: e.name }, prefix());
+    dialog.close("done");
+    released(e.name, out);
+  }, { label: `Pushing ${r.tag}…` });
+}
+
+// submitPick deploys what the closed picker had picked (v): a promotion, or
+// a release tag (asking first when its build didn't pass).
+async function submitPick(p, e, res, offer, v) {
   if (v === "@promote") {
     const d = await api("POST", `/api/projects/${p.id}/deploys`, { environment: e.name, promote_from: offer.from }, prefix());
     queued(d, `Promotion of ${offer.deploy.tag || short(offer.deploy.commit)} to ${e.name}`);

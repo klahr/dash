@@ -1,4 +1,4 @@
-import { $, $$, h, ib, ico, plural, setLabel, dateTimeText } from "./dom.js";
+import { $, $$, enterSubmits, h, ib, ico, plural, setLabel, dateTimeText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, fail, railOf, toast } from "./dialogs.js";
 import { renderMarkdown } from "../editor.js";
@@ -575,8 +575,9 @@ function roundForm(r) {
     placeholder: r.questions.length ? "Anything else? (optional)" : "Add or change something",
     "aria-label": "Anything else to tell Claude", value: pl.message,
     oninput: (e) => { pl.message = e.target.value; },
-    onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } },
   });
+  // "Enter sends" as the hint says, on a touch keyboard too.
+  enterSubmits(say, send, { touchNewline: false });
   return h("div", { class: "plan-round" },
     h("div", { class: "msg assistant" }, r.note ? h("div", { class: "reply", innerHTML: renderMarkdown(r.note) }) : null,
       !r.questions.length ? h("p", { class: "hint" }, "No more questions: review the brief, or tell Claude what to change.") : null),

@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, chatSuggestOn, dateTimeText, entering, followTail, h, ib, ico, plural, whenText } from "./dom.js";
+import { $, STICK_SLACK, atEnd, chatSuggestOn, dateTimeText, enterSubmits, entering, fitHeight, followTail, h, ib, ico, plural, whenText } from "./dom.js";
 import * as store from "./store.js";
 import { wsURL } from "./viewport.js";
 import { api, here, on, request } from "./api.js";
@@ -8,7 +8,7 @@ import { attachBox, attachThumb, clip } from "./attachments.js";
 import { STATUS_LABEL, state } from "./state.js";
 import { showView } from "./nav.js";
 import { projectKey } from "./events.js";
-import { applyChatDelta, chatCloseReason, duration, placeToolCall, savedToolCall, sendStopButton, toolSettled } from "./chatparts.js";
+import { applyChatDelta, chatCloseReason, duration, endPending, placeToolCall, savedToolCall, sendStopButton, sendWhenOpen } from "./chatparts.js";
 import { closeDetail } from "./detail.js";
 import { canRework, reworkLabel, reworkTodo, takeReviewNext } from "./drawmode.js";
 import { commentsFor } from "./review.js";
@@ -123,7 +123,7 @@ function chatView(c, { log, empty, labels, actions, scroller, merge, tasks }) {
   // smooth glides there when a new message arrives and the end is within a screen.
   const toEnd = c.toEnd = (smooth = false) => {
     if (!log.offsetParent) return;
-    const sc = scroller(), near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < sc.clientHeight;
+    const sc = scroller(), near = atEnd(sc, sc.clientHeight);
     const glide = smooth && near && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     sc.scrollTo({ top: sc.scrollHeight, behavior: glide ? "smooth" : "instant" });
   };
@@ -266,16 +266,14 @@ function chatComposer(c, { form, mode, shell, clear }) {
     return !m.files?.length && Object.hasOwn(commands, cmd) ? commands[cmd] : null;
   };
 
-  // The box is border-box, so the height takes the border on top of scrollHeight;
-  // without it the text overflows by the border's width and a scrollbar shows.
   // While the composer is hidden (a task's page not open yet) the box measures
   // 0, and that 0 would stick as its height: it keeps its one row instead and
   // grows to its text once it shows.
   let grown = true;
   const autoGrow = c.autoGrow = () => {
     grown = input.getClientRects().length > 0;
-    input.style.height = "auto";
-    if (grown) input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+    if (grown) fitHeight(input);
+    else input.style.height = "auto";
     shellMode();
     suggestion.show();
   };
@@ -407,9 +405,8 @@ function chatTurns(c, { stale, onState }) {
   // with them by now (by the time a stopped one's card is used, at least),
   // so their Queue and Discard can note what they did.
   c.settleTurn = (cur, { stopped = false, failed = false } = {}) => {
-    cur.el.classList.remove("pending");
+    endPending(cur);
     if (stopped) for (const st of cur.el.querySelectorAll(".perm-actions")) st.replaceChildren(h("span", { class: "perm-status" }, "Stopped: denied"));
-    for (const t of cur.tools.values()) toolSettled(t);
     for (const card of c.cards(cur.tasks)) cur.el.append(entering(card));
     if (stopped) cur.el.append(h("div", { class: "msg-stopped" }, "Stopped"));
     const kept = !!cur.content || cur.tasks.length > 0 || cur.images.length > 0;
@@ -505,8 +502,7 @@ function chatTurns(c, { stale, onState }) {
     ws.fields = fields;
     const cur = c.current;
     // A turn stopped (or replaced) while the socket connects isn't sent.
-    const go = () => c.current === cur && ws.send(JSON.stringify({ type: "send", ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }));
-    ws.readyState === 1 ? go() : ws.addEventListener("open", go, { once: true });
+    sendWhenOpen(ws, { type: "send", ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }, () => c.current === cur);
   };
 
   // resumeLast answers a question left unanswered in a saved conversation.
@@ -714,22 +710,9 @@ function chatRecall(c, input, autoGrow) {
       e.preventDefault();
       return;
     }
-    // Enter sends on devices with a hardware keyboard; on touch keyboards Enter adds a line.
-    if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
-      e.preventDefault();
-      sentByEnter = true;
-      c.form.requestSubmit();
-    }
   });
-  // The Enter that sent mustn't also add a line to the emptied box: an Enter
-  // delivered as a key and a separate character (as automation and some IMEs
-  // do) types its line break after the keydown's preventDefault.
-  let sentByEnter = false;
-  input.addEventListener("beforeinput", (e) => {
-    if (sentByEnter && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) e.preventDefault();
-    sentByEnter = false;
-  });
-  input.addEventListener("keyup", (e) => { if (e.key === "Enter") sentByEnter = false; });
+  // Enter sends on devices with a hardware keyboard; on touch keyboards Enter adds a line.
+  enterSubmits(input, () => c.form.requestSubmit());
   return recall;
 }
 
@@ -810,7 +793,7 @@ function chatStreamHandler(c) {
       // (measured before it grows) follows them, as it follows a reply. So
       // does one showing the block's start: a quick command answers while
       // the glide to the new block (see run) is still on its way.
-      const end = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120 ||
+      const end = atEnd(sc, STICK_SLACK) ||
         cur.b.el.getBoundingClientRect().top < sc.getBoundingClientRect().bottom;
       c.shell.delta(cur, d);
       if (end) c.toEnd();
@@ -845,7 +828,7 @@ function chatStreamHandler(c) {
       },
       done: () => c.settleTurn(cur),
     });
-    if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120) c.toEnd();
+    if (atEnd(sc, STICK_SLACK)) c.toEnd();
   };
 }
 
@@ -950,7 +933,7 @@ function chatJump(c) {
   c.form.prepend(btn);
   c.jumpCheck = () => {
     const sc = c.scroller();
-    btn.hidden = !c.log.offsetParent || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
+    btn.hidden = !c.log.offsetParent || atEnd(sc, 80);
   };
   const sc = c.scroller();
   sc.addEventListener("scroll", c.jumpCheck, { passive: true });
@@ -1022,8 +1005,7 @@ function shellRunner(c) {
     delete fields.review; // a command reviews nothing
     const ws = c.socket(prefix);
     ws.fields = fields;
-    const go = () => ws.send(JSON.stringify({ type: "shell", id, ...fields, base: c.history.length - 1, messages: c.history.map(wire) }));
-    ws.readyState === 1 ? go() : ws.addEventListener("open", go, { once: true });
+    sendWhenOpen(ws, { type: "shell", id, ...fields, base: c.history.length - 1, messages: c.history.map(wire) });
   }
   // The live output is capped: the saved result keeps its start and end.
   const maxLive = 200_000;
