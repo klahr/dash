@@ -4784,6 +4784,9 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 .todo.all-card { box-shadow: inset 4px 0 0 var(--project, var(--faint)); }
 .todo.all-card.cursor { box-shadow: inset 4px 0 0 var(--project, var(--faint)), inset 7px 0 0 var(--brand); }
 .side-project-icon.all-chip-icon { width: 14px; height: 14px; border-radius: 4px; font-size: 9px; }
+/* The tile without a project color: projectIcon's inline --project wins when there is one.
+   Set on the icon, not its chip or row head: .swimlane sets the color those inherit. */
+.all-chip-icon, .swim-icon { --project: var(--faint); }
 /* The card's head: a quiet label above the title, not one of its tags. */
 .all-card-head {
   --head-h: 14px;
