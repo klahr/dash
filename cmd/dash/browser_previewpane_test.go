@@ -50,9 +50,9 @@ func TestBrowserPreviewPane(t *testing.T) {
 	runJS(t, b, previewBtn+`.click(), true`) // click Preview
 	b.waitJS("the page, live", `document.querySelector("#d-preview").dataset.state === "live" && !document.querySelector("#pv-iframe").hidden`)
 
-	// The commit's column is narrow, the preview the larger part; the bar
-	// in one line; the log open, with its handle.
-	b.waitJS("a narrow commit column", `(() => { const c = document.querySelector("#commit-detail").getBoundingClientRect(), p = document.querySelector("#d-preview").getBoundingClientRect(); return p.left - c.left >= 290 && p.left - c.left <= 350 && p.width > 2 * (p.left - c.left); })()`)
+	// The preview takes the commit pane's whole width, below the commit's
+	// head; the bar in one line; the log open, with its handle.
+	b.waitJS("the preview as wide as the commit pane", `(() => { const c = document.querySelector("#commit-detail").getBoundingClientRect(), p = document.querySelector("#d-preview").getBoundingClientRect(), h = document.querySelector("#cd-title").getBoundingClientRect(); return Math.abs(p.left - c.left) < 2 && p.width >= c.width - 2 && p.top >= h.bottom - 1; })()`)
 	b.waitJS("the bar in one line", `document.querySelector(".pv-bar").getBoundingClientRect().height < 70`)
 	b.waitJS("the log open, with its handle", `document.querySelector("#pv-log").open && document.querySelector("#pv-log-resize").getClientRects().length > 0`)
 	b.waitJS("the app's requests in the log", `/GET \/ /.test(document.querySelector("#pv-log-text").textContent)`)
