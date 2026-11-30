@@ -15,6 +15,7 @@ import { agentCan, cantSay } from "./agents.js";
 import { dictation } from "./dictation.js";
 import { tagInput } from "./tags.js";
 import { addTag } from "../tagtext.js";
+import { myID, people } from "./people.js";
 
 // ------------------------------------------------------------------ the task form
 export const promptEditor = mdEditor($("#todo-form").prompt);
@@ -96,16 +97,50 @@ export const buildOnPicker = (() => {
 // runners the task must run on, or any of them. It is shown when the project
 // has more than one runner, or the task already has one set.
 // runOnOptions lists the runners of p as <option>s, id (the one chosen)
-// included; null when there is nothing to choose.
-export function runOnOptions(p, id = "") {
+// included; null when there is nothing to choose. A runner that wouldn't
+// take task t (null: a new task, the viewer's) is listed disabled, with why.
+export function runOnOptions(p, id = "", t = null) {
   const ids = p && !p.prefix && Array.isArray(state.runners) ? state.runners.filter((r) => servesProject(r, p)).map((r) => r.id) : [];
   if (ids.length < 2 && !id) return null;
-  const name = (x) => state.runners?.find((r) => r.id === x)?.name || x;
+  const runner = (x) => state.runners?.find((r) => r.id === x);
+  const name = (x) => runner(x)?.name || x;
+  const users = taskUsers(t);
+  const opt = (x) => {
+    const why = runner(x) ? refuses(runner(x), users) : "";
+    return h("option", { value: x, disabled: !!why && x !== id, title: why }, why ? `${name(x)} (${why})` : name(x));
+  };
   return [
     h("option", { value: "" }, "Any: the least busy"),
     ...(id && !ids.includes(id) ? [h("option", { value: id }, `${name(id)} (lacks the project's labels)`)] : []),
-    ...ids.map((x) => h("option", { value: x }, name(x)))];
+    ...ids.map(opt)];
 }
+
+// taskUsers are the members task t's work is for once the viewer picks its
+// runner (model.Todo.WorkFor): its creator and whoever started its run. A
+// task nobody owns yet (Dash made it, nobody queued it) becomes the
+// viewer's when they pick a runner for it, as a new task is theirs.
+function taskUsers(t) {
+  const me = myID();
+  const c = t?.created_by || 0, r = t?.run_by || 0;
+  if (!t || (!c && !r)) return me ? [me] : [0];
+  const creator = c || r;
+  return r && r !== creator ? [creator, r] : [creator];
+}
+
+// refuses says why runner r wouldn't take work for users ("" when it
+// would), as the hub does (tunnel.Runner.WorksFor): only its owner's work,
+// unless it takes other members' tasks.
+function refuses(r, users) {
+  if (r.claude_only) return "a planner's runner: it runs no tasks";
+  if (r.takes_others) return "";
+  const owner = r.owner?.user_id || 0;
+  if (owner > 0 && users.length && users.every((u) => u === owner)) return "";
+  const whose = owner === myID() ? "yours" : `${r.owner?.username || "another member"}'s`;
+  const task = users.length === 1 && users[0] === myID() ? "your" : users.length === 1 && users[0] > 0 ? `${creatorName(users[0])}'s` : "this";
+  return `${whose}: it doesn't take ${task} task`;
+}
+
+const creatorName = (id) => people.byId.get(id)?.username || "another member";
 
 export const runOnPicker = (() => {
   const field = $("#todo-runon-field"), sel = $("#todo-form").run_on;
@@ -113,7 +148,7 @@ export const runOnPicker = (() => {
   const reset = (t, id = "") => {
     self = t;
     const usable = !pickProject || projectKey(state.project) === $("#todo-form").project.value;
-    const opts = usable ? runOnOptions(state.project, id) : null;
+    const opts = usable ? runOnOptions(state.project, id, t) : null;
     sel.replaceChildren(...(opts || []));
     sel.value = id || "";
     field.hidden = !opts;

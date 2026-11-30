@@ -214,8 +214,12 @@ func (sv *service) addTodo(t model.Todo, enqueue bool) (model.Todo, error) {
 	if t.Tags, err = model.CleanTags(t.Tags); err != nil {
 		return t, fmt.Errorf("%w: %v", errBadRequest, err)
 	}
-	if t.RunOn, err = sv.runOn(t, t.RunOn); err != nil {
+	var adopt int64
+	if t.RunOn, adopt, err = sv.runOn(t, t.RunOn); err != nil {
 		return t, err
+	}
+	if adopt != 0 {
+		t.RunBy = adopt // created by no one (Dash itself): the picker's now
 	}
 	if err := sv.sendable(t.ProjectID, len(t.Edits) > 0); err != nil {
 		return t, err
@@ -234,28 +238,88 @@ func (sv *service) addTodo(t model.Todo, enqueue bool) (model.Todo, error) {
 	return t, nil
 }
 
-// runOn checks id, the runner a task of project pid is set to run on: ""
-// (any of its runners) or one of the project's runners. It returns it trimmed.
-// It must do the work of task t's users (model.Todo.WorkFor): one of
-// theirs, or a shared runner.
-func (sv *service) runOn(t model.Todo, id string) (string, error) {
+// runOn checks id, the runner task t is set to run on: "" (any of its
+// project's runners) or one of the project's runners. It returns it trimmed.
+// It must do the work of t's users (model.Todo.WorkFor): one of theirs, or a
+// shared runner.
+//
+// A task nobody owns yet (ownerless: Dash made it and nobody queued it)
+// becomes the caller's when they pick a runner for it and may queue it
+// (mayOwn), as queueing it would make it: adopt is then the caller, to
+// record as its RunBy with the runner, so the check here, the queue and the
+// run agree on whose it is. Otherwise adopt is 0.
+func (sv *service) runOn(t model.Todo, id string) (runOn string, adopt int64, err error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return "", nil
+		return "", 0, nil
 	}
 	p, err := sv.data.GetProject(t.ProjectID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if !sv.s.servesProject(p, id) {
-		return "", fmt.Errorf("%w: runner %q is not one of this project's runners (it lacks the labels the project runs on)", errBadRequest, id)
+		return "", 0, fmt.Errorf("%w: runner %q is not one of this project's runners (it lacks the labels the project runs on)", errBadRequest, id)
+	}
+	users := t.WorkFor()
+	if ownerless(t) && sv.mayOwn() {
+		adopt, users = sv.c.User, []int64{sv.c.User}
 	}
 	if r, ok := sv.s.fleet().Get(id); ok {
-		if ok, why := r.WorksFor(t.WorkFor()); !ok {
-			return "", fmt.Errorf("%w: %s; pick one of the task's owner's runners, or a shared one", errBadRequest, why)
+		if ok, why := r.WorksFor(users); !ok {
+			return "", 0, fmt.Errorf("%w: %s; %s", errBadRequest, why, sv.whoseTask(users))
 		}
 	}
-	return id, nil
+	return id, adopt, nil
+}
+
+// ownerless reports whether nobody owns task t yet: Dash made it (a scan's
+// finding, report_issue, a tracker's card, a fix for a failed build) and
+// nobody has queued or run it, so its work is for no one
+// (model.Todo.WorkFor is [0]).
+func ownerless(t model.Todo) bool { return t.CreatedBy == 0 && t.RunBy == 0 }
+
+// mayOwn reports whether the caller may make an ownerless task theirs: a
+// member who may queue it (not a planner, another Dash or Dash itself, and
+// not while the org's board is read-only). Reaching the task at all
+// (sv.data) already means it is in their org.
+func (sv *service) mayOwn() bool {
+	return sv.c.User > 0 && !sv.c.Planner && !sv.c.Machine && sv.writable() == nil
+}
+
+// whoseTask says whose a task whose work is for users is, and which
+// runners take it, after a runner refused it: "this task is anna's. Pick
+// one of anna's runners or a shared one." It never names user 0 or an
+// empty name.
+func (sv *service) whoseTask(users []int64) string {
+	var names []string
+	mine := false
+	for _, u := range users {
+		switch {
+		case u == sv.c.User && u > 0:
+			mine = true
+		case u == 0:
+			return "Dash made this task and nobody has queued it yet, so it is no one's: queue it first, or pick a shared runner."
+		case u == model.DeletedUser:
+			return "this task's creator's account was deleted, so only a shared runner takes it."
+		default:
+			name := sv.s.username(u)
+			if name == "" {
+				name = "a former member"
+			}
+			names = append(names, name)
+		}
+	}
+	switch {
+	case mine && len(names) == 0:
+		return "this task is yours. Pick one of your runners or a shared one."
+	case mine:
+		return "this task is " + names[0] + "'s and yours, so only a shared runner takes it."
+	case len(names) == 1:
+		return "this task is " + names[0] + "'s. Pick one of " + names[0] + "'s runners or a shared one."
+	case len(names) > 1:
+		return "this task is " + strings.Join(names, "'s and ") + "'s, so only a shared runner takes it."
+	}
+	return "pick one of the task's owner's runners, or a shared one."
 }
 
 // autoTitle names a todo in the background; a title typed meanwhile wins.
@@ -450,16 +514,17 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 		}
 		u.Tags = &tags
 	}
+	var adopt int64 // who an ownerless task becomes for, with its runner (see runOn)
 	if u.RunOn != nil {
 		cur, err := sv.data.GetTodo(id)
 		if err != nil {
 			return cur, err
 		}
-		r, err := sv.runOn(cur, *u.RunOn)
+		r, a, err := sv.runOn(cur, *u.RunOn)
 		if err != nil {
 			return cur, err
 		}
-		u.RunOn = &r
+		u.RunOn, adopt = &r, a
 	}
 	t, err := sv.data.UpdateTodo(id, func(t *model.Todo) error {
 		editable := t.Status == model.StatusDraft || t.Status == model.StatusQueued || t.Status == model.StatusFailed
@@ -471,6 +536,15 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 		}
 		if u.RunOn != nil && *u.RunOn != t.RunOn && !editable {
 			return fmt.Errorf("%w: the runner can only be changed while draft, queued or failed", errBadRequest)
+		}
+		switch {
+		case adopt == 0:
+		case ownerless(*t):
+			t.RunBy = adopt
+		case *u.RunOn != t.RunOn:
+			// Someone queued it meanwhile: it is theirs now, so the runner
+			// was checked for the wrong person.
+			return fmt.Errorf("%w: someone else queued this task meanwhile; pick its runner again", errBadRequest)
 		}
 		set(&t.RunOn, u.RunOn)
 		set(&t.BuildsOn, u.BuildsOn) // validated by the store

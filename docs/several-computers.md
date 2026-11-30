@@ -687,7 +687,10 @@ the org sees it and adds tasks to it, and each member's tasks run on their own r
   4. the org's longest owner, else its longest admin.
 
   The task still shows as made by Dash, and notifications say so. A task Dash made that a member
-  then queues is theirs. Tasks Dash queued before this rule get an owner the same way.
+  then queues is theirs. So is one whose **Runner** a member picks while nobody owns it yet (a
+  scan's finding, an issue Claude reported, a tracker card, a failed build's fix): their own
+  runner then takes it. Only a member who may queue the task can do this, not a planner.
+  Tasks Dash queued before this rule get an owner the same way.
 - A task that is no one's needs a shared runner: one whose author's account was deleted, or one
   Dash made when none of those above is a member. A goal's
   tasks are the goal's owner's.
@@ -698,8 +701,11 @@ the org sees it and adds tasks to it, and each member's tasks run on their own r
 - **Run tests again**, and the project's start server, test and deploy commands and previews, run
   only on a runner of the member who starts them, or on a shared runner.
 - **Runner** in the task form (and `run_on` in the API and board tools) only takes the task
-  owner's runners and shared runners. A runner that can't take the task makes it wait, saying why
-  ("laptop is bob's runner and only takes bob's tasks").
+  owner's runners and shared runners. The list shows the others greyed out, saying why
+  ("laptop (bob's: it doesn't take your task)"). Picking one through the API is refused, naming
+  whose task it is ("laptop is bob's runner and only takes bob's tasks; this task is alice's. Pick
+  one of alice's runners or a shared one."). A runner that can no longer take the task makes it
+  wait, saying why.
 - Terminals, `!` commands and chats on a runner stay its owner's alone.
 - The rest of a project's pages read the project's clone on one of its runners: **History**,
   **Files**, branches, releases. A read goes to a runner of yours first, then to a

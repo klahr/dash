@@ -253,7 +253,7 @@ function renderMeta(t) {
     h("label", { class: "meta-ctl" }, h("span", {}, "Model"), model),
   ];
 
-  const runOn = runOnOptions(state.project, t.run_on || "");
+  const runOn = runOnOptions(state.project, t.run_on || "", t);
   if (runOn) {
     const sel = h("select", { class: "meta-select", "aria-label": "Runner", title: "The runner the task runs on; it waits queued while that one is offline or busy" }, runOn);
     sel.value = t.run_on || "";

@@ -384,12 +384,13 @@ func TestMayLiveEdit(t *testing.T) {
 func TestLiveExecRequest(t *testing.T) {
 	parallel(t)
 	dir := filepath.Join(t.TempDir(), "wt")
-	req := liveExecRequest(dir, "p", "haiku", []string{"/tmp/pics/drawing-1.png"})
-	if !req.Unattended || req.Dir != dir || req.Model != "haiku" || req.MaxTurns == 0 || !slices.Equal(req.AddDirs, []string{"/tmp/pics"}) {
+	pic := "/tmp/pics/drawing-1.png"
+	req := liveExecRequest(dir, "p", "haiku", []string{pic})
+	if !req.Unattended || req.Dir != dir || req.Model != "haiku" || req.MaxTurns == 0 || !slices.Equal(req.AddDirs, []string{filepath.Dir(pic)}) {
 		t.Fatalf("request: %+v", req)
 	}
 	for _, tool := range []string{"Edit", "Write", "Read"} {
-		if !slices.Contains(req.AllowedTools, tool+"(/"+filepath.ToSlash(dir)+"/**)") {
+		if !slices.Contains(req.AllowedTools, scan.PathRules(tool, dir)[0]) { // the rule builder's path form
 			t.Errorf("%s isn't confined to the worktree: %v", tool, req.AllowedTools)
 		}
 		if slices.Contains(req.AllowedTools, tool) {
