@@ -99,11 +99,14 @@ export function popMenu(anchor, groups, { heading = "" } = {}) {
   (modal?.matches(":modal") ? modal : document.body).append(el);
   el.showPopover?.(); // the top layer: above the task sheet, the preview and open dialogs
   // Under the button, right-aligned to it; above it when there's more room there.
+  // A button near the left edge (a filter on a phone) would push a wider menu off
+  // the screen: it then moves right, to keep its left side on the screen.
   const r = anchor.getBoundingClientRect(), vh = window.innerHeight, vw = document.documentElement.clientWidth, gap = 4, edge = 8;
   const below = vh - r.bottom - gap - edge, above = r.top - gap - edge;
   const up = el.offsetHeight > below && above > below;
   el.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
-  el.style.right = `${Math.max(edge, vw - r.right)}px`;
+  el.style.right = `${edge}px`; // measured with the whole width to grow into
+  el.style.right = `${Math.max(edge, Math.min(vw - r.right, vw - edge - el.offsetWidth))}px`;
   if (up) el.style.bottom = `${vh - r.top + gap}px`; else el.style.top = `${r.bottom + gap}px`;
   anchor.setAttribute("aria-expanded", "true");
   document.addEventListener("keydown", onKey, true);
