@@ -3232,6 +3232,10 @@ dialog.voice-mode::backdrop { background: var(--bg); }
 .vm-heard .vm-interim { color: var(--muted); }
 .vm-hints { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .vm-hints li { font-size: clamp(16px, 2.2vw, 20px); padding: 4px 12px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line); }
+/* Toasts raised into voice mode (raiseToasts) go to its bottom, over the hints, not over
+   the state and what Dash said (it speaks the news anyway). This beats the phone's
+   chat-open rule, which would put them at the top. */
+html dialog.voice-mode[open] > .toasts { top: auto; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
 
 /* ---- lightbox: a file's preview over the page (app/lightbox.js) ---- */
 dialog.lightbox {

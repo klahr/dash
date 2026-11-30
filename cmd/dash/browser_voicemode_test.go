@@ -92,5 +92,10 @@ func TestBrowserVoiceMode(t *testing.T) {
 	b.topMenu("voicemode-open", vm+`.open`)
 	b.waitJS("the view fits", `(() => { const l = document.querySelector("#vm-leave").getBoundingClientRect(), d = `+vm+`.getBoundingClientRect();
 		return l.right <= innerWidth && d.width === innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`)
+	// A task's toast goes to the bottom edge, clear of the state and what Dash said.
+	b.run("a toast", `import("/app/dialogs.js").then((m) => { window.e2eToast = m.toast("Ready for review", { tone: "review", head: "A task" }); }); true`)
+	b.waitJS("the toast at the bottom", `(() => { const t = document.querySelector("#voice-mode > #toasts .toast"); if (!t) return false;
+		const r = t.getBoundingClientRect(); return r.top >= document.querySelector("#vm-said").getBoundingClientRect().bottom && r.bottom <= innerHeight && r.bottom >= innerHeight - 40; })()`)
+	b.run("the toast away", `e2eToast.dismiss(); true`)
 	b.waitJS("exit voice mode", `e2eSay("h", "exit voice mode") && !`+vm+`.open && e2eRec().state !== "listening"`)
 }
