@@ -343,7 +343,9 @@ export const speechSample = () => say("This is how Dash reads Claude's replies."
 export function speakButton(content) {
   const btn = ib({ type: "button", class: "msg-icon speak-btn", "aria-pressed": "false", "aria-label": "Read aloud", title: "Read aloud" }, "speaker");
   btn.addEventListener("click", () => {
-    if (current?.btn === btn) return stopSpeaking();
+    // Stop only while it is read: while its summary is awaited the button
+    // still says Read aloud, so it reads the reply now.
+    if (current?.btn === btn && current.utts) return stopSpeaking();
     say(speakable(content), { btn, now: true });
   });
   return btn;

@@ -2,7 +2,8 @@ import { renderMarkdown } from "../editor.js";
 import { $, STICK_SLACK, atEnd, chatSuggestOn, dateTimeText, enterSubmits, entering, fitHeight, followTail, h, ib, ico, plural, whenText } from "./dom.js";
 import * as store from "./store.js";
 import { wsURL } from "./viewport.js";
-import { api, here, on, request } from "./api.js";
+import { api, here, on, request, signIn } from "./api.js";
+import { retryDelay } from "./livesocket.js";
 import { ask, attempt, copy, fail, lockUntilFail, toast } from "./dialogs.js";
 import { attachBox, attachThumb, clip } from "./attachments.js";
 import { STATUS_LABEL, state } from "./state.js";
@@ -89,7 +90,7 @@ export function makeChat({ log, empty, form, target, actions, clear, scroller = 
   // waiting: ids of the permission requests the current turn waits on an answer to.
   // queue: messages written while a reply streams ({q, files}), sent together
   // as one message once it's done.
-  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target };
+  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0 };
   chatView(c, { log, empty, labels, actions, scroller, merge, tasks });
   const composer = chatComposer(c, { form, mode, shell, clear });
   const turns = chatTurns(c, { stale, onState });
@@ -585,12 +586,15 @@ function chatSuggestion(c, input, form, att, mode) {
   return { show, shown };
 }
 
+const resumeMax = 5;
+
 // chatSocket returns c.socket(prefix): the chat's websocket to the Dash at
 // prefix, opened anew when there's none (or it's to another Dash). Messages
 // from it go to onStream, and which runner it runs on to onRunner(name) as
 // well. An abandoned socket (one reset left
 // streaming) finishes its reply on its own, and saved(fields) is told when it
-// has. With resume, a turn cut off by a lost connection is sent again.
+// has. With resume, a turn cut off by a lost connection is sent again, up to
+// resumeMax times in a row.
 function chatSocket(c, { saved, resume, onRunner, onStream }) {
   return (prefix) => {
     if (c.ws && c.ws.readyState <= 1 && c.prefix === prefix) return c.ws;
@@ -607,6 +611,7 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
         if (d.kind === "done" || d.kind === "error" || d.kind === "shell_done") { ws.close(); if (d.kind !== "error") saved(ws.fields); }
         return;
       }
+      c.resumeTries = 0; // the connection works again
       if (d.kind === "stale") return c.staleTurn(d.text);
       if (d.kind === "suggestion") {
         // Only for an idle, empty composer: a late one (a new turn started, or
@@ -617,7 +622,7 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
       if (d.kind === "runner") onRunner(d.text);
       onStream(ws, d);
     };
-    ws.onclose = (e) => {
+    ws.onclose = async (e) => {
       if (ws !== c.ws || !c.current) return;
       const refused = chatCloseReason(e);
       if (refused) {
@@ -635,15 +640,29 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
         c.shell.ended(c.current, { error: "Connection lost: reload to see whether it ran" }, false);
         return;
       }
+      c.ws = null;
+      // Sent again a few times, waiting longer each time; signed out goes to
+      // the login page first.
+      if (resume && c.resumeTries < resumeMax) {
+        const cur = c.current, tries = c.resumeTries++;
+        cur.reply.textContent = "Connection lost. Picking up when Dash is back…";
+        const me = await fetch("/api/me").catch(() => null);
+        if (me?.status === 401) { signIn(); return; } // the chat resumes after signing in
+        if (c.current !== cur || c.ws) return;
+        setTimeout(() => { if (c.current === cur && !c.ws) c.turn(cur.target); }, retryDelay(1500, 30000, tries));
+        return;
+      }
       if (resume) {
-        c.ws = null;
-        c.current.reply.textContent = "Connection lost. Picking up when Dash is back…";
-        setTimeout(() => { if (c.current && !c.ws) c.turn(c.current.target); }, 1500);
+        // Still down: the question stays saved, and a reload answers it (resumeLast).
+        c.resumeTries = 0;
+        c.current.el.classList.remove("pending");
+        c.current.el.classList.add("error");
+        c.current.reply.textContent = "Connection lost. Reload when Dash is back to get the answer.";
+        c.finish();
         return;
       }
       // The question wasn't answered (nor saved): it goes back in the
       // composer, as a stale turn's does, to send again.
-      c.ws = null;
       const m = c.history.at(-1);
       if (m?.role === "user") {
         c.history.pop();

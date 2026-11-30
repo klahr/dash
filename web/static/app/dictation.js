@@ -208,6 +208,10 @@ function start(ctl) {
   rec.onend = () => { if (session === s) end(true); };
 
   target.owner.closest("dialog")?.addEventListener("close", () => end(true), { signal });
+  // Sending the field's form ends it too: on a phone Send keeps the focus in
+  // the field (viewport.js) and clearing the field fires no beforeinput, so
+  // the last words would arrive in the emptied composer.
+  target.owner.closest("form")?.addEventListener("submit", () => end(true), { signal, capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) end(true); }, { signal });
   try { rec.start(); } catch (err) {
     session = null;
