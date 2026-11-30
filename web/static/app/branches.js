@@ -33,7 +33,7 @@ import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
-import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, shownProjects, swimHead, swimRows } from "./allboard.js";
+import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, rowFolded, shownProjects, swimHead, swimRows } from "./allboard.js";
 
 // ------------------------------------------------------------------ branches
 // The open switcher's GET /branches answer, for the project it was opened on.
@@ -294,10 +294,17 @@ function renderBoardNow() {
     const rows = swimRows(items, state.lane);
     mixedIndex = new Map(Object.values(items).flatMap((list) => list.map((t, i) => [t.id, i])));
     renderLaneTabs(items, rows.length);
-    board.replaceChildren(...rows.map((r, gi) => h("section", {
-      class: "swimlane", "data-project": r.p.id, style: r.p.color ? `--project: ${r.p.color}` : null, "aria-label": r.p.name,
-    }, swimHead(r.p, r.n, (p) => openQuickAdd([], p)),
-    h("div", { class: "swim-cols" }, ...LANES.map((l, li) => laneColumn(l, li, r.items[l.key], gi))))));
+    // A row's head focused before this render keeps the focus in its new one.
+    const headFocus = document.activeElement?.closest?.("#board .swim-toggle") ? document.activeElement.closest(".swimlane")?.dataset.project : null;
+    // A collapsed row is its head only: no columns, so no cards to drop on.
+    board.replaceChildren(...rows.map((r, gi) => {
+      const folded = rowFolded(r.p.id), cols = `swim-cols-${gi}`;
+      return h("section", {
+        class: `swimlane${folded ? " folded" : ""}`, "data-project": r.p.id, style: r.p.color ? `--project: ${r.p.color}` : null, "aria-label": r.p.name,
+      }, swimHead(r, cols, (p) => openQuickAdd([], p)),
+      h("div", { class: "swim-cols", id: cols, hidden: folded }, folded ? null : LANES.map((l, li) => laneColumn(l, li, r.items[l.key], gi))));
+    }));
+    if (headFocus) [...board.querySelectorAll(".swimlane")].find((s) => s.dataset.project === headFocus)?.querySelector(".swim-toggle").focus();
     if (!rows.length) board.append(h("p", { class: "empty-lane hint" }, `Nothing in ${LANES.find((l) => l.key === state.lane)?.label || "this lane"}.`));
   } else {
     mixedIndex = null;

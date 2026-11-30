@@ -45,6 +45,12 @@ project a row of its own, headed by its icon, name and color. Each row has the u
 **+** in its head adds a task to that project. Click it again to mix the tasks together. This
 browser keeps your choice.
 
+Click a row's head to collapse the row, and again to open it. A collapsed row shows only its head,
+which counts the project's tasks in each column, such as **Drafts 2 · Queued 3 · Review 1**. The
+counts stay live. With the keyboard, <kbd>Tab</kbd> to the head and press <kbd>Enter</kbd> or
+<kbd>Space</kbd>. This browser remembers which rows are collapsed. A card can't be dropped on a
+collapsed row: open it first.
+
 ## Act on a card
 
 Approve, Ask for changes, Queue, Retry, Stop, Preview and the task's pane act in the card's own

@@ -2,7 +2,7 @@ import { $, h, ib, ico, plural } from "./dom.js";
 import * as store from "./store.js";
 import { api } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
-import { state } from "./state.js";
+import { LANES, state } from "./state.js";
 import { latest } from "./events.js";
 import { renderBoard } from "./branches.js";
 import { renderDetail } from "./detail.js";
@@ -34,12 +34,13 @@ import { desktop } from "./viewport.js";
 // this browser.
 
 export const ALL_KEY = "*all"; // dash.project's value while the board is this one
-const HIDDEN = "dash.allHidden", GROUP = "dash.allGroup", NEW = "dash.allNewProject", CHAT = "dash.allChat";
+const HIDDEN = "dash.allHidden", GROUP = "dash.allGroup", FOLDED = "dash.allFolded", NEW = "dash.allNewProject", CHAT = "dash.allChat";
 
 export const all = {
   older: 0, // merged tasks GET /api/todos left out (older than a week)
   hidden: new Set(arrayOf(store.getJSON(HIDDEN))), // project ids hidden by the Projects filter
   group: store.flag(GROUP), // Group by project
+  folded: new Set(arrayOf(store.getJSON(FOLDED))), // project ids whose row (Group by project) is collapsed
 };
 function arrayOf(v) { return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; }
 
@@ -207,19 +208,48 @@ export function projectLabel(t) {
   return p ? h("span", { class: "sr-only" }, `, in ${p.name}`) : null;
 }
 
-// swimHead is the head of project p's row in Group by project: its icon,
-// name and color, how many tasks it has, and New task in it.
-export function swimHead(p, n, newTask) {
-  return h("header", { class: "swim-head" },
+// rowFolded reports whether project id's row (Group by project) is collapsed:
+// its head only, with its count in each column. Kept in this browser.
+export const rowFolded = (id) => all.folded.has(id);
+
+// toggleRow collapses project id's row, or opens it again.
+export function toggleRow(id) {
+  if (!all.folded.delete(id)) all.folded.add(id);
+  store.setJSON(FOLDED, [...all.folded]);
+  renderBoard();
+}
+
+// laneCounts is a collapsed row's tasks in each column, in the board's order
+// and words ("Drafts 2 · Queued 3"), leaving out the empty ones.
+export function laneCounts(items) {
+  const parts = LANES.filter((l) => items[l.key]?.length).map((l) => `${l.label} ${items[l.key].length}`);
+  return parts.length ? parts.join(" · ") : "No tasks";
+}
+
+// swimHead is the head of project p's row in Group by project (r: a swimRows
+// row): its icon, name and color, how many tasks it has, and New task in it.
+// The whole head collapses the row and opens it again; its button (in the
+// heading, controls: the id of the row's columns) is the one keys reach. A
+// collapsed row's head counts its tasks in each column instead of in all.
+export function swimHead(r, controls, newTask) {
+  const { p } = r, folded = rowFolded(p.id);
+  const add = attempt(() => newTask(p));
+  return h("header", { class: "swim-head", onclick: () => toggleRow(p.id) },
+    h("h3", { class: "swim-title" }, h("button", {
+      type: "button", class: "swim-toggle", "aria-expanded": String(!folded), "aria-controls": controls,
+      title: folded ? `Show ${p.name}'s tasks` : `Collapse ${p.name}`,
+    }, ico("down"), // the chevron: turns while the row is collapsed
     projectIcon(p, h("span", { class: "side-project-icon swim-icon", "aria-hidden": "true" })),
-    h("h3", { class: "swim-name" }, p.name),
-    h("span", { class: "n" }, plural(n, "task")),
-    ib({ type: "button", class: "icon-btn swim-new", title: `New task in ${p.name}`, "aria-label": `New task in ${p.name}`, onclick: attempt(() => newTask(p)) }, "plus"));
+    h("span", { class: "swim-name" }, p.name),
+    h("span", { class: "n" }, folded ? laneCounts(r.items) : plural(r.n, "task")))),
+    // Its own action, not the head's.
+    ib({ type: "button", class: "icon-btn swim-new", title: `New task in ${p.name}`, "aria-label": `New task in ${p.name}`, onclick: (e) => { e.stopPropagation(); add(e); } }, "plus"));
 }
 
 // swimRows splits the lanes' items into one per project, in name order:
 // [{ p, items, n }], only the projects shown that have a task. On a phone,
-// which shows one lane, only those with a task in it (lane).
+// which shows one lane, only those with a task in it (lane), or collapsed
+// (its head counts every column's).
 export function swimRows(items, lane) {
   const rows = new Map(shownProjects().map((p) => [p.id, { p, items: Object.fromEntries(Object.keys(items).map((k) => [k, []])), n: 0 }]));
   for (const [k, list] of Object.entries(items)) {
@@ -230,7 +260,7 @@ export function swimRows(items, lane) {
       r.n++;
     }
   }
-  return [...rows.values()].filter((r) => r.n && (desktop.matches || r.items[lane]?.length));
+  return [...rows.values()].filter((r) => r.n && (desktop.matches || rowFolded(r.p.id) || r.items[lane]?.length));
 }
 
 // crossDrop says, as a toast, that a card can't be dropped in another

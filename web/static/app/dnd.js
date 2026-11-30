@@ -18,7 +18,8 @@ import { crossDrop, grouping } from "./allboard.js";
 // row is one project's: a card is reordered within its row, and can't be
 // dropped in another project's row, as a task can't change project.
 
-// rowOf is the project whose row (Group by project) el is in, or null.
+// rowOf is the project whose row (Group by project) el is in, or null. A
+// collapsed row has no columns: over its head a card has no lane, and no drop.
 const rowOf = (el) => (grouping() ? el?.closest(".swimlane")?.dataset.project || null : null);
 
 // ------------------------------------------------------------------ drag & drop

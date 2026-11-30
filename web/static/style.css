@@ -4849,17 +4849,33 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 /* A phone: the icon only, so the lane tabs keep their room. */
 @media (max-width: 1023px) { .all-group { min-width: 36px; min-height: 36px; justify-content: center; padding: 0 8px; } .all-group-label { display: none; } }
 .all-older { margin: 4px 16px 12px; font-size: var(--fs-xs); }
-/* Group by project: each project's row, headed by its icon, name and color. */
+/* Group by project: each project's row, headed by its icon, name and color. The whole head
+   collapses the row (its button, .swim-toggle, is what keys reach); collapsed, the head counts
+   the row's tasks in each column, wrapping on a narrow screen. */
 .swim-head {
   display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-weight: 600;
   border-top: 3px solid var(--project, var(--faint)); border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--project, var(--faint)) 9%, var(--bg));
+  cursor: pointer; user-select: none; transition: background-color .12s;
 }
+.swim-head:hover { background: color-mix(in srgb, var(--project, var(--faint)) 16%, var(--bg)); }
 .swimlane + .swimlane { margin-top: 12px; }
-.swim-head .swim-icon { width: 22px; height: 22px; }
-.swim-name { margin: 0; font-size: var(--fs-m); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.swim-head .n { color: var(--faint); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.swim-new { margin-left: auto; width: 32px; height: 32px; }
+.swim-title { flex: 1; min-width: 0; margin: 0; font: inherit; }
+.swim-toggle {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; min-width: 0; min-height: 32px;
+  padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.swim-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.swim-toggle > .ico { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform .15s; }
+.swimlane.folded .swim-toggle > .ico { transform: rotate(-90deg); }
+.swim-head .swim-icon { flex: none; width: 22px; height: 22px; }
+.swim-name { min-width: 0; font-size: var(--fs-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swim-head .n { min-width: 0; color: var(--faint); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.swimlane.folded .swim-head { border-bottom-color: transparent; }
+.swimlane.folded .swim-head .n { color: var(--muted); }
+.swim-cols[hidden] { display: none; }
+.swim-new { flex: none; margin-left: auto; width: 32px; height: 32px; }
+@media (prefers-reduced-motion: reduce) { .swim-head, .swim-toggle > .ico { transition: none; } }
 .board.swim .empty-lane { padding: 24px 16px; text-align: center; }
 @media (min-width: 1024px) {
   /* The rows go down the page, the columns of each side by side as on the board. */
