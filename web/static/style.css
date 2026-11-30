@@ -3581,7 +3581,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .pv-tag.crashed { color: var(--failed); }
 
 
-.preview { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.preview { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); container: preview / inline-size; }
 .pv-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
 .pv-bar .segmented { margin: 0 0 0 6px; }
 .pv-bar .segmented button { min-height: 32px; padding: 0 10px; }
@@ -3605,7 +3605,32 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .spinner.big { width: 28px; height: 28px; border-width: 3px; }
 .pv-log { border-top: 1px solid var(--line); background: var(--surface); }
 .pv-log summary { padding: 8px 12px; cursor: pointer; color: var(--muted); font-size: var(--fs-s); font-weight: 600; }
-.pv-log .log { max-height: 30vh; min-height: 0; overflow: auto; margin: 0 8px 8px; }
+/* Its height is the handle's (app/preview.js: --pv-log-h, at most 70% of the pane). */
+.pv-log .log { height: var(--pv-log-h, 200px); max-height: 70vh; min-height: 0; overflow: auto; margin: 0 8px 8px; }
+/* The handle on the log's top edge: it takes no room (the stage above keeps its size). */
+.pv-log-resize { display: none; position: relative; z-index: 3; height: 8px; margin: -4px 0; cursor: row-resize; touch-action: none; }
+.pv-log-resize::after { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 2px; background: transparent; transition: background .15s; }
+.pv-log-resize:hover::after, .pv-log-resize:focus-visible::after, .preview.pv-resizing .pv-log-resize::after { background: var(--brand); }
+.pv-log-resize:focus-visible { outline: none; }
+.preview:has(> .pv-log[open]) > .pv-log-resize { display: block; }
+/* Dragging: the page in the frame mustn't take the pointer, nor text get selected. */
+.preview.pv-resizing { cursor: row-resize; user-select: none; }
+.preview.pv-resizing iframe { pointer-events: none; }
+/* The path bar: the page the frame shows; Enter loads a typed one. */
+.pv-path { flex: 1 1 160px; min-width: 96px; max-width: 440px; margin: 0 4px 0 8px; }
+.pv-path input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--text); font: var(--fs-s) var(--mono); }
+.pv-path input:focus { outline: none; border-color: var(--brand); }
+.pv-max-btn[aria-pressed="true"] { color: var(--brand); }
+/* A narrow pane (a pinned chat beside it, a laptop): the bar keeps to one line.
+   Draw, the state and Update lose their words (titles say them), then the widths go. */
+@container preview (max-width: 720px) {
+  .pv-bar .pv-label { display: none; }
+  .pv-bar .pv-draw-btn { padding-inline: 8px; }
+  .pv-path { margin-left: 6px; }
+}
+@container preview (max-width: 560px) {
+  .pv-widths { display: none; }
+}
 .pv-fab {
   position: absolute; right: 16px; bottom: calc(16px + var(--safe-b)); z-index: 2;
   display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: var(--r-l);
@@ -3615,8 +3640,8 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .pv-fab .ico path { stroke-width: 3.4; }
 /* Terminal preview: xterm.js instead of the iframe; a web page's tools don't apply. */
 .pv-term { position: absolute; inset: 0; padding: 6px; background: var(--term-bg); }
-.preview[data-kind="terminal"] :is(.pv-widths, #pv-draw-btn, #pv-reload, #pv-open, #pv-copy, #pv-qr) { display: none; }
-.preview[data-kind="terminal"]:not([data-state="crashed"]) .pv-log { display: none; }
+.preview[data-kind="terminal"] :is(.pv-widths, #pv-draw-btn, #pv-reload, #pv-open, #pv-more, .pv-path) { display: none; }
+.preview[data-kind="terminal"]:not([data-state="crashed"]) :is(.pv-log, .pv-log-resize) { display: none; }
 .pv-transcript-btn { margin-left: 6px; }
 /* A commit's preview has no task to send back (its Draw attaches to a chat). */
 .preview[data-of="commit"] #pv-transcript { display: none; }
@@ -3641,16 +3666,18 @@ a.claude-incident-name:hover { text-decoration: underline; }
 @media (max-width: 1023px) {
   .preview { position: fixed; inset: var(--vv-top, 0px) 0 auto 0; height: var(--vv-h, 100dvh); z-index: 45; padding-top: env(safe-area-inset-top); }
   .pv-bar { display: none; }
-  .pv-log { display: none; }
+  .pv-log, .preview:has(> .pv-log[open]) > .pv-log-resize { display: none; }
   .preview[data-state="crashed"] .pv-log { display: block; }
+  .pv-log .log { height: auto; max-height: 30vh; }
   .pv-frame:not(.full) { padding: 0; }
   .pv-frame { width: 100%; }
 }
 /* Desktop: the task on the left, the preview on the right. */
 @media (min-width: 1024px) {
+  /* The preview is the larger part: the task's column keeps to 300–340px. */
   .detail.previewing {
-    left: max(72px, 100vw - 1680px); width: auto;
-    display: grid; grid-template-columns: minmax(360px, 38%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
+    left: max(72px, 100vw - 2240px); width: auto;
+    display: grid; grid-template-columns: clamp(300px, 22%, 340px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
   }
   .detail.previewing > .detail-head { grid-column: 1; grid-row: 1; }
   .detail.previewing > .detail-body { grid-column: 1; grid-row: 2; --pad-x: 16px; }
@@ -3667,6 +3694,16 @@ a.claude-incident-name:hover { text-decoration: underline; }
   .commit-detail.previewing .commit-files { border-right: 0; }
   .pv-fab { display: none; }
   .pv-keys { display: none; }
+  /* Maximized (app/preview.js: .pv-max): the preview over everything below the top
+     bar, the sidebar and board too; the task's or commit's column and the panel's
+     chrome make way. An open chat keeps its place beside it, overlaid or pinned. */
+  .app.pv-max .detail.previewing {
+    inset: var(--top-h) 0 0 0; width: auto; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    border-left: 0; box-shadow: none; /* (its animation stays: changed, it would play again) */
+  }
+  .app.pv-max.chat-open .detail.previewing { right: var(--chat-pane-w); }
+  .app.pv-max .detail.previewing > :not(.preview) { display: none; }
+  .app.pv-max .detail.previewing > .preview { grid-column: 1; grid-row: 1; border-left: 0; }
 }
 
 /* ---------- preview draw mode ---------- */

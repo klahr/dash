@@ -2,12 +2,13 @@ import { $, $$, fill, followTail, h, ib, ico } from "./dom.js";
 import * as store from "./store.js";
 import { desktop, wsURL } from "./viewport.js";
 import { api, on } from "./api.js";
-import { attempt, copy, openSheet, toast } from "./dialogs.js";
+import { ask, attempt, copy, openSheet, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { renderBoard } from "./branches.js";
 import { openDetail, renderActions } from "./detail.js";
-import { canRework, draw, endDraw, popMenu, previewsSheet, renderPreviewsStatus, reworkTodo, startDraw } from "./drawmode.js";
+import { askFrame, canRework, draw, endDraw, popMenu, previewsSheet, renderPreviewsStatus, reworkTodo, startDraw } from "./drawmode.js";
 import { procTerminal } from "./terminal.js";
+import { changed } from "./routes.js";
 
 // ------------------------------------------------------------------ live preview
 // A task in review can run the project's server (run_command) in its worktree.
@@ -22,6 +23,8 @@ export const pv = {
   shown: null,  // process the iframe was loaded for
   crashed: null, // process whose crash already opened the log
   width: store.get("dash.pvWidth", "full"),
+  max: store.get("dash.pvMax") === "1", // maximized (desktop), as last chosen
+  path: "/",    // the page of the app the frame shows (the path bar)
 };
 const pvKey = (machine, id) => `${machine || ""}/${id}`;
 export const previewOf = (id) => state.previews.get(pvKey(state.project?.machine, id)) || null;
@@ -126,8 +129,17 @@ export function hidePreview() {
   $("#pv-iframe").hidden = true;
   $("#d-preview").hidden = true;
   $("#detail").classList.remove("previewing");
+  paneClosed();
   const t = state.todos.get(state.detail);
   if (t) renderActions(t);
+}
+
+// paneClosed is the pane hidden (a task's, or a commit's: commitpreview.js):
+// the next preview starts at /, and the app isn't maximized any more.
+export function paneClosed() {
+  pv.path = "/";
+  $("#pv-path").value = "/";
+  applyMax();
 }
 
 export async function stopPreview(id = pv.todo) {
@@ -241,6 +253,11 @@ async function sendBackWithTranscript(t) {
 }
 
 export function renderPreview() {
+  renderPane();
+  applyMax();
+}
+
+function renderPane() {
   if (pv.commit) return renderCommitPreview();
   const t = state.todos.get(state.detail);
   const open = !!t && pv.todo === t.id;
@@ -254,8 +271,7 @@ export function renderPreview() {
   const st = p?.state || "stopped";
   $("#d-preview").dataset.state = st;
   $("#d-preview").dataset.kind = termKind ? "terminal" : "web";
-  $("#pv-state").replaceChildren(h("span", { class: `pv-dot ${st}`, "aria-hidden": "true" }),
-    p ? `${PV_LABEL[st]}${st === "live" && !termKind ? ` · :${p.port}` : ""}` : "Not running");
+  stateLabel(st, p ? `${PV_LABEL[st]}${st === "live" && !termKind ? ` · :${p.port}` : ""}` : "Not running");
   $("#pv-log summary").textContent = termKind ? "Terminal log" : "Server log";
   if (termKind) return renderTermPreview(t, p, st);
   const target = renderWebBar(p, st);
@@ -294,6 +310,12 @@ export function renderPreview() {
   }
 }
 
+// stateLabel is the bar's dot and what it means (a narrow pane shows the dot only: its title says).
+function stateLabel(st, text) {
+  $("#pv-state").replaceChildren(h("span", { class: `pv-dot ${st}`, "aria-hidden": "true" }), h("span", { class: "pv-label" }, text));
+  $("#pv-state").title = text;
+}
+
 // drawButton sets up the bar's Draw: it needs the live page, through the proxy.
 function drawButton(drawable, p, st, then) {
   const b = $("#pv-draw-btn");
@@ -311,9 +333,13 @@ function renderWebBar(p, st) {
   $("#pv-frame").style.setProperty("--pv-w", pv.width === "full" ? "100%" : `${pv.width}px`);
   $("#pv-frame").classList.toggle("full", pv.width === "full");
   const target = p ? previewTarget(p) : null;
-  $("#pv-open").disabled = $("#pv-copy").disabled = !(p?.url || p?.local_url);
-  $("#pv-qr").hidden = !p?.url;
+  $("#pv-open").disabled = $("#pv-more").disabled = !(p?.url || p?.local_url);
   $("#pv-reload").disabled = !(st === "live" && target?.src);
+  const path = $("#pv-path");
+  if (document.activeElement !== path) path.value = pv.path;
+  path.title = p && !p.url
+    ? "The path last loaded here. Type one and press Enter to load it. Links followed in the page don't change it: without a preview domain Dash can't see where the page is"
+    : "The page's path. Type one, such as /settings?x=1, and press Enter to load it here";
   return target;
 }
 
@@ -325,7 +351,7 @@ function updateButton(sha) {
   b.hidden = !sha;
   $("#pv-fab").classList.toggle("has-news", !!sha);
   if (!sha) return;
-  b.replaceChildren(ico("merge"), `New commit ${short} · Update`);
+  b.replaceChildren(ico("merge"), h("span", { class: "pv-label" }, `New commit ${short} · `), "Update");
   b.title = `Preview ${short}, the newest ${state.project?.default_branch || "main"}, on the same runner (it checks out and sets up again)`;
 }
 $("#pv-update").addEventListener("click", attempt(() => commitSrc?.update()));
@@ -335,7 +361,7 @@ $("#pv-update").addEventListener("click", attempt(() => commitSrc?.update()));
 function showFrame(p, st, target) {
   const frame = $("#pv-iframe"), status = $("#pv-status");
   if (st === "live" && target?.src) {
-    if (pv.shown !== p.process_id) { pv.shown = p.process_id; frame.src = target.src; }
+    if (pv.shown !== p.process_id) { pv.shown = p.process_id; frame.src = frameSrc(p, target); }
     frame.hidden = false;
     status.hidden = true;
     return true;
@@ -361,8 +387,7 @@ function renderCommitPreview() {
   el.dataset.state = st;
   el.dataset.kind = "web";
   el.dataset.of = "commit";
-  $("#pv-state").replaceChildren(h("span", { class: `pv-dot ${st}`, "aria-hidden": "true" }),
-    c.checkingOut ? "Checking out…" : p ? `${PV_LABEL[st]}${st === "live" ? ` · ${c.short}` : ""}` : "Not running");
+  stateLabel(st, c.checkingOut ? "Checking out…" : p ? `${PV_LABEL[st]}${st === "live" ? ` · ${c.short}` : ""}` : "Not running");
   $("#pv-log summary").textContent = "Server log";
   const target = renderWebBar(p, st);
   updateButton(c.newer);
@@ -464,8 +489,113 @@ function reloadPreview() {
   const target = previewTarget(p);
   if (!target.src) return;
   $("#pv-iframe").src = "about:blank";
-  requestAnimationFrame(() => { $("#pv-iframe").src = p.url || target.src; });
+  requestAnimationFrame(() => { $("#pv-iframe").src = p.url ? pageURL(p) : frameSrc(p, target); });
 }
+
+// ---- the path bar: which page of the app the frame shows
+// pathOf checks what was typed in the bar: a path of the preview
+// ("/settings?x=1", "settings"), or a whole link to the preview's own host.
+// The page loads in the frame only: anything else is refused.
+export function pathOf(text, p) {
+  let s = String(text || "").trim();
+  if (!s) return "/";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) {
+    let u = null;
+    try { u = new URL(s); } catch { /* not a link */ }
+    const own = [p?.url, p?.local_url].filter(Boolean).map((x) => new URL(x).origin);
+    if (!u || !own.includes(u.origin)) throw new Error("Type a path of the preview, such as /settings: only its own pages load here.");
+    return u.pathname + u.search + u.hash;
+  }
+  if (!s.startsWith("/")) s = `/${s}`;
+  // eslint-disable-next-line no-control-regex
+  if (s.startsWith("//") || /[\\\x00-\x1f\x7f]/.test(s)) throw new Error("That isn't a path of the preview. Type one such as /settings?x=1.");
+  return s;
+}
+
+// frameSrc is where the frame loads path of p from: through open_url, which
+// signs the browser in and sends it on to ?next= (a path of the preview's own
+// host only: the server checks), or straight from localhost.
+function frameSrc(p, target, path = pv.path) {
+  if (!target?.src || path === "/") return target?.src || null;
+  if (p.url) return `${target.src}${target.src.includes("?") ? "&" : "?"}next=${encodeURIComponent(path)}`;
+  return new URL(path, target.src).href;
+}
+
+// pageURL is path's link on the preview's host: Open in a new tab, Copy link, QR.
+const pageURL = (p, path = pv.path) => (p?.url || p?.local_url ? new URL(path, p.url || p.local_url).href : "");
+
+// goPath loads the typed path in the frame (or keeps it for when the server is up).
+function goPath(text) {
+  const p = shownPreview();
+  const path = pathOf(text, p);
+  pv.path = path;
+  $("#pv-path").value = path;
+  if (!p || p.state !== "live") return;
+  const src = frameSrc(p, previewTarget(p), path);
+  if (!src || $("#pv-iframe").hidden) return;
+  $("#pv-iframe").src = src;
+}
+
+// syncPath asks the page where it is (the proxy's capture script answers,
+// as for Draw), so the bar follows links clicked in it. A page Dash can't ask
+// (no preview domain, or one still loading) keeps the path last typed.
+async function syncPath() {
+  const p = shownPreview(), frame = $("#pv-iframe"), input = $("#pv-path");
+  if (!p?.url || p.state !== "live" || frame.hidden || document.hidden || document.activeElement === input) return;
+  const at = await askFrame(frame, new URL(p.url).origin, { type: "dash:where" }, "dash:here", 800);
+  const now = shownPreview();
+  if (typeof at?.path !== "string" || !at.path.startsWith("/") || at.path.startsWith("//") || now?.process_id !== p.process_id) return;
+  pv.path = at.path;
+  if (document.activeElement !== input) input.value = at.path;
+}
+$("#pv-iframe").addEventListener("load", () => { syncPath(); });
+setInterval(syncPath, 2000); // a single-page app moves without loading
+$("#pv-path-form").addEventListener("submit", attempt(async (e) => {
+  e.preventDefault();
+  goPath($("#pv-path").value);
+}));
+$("#pv-path").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  e.target.value = pv.path; // Esc: back to where the page is (and out of the field)
+});
+
+// ---- maximize (desktop): the preview over the whole app below the top bar
+// The board, the task or commit beside it and the panel's chrome make way;
+// the chat can stay open beside it. The choice is kept (localStorage) and is
+// in the URL (?preview=max, routes.js) while the pane shows: a reload or a
+// shared link opens it maximized. Maximizing is a step Back returns from.
+let maxShown = false;
+const paneOpen = () => !!(pv.todo || pv.commit) && !$("#d-preview").hidden;
+export const previewMaxed = () => pv.max && desktop.matches && paneOpen();
+
+// applyMax shows the pane as pv.max says, and tells the router when the URL
+// should change: mode for maximized ("replace": it opened that way), "close"
+// when it no longer is.
+export function applyMax(mode = "replace") {
+  const on = previewMaxed();
+  if (on === maxShown) return;
+  maxShown = on;
+  $(".app").classList.toggle("pv-max", on);
+  const b = $("#pv-max");
+  b.setAttribute("aria-pressed", String(on));
+  b.replaceChildren(ico(on ? "restore" : "maximize"));
+  b.title = on ? "Restore the preview (m, Esc)" : "Maximize preview (m)";
+  b.setAttribute("aria-label", on ? "Restore preview" : "Maximize preview");
+  // The terminal fits its new size.
+  if (pvT && !$("#pv-term").hidden) requestAnimationFrame(() => pvT.fit());
+  changed(on ? mode : "close");
+}
+
+// setPreviewMax maximizes the pane or restores it, and keeps the choice.
+// (Applying a URL, router.js ignores the change it reports.)
+export function setPreviewMax(on) {
+  pv.max = !!on;
+  store.set("dash.pvMax", on ? "1" : null);
+  applyMax("push");
+}
+export const togglePreviewMax = () => setPreviewMax(!previewMaxed());
+$("#pv-max").addEventListener("click", () => togglePreviewMax());
+desktop.addEventListener("change", () => applyMax());
 
 function openQR(url, prefix = "") {
   openSheet({
@@ -485,9 +615,16 @@ $$(".pv-widths button").forEach((b) => b.addEventListener("click", () => {
   renderPreview();
 }));
 $("#pv-reload").addEventListener("click", reloadPreview);
-$("#pv-open").addEventListener("click", () => { const p = shownPreview(); if (p?.url || p?.local_url) window.open(p.url || p.local_url, "_blank", "noopener"); });
-$("#pv-copy").addEventListener("click", attempt(async () => { const p = shownPreview(); if (p?.url || p?.local_url) await copy(p.url || p.local_url, "Preview link copied"); }));
-$("#pv-qr").addEventListener("click", () => { const p = shownPreview(); if (p?.url) openQR(p.url, p.prefix); });
+$("#pv-open").addEventListener("click", () => { const p = shownPreview(); if (pageURL(p)) window.open(pageURL(p), "_blank", "noopener"); });
+// ⋯: the link's other uses, out of the bar's way.
+$("#pv-more").addEventListener("click", attempt(async (e) => {
+  const p = shownPreview(), url = pageURL(p);
+  if (!url) return;
+  await popMenu(e.currentTarget, [[
+    ["link", "Copy link", () => copy(url, "Preview link copied")],
+    p.url ? ["qr", "QR code, to open it on a phone", () => openQR(url, p.prefix)] : null,
+  ].filter(Boolean)]);
+}));
 $("#pv-stop").addEventListener("click", attempt(() => (pv.commit ? commitSrc?.stop() : stopPreview())));
 $("#pv-close").addEventListener("click", hidePreview);
 $("#pv-transcript").addEventListener("click", attempt(() => { const t = state.todos.get(pv.todo); if (t) return sendBackWithTranscript(t); }));
@@ -506,10 +643,10 @@ $("#pv-fab").addEventListener("click", attempt(async (e) => {
   if (pv.commit) {
     const p = shownPreview(), page = [["minimize", "Back to the commit", hidePreview]], link = [], stop = [];
     if (p?.state === "live" && p.url) page.push(["edit", "Draw", startDraw]);
-    if (p?.state === "live") page.push(["reload", "Reload", reloadPreview]);
+    if (p?.state === "live") page.push(["reload", "Reload", reloadPreview], ["link", "Go to path…", askPath]);
     const newer = commitShown()?.newer;
     if (newer) page.push(["merge", `New commit ${newer.slice(0, 7)} · Update`, () => commitSrc?.update()]);
-    if (p?.url) link.push(["external", "Open in a new tab", () => window.open(p.url, "_blank", "noopener")], ["link", "Copy link", () => copy(p.url, "Preview link copied")]);
+    if (p?.url) link.push(["external", "Open in a new tab", () => window.open(pageURL(p), "_blank", "noopener")], ["link", "Copy link", () => copy(pageURL(p), "Preview link copied")]);
     if (p) stop.push(["stop", "Stop the preview", () => commitSrc?.stop()]);
     return popMenu(e.currentTarget, [page, link, stop]);
   }
@@ -519,13 +656,70 @@ $("#pv-fab").addEventListener("click", attempt(async (e) => {
   const term = isTermPreview(p); // Draw, Reload and links are for web pages
   const page = [["minimize", "Back to task", hidePreview]], rework = [], link = [], stop = [];
   if (!term && p?.state === "live" && p.url) page.push(["edit", "Draw", startDraw]);
-  if (!term && p?.state === "live") page.push(["reload", "Reload", reloadPreview]);
+  if (!term && p?.state === "live") page.push(["reload", "Reload", reloadPreview], ["link", "Go to path…", askPath]);
   if (canRework(t) && term && p?.state === "live") rework.push(["redo", pvTerm?.hasSelection() ? "Rework with the selection…" : "Rework with transcript…", () => sendBackWithTranscript(t)]);
   if (canRework(t)) rework.push(["redo", "Rework…", () => (p?.state === "crashed" ? sendBackWithLog(t) : reworkTodo(t).then((sent) => sent && hidePreview()))]);
   if (p) {
-    if (!term && (p.url || p.local_url)) link.push(["external", "Open in a new tab", () => window.open(p.url || p.local_url, "_blank", "noopener")]);
-    if (!term && p.url) link.push(["link", "Copy link", () => copy(p.url, "Preview link copied")]);
+    if (!term && (p.url || p.local_url)) link.push(["external", "Open in a new tab", () => window.open(pageURL(p), "_blank", "noopener")]);
+    if (!term && p.url) link.push(["link", "Copy link", () => copy(pageURL(p), "Preview link copied")]);
     stop.push(["stop", "Stop the preview", () => stopPreview(t.id)]);
   }
   await popMenu(e.currentTarget, [page, rework, link, stop]);
 }));
+
+// Phone: the bar is hidden; the actions button's Go to path… asks for one.
+async function askPath() {
+  const text = await ask({ title: "Go to path", body: "A page of the preview, such as /settings?x=1.", input: true, value: pv.path, placeholder: "/", ok: "Go" });
+  if (text !== null) goPath(text || "/");
+}
+
+// ---- the server log: open or not (kept), and its height (desktop: the
+// handle on its top edge, dragged or ↑/↓; a double-click resets it)
+const LOG_H = 200, LOG_MIN = 60;
+const logBox = $("#pv-log"), logPre = $("#pv-log-text"), logGrip = $("#pv-log-resize");
+logBox.open = store.get("dash.pvLogOpen", "1") === "1"; // a crash opens it anyway
+$("#pv-log summary").addEventListener("click", () => store.set("dash.pvLogOpen", logBox.open ? "0" : "1")); // before it toggles
+// At most 70% of the pane, the summary's line included.
+const logMax = () => Math.max(LOG_MIN, Math.round($("#d-preview").clientHeight * 0.7) - ($("#pv-log summary").offsetHeight || 34));
+function setLogHeight(px, save = true) {
+  const atEnd = logPre.scrollHeight - logPre.scrollTop - logPre.clientHeight < 40; // followTail's slack
+  const v = px == null ? null : Math.round(Math.min(logMax(), Math.max(LOG_MIN, px)));
+  if (v == null) $("#d-preview").style.removeProperty("--pv-log-h");
+  else $("#d-preview").style.setProperty("--pv-log-h", `${v}px`);
+  if (save) store.set("dash.pvLogH", v);
+  logGrip.setAttribute("aria-valuenow", v ?? LOG_H);
+  if (atEnd) logPre.scrollTop = logPre.scrollHeight;
+}
+{
+  const saved = Number(store.get("dash.pvLogH"));
+  if (saved >= LOG_MIN) $("#d-preview").style.setProperty("--pv-log-h", `${Math.round(saved)}px`);
+  logGrip.setAttribute("aria-valuemin", LOG_MIN);
+  logGrip.setAttribute("aria-valuenow", saved >= LOG_MIN ? Math.round(saved) : LOG_H);
+}
+logGrip.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  logGrip.setPointerCapture(e.pointerId);
+  const pane = $("#d-preview"), y0 = e.clientY, h0 = logPre.getBoundingClientRect().height;
+  pane.classList.add("pv-resizing"); // the frame mustn't take the pointer meanwhile
+  const move = (ev) => setLogHeight(h0 + y0 - ev.clientY, false);
+  const up = () => {
+    logGrip.removeEventListener("pointermove", move);
+    pane.classList.remove("pv-resizing");
+    setLogHeight(logPre.getBoundingClientRect().height);
+  };
+  logGrip.addEventListener("pointermove", move);
+  logGrip.addEventListener("pointerup", up, { once: true });
+  logGrip.addEventListener("pointercancel", up, { once: true });
+});
+logGrip.addEventListener("dblclick", () => setLogHeight(null));
+logGrip.addEventListener("focus", () => logGrip.setAttribute("aria-valuemax", logMax()));
+logGrip.addEventListener("keydown", (e) => {
+  const step = e.shiftKey ? 64 : 16;
+  const d = { ArrowUp: step, ArrowDown: -step }[e.key];
+  const to = { Home: LOG_MIN, End: logMax() }[e.key];
+  if (d === undefined && to === undefined) return;
+  e.preventDefault();
+  e.stopPropagation(); // not the board's cursor keys
+  setLogHeight(to ?? logPre.getBoundingClientRect().height + d);
+});

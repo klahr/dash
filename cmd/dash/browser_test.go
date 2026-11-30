@@ -976,10 +976,11 @@ type browser struct {
 	dir string
 }
 
-func newBrowser(t *testing.T, chrome string) *browser {
+// extra adds to Chrome's options (a host resolver rule, say).
+func newBrowser(t *testing.T, chrome string, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
 	dir := t.TempDir()
-	ctx, cancel := chromedp.NewContext(context.Background(), chromedp.WithAllocatorOptions(
+	ctx, cancel := chromedp.NewContext(context.Background(), chromedp.WithAllocatorOptions(append([]chromedp.ExecAllocatorOption{
 		chromedp.ExecPath(chrome),
 		chromedp.UserDataDir(filepath.Join(dir, "profile")),
 		// Wide enough for the desktop board, every lane side by side.
@@ -993,7 +994,7 @@ func newBrowser(t *testing.T, chrome string) *browser {
 		// turns touch emulation on or off, and either way Chrome then gives
 		// the page the machine's own pointer again ((hover: none) on CI).
 		chromedp.Flag("blink-settings", "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"),
-	))
+	}, extra...)...))
 	t.Cleanup(cancel)
 	b := &browser{t: t, ctx: ctx, dir: dir}
 	// The first Run starts the browser for the life of ctx (no timeout here).

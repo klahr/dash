@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,6 +150,11 @@ func TestHubPreviewsATaskOnItsRunner(t *testing.T) {
 		if loc := w.Header().Get("Location"); w.Code != http.StatusFound || !strings.Contains(loc, "://"+label+".preview.dash.test") {
 			t.Fatalf("open %s: %d %s", path, w.Code, loc)
 		}
+	}
+	// The pane's path bar: ?next= goes along to the preview's sign-in.
+	if w := do(t, h, "GET", pv.OpenURL+"?next="+url.QueryEscape("/settings?x=1"), ""); w.Code != http.StatusFound ||
+		!strings.Contains(w.Header().Get("Location"), "next="+url.QueryEscape("/settings?x=1")) {
+		t.Fatalf("open at a path: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	if w := do(t, as(other), "GET", "/preview/"+label, ""); w.Code != http.StatusFound {
 		t.Fatalf("open for another member of the org: %d %s", w.Code, w.Body)

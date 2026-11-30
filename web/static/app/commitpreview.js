@@ -2,8 +2,8 @@ import { $ } from "./dom.js";
 import { api } from "./api.js";
 import * as store from "./store.js";
 import { ask, fail, toast } from "./dialogs.js";
-import { hist, state, tryState } from "./state.js";
-import { hidePreview, paneIn, pv, renderLog, renderPreview, setCommitSource } from "./preview.js";
+import { cp, hist, state, tryState } from "./state.js";
+import { hidePreview, paneClosed, paneIn, pv, renderLog, renderPreview, setCommitSource } from "./preview.js";
 import { chooseRunner, loadTry, rememberRunner, renderTryButton } from "./try.js";
 import { latestCommit, selectCommit, showCommitAt } from "./history.js";
 import { endDraw } from "./drawmode.js";
@@ -305,7 +305,21 @@ export function closeCommitPreview() {
   delete el.dataset.of;
   $("#commit-detail").classList.remove("previewing");
   paneIn($("#detail"));
+  paneClosed();
   changed();
+}
+
+// reopenCommitPreview opens the pane again beside commit sha, open in
+// History, when its preview still runs: a reload or a link of a maximized
+// commit preview (?preview=max, router.js).
+export async function reopenCommitPreview(sha) {
+  const p = state.project;
+  if (!p || pv.commit || commitPreviewWhy(p) !== "") return;
+  await loadTry({ any: true }).catch(() => {});
+  const s = webSession();
+  if (state.project?.id !== p.id || cp.sha !== sha || pv.commit || !s || s.commit !== sha || s.state === "crashed") return;
+  open(p, sha, shortSHA(sha));
+  poll();
 }
 
 // previewingCommit says whether the pane shows sha's preview.

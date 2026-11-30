@@ -16,8 +16,8 @@ import { pushDone } from "./board.js";
 import { byPriority, title } from "./branches.js";
 import { openQuickAdd, openTodoForm } from "./todos.js";
 import { closeDetail, openDetail } from "./detail.js";
-import { hidePreview, pv } from "./preview.js";
-import { renderPane, startDraw } from "./drawmode.js";
+import { hidePreview, previewMaxed, pv, setPreviewMax, togglePreviewMax } from "./preview.js";
+import { draw, renderPane, startDraw } from "./drawmode.js";
 import { closePopMenu } from "./popmenu.js";
 import { toggleViewedKey } from "./review.js";
 import { toggleInvisibles, toggleVim } from "./diffedit.js";
@@ -410,8 +410,13 @@ async function handleNormal(k, n, hadCount) {
     case "J": case "K": return stepProject(k === "J" ? n : -n);
     case "[": return desktop.matches && setSideCollapsed(!sideCollapsed());
     case "o": return toggleSidebarList();
+    case "m": // the live preview maximized, or back (desktop)
+      if ((pv.todo || pv.commit) && desktop.matches && !$("#d-preview").hidden) return togglePreviewMax();
+      break;
     case "Escape": case "q":
       if (menuOpen()) return setMenu(false);
+      // First out of maximized, then the pane; not while Draw takes its snapshot.
+      if (previewMaxed()) return draw.busy ? undefined : setPreviewMax(false);
       if (k === "Escape" && pane.open && paneOverlays()) return toggleChatPane(false);
       if (state.detail) return escTask();
       if (cp.sha) return previewingCommit() ? closeCommitPreview() : closeCommit(); // a commit's preview first

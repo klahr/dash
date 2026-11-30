@@ -44,6 +44,7 @@ These can be added to any of them:
 | `?project=<id>`, `?tag=<tag>`, `?target=<target>`, `?mine=1` | Planning's filters; `tag` may be given more than once |
 | `?board=<id>` on `/planning`       | the Planning board shown, if not the default one   |
 | `?sheet=settings&section=board`    | a sheet open over the page, at a section: `settings`, `account`, `org` or `runners` |
+| `?preview=max` on a task or commit | its live preview maximized (see [Live previews](previews.md#the-preview-pane)) |
 
 For example, **Project settings → Board** of a project:
 

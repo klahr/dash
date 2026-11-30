@@ -10,6 +10,29 @@ server crashes, its log opens, and **Rework with this log…** hands it to Claud
 To mark up a preview and send the picture back to Claude, see [Draw](draw.md). To get pictures of
 the changed pages in Review without starting the preview, see [Before/after screenshots](screenshots.md).
 
+## The preview pane
+
+The pane shows the app beside the task, or beside a commit in History. Its bar has:
+
+- The device widths (phone, tablet, full) and **Draw**.
+- The **path bar**: the page the pane shows, such as `/`. Type a path, such as `/settings?x=1`,
+  and press `Enter` to load it in the pane. Only the preview's own pages load there. Links you
+  follow in the page update the path; without a preview domain the bar keeps the path you typed.
+- **Reload**, **Open in a new tab** and **⋯** (**Copy link**, **QR code**). They all use the path in
+  the bar.
+- **Maximize** (<kbd>m</kbd>): the preview covers the whole app below the top bar. An open chat
+  stays beside it, so you can talk about what you see. Press **Maximize** again, <kbd>m</kbd> or
+  `Esc` to restore it. `Esc` restores it first, then closes the pane. Dash remembers the choice in
+  this browser, and the page's URL has `?preview=max`: a reload or a shared link opens it maximized.
+  Back restores it too.
+
+**Server log**, below the page, is open unless you close it, and Dash remembers that. Drag its top
+edge to make it taller or shorter, or focus the edge and press `↑` or `↓`. Double-click the edge to
+reset it. A crash opens the log anyway.
+
+On a phone the preview is full screen, with no bar: its actions button has **Go to path…**, and the
+log shows only after a crash.
+
 ## Terminal previews (CLI tools)
 
 A command-line tool never opens a port, so set **Preview tasks in** to *a terminal* in

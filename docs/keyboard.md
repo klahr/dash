@@ -64,6 +64,7 @@ On the board the keys act on the task under the cursor; in an open task, on that
 | `+` `-` `_`          | raise / lower / clear the priority                                |
 | `t`                  | live preview                                                      |
 | `P`                  | draw on the live preview (see [Draw](draw.md))                    |
+| `m`                  | maximize the live preview, or restore it (desktop; `Esc` restores it too) |
 | `!`                  | shell in the task's worktree                                      |
 | `T`                  | run the tests again                                               |
 | `Y`                  | duplicate as a draft                                              |
@@ -112,7 +113,8 @@ A question from Claude has no key for an answer: answer it in its card. `X` decl
 
 - **History → Commits**: `j`/`k` next / previous commit, `gg`/`G` first / last, `n`/`p` next / previous
   changed file of the open commit, `Ctrl-d`/`Ctrl-u` scroll it, `q`/`Esc` close it (its preview
-  first, if it shows one), `P` draw on its live preview, `r` refresh (fetch origin and show its new commits).
+  first, if it shows one; a maximized preview is restored first), `P` draw on its live preview, `m` maximize
+  it or restore it, `r` refresh (fetch origin and show its new commits).
 - **Goals**: `j`/`k` open the next / previous goal, `q`/`Esc` close it.
 - **History → Deploys**: `j`/`k` open the next / previous deploy, `q`/`Esc` close it.
 - **Needs you**: `j`/`k` next / previous row (with one open, open that one), `gg`/`G` first / last,

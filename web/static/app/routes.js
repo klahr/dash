@@ -31,6 +31,8 @@
 //   sheet=settings|account|org|runners|scans, section=<key>
 //                                  a sheet open over the page, at a section of its rail
 //                                  (Project settings → Board: ?sheet=settings&section=board)
+//   preview=max                    the live preview maximized (a task's, or a History
+//                                  commit's while its preview runs)
 //
 // {project} is the project's id for a project of this Dash, and {id}@{computer}
 // for one on another computer of a hub (only platform admins see those). Not
@@ -79,14 +81,15 @@ export function findProject(list, ref) {
 
 // parse turns a URL (a Location or URL) into a route:
 //   { project: {id, machine} | null, view, task, goal, sha, issue, deploy, card, need,
-//     plBoard, plProject, plTags, plTarget, plMine, sheet, section, named }
+//     plBoard, plProject, plTags, plTarget, plMine, sheet, section, pvMax, named }
 // named is false for a plain / (no place in it: the saved one applies). A
 // path that isn't the app's parses as / with named false.
 export function parse(loc) {
   const q = new URLSearchParams(loc.search);
   const r = { project: null, view: null, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null,
-    plBoard: "", plProject: null, plTags: [], plTarget: "", plMine: false, sheet: null, section: null, named: false };
+    plBoard: "", plProject: null, plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false, named: false };
   const sheet = q.get("sheet");
+  r.pvMax = q.get("preview") === "max";
   if (SHEETS.includes(sheet)) { r.sheet = sheet; r.section = q.get("section"); }
   const parts = loc.pathname.split("/").slice(1).map(dec);
   if (parts.some((s) => s === null)) return r;
@@ -164,19 +167,20 @@ export function href(r, p) {
     q.set("sheet", r.sheet);
     if (r.section) q.set("section", r.section);
   }
+  if (r.pvMax && (r.task || r.sha)) q.set("preview", "max");
   const query = q.toString(); // not q.size: newer than some browsers Dash runs in
   return path + (query ? `?${query}` : "");
 }
 
 // place is what of a URL Back steps between: the page and which kind of
-// thing is open on it, and the sheet; not which task, goal, commit or card
-// it is (stepping from one to the next replaces), nor filters or a sheet's
-// section.
+// thing is open on it, the sheet and a maximized preview; not which task,
+// goal, commit or card it is (stepping from one to the next replaces), nor
+// filters or a sheet's section.
 export function place(url) {
   const u = new URL(url, "http://x");
   const parts = u.pathname.split("/");
   const item = (parts[1] === "p" && parts.length === 5) || (parts[1] === "planning" && parts.length === 4) || (parts[1] === "needs" && parts.length === 3);
-  return (item ? parts.slice(0, -1).join("/") + "/*" : u.pathname) + "?" + (u.searchParams.get("sheet") || "");
+  return (item ? parts.slice(0, -1).join("/") + "/*" : u.pathname) + "?" + (u.searchParams.get("sheet") || "") + (u.searchParams.get("preview") === "max" ? "&max" : "");
 }
 
 // The URL the page was opened at, as a route: read before anything changes it.

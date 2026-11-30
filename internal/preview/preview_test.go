@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -284,6 +285,38 @@ func TestProxyWebSocket(t *testing.T) {
 
 // A preview's Set-Cookie with a Domain would reach Dash's host (the parent
 // domain): the proxy makes it host-only.
+// The preview pane's path bar opens a page of the preview through open_url's
+// ?next=: the sign-in link carries a path of the preview's host to the proxy,
+// which redirects there; anything else (another host, a scheme) becomes /.
+func TestAuthURLNext(t *testing.T) {
+	t.Parallel()
+
+	m, _, td := setup(t, "preview.dash.test")
+	m.SetOrigin(httptest.NewRequest("GET", "http://dash.test/api/previews", nil))
+	h := m.Wrap(http.NotFoundHandler())
+	for next, want := range map[string]string{
+		"/settings?x=1#top":     "/settings?x=1#top",
+		"/":                     "/",
+		"":                      "/",
+		"settings":              "/",
+		"//evil.example/":       "/",
+		"/\\evil.example":       "/",
+		"https://evil.example/": "/",
+		"/\t/evil.example":      "/",
+	} {
+		u, err := url.Parse(m.AuthURL(td.ID, next))
+		if err != nil || u.Host != "abc123.preview.dash.test" || u.Query().Get("next") != want {
+			t.Errorf("AuthURL(%q) = %v (%v), want next=%q", next, u, err, want)
+			continue
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", u.String(), nil))
+		if w.Code != http.StatusFound || w.Header().Get("Location") != want {
+			t.Errorf("sign-in for %q: %d %q, want a redirect to %q", next, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+}
+
 func TestHostOnlyCookies(t *testing.T) {
 	t.Parallel()
 

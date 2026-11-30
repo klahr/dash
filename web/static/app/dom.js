@@ -228,6 +228,8 @@ const ICONS = {
   tablet: "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2",
   monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
   window: "M3 5h18v14H3zM3 9h18M6 7h.01M8.5 7h.01",
+  maximize: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  restore: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   arrow: "M5 19 19 5M10 5h9v9",

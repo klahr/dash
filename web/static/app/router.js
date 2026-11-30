@@ -9,6 +9,8 @@ import { closeDetail, openDetail } from "./detail.js";
 import { closeGoal, gp, loadGoals, openGoal } from "./goals.js";
 import { closeDeploy, dp, loadDeploys, openDeploy } from "./deploys.js";
 import { closeCommit, selectCommit } from "./history.js";
+import { previewMaxed, pv, setPreviewMax } from "./preview.js";
+import { reopenCommitPreview } from "./commitpreview.js";
 import { cardError, cardId, closeCard, openCard, planningFilters, setPlanningFilters } from "./planning.js";
 import { openSettings } from "./settings.js";
 import { openAccount } from "./accountsheet.js";
@@ -51,7 +53,7 @@ document.addEventListener("dash:route", (e) => {
 
 // current is the route of what the page shows now.
 function current() {
-  const r = { view: state.view, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null, plBoard: "", plProject: "", plTags: [], plTarget: "", plMine: false, sheet: null, section: null };
+  const r = { view: state.view, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null, plBoard: "", plProject: "", plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false };
   if (state.view === "needs") {
     r.need = state.needs.open;
   } else if (state.view === "planning") {
@@ -67,6 +69,7 @@ function current() {
     else if (state.view === "goals" && gp.open) r.goal = gp.open;
     else if (state.view === "history" && cp.sha) r.sha = cp.sha;
     else if (state.view === "deploys" && dp.open) r.deploy = dp.open;
+    r.pvMax = previewMaxed();
   }
   // The sheet on top, if several are open (Runners can open over Settings).
   for (const k of [...SHEETS].reverse()) {
@@ -107,7 +110,7 @@ export async function start({ moved = false } = {}) {
   if (s.ready || s.starting) return;
   s.starting = true;
   const named = initial.named && !moved;
-  const shut = { task: null, goal: null, sha: null, card: null, need: null, sheet: null, section: null };
+  const shut = { task: null, goal: null, sha: null, card: null, need: null, sheet: null, section: null, pvMax: false };
   // A link to something open (a task, goal, commit, card, sheet): its page
   // without it goes under it, so Back (a phone's too) closes it in Dash.
   // Before it opens: a Back while it loads must not leave Dash.
@@ -147,7 +150,7 @@ window.addEventListener("popstate", () => {
   if (!s.ready) { s.popped = s.starting; return; }
   const r = parse(location);
   // A task's URL doesn't name the view it was open over: its entry keeps it.
-  if (r.named) apply(r, { taskView: history.state?.view }).catch(fail);
+  if (r.named) apply(r, { taskView: history.state?.view, pop: true }).catch(fail);
 });
 
 // go opens url (a link into the app, as a notification's) in this page,
@@ -165,10 +168,11 @@ const SHEET_ID = (k) => `${k}-sheet`;
 
 // apply makes the page show route r, without adding history entries:
 // the URL is already r (Back, Forward), or the caller writes it (settle false).
-// taskView is the view a task was open over (Back, Forward), if known.
+// taskView is the view a task was open over (Back, Forward), if known; pop
+// says it is Back or Forward.
 // A newer apply (Back twice while the first still loads) takes over: the
 // older one stops at its next step and answers false.
-async function apply(r, { startup = false, settle = !startup, taskView = null } = {}) {
+async function apply(r, { startup = false, settle = !startup, taskView = null, pop = false } = {}) {
   const s = R();
   const gen = ++s.gen, stale = () => gen !== s.gen;
   s.applying++;
@@ -260,6 +264,14 @@ async function apply(r, { startup = false, settle = !startup, taskView = null } 
         if (cardError()) { closeCard(); missing.push("card"); }
       }
     } else if (cardId()) closeCard();
+
+    // A maximized preview: kept as the choice, for the pane when it opens (a
+    // task's opens on its own beside it, once its preview is known; a
+    // commit's again while it runs). Back from it restores the pane.
+    if (r.pvMax) {
+      if (r.sha && !pv.commit) { await reopenCommitPreview(r.sha); if (stale()) return false; }
+      setPreviewMax(true);
+    } else if (pop && previewMaxed()) setPreviewMax(false);
 
     if (r.sheet) { await openSheet(r.sheet, r.section); if (stale()) return false; }
   } finally {

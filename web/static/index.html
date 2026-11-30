@@ -551,15 +551,19 @@
             <button type="button" data-width="768" data-icon="tablet" title="Tablet (768px)" aria-label="Tablet width"></button>
             <button type="button" data-width="full" data-icon="monitor" title="Full width" aria-label="Full width"></button>
           </div>
-          <button class="btn small pv-draw-btn" type="button" id="pv-draw-btn" data-icon="edit" title="Draw on a snapshot of the page, crop it and add it to the review (D)" aria-keyshortcuts="Shift+D">Draw</button>
+          <button class="btn small pv-draw-btn" type="button" id="pv-draw-btn" data-icon="edit" title="Draw on a snapshot of the page, crop it and add it to the review (D)" aria-keyshortcuts="Shift+D"><span class="pv-label">Draw</span></button>
           <button class="btn small pv-transcript-btn" type="button" id="pv-transcript" data-icon="redo" title="Rework with the terminal's last lines, or only what you selected in it" hidden>Rework with transcript…</button>
+          <!-- The page's path: Enter loads it in the frame (app/preview.js) -->
+          <form class="pv-path" id="pv-path-form">
+            <input id="pv-path" type="text" placeholder="/" value="/" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="go" aria-label="Path in the preview">
+          </form>
           <span class="pv-spacer"></span>
           <button class="btn small primary pv-update-btn" type="button" id="pv-update" hidden></button>
           <button class="icon-btn" type="button" id="pv-reload" data-icon="reload" title="Reload" aria-label="Reload"></button>
           <button class="icon-btn" type="button" id="pv-open" data-icon="external" title="Open in a new tab" aria-label="Open in a new tab"></button>
-          <button class="icon-btn" type="button" id="pv-copy" data-icon="link" title="Copy link" aria-label="Copy link"></button>
-          <button class="icon-btn" type="button" id="pv-qr" data-icon="qr" title="QR code, to open it on a phone" aria-label="QR code"></button>
+          <button class="icon-btn" type="button" id="pv-more" data-icon="more" title="Copy link, QR code" aria-label="More link actions" aria-haspopup="menu" aria-expanded="false"></button>
           <button class="icon-btn" type="button" id="pv-stop" data-icon="stop" title="Stop the preview server" aria-label="Stop"></button>
+          <button class="icon-btn pv-max-btn" type="button" id="pv-max" data-icon="maximize" title="Maximize preview (m)" aria-label="Maximize preview" aria-pressed="false" aria-keyshortcuts="M"></button>
           <button class="icon-btn" type="button" id="pv-close" data-icon="x" title="Hide the preview (it keeps running)" aria-label="Hide preview"></button>
         </div>
         <div class="pv-stage">
@@ -609,7 +613,9 @@
           <button type="button" data-key="left" aria-label="Left">←</button>
           <button type="button" data-key="right" aria-label="Right">→</button>
         </div>
-        <details class="pv-log" id="pv-log">
+        <!-- Drag (or ↑/↓) to resize the log below; double-click resets it -->
+        <div class="pv-log-resize" id="pv-log-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the server log" aria-controls="pv-log-text" tabindex="0" title="Drag to resize · double-click to reset"></div>
+        <details class="pv-log" id="pv-log" open>
           <summary>Server log</summary>
           <pre class="log" id="pv-log-text"></pre>
         </details>
@@ -2085,6 +2091,7 @@
                 <tr><th scope="row"><kbd>j</kbd> <kbd>k</kbd></th><td>Scroll</td></tr>
                 <tr><th scope="row"><kbd>i</kbd></th><td>Type in the task chat (on the timeline; sent where the switch above the box says: Ask Claude or Rework)</td></tr>
                 <tr><th scope="row"><kbd>P</kbd></th><td>Draw on the live preview (while it shows)</td></tr>
+                <tr><th scope="row"><kbd>m</kbd></th><td>Maximize the live preview, or restore it (desktop; <kbd>Esc</kbd> restores it too)</td></tr>
                 <tr><th scope="row"><kbd>v</kbd></th><td>Mark the file in view viewed, or not (on the changes, in Review)</td></tr>
                 <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Back</td></tr>
                 <tr><td colspan="2" class="hint">Click a diff line (or Tab to its <kbd>+</kbd> and press Enter) to comment; paste or drop images into a task</td></tr>
@@ -2136,8 +2143,10 @@
                 <tr><th scope="row"><kbd>gg</kbd> <kbd>G</kbd></th><td>First / last commit</td></tr>
                 <tr><th scope="row"><kbd>n</kbd> <kbd>p</kbd></th><td>Next / previous changed file of the open commit (desktop)</td></tr>
                 <tr><th scope="row"><kbd>Ctrl-d</kbd> <kbd>Ctrl-u</kbd></th><td>Scroll the commit</td></tr>
-                <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close it</td></tr>
+                <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close it (a maximized preview: restore it first)</td></tr>
                 <tr><th scope="row"><kbd>r</kbd></th><td>Refresh: fetch origin and show its new commits</td></tr>
+                <tr><th scope="row"><kbd>P</kbd></th><td>Draw on the commit's live preview (while it shows)</td></tr>
+                <tr><th scope="row"><kbd>m</kbd></th><td>Maximize the commit's live preview, or restore it (desktop)</td></tr>
               </tbody>
             </table>
           </section>

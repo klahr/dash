@@ -65,11 +65,10 @@ func (m *Manager) verify(purpose, label, v string) bool {
 }
 
 // AuthURL is where Dash sends a signed-in browser to open todoID's preview
-// at path next.
+// at path next (the UI's path bar): a path of the preview's own host only,
+// "/" for anything else (as the proxy checks again before it redirects).
 func (m *Manager) AuthURL(todoID, next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
-		next = "/"
-	}
+	next = localpath.Safe(next)
 	base := strings.TrimSuffix(m.URL(todoID), "/")
 	return base + authPath + "?t=" + url.QueryEscape(m.sign("t", todoID, time.Now().Add(tokenTTL))) + "&next=" + url.QueryEscape(next)
 }

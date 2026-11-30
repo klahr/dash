@@ -61,7 +61,7 @@ function captureFrame(frame, origin) {
 // askFrame sends the preview's capture script a quick question (where the
 // page is, which elements are under some points) and resolves to its answer,
 // or null when it doesn't answer in time (an old page, or one still loading).
-function askFrame(frame, origin, msg, answer, ms = 1500) {
+export function askFrame(frame, origin, msg, answer, ms = 1500) {
   return new Promise((resolve) => {
     const id = Math.random().toString(36).slice(2);
     const finish = (v) => { clearTimeout(timer); removeEventListener("message", onMsg); resolve(v); };
