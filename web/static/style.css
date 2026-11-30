@@ -2920,7 +2920,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   /* A task's pane on the board lies beside it (app/detail.js: .detail-beside), not over it:
      the board keeps to the room left of it, the card opened marked and in sight. */
   .app { --detail-beside-w: clamp(420px, 42vw, 680px); }
-  .app.detail-beside #detail:not(.previewing) { width: var(--detail-beside-w); box-shadow: none; }
+  .app.detail-beside #detail:not(.previewing) { width: var(--detail-beside-w); }
   .app.detail-beside #view-board { margin-right: var(--detail-beside-w); }
   /* The bar of picked drafts keeps to the board too: centred on the viewport, the
      pane (over it, z-index 40) would hide its end, Combine with it. */
@@ -2969,7 +2969,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
      (.on-goals: app/nav.js marks the Goals page; .goal-open: app/goals.js, a goal's pane.) */
   .app { --goal-chat: 0px; --goal-shift: 0px; --goal-pane-w: min(760px, calc((100vw - var(--side-w) - var(--goal-chat)) * .56)); }
   .app.chat-open.on-goals { --goal-chat: var(--chat-pane-w); --goal-shift: var(--chat-pane-w); }
-  .goal-detail { right: var(--goal-chat); width: var(--goal-pane-w); box-shadow: none; }
+  .goal-detail { right: var(--goal-chat); width: var(--goal-pane-w); }
   #view-goals { margin-right: var(--goal-shift); }
   .app.goal-open #view-goals { margin-right: calc(var(--goal-pane-w) + var(--goal-shift)); }
   /* A deploy's pane lies beside the Deploys page the same way (app/deploys.js). */
@@ -2981,14 +2981,14 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
      it (app/planning.js marks its root .card-open), the card opened marked and scrolled into sight. Headed like the goal's pane, its close
      button and Copy link at the right. */
   /* An item of Needs you lies beside its list the same way (app/needs.js marks .need-pane). */
-  .need-detail { width: var(--detail-beside-w); box-shadow: none; }
+  .need-detail { width: var(--detail-beside-w); }
   .app.need-pane #view-needs .page.needs { margin: 0 var(--detail-beside-w) 0 0; width: auto; }
   .need-detail .detail-head { padding: 8px 8px 12px 24px; border-bottom: 1px solid var(--line); }
   .need-detail .detail-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; }
   .need-detail .detail-titles h2 { flex-basis: 100%; }
   .need-detail .detail-meta { margin-top: 0; }
   .need-detail .detail-body { padding: var(--sp-4) 24px var(--sp-6); }
-  .card-detail { width: var(--detail-beside-w); box-shadow: none; }
+  .card-detail { width: var(--detail-beside-w); }
   .card-open > .page.planning { margin-right: var(--detail-beside-w); width: auto; }
   .card-detail .detail-head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
   .card-detail .detail-body { padding: var(--sp-4) 24px var(--sp-6); }
