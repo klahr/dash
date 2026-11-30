@@ -377,6 +377,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/hub/repos", s.hubAddRepos)
 	mux.HandleFunc("GET /api/hub/github-repos", s.hubGitHubRepos)
 	mux.HandleFunc("POST /api/hub/github-repos", s.hubCreateGitHubRepo)
+	mux.HandleFunc("GET /api/hub/github-owners", s.hubGitHubOwners)
 
 	// Reported issues: each becomes a draft task (or bumps the task that has
 	// it), and drafts can be merged.

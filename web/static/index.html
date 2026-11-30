@@ -1022,7 +1022,12 @@
               </div>
             </section>
             <section class="rail-section" data-section="create">
-              <label class="field"><span>Repository name</span><input name="github" placeholder="name, or owner/name for an organization" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+              <div class="np-gh-new">
+                <label class="field np-owner"><span>Owner</span><select name="github_owner" id="new-project-owner"></select></label>
+                <span class="np-slash" aria-hidden="true">/</span>
+                <label class="field np-repo"><span>Repository name</span><input name="github" placeholder="e.g. my-project" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+              </div>
+              <div class="np-owner-note" id="new-project-owner-note" hidden></div>
               <label class="toggle"><input type="checkbox" name="github_public"><span>Public</span></label>
               <p class="hint" id="new-project-github-hint"></p>
             </section>

@@ -1307,6 +1307,18 @@ button.shot-img { cursor: crosshair; }
 #new-project-sheet .rail-section.current { padding-top: 14px; }
 #new-project-sheet .rail-section .toggle { min-height: 40px; }
 .np-lead { margin: 0; }
+/* Owner / Repository name on one line, the select as tall as the field. */
+.np-gh-new { display: flex; align-items: flex-end; gap: 8px; }
+.np-gh-new > .field { min-width: 0; }
+.np-gh-new :is(select, input) { box-sizing: border-box; height: 48px; min-height: 48px; }
+.np-owner { flex: 0 1 auto; max-width: 45%; }
+.np-owner select { width: auto; max-width: 100%; }
+.np-repo { flex: 1 1 10rem; }
+.np-slash { flex: none; margin-bottom: var(--sp-3); line-height: 48px; color: var(--faint); font-size: var(--fs-in); }
+.np-owner-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: -4px 0 var(--sp-3); font-size: var(--fs-m); color: var(--muted); overflow-wrap: anywhere; }
+.np-owner-note.warn { color: var(--running); }
+.np-owner-note .spinner { flex: none; }
+.np-owner-note .btn { flex: none; }
 .np-common { padding-top: 2px; }
 .np-common > .field:first-child, .np-common > .np-picked:first-child { margin-top: 12px; }
 #new-project-sheet .gh-browser { margin: 0; }

@@ -83,8 +83,17 @@ Change it later in **Project settings → Agent & runners**.
   archived and when it was last updated, under a heading per owner (with their GitHub avatar). The
   filter box matches names and descriptions. A repository that is already one of the org's
   projects is marked and can't be picked again.
-- **New GitHub repository**: a name (or `owner/name` for an organization) creates an empty
-  repository with the runner's `gh`, private unless you tick **Public**, and makes the project from it.
+- **New GitHub repository**: pick the **Owner** (your GitHub account, or one of your
+  organizations) and type the **Repository name**. Dash creates an empty repository there with
+  the runner's `gh`, private unless you tick **Public**, and makes the project from it.
+  - The owners come from the runner's `gh`: your account first, then your organizations, also
+    ones with no repositories yet. An organization where your role or its settings don't let you
+    create repositories is marked and can't be picked.
+  - The owner you picked last is picked again next time, for each runner.
+  - Typing or pasting `owner/name` in the name picks that owner and keeps the name.
+  - If the runner's `gh` can't list the owners, the sheet says why. Type the name, or `owner/name`
+    for an organization, and it is created as typed. If GitHub refuses (an organization's
+    policy, say), the step shows GitHub's message.
 - **From URL**: any `https://`, `ssh://` or `git@host:path` remote. A local path or `file://` URL
   is refused: runners clone the remote, and another computer can't reach a path on this one.
 - **Local only**: no remote and no GitHub, for throwaway work. The runner makes a new repository

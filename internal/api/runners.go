@@ -368,6 +368,7 @@ func (s *Server) runnerRoutes(mux routeMux, rh *tunnel.Hub) {
 	mux.HandleFunc("PATCH /api/runners/{id}/projects/{pid}", s.updateRunnerProject)
 	mux.HandleFunc("GET /api/runners/{id}/github-repos", s.runnerGitHubRepos)
 	mux.HandleFunc("POST /api/runners/{id}/github-repos", s.createRunnerGitHubRepo)
+	mux.HandleFunc("GET /api/runners/{id}/github-owners", s.runnerGitHubOwners)
 	s.runnerLinkRoutes(mux) // the runner's Projects screen (runnerlinks.go)
 	mux.HandleFunc("POST /runner/register", rh.ServeRegister)
 	mux.HandleFunc("GET /runner/connect", rh.ServeConnect)

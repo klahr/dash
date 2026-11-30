@@ -39,6 +39,15 @@ type GitHubRepoItem struct {
 	Project string `json:"project,omitempty"`
 }
 
+// GitHubOwnerList is GET /api/hub/github-owners on a runner, and the hub's
+// GET /api/runners/{id}/github-owners: where a new repository can go, gh's
+// signed-in user first, then their organisations (with no repositories
+// too), alphabetically.
+type GitHubOwnerList struct {
+	User   string               `json:"user"`
+	Owners []gitops.GitHubOwner `json:"owners"`
+}
+
 // newGitHubRepo is POST …/github-repos: create Name (REPO, or OWNER/REPO
 // for an organisation) on GitHub, empty, private unless Public.
 type newGitHubRepo struct {
@@ -70,6 +79,25 @@ func (s *Server) hubGitHubRepos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// hubGitHubOwners handles GET /api/hub/github-owners on a runner: where its
+// owner's gh can create a repository.
+func (s *Server) hubGitHubOwners(w http.ResponseWriter, r *http.Request) {
+	if err := s.onlyForOwner(r, ownerGitHub); err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	if !s.Git.HasGh() {
+		writeErr(w, fmt.Errorf("%w: this runner has no gh (GitHub CLI); install it and run gh auth login", errBadRequest))
+		return
+	}
+	owners, err := s.Git.GitHubOwners(r.Context())
+	if err != nil {
+		writeErr(w, fmt.Errorf("%w: %v", errBadRequest, err))
+		return
+	}
+	writeJSON(w, http.StatusOK, GitHubOwnerList{User: owners[0].Login, Owners: owners})
+}
+
 // hubCreateGitHubRepo handles POST /api/hub/github-repos on a runner: a new,
 // empty repository on GitHub with its owner's gh. Nothing is cloned here.
 func (s *Server) hubCreateGitHubRepo(w http.ResponseWriter, r *http.Request) {
@@ -86,9 +114,21 @@ func (s *Server) hubCreateGitHubRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fmt.Errorf("%w: this runner has no gh (GitHub CLI); install it and run gh auth login", errBadRequest))
 		return
 	}
-	name := strings.Trim(strings.TrimSpace(req.Name), "/")
+	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		writeErr(w, fmt.Errorf("%w: name is required", errBadRequest))
+		return
+	}
+	owner, short, hasOwner := strings.Cut(name, "/")
+	if !hasOwner {
+		owner, short = "", owner
+	}
+	if hasOwner && !gitops.ValidGitHubOwner(owner) {
+		writeErr(w, fmt.Errorf("%w: %q isn't a GitHub user or organization", errBadRequest, owner))
+		return
+	}
+	if !gitops.ValidGitHubRepoName(short) {
+		writeErr(w, fmt.Errorf("%w: %q isn't a repository name: use letters, digits, '.', '-' and '_'", errBadRequest, short))
 		return
 	}
 	ctx := r.Context()
@@ -123,6 +163,26 @@ func (s *Server) runnerGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		out.Repos = []GitHubRepoItem{}
 	}
 	markLinked(out.Repos, s.as(c).data.ListProjects())
+	writeJSON(w, http.StatusOK, out)
+}
+
+// runnerGitHubOwners handles GET /api/runners/{id}/github-owners on the
+// hub: where the caller's runner's gh can create a repository.
+func (s *Server) runnerGitHubOwners(w http.ResponseWriter, r *http.Request) {
+	c, x, ok := s.ownedRunner(w, r, "list GitHub accounts with its gh")
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), time.Minute)
+	defer cancel()
+	var out GitHubOwnerList
+	if err := s.fleet().Call(ctx, x.ID, http.MethodGet, "/api/hub/github-owners", nil, &out); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if out.Owners == nil {
+		out.Owners = []gitops.GitHubOwner{}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

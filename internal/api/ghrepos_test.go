@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,6 +30,14 @@ case "$*" in
   "repo view alice/new --json nameWithOwner,url")
     if [ -f ` + dir + `/created ]; then echo '{"nameWithOwner":"alice/new","url":"https://github.com/alice/new"}'; else echo "GraphQL: Could not resolve to a Repository" >&2; exit 1; fi ;;
   "repo create alice/new --private") touch ` + dir + `/created; echo https://github.com/alice/new ;;
+  "api graphql -f query=` + gitops.GhOwnersQuery + `")
+    if [ -f ` + dir + `/no-graphql ]; then echo "GraphQL: Resource not accessible" >&2; exit 1; fi
+    echo '{"data":{"viewer":{"organizations":{"nodes":[{"login":"zeta","viewerCanCreateRepositories":false},{"login":"acme","viewerCanCreateRepositories":true},{"login":"Beta","viewerCanCreateRepositories":true}]}}}}' ;;
+  "repo view acme/new --json nameWithOwner,url")
+    if [ -f ` + dir + `/created-acme ]; then echo '{"nameWithOwner":"acme/new","url":"https://github.com/acme/new"}'; else echo "GraphQL: Could not resolve to a Repository" >&2; exit 1; fi ;;
+  "repo create acme/new --private") touch ` + dir + `/created-acme; echo https://github.com/acme/new ;;
+  "repo view zeta/new --json nameWithOwner,url") echo "GraphQL: Could not resolve to a Repository" >&2; exit 1 ;;
+  "repo create zeta/new --private") echo "GraphQL: alice does not have the correct permissions to execute ` + "`CreateRepository`" + `" >&2; exit 1 ;;
   "repo view alice/dash --json nameWithOwner,url") echo '{"nameWithOwner":"alice/dash","url":"https://github.com/alice/dash"}' ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -122,5 +131,72 @@ func TestMarkLinked(t *testing.T) {
 		if repos[i].Linked != want {
 			t.Errorf("%s: linked %q, want %q", repos[i].NameWithOwner, repos[i].Linked, want)
 		}
+	}
+}
+
+// The runner lists where its owner's gh can create a repository: the user
+// first, then each organisation alphabetically, also one with no
+// repositories, marked with whether the user may create there. It creates
+// a repository in an organisation, and refuses a bad owner or name without
+// running gh.
+func TestRunnerGitHubOwnersAndCreateInOrg(t *testing.T) {
+	parallel(t)
+
+	s, h, _ := runnerSide(t, 7)
+	s.HubUser = 42
+	gh, log := fakeGh(t)
+	s.Git.GhBin = gh
+
+	if w := ownerCall(h, "GET", "/api/hub/github-owners", "", "7"); w.Code != http.StatusForbidden {
+		t.Errorf("owners for someone else: %d", w.Code)
+	}
+	w := ownerCall(h, "GET", "/api/hub/github-owners", "", "42")
+	var list GitHubOwnerList
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+		t.Fatalf("owners: %d %s", w.Code, w.Body)
+	}
+	var got []string
+	for _, o := range list.Owners {
+		got = append(got, fmt.Sprintf("%s org=%v can=%v", o.Login, o.Org, o.CanCreate != nil && *o.CanCreate))
+	}
+	// Beta and zeta have no repositories (the fake's repo list has none).
+	want := []string{"alice org=false can=true", "acme org=true can=true", "Beta org=true can=true", "zeta org=true can=false"}
+	if list.User != "alice" || strings.Join(got, "; ") != strings.Join(want, "; ") {
+		t.Errorf("owners %s %q, want %q", list.User, got, want)
+	}
+
+	// Without GraphQL (no read:org for it), user/orgs, without canCreate.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(log), "no-graphql"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w = ownerCall(h, "GET", "/api/hub/github-owners", "", "42")
+	list = GitHubOwnerList{}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Owners) != 2 || list.Owners[1].Login != "acme" || list.Owners[1].CanCreate != nil {
+		t.Errorf("owners without GraphQL: %d %s", w.Code, w.Body)
+	}
+
+	w = ownerCall(h, "POST", "/api/hub/github-repos", `{"name":"acme/new"}`, "42")
+	var repo gitops.GitHubRepo
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &repo) != nil || repo.Name != "acme/new" {
+		t.Errorf("create in org: %d %s", w.Code, w.Body)
+	}
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "repo create acme/new --private\n") {
+		t.Errorf("gh calls:\n%s", b)
+	}
+	// GitHub's own reason when the org doesn't let the user create.
+	w = ownerCall(h, "POST", "/api/hub/github-repos", `{"name":"zeta/new"}`, "42")
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "does not have the correct permissions") {
+		t.Errorf("create where not allowed: %d %s", w.Code, w.Body)
+	}
+
+	before, _ := os.ReadFile(log)
+	for _, name := range []string{"-acme/new", "ac me/new", "acme/new/x", "acme/", "acme/..", "acme/-x", "acme/a b", "acme/né"} {
+		w := ownerCall(h, "POST", "/api/hub/github-repos", `{"name":"`+name+`"}`, "42")
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%q: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if after, _ := os.ReadFile(log); string(after) != string(before) {
+		t.Errorf("gh ran for a bad name:\n%s", after[len(before):])
 	}
 }

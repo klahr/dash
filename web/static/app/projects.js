@@ -441,6 +441,7 @@ function setHubMode(mode) {
   syncHubMode();
   planner.shown(mode === "plan");
   if (mode === "gh") loadGitHubRepos().catch(fail);
+  if (mode === "create") loadOwners().catch(fail);
 }
 
 // ---- for a plan: while one is open in the planner, the sources pick its
@@ -466,7 +467,7 @@ export function planRepo() {
   const { ready, why } = newProjectReady();
   const what = {
     gh: ghState.pick ? `From GitHub: ${ghState.pick.nameWithOwner}` : "",
-    create: `New ${f.github_public.checked ? "public" : "private"} GitHub repository ${f.github.value.trim()}`,
+    create: `New ${f.github_public.checked ? "public" : "private"} GitHub repository ${newRepo().full}`,
     url: `From ${f.remote_url.value.trim()}`,
     local: "Local only, no remote",
   }[mode] || "";
@@ -489,7 +490,12 @@ function newProjectReady(mode = hubMode()) {
   if (planner.open() && mode === "local") {
     return { ready: false, why: `Goals don't work on a local-only project on ${r.name} from this dashboard, so Launch couldn't start its goal there. Pick a GitHub repository or a URL.` };
   }
-  const has = { gh: !!ghState.pick, create: !!f.github.value.trim(), url: !!f.remote_url.value.trim(), local: !!f.name.value.trim() }[mode];
+  if (mode === "create") {
+    const { full, why } = newRepo();
+    if (why) return { ready: false, why };
+    if (!full) return { ready: false, why: "" };
+  }
+  const has = { gh: !!ghState.pick, create: true, url: !!f.remote_url.value.trim(), local: !!f.name.value.trim() }[mode];
   return { ready: has, why: "" };
 }
 
@@ -547,7 +553,8 @@ $("#new-project-agent").addEventListener("change", syncAgent);
 function syncHubMode() {
   const f = $("#new-project");
   const mode = hubMode(), r = sheetRunner(), where = r?.name || "The runner";
-  const repo = { gh: ghState.pick?.nameWithOwner, create: f.github.value.trim(), url: f.remote_url.value.trim() }[mode] || "";
+  const nr = newRepo();
+  const repo = { gh: ghState.pick?.nameWithOwner, create: nr.full, url: f.remote_url.value.trim() }[mode] || "";
   const suggested = mode === "gh" ? ghState.pick?.name || "" : mode === "local" ? "" : fromURL(repo);
   if (f.name.value === np.nameAuto) f.name.value = np.nameAuto = suggested;
   if (f.runs_on.value === np.runsOnAuto) {
@@ -580,7 +587,9 @@ function syncHubMode() {
       : "It runs on no runner until you give it labels (Advanced).");
   hint.hidden = !hint.textContent || (mode === "gh" && !r?.mine);
   syncAgent();
-  $("#new-project-github-hint").textContent = `An empty ${f.github_public.checked ? "public" : "private"} repository, created with ${where}'s GitHub login.`;
+  const vis = f.github_public.checked ? "public" : "private";
+  $("#new-project-github-hint").replaceChildren(...(nr.owner ? [`An empty ${vis} repository in `, h("strong", {}, nr.owner), `, created with ${where}'s GitHub login.`]
+    : [`An empty ${vis} repository, created with ${where}'s GitHub login.`]));
   $("#new-project-github-hint").hidden = !!why;
   $("#new-project-local-where").textContent = r?.name || "the runner";
   const forPlan = planner.open() && mode !== "plan";
@@ -600,6 +609,12 @@ function syncHubMode() {
 }
 labelPicker({ input: $("#new-project").runs_on, any: true, label: "Runs on" });
 labelPicker({ input: $("#new-project").deploy_runs_on, label: "Deploy runs on", placeholder: "e.g. production" });
+$("#new-project").github.addEventListener("input", takeOwner);
+$("#new-project-owner").addEventListener("change", (e) => {
+  const r = sheetRunner();
+  if (r && e.target.value) store.set(ownerKey(r), e.target.value);
+  syncHubMode();
+});
 for (const el of ["remote_url", "github", "name", "runs_on", "deploy_runs_on"]) {
   const input = $("#new-project")[el];
   input.addEventListener("input", syncHubMode);
@@ -646,6 +661,118 @@ async function loadGitHubRepos(refresh = false) {
     if (ghState.loading === r.id) ghState.loading = "";
   }
   if (sheetRunner()?.id === r.id && hubMode() === "gh") renderGitHubRepos();
+}
+
+// ---- New GitHub repository: the owner (gh's user, or one of their
+// organizations, with no repositories too) is picked beside the name, from
+// GET /api/runners/{id}/github-owners, once per runner while the page is
+// open. The owner picked last is kept per runner. The name field holds just
+// the repository's name: an owner/name typed or pasted there moves the
+// owner to the picker when it is one of the list. When the owners can't be
+// listed, the error shows and the name is sent as typed (owner/name for an
+// organization).
+const owners = { cache: new Map(), loading: new Set(), error: new Map() };
+const ownerKey = (r) => `dash.newRepoOwner.${r.id}`;
+const ownerList = () => { const r = sheetRunner(); return (r && owners.cache.get(r.id)) || null; };
+// canCreateIn is false only where GitHub said the user's role, or the
+// organization's policy, doesn't let them create repositories.
+const canCreateIn = (o) => o?.canCreate !== false;
+const findOwner = (list, login) => list.owners.find((o) => o.login.toLowerCase() === login.toLowerCase());
+const validRepoName = (n) => /^[A-Za-z0-9._-]{1,100}$/.test(n) && n !== "." && n !== ".." && !n.startsWith("-");
+
+async function loadOwners(refresh = false) {
+  const r = sheetRunner();
+  if (r?.mine && refresh) { owners.cache.delete(r.id); owners.error.delete(r.id); }
+  if (!r?.mine || owners.cache.has(r.id) || owners.error.has(r.id) || owners.loading.has(r.id)) {
+    renderOwners();
+    takeOwner();
+    syncHubMode();
+    return;
+  }
+  owners.loading.add(r.id);
+  renderOwners();
+  syncHubMode();
+  try {
+    owners.cache.set(r.id, await api("GET", `/api/runners/${encodeURIComponent(r.id)}/github-owners`));
+  } catch (e) {
+    owners.error.set(r.id, e.message || String(e));
+  } finally {
+    owners.loading.delete(r.id);
+  }
+  if (sheetRunner()?.id !== r.id) return;
+  renderOwners();
+  takeOwner();
+  syncHubMode();
+}
+
+// renderOwners fills the Owner picker for the picked runner, and the note
+// under it: loading, or why the owners couldn't be listed.
+function renderOwners() {
+  const r = sheetRunner(), f = $("#new-project"), sel = $("#new-project-owner"), note = $("#new-project-owner-note");
+  const list = ownerList(), err = r && owners.error.get(r.id), loading = r && owners.loading.has(r.id);
+  const keep = sel.dataset.runner === r?.id ? sel.value : "";
+  if (list) {
+    sel.replaceChildren(...list.owners.map((o) => h("option", { value: o.login, disabled: !canCreateIn(o) },
+      o.org ? canCreateIn(o) ? o.login : `${o.login} (can't create repositories)` : `${o.login} (you)`)));
+    const ok = (v) => !!v && list.owners.some((o) => o.login === v && canCreateIn(o));
+    const remembered = store.get(ownerKey(r));
+    // The one kept first: the form's reset on closing puts the first back.
+    sel.value = ok(remembered) ? remembered : ok(keep) ? keep : list.user;
+  } else {
+    sel.replaceChildren(h("option", { value: "" }, loading ? "Loading…" : ""));
+  }
+  sel.dataset.runner = r?.id || "";
+  sel.disabled = !list;
+  const off = !r?.mine || !!err;
+  $(".np-owner").hidden = $(".np-slash").hidden = off;
+  f.github.placeholder = err ? "name, or owner/name for an organization" : "e.g. my-project";
+  if (loading) {
+    note.className = "np-owner-note";
+    note.setAttribute("role", "status");
+    note.replaceChildren(h("span", { class: "spinner", "aria-hidden": "true" }), h("span", {}, `Asking ${r.name}'s gh for your GitHub accounts…`));
+  } else if (err && r?.mine) {
+    note.className = "np-owner-note warn";
+    note.setAttribute("role", "alert");
+    note.replaceChildren(h("span", {}, `Couldn't list your GitHub accounts: ${err.replace(/\.?\s*$/, ".")} Type the name, or owner/name for an organization.`),
+      ib({ type: "button", class: "btn small", onclick: () => loadOwners(true).catch(fail) }, "reload", "Try again"));
+  }
+  note.hidden = !r?.mine || (!loading && !err);
+}
+
+// takeOwner moves the owner of an owner/name in the name field to the
+// picker, when it is one of the list the user can create in, and keeps
+// just the name (newRepo says why when it isn't).
+function takeOwner() {
+  const f = $("#new-project"), list = ownerList(), v = f.github.value.trim();
+  if (!list || !v.includes("/")) return;
+  const [owner, ...rest] = v.split("/");
+  const o = findOwner(list, owner);
+  if (!o || !canCreateIn(o) || rest.length !== 1) return;
+  $("#new-project-owner").value = o.login;
+  store.set(ownerKey(sheetRunner()), o.login);
+  f.github.value = rest[0];
+}
+
+// newRepo is the repository New GitHub repository creates: full is
+// owner/name ("" while it can't be created yet), owner where it goes, and
+// why says what's wrong with the name.
+function newRepo() {
+  const f = $("#new-project"), r = sheetRunner(), name = f.github.value.trim(), list = ownerList();
+  if (!name) return { full: "", owner: list ? $("#new-project-owner").value : "", why: "" };
+  if (list) {
+    if (name.includes("/")) {
+      const owner = name.split("/")[0], o = findOwner(list, owner);
+      return { full: "", owner: "", why: !o ? `${owner} isn't ${list.user} or one of their organizations. Pick the owner, and type just the repository's name.`
+        : !canCreateIn(o) ? `GitHub doesn't let ${list.user} create repositories in ${o.login} (their role, or the organization's settings).`
+          : "Type just the repository's name: it can't have a /." };
+    }
+    if (!validRepoName(name)) return { full: "", owner: "", why: "A repository's name has only letters, digits, '.', '-' and '_'." };
+    const owner = $("#new-project-owner").value || list.user;
+    return { full: `${owner}/${name}`, owner, why: "" };
+  }
+  // The owners couldn't be listed: the name as typed.
+  if (r && owners.error.has(r.id)) return { full: name, owner: name.includes("/") ? name.split("/")[0] : "", why: "" };
+  return { full: "", owner: "", why: "" }; // still loading
 }
 
 // The list is a listbox only while it holds repositories: a message in its
@@ -730,7 +857,9 @@ export function startAdd(plan = null) {
       run.name ||= fromURL(run.remote);
       run.title = `Adding ${fromURL(run.remote)}`;
     } else {
-      const want = { runner: r.id, name: body.github.trim(), public: !!body.github_public };
+      // owner/name: the owner is part of what was created, so a try with
+      // another owner creates that one.
+      const want = { runner: r.id, name: newRepo().full, public: !!body.github_public };
       run.title = `Creating ${want.name}`;
       step("Creating GitHub repository", async (s) => {
         // Created already, by a try that failed later on: not again.
@@ -943,7 +1072,11 @@ function defaultRunner(runners) {
   const mine = runners.find((r) => r.mine);
   return (mine || runners.find((r) => r.name === state.project?.machine) || runners[0])?.name;
 }
-$("#new-project").machine.addEventListener("change", () => { if (hubMode() === "gh") loadGitHubRepos().catch(fail); else syncHubMode(); });
+$("#new-project").machine.addEventListener("change", () => {
+  if (hubMode() === "gh") loadGitHubRepos().catch(fail);
+  else if (hubMode() === "create") loadOwners().catch(fail);
+  else syncHubMode();
+});
 
 // A project's image icon, or its initial on its color.
 export function projectIcon(p, el = h("span", { class: "side-project-icon", "aria-hidden": "true" })) {

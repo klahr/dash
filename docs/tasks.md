@@ -10,7 +10,8 @@ none, add one in **Runners → Add a runner**, or ask an admin for a shared one.
 Click **Add project**. With several runners, pick one beside the title. Then pick one of:
 
 - **From GitHub**: your repositories, listed with that runner's `gh`, filterable.
-- **New GitHub repository**.
+- **New GitHub repository**: pick the **Owner** (you or one of your organizations) and type
+  the **Repository name**.
 - **From URL**: the runner clones it into its projects folder, or adopts a clone of it already
   there. The dialog shows each step until the clone is done.
 - **Local only**: for throwaway work. The runner starts a new repository in its projects folder

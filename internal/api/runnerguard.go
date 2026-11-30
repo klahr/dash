@@ -145,7 +145,7 @@ func init() {
 		"GET /api/hub/repos", "POST /api/hub/repos",
 		// The runner owner's GitHub repositories, through its gh, for the
 		// hub's new-project form; checked in ghrepos.go.
-		"GET /api/hub/github-repos", "POST /api/hub/github-repos",
+		"GET /api/hub/github-repos", "POST /api/hub/github-repos", "GET /api/hub/github-owners",
 		// The hub updates the runner to its release; checked in hubtasks.go.
 		"POST " + tunnel.UpdatePath,
 		// Its setup checks, run again for the Runners sheet's Check again (doctor).

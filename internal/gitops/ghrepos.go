@@ -150,11 +150,97 @@ func (g *Git) GitHubRepos(ctx context.Context) (user string, repos []GitHubListi
 	return user, repos, nil
 }
 
+// GitHubOwner is an account a new repository can be created in: gh's
+// signed-in user, or one of their organisations. CanCreate is whether
+// GitHub lets the user create repositories there (nil when gh couldn't say).
+type GitHubOwner struct {
+	Login     string `json:"login"`
+	Org       bool   `json:"org"`
+	CanCreate *bool  `json:"canCreate,omitempty"`
+}
+
+// GhOwnersQuery asks for the user's organisations, and whether their role
+// and the organisation's policy let them create repositories in each, in
+// one call.
+const GhOwnersQuery = `query{viewer{organizations(first:100){nodes{login viewerCanCreateRepositories}}}}`
+
+// GitHubOwners lists where gh's signed-in user can create a repository:
+// themselves first, then their organisations alphabetically (each also
+// one with no repositories yet). When GraphQL can't list the
+// organisations it falls back to `gh api user/orgs`, without CanCreate.
+func (g *Git) GitHubOwners(ctx context.Context) ([]GitHubOwner, error) {
+	user, err := g.ghQuiet(ctx, "", "", "api", "user", "--jq", ".login")
+	if err != nil {
+		return nil, fmt.Errorf("gh isn't signed in (gh auth login): %w", err)
+	}
+	user = strings.TrimSpace(user)
+	yes := true
+	owners := []GitHubOwner{{Login: user, CanCreate: &yes}}
+	var orgs []GitHubOwner
+	if out, err := g.ghQuiet(ctx, "", "", "api", "graphql", "-f", "query="+GhOwnersQuery); err == nil {
+		var raw struct {
+			Data struct {
+				Viewer struct {
+					Organizations struct {
+						Nodes []struct {
+							Login     string `json:"login"`
+							CanCreate *bool  `json:"viewerCanCreateRepositories"`
+						} `json:"nodes"`
+					} `json:"organizations"`
+				} `json:"viewer"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(jsonPart(out)), &raw); err == nil {
+			orgs = []GitHubOwner{}
+			for _, n := range raw.Data.Viewer.Organizations.Nodes {
+				orgs = append(orgs, GitHubOwner{Login: n.Login, Org: true, CanCreate: n.CanCreate})
+			}
+		}
+	}
+	if orgs == nil {
+		out, err := g.ghQuiet(ctx, "", "", "api", "user/orgs", "--jq", ".[].login")
+		if err != nil {
+			return nil, fmt.Errorf("gh can't list your organizations (gh auth refresh -s read:org): %w", err)
+		}
+		for _, o := range strings.Fields(out) {
+			orgs = append(orgs, GitHubOwner{Login: o, Org: true})
+		}
+	}
+	seen := map[string]bool{strings.ToLower(user): true}
+	for _, o := range orgs {
+		if !ghOwnerRe.MatchString(o.Login) || seen[strings.ToLower(o.Login)] {
+			continue
+		}
+		seen[strings.ToLower(o.Login)] = true
+		owners = append(owners, o)
+	}
+	sort.SliceStable(owners[1:], func(i, j int) bool {
+		return strings.ToLower(owners[1+i].Login) < strings.ToLower(owners[1+j].Login)
+	})
+	return owners, nil
+}
+
+var ghRepoNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+
+// ValidGitHubOwner reports whether owner can be a GitHub user or
+// organisation login.
+func ValidGitHubOwner(owner string) bool { return ghOwnerRe.MatchString(owner) }
+
+// ValidGitHubRepoName reports whether name can be a GitHub repository's
+// name (without its owner).
+func ValidGitHubRepoName(name string) bool {
+	return ghRepoNameRe.MatchString(name) && name != "." && name != ".." && !strings.HasPrefix(name, "-")
+}
+
 // CreateEmptyGitHubRepo creates the repository name (REPO for the signed-in
 // user, or OWNER/REPO) on GitHub with gh, with nothing in it, and returns it.
 func (g *Git) CreateEmptyGitHubRepo(ctx context.Context, name string, private bool) (GitHubRepo, error) {
-	name = strings.Trim(strings.TrimSpace(name), "/")
-	if name == "" || strings.HasPrefix(name, "-") || strings.Count(name, "/") > 1 || strings.ContainsAny(name, " \t\r\n") {
+	name = strings.TrimSpace(name)
+	owner, short, hasOwner := strings.Cut(name, "/")
+	if !hasOwner {
+		owner, short = "", owner
+	}
+	if !ValidGitHubRepoName(short) || (hasOwner && !ValidGitHubOwner(owner)) {
 		return GitHubRepo{}, fmt.Errorf("%q isn't a repository name", name)
 	}
 	vis := "--public"
