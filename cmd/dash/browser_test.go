@@ -871,6 +871,13 @@ func TestBrowserProjectChatOnTwoDevices(t *testing.T) {
 	phone.waitJS("deleted", `document.querySelector("#pc-past").hidden && [...document.querySelectorAll(".toast-action")].some((b) => b.textContent === "Undo")`)
 	phone.do("undo", chromedp.Click(chromedp.CSS(`.toast-action`)))
 	phone.waitJS("back", `!document.querySelector("#pc-past").hidden`)
+
+	// The phone's Chat tab opens on the chat shown last, not the project's.
+	selected := `document.querySelector('#chat-tabs [aria-selected="true"] .chat-tab-name')?.textContent`
+	phone.clickTextUntil("#chat-tabs .chat-pane-tab-btn", "General", selected+` === "General"`)
+	phone.until("go to the Board", `document.querySelector("#chat-pane").hidden`, chromedp.Click(chromedp.CSS(`.nav [data-view=board]`)))
+	phone.until("back to the chat", `!document.querySelector("#chat-pane").hidden`, chromedp.Click(chromedp.ID("nav-chat")))
+	phone.waitJS("General still shown", selected+` === "General"`)
 }
 
 // In a project's chat, the last message sent can be edited and sent again,

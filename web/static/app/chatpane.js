@@ -589,11 +589,12 @@ wide.addEventListener("change", renderChatPane);
 // The all-projects board's chat picked another project (allboard.js).
 document.addEventListener("dash:chat-project", renderChatPane);
 $("#pc-open").addEventListener("click", () => toggleChatPane());
-// The mobile bottom nav's Chat tab: opens the chat page on the current project's chat.
+// The mobile bottom nav's Chat tab: opens the chat page on the chat shown last
+// (paneTab falls back to the project's chat, else General, when that one is gone).
 // Like any other tab, tapping it while it's shown keeps it; beside the content
 // (a tablet), it closes it again.
 $("#nav-chat").addEventListener("click", () => {
-  if (!pane.open) toggleChatPane(true, chatProject() ? "project" : "general");
+  if (!pane.open) toggleChatPane(true);
   else if (chatBeside.matches) toggleChatPane(false);
 });
 // The Chat buttons' badge (the bottom nav's, and the top bar's ⋮ menu and its Chat item): a pane chat waits
