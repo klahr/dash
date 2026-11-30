@@ -51,7 +51,8 @@ export const quietDraft = (t) => t.status === "draft" && !!t.finding && fromScan
 export const boardFilter = { project: null, tag: "", showScans: false, q: "" };
 
 function sameProject() {
-  const id = state.project?.id ?? null;
+  // On the all-projects board, opening a task (its project) keeps the filters.
+  const id = state.all ? "*all" : state.project?.id ?? null;
   if (boardFilter.project === id) return;
   boardFilter.project = id;
   boardFilter.tag = "";

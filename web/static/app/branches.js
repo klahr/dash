@@ -4,7 +4,7 @@ import * as store from "./store.js";
 import { api, here, on } from "./api.js";
 import { EASE, art, ask, attempt, busy, reduceMotion, toast } from "./dialogs.js";
 import { clip } from "./attachments.js";
-import { DAY, LANES, state } from "./state.js";
+import { DAY, LANES, state, taskProject } from "./state.js";
 import { baseBranch, projectKey } from "./events.js";
 import { openNewProject, renderProjectHeader, renderProjectList } from "./projects.js";
 import { landsOnGitHub, loadUnpushed, pushBar } from "./board.js";
@@ -33,6 +33,7 @@ import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
+import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectChip, renderAllBar, shownProjects, swimHead, swimRows } from "./allboard.js";
 
 // ------------------------------------------------------------------ branches
 // The open switcher's GET /branches answer, for the project it was opened on.
@@ -180,6 +181,7 @@ export function laneItems(all = false) {
   for (const x of state.todos.values()) {
     const t = shownTodo(x);
     if (!state.showOld && isOld(t)) continue;
+    if (!all && state.all && !allShows(t.project_id)) continue; // the project chips (allboard.js)
     if (!all && state.goalFilter && t.goal_id !== state.goalFilter) continue;
     if (!all && mine && t.created_by !== mine) continue;
     if (!all && !onBoard(t)) continue;
@@ -264,25 +266,58 @@ function firstTaskScreen() {
   ];
 }
 
+// mixedIndex: in Group by project, each card's place in its lane across
+// every project (laneItems' order), which the keyboard's cursor counts in.
+let mixedIndex = null;
+
 function renderBoardNow() {
   const items = laneItems();
   // The hub doesn't run tasks itself: with no runners yet it can't do
   // anything with a board, and its home is the welcome screen, projects or not.
-  if (!state.project || state.runners?.length === 0 || state.runners === undefined) { renderNoBoard(); return; }
+  if ((!state.project && !state.all) || (state.all && !allProjects().length) || state.runners?.length === 0 || state.runners === undefined) { renderNoBoard(); return; }
   renderBoardChrome();
   // A project with no tasks at all, once they are in: how to start and what
-  // comes after, instead of empty columns. The header (New task) stays.
-  if (!state.todos.size && state.todosOf === projectKey(state.project)) { renderFirstTask(); return; }
+  // comes after, instead of empty columns. The header (New task) stays. On
+  // the all-projects board: none in any project shown, or every one hidden.
+  if (state.all) {
+    if (state.todosOf === ALL_KEY && (!shownProjects().length || ![...state.todos.values()].some((t) => allShows(t.project_id)))) { renderAllEmpty(); return; }
+  } else if (!state.todos.size && state.todosOf === projectKey(state.project)) { renderFirstTask(); return; }
   followNewTask(items);
   // Mobile opens on whatever needs attention first.
   if (!state.lane || laneHidden(state.lane)) {
     state.lane = ["review", "in_progress", "queued", "draft"].find((k) => items[k].length) || "queued";
   }
-  renderLaneTabs(items);
-  // Desktop: a minimized column stays in its place as a thin strip with its
-  // name and count (.col-strip), which expands it again.
-  $("#board").replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key])));
+  const board = $("#board");
+  board.classList.toggle("swim", grouping());
+  if (grouping()) {
+    // Group by project: a row per project (a swimlane), each with the columns.
+    const rows = swimRows(items, state.lane);
+    mixedIndex = new Map(Object.values(items).flatMap((list) => list.map((t, i) => [t.id, i])));
+    renderLaneTabs(items, rows.length);
+    board.replaceChildren(...rows.map((r, gi) => h("section", {
+      class: "swimlane", "data-project": r.p.id, style: r.p.color ? `--project: ${r.p.color}` : null, "aria-label": r.p.name,
+    }, swimHead(r.p, r.n, (p) => openQuickAdd([], p)),
+    h("div", { class: "swim-cols" }, ...LANES.map((l, li) => laneColumn(l, li, r.items[l.key], gi))))));
+    if (!rows.length) board.append(h("p", { class: "empty-lane hint" }, `Nothing in ${LANES.find((l) => l.key === state.lane)?.label || "this lane"}.`));
+  } else {
+    mixedIndex = null;
+    renderLaneTabs(items);
+    // Desktop: a minimized column stays in its place as a thin strip with its
+    // name and count (.col-strip), which expands it again.
+    board.replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key])));
+  }
   $(".lane-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  renderReviewBadge();
+}
+
+// renderAllEmpty: the all-projects board with no task to show (allEmpty).
+function renderAllEmpty() {
+  const empty = $("#board-empty");
+  $("#board").replaceChildren();
+  $("#board").classList.remove("swim");
+  $("#lane-tabs").replaceChildren();
+  empty.replaceChildren(...allEmpty(() => openQuickAdd()));
+  empty.hidden = false;
   renderReviewBadge();
 }
 
@@ -295,6 +330,7 @@ function renderNoBoard() {
   $("#board-head").hidden = true;
   $("#board-filters").hidden = true;
   $("#combine-bar").hidden = true;
+  $("#all-projects").hidden = $("#all-group").hidden = true;
   $("#runner-banner").hidden = true;
   // Until the projects and runners are in, don't flash a welcome, a board
   // or "create your first project" that one of the others then replaces.
@@ -326,6 +362,7 @@ function renderBoardChrome() {
   $("#board-filters").hidden = $("#goal-filter").hidden && $("#mine-filter").hidden && !tagged;
   renderBoardSearch();
   renderCombineBar();
+  renderAllBar(laneItems(true));
 }
 
 // renderFirstTask shows a project with no tasks how to add its first.
@@ -354,10 +391,10 @@ function followNewTask(items) {
 // are a tablist: each tab controls its column, and only the chosen one is in
 // the Tab order (the arrows move between them, laneTabsKey). A tab focused
 // before this render keeps the focus in its new button.
-function renderLaneTabs(items) {
+function renderLaneTabs(items, rows = 1) {
   const tabFocus = document.activeElement?.closest?.("#lane-tabs .lane-tab")?.dataset.lane;
   $("#lane-tabs").replaceChildren(...LANES.map((l) => h("button", {
-    type: "button", role: "tab", id: `lane-tab-${l.key}`, "aria-controls": `lane-${l.key}`,
+    type: "button", role: "tab", id: `lane-tab-${l.key}`, "aria-controls": Array.from({ length: Math.max(rows, 1) }, (_, gi) => laneId(l.key, gi)).join(" "),
     class: `lane-tab s-${l.key === "done" ? "merged" : l.key}`, "data-lane": l.key, hidden: laneHidden(l.key),
     "aria-selected": String(state.lane === l.key), tabindex: state.lane === l.key ? "0" : "-1", "data-count": items[l.key].length,
     onclick: () => { state.lane = l.key; renderBoard(); },
@@ -365,11 +402,18 @@ function renderLaneTabs(items) {
   if (tabFocus) $(`#lane-tab-${tabFocus}`)?.focus();
 }
 
-// laneColumn is lane l's column (the li-th) with its tasks, items.
-function laneColumn(l, li, items) {
+// laneId is the id of lane key's column in Group by project's gi-th row
+// (the board's only one without it).
+const laneId = (key, gi = 0) => (gi ? `lane-${key}-${gi}` : `lane-${key}`);
+
+// laneColumn is lane l's column (the li-th) with its tasks, items; in Group
+// by project, in the gi-th project's row.
+function laneColumn(l, li, items, gi = 0) {
   const collapsed = state.collapsed.has(l.key);
+  // Drafts' Select and Group, and Delete merged, act in one project.
+  const one = !state.all;
   return h("section", {
-    "data-lane": l.key, hidden: laneHidden(l.key), id: `lane-${l.key}`, role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
+    "data-lane": l.key, hidden: laneHidden(l.key), id: laneId(l.key, gi), role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
     class: `col s-${l.key === "done" ? "merged" : l.key}${state.lane === l.key ? " active" : ""}${keys.active && keys.cur.lane === li ? " cursor" : ""}${collapsed ? " collapsed" : ""}`,
   },
   collapsed ? h("button", {
@@ -381,11 +425,12 @@ function laneColumn(l, li, items) {
     ib({ class: "icon-btn col-toggle", title: `Minimize ${l.label}`, "aria-label": `Minimize ${l.label}`, onclick: () => toggleCollapsed(l.key) }, "minimize")),
   h("div", { class: "col-body" },
     l.key === "done" ? pushBar() : null,
-    items.length ? h("ol", { class: "cards" }, items.map((t, ri) => h("li", {}, todoRow(t, li, ri)))) : null,
-    l.key === "draft" ? selectBtn(items) : null,
-    l.key === "draft" ? groupAllBtn(items) : null,
-    l.key === "done" ? oldToggle() : null,
-    l.key === "done" ? clearDoneBtn() : null));
+    items.length ? h("ol", { class: "cards" }, items.map((t, ri) => h("li", {}, todoRow(t, li, mixedIndex?.get(t.id) ?? ri)))) : null,
+    l.key === "draft" && one ? selectBtn(items) : null,
+    l.key === "draft" && one ? groupAllBtn(items) : null,
+    l.key === "done" && !gi ? oldToggle() : null,
+    l.key === "done" && !gi ? olderNote() : null,
+    l.key === "done" && one ? clearDoneBtn() : null));
 }
 
 // The Board's badge: what waits on you, and Needs you's count.
@@ -449,7 +494,7 @@ $("#review-badge").addEventListener("click", (e) => {
 // (Only in memory: after a reload the round is empty, so no dot comes back.)
 const boardRun = { project: null, ids: new Set(), seen: false };
 function renderBoardDot(waiting) {
-  const pid = state.project?.id ?? null;
+  const pid = state.all ? ALL_KEY : state.project?.id ?? null;
   if (boardRun.project !== pid) { boardRun.project = pid; boardRun.ids.clear(); boardRun.seen = false; }
   const active = [...state.todos.values()].filter((t) => t.status === "in_progress" || t.status === "merging");
   // A new run after everything settled starts a fresh round.
@@ -728,7 +773,7 @@ export function doneMeta(t) {
 // A merged todo is pushed once origin has its commit (in "pr" mode, and on
 // runners, merging is pushing).
 function isPushed(t) {
-  const p = state.project;
+  const p = taskProject(t);
   if (t.status !== "merged" || closedNoChanges(t) || !p?.remote_url) return false;
   if (landsOnGitHub(p)) return true;
   return !!state.unpushedTodos && !state.unpushedTodos.has(t.id);
@@ -957,9 +1002,11 @@ export function todoRow(t, li = -1, ri = -1) {
   // the task, and its actions (chips, PR link, dependency links) are sibling
   // controls, so each is focusable and announced on its own. A press anywhere
   // else on the card opens the task too.
+  // On the all-projects board: a stripe in its project's color (allboard.js).
+  const own = cardClass(t);
   return h("div", {
-    class: `todo s-${t.status}${isPushed(t) ? " pushed" : ""}${t.reviewing ? " reviewing" : ""}${state.detail === t.id ? " selected" : ""}${atCursor ? " cursor" : ""}${picked.has(t.id) ? " picked" : ""}`,
-    "data-id": t.id, "aria-current": state.detail === t.id ? "true" : null,
+    class: `todo s-${t.status}${isPushed(t) ? " pushed" : ""}${t.reviewing ? " reviewing" : ""}${state.detail === t.id ? " selected" : ""}${atCursor ? " cursor" : ""}${picked.has(t.id) ? " picked" : ""}${own.cls}`,
+    style: own.style, "data-id": t.id, "data-project": t.project_id, "aria-current": state.detail === t.id ? "true" : null,
     onclick: (e) => { if (!e.target.closest("a, button:not(.todo-open), label")) openDetail(t.id); },
   },
     h("span", { class: "node", "aria-hidden": "true" }),
@@ -967,10 +1014,10 @@ export function todoRow(t, li = -1, ri = -1) {
       h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t))),
       h("span", { class: subClass }, sub),
       linkRow(t),
-      tagRow(t, [prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
+      tagRow(t, [projectChip(t), prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
       goalChip(t)),
     // A draft's Queue and pick box: on hover or focus, the box on every draft while picking.
-    t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), pickBox(t)) : null,
+    t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), state.all ? null : pickBox(t)) : null,
     h("span", { class: "todo-side" },
       checkTag,
       t.status === "failed" ? h("span", { class: "failed-tag" }, "Failed") : null,
@@ -978,7 +1025,7 @@ export function todoRow(t, li = -1, ri = -1) {
       closedNoChanges(t) ? h("span", { class: "nochange-tag" }, "Closed · no changes") : null,
       t.paused ? h("span", { class: "paused-tag" }, "Paused") : null,
       needsOwnRunnerTag(t),
-      t.runner && ["in_progress", "review", "merging", "failed"].includes(t.status) && severalRunners() ? h("span", { class: "runner-tag" }, runnerName(t.runner)) : null,
+      t.runner && ["in_progress", "review", "merging", "failed"].includes(t.status) && severalRunners(t) ? h("span", { class: "runner-tag" }, runnerName(t.runner)) : null,
       t.reviewing ? h("span", { class: "reviewing-tag" }, "Reviewing") : null,
       t.pr && t.status !== "merged" ? prTag(t.pr) : null,
       waitsOnGitHub(t) ? prReviewTag(t.pr) : null,
@@ -1019,14 +1066,14 @@ function runOnChip(id) {
 }
 
 // A card names the runner a task ran on only when the project has several.
-function severalRunners() {
-  const p = state.project;
+function severalRunners(t) {
+  const p = taskProject(t);
   return (state.runners || []).filter((r) => !p || p.prefix || servesProject(r, p)).length > 1;
 }
 
 // A merged task whose commit origin doesn't have yet (Push, at the top of Merged).
 function unpushed(t) {
-  const p = state.project;
+  const p = taskProject(t);
   return t.status === "merged" && !closedNoChanges(t) && !!p?.remote_url && !landsOnGitHub(p) && !!state.unpushedTodos?.has(t.id);
 }
 
@@ -1151,7 +1198,7 @@ function cardChip(cls, title, icon, label, run) {
 }
 
 function mergeChip(t) {
-  return cardChip("approve-chip", `Merge pull request #${t.pr.number}`, "merge", "Merge PR", () => mergePR(t));
+  return cardChip("approve-chip", `Merge pull request #${t.pr.number}`, "merge", "Merge PR", () => mergePR(t, taskProject(t)));
 }
 
 // What a task's pull request waits for, as Dash last saw it.
@@ -1225,7 +1272,7 @@ function approveChip(t) {
 }
 
 function closeChip(t) {
-  return cardChip("review-chip", "", "check", "Close", () => closeTodo(t));
+  return cardChip("review-chip", "", "check", "Close", () => closeTodo(t, taskProject(t)));
 }
 
 // approveWithUndo approves task t from the board: it shows in Merging at
@@ -1254,7 +1301,7 @@ export function shownTodo(t) {
 // moved on meanwhile (approved in its pane, say).
 export function moveWithUndo(t, { verb, status, head, icon }) {
   if (pendingMoves.has(t.id) || busyTodos.has(t.id)) return;
-  const prefix = here(), path = `/api/todos/${t.id}/${verb}`;
+  const path = `/api/todos/${t.id}/${verb}`, prefix = here(path);
   const m = { status, send: () => fetch(on(prefix, path), { method: "POST", keepalive: true }) };
   pendingMoves.set(t.id, m);
   renderBoard();

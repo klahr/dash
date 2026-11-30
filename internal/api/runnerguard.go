@@ -49,6 +49,9 @@ func init() {
 		"GET /api/projects/{pid}/repo-info",
 
 		"GET /api/projects/{pid}/todos", "POST /api/projects/{pid}/todos",
+		// Its own projects' tasks in one request, for the all-projects board
+		// (alltodos.go): what GET /api/projects/{pid}/todos gives, for each.
+		"GET /api/todos",
 		"GET /api/todos/{tid}", "PATCH /api/todos/{tid}", "DELETE /api/todos/{tid}",
 		"POST /api/todos/{tid}/enqueue", "POST /api/todos/{tid}/start-now", "POST /api/todos/{tid}/cancel", "POST /api/todos/{tid}/pause",
 		"POST /api/todos/{tid}/resume", "GET /api/todos/{tid}/diff", "GET /api/todos/{tid}/diff/since", "GET /api/todos/{tid}/log",

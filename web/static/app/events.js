@@ -42,6 +42,7 @@ import { goalTaskChanged, onAllEvent, onGoalDeleted, onGoalEvent, showGoal, show
 import { onDeployEvent } from "./deploys.js";
 import { goalChatEvent, goalChatGone, projectChatEvent } from "./chatpane.js";
 import { loadNeeds, onNeedsEvent, renderNeeds } from "./needs.js";
+import { allProject, onAllBoard } from "./allboard.js";
 
 // ------------------------------------------------------------------ live events
 // One live connection per computer, so notifications arrive from all of them.
@@ -90,7 +91,7 @@ function opened(m) {
   const before = projectKey(state.project);
   loadProjects().then(() => Promise.all([
     loadProcs(), m.local && loadNeeds(),
-    again && state.project?.machine === m.name && projectKey(state.project) === before && refreshProject(),
+    again && (state.all || (state.project?.machine === m.name && projectKey(state.project) === before)) && refreshProject(),
   ])).catch(fail);
   loadPreviews(m).catch(() => {});
 }
@@ -166,8 +167,14 @@ export const eventFor = (p, ev, m) => !!p && ev.project_id === p.id && m.name ==
 function onEvent(ev, m = { name: "" }) {
   for (const seen of inflight) seen.push({ ev, m });
   const sameMachine = !state.project || m.name === state.project.machine;
-  const mine = eventFor(state.project, ev, m);
-  if (!mine) elsewhere(ev, m);
+  // On the all-projects board (allboard.js) no one project is open: its
+  // tasks' and requests' events are every project's (cards), the rest of a
+  // project's (goals, CI, deploys…) none of them (mine). where names the
+  // task's project in a toast.
+  const mine = !state.all && eventFor(state.project, ev, m);
+  const cards = mine || onAllBoard(ev, m);
+  const where = projectName(state.all ? allProject(ev.project_id) : state.project);
+  if (!cards) elsewhere(ev, m);
   if (m.local) onNeedsEvent(ev); // Needs you: tasks to review, failures and requests of every project
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
   if (ev.type.startsWith("planning.")) { if (m.local) onPlanningEvent(ev); return; }
@@ -187,7 +194,7 @@ function onEvent(ev, m = { name: "" }) {
       }).catch(fail);
       break;
     case "todo.updated":
-      if (!mine) break;
+      if (!cards) break;
       {
         const prev = state.todos.get(ev.todo_id);
         state.todos.set(ev.todo_id, ev.data);
@@ -209,17 +216,17 @@ function onEvent(ev, m = { name: "" }) {
           renderDetail(); // the open task's "waiting for" line
         }
         if (prev && prev.status !== ev.data.status) {
-          if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where: projectName(state.project), head: "Ready for review", action: openTodo(ev.todo_id) }); notify("Ready for review", ev.data, "", !here(), "task.review"); speakStatus("Ready for review", ev.data); }
-          if (ev.data.status === "failed") { toast(title(ev.data), { tone: "error", where: projectName(state.project), head: "Failed", action: openTodo(ev.todo_id) }); notify("Failed", ev.data, ev.data.error, !here(), "task.failed"); speakStatus("Task failed", ev.data); }
-          if (ev.data.status === "merged" && closedNoChanges(ev.data)) { toast(title(ev.data), { tone: "ok", where: projectName(state.project), head: "Closed · no changes", icon: "check" }); notify("Closed", ev.data); speakStatus("Task finished with no changes", ev.data); }
-          else if (ev.data.status === "merged") { toast(title(ev.data), { tone: "ok", where: projectName(state.project), head: "Merged", icon: "merge" }); notify("Merged", ev.data); loadUnpushed().catch(fail); speakStatus("Task finished and merged", ev.data); }
+          if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where, head: "Ready for review", action: openTodo(ev.todo_id) }); notify("Ready for review", ev.data, "", !here(), "task.review"); speakStatus("Ready for review", ev.data); }
+          if (ev.data.status === "failed") { toast(title(ev.data), { tone: "error", where, head: "Failed", action: openTodo(ev.todo_id) }); notify("Failed", ev.data, ev.data.error, !here(), "task.failed"); speakStatus("Task failed", ev.data); }
+          if (ev.data.status === "merged" && closedNoChanges(ev.data)) { toast(title(ev.data), { tone: "ok", where, head: "Closed · no changes", icon: "check" }); notify("Closed", ev.data); speakStatus("Task finished with no changes", ev.data); }
+          else if (ev.data.status === "merged") { toast(title(ev.data), { tone: "ok", where, head: "Merged", icon: "merge" }); notify("Merged", ev.data); loadUnpushed().catch(fail); speakStatus("Task finished and merged", ev.data); }
         }
         if (prev && prev.revert?.commit !== ev.data.revert?.commit) loadUnpushed().catch(fail);
         if (prev && !prev.revert && ev.data.revert) {
           const url = ev.data.revert.pr_url;
-          toast(title(ev.data), { tone: "pr", icon: "undo", where: projectName(state.project), head: url ? "Revert pull request opened" : "Reverted", action: url ? { label: "View", run: () => window.open(url, "_blank", "noopener") } : openTodo(ev.todo_id) });
+          toast(title(ev.data), { tone: "pr", icon: "undo", where, head: url ? "Revert pull request opened" : "Reverted", action: url ? { label: "View", run: () => window.open(url, "_blank", "noopener") } : openTodo(ev.todo_id) });
         }
-        if (prev && !prev.pr && ev.data.pr) toast(title(ev.data), { tone: "pr", where: projectName(state.project), head: `Pull request #${ev.data.pr.number} opened`, action: { label: "View", run: () => window.open(ev.data.pr.url, "_blank", "noopener") } });
+        if (prev && !prev.pr && ev.data.pr) toast(title(ev.data), { tone: "pr", where, head: `Pull request #${ev.data.pr.number} opened`, action: { label: "View", run: () => window.open(ev.data.pr.url, "_blank", "noopener") } });
       }
       break;
     case "project.chat":
@@ -247,7 +254,7 @@ function onEvent(ev, m = { name: "" }) {
       if (mine && scans.loaded) loadScans().catch(() => {});
       break;
     case "todo.deleted":
-      if (!mine) break;
+      if (!cards) break;
       state.todos.delete(ev.todo_id);
       state.lastLine.delete(ev.todo_id);
       if (state.detail === ev.todo_id) closeDetail();
@@ -256,12 +263,12 @@ function onEvent(ev, m = { name: "" }) {
       break;
     case "todo.output":
       // Only the open project's cards show it; selectProject clears the map.
-      if (!mine) break;
+      if (!cards) break;
       state.lastLine.set(ev.todo_id, String(ev.data).split("\n").pop());
       updateLiveLine(ev.todo_id);
       break;
     case "todo.event":
-      if (mine) trackActivity(ev.todo_id, ev.data);
+      if (cards) trackActivity(ev.todo_id, ev.data);
       if (state.detail === ev.todo_id) addWorkerEvent(ev.todo_id, ev.data);
       break;
     case "git.op":
@@ -280,12 +287,12 @@ function onEvent(ev, m = { name: "" }) {
       previewEvent(ev.data, m);
       break;
     case "permission.updated":
-      if (!mine) break;
+      if (!cards) break;
       state.perms = state.perms.filter((p) => p.id !== ev.data.id);
       if (!ev.data.decision) {
         state.perms.push(ev.data);
         const t = state.todos.get(ev.data.todo_id);
-        toast(t ? `${permLine(ev.data)} · ${title(t)}` : permLine(ev.data), { tone: "approval", where: projectName(state.project), head: permHead(ev.data), action: t ? { label: isQuestion(ev.data) ? "Answer" : "Review", run: () => openDetail(t.id) } : null });
+        toast(t ? `${permLine(ev.data)} · ${title(t)}` : permLine(ev.data), { tone: "approval", where, head: permHead(ev.data), action: t ? { label: isQuestion(ev.data) ? "Answer" : "Review", run: () => openDetail(t.id) } : null });
         if (t) notify(permNote(ev.data), t, describePerm(ev.data).detail, !here(), "permission.needed");
         speakApproval(ev.data);
       }

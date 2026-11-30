@@ -13,7 +13,7 @@ import { canRework, drawScreenshot, renderPane } from "./drawmode.js";
 // Changes pane shows each page's pair side by side, or on top of each other
 // with a slider; a picture opens in Draw, whose marks go back as rework.
 
-const shotURL = (t, name) => on(here(), `/api/todos/${encodeURIComponent(t.id)}/screenshots/${encodeURIComponent(name)}`);
+const shotURL = (t, name) => { const path = `/api/todos/${encodeURIComponent(t.id)}/screenshots/${encodeURIComponent(name)}`; return on(here(path), path); };
 
 // shotsKey changes whenever what the pane shows of t's screenshots does.
 export const shotsKey = (t) => { const s = t?.screenshots; return s ? `${s.state}/${s.run}/${s.at}` : ""; };

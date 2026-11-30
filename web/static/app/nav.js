@@ -3,7 +3,7 @@ import * as store from "./store.js";
 import { chatBeside, desktop } from "./viewport.js";
 import { fail, reduceMotion } from "./dialogs.js";
 import { state } from "./state.js";
-import { applyBrand } from "./projects.js";
+import { applyBrand, leaveAll } from "./projects.js";
 import { setMenu } from "./menudrawer.js";
 import { pane, renderTryBack, toggleChatPane } from "./chatpane.js";
 import { ensureShell, fitTerm } from "./terminal.js";
@@ -91,6 +91,10 @@ function rememberView(name) {
 function across(name) { return name === "planning" || name === "needs"; }
 
 function applyView(name) {
+  // A view of one project (History, Code, Goals…) from the all-projects board
+  // opens a project first: the open task's, else the last one (leaveAll sets
+  // it before its first await, so the view below loads its data for it).
+  if (state.all && name !== "board" && !across(name)) leaveAll().catch(fail);
   const prev = state.view;
   state.view = name;
   store.set("dash.view", name);

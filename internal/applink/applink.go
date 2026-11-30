@@ -22,6 +22,8 @@
 //	/planning/cards/{id}             a Planning card, open
 //	/needs                           Needs you: what waits on the user, across projects
 //	/needs/{id}                      an item of it, open
+//	/all                             the board of every project the user can see
+//	/all/tasks/{id}                  a task, open over it
 //
 // {project} is the project's id for a project of this Dash, or
 // {id}@{computer} for one on another computer of a hub (platform admins).
@@ -64,10 +66,13 @@ func Card(id string) string { return "/planning/cards/" + url.PathEscape(id) }
 // Is reports whether path is one of the app's own paths (above), which
 // serve the app's page. Anything else under /p/ or /planning/ is not.
 func Is(path string) bool {
-	if path == "/planning" || path == "/needs" {
+	if path == "/planning" || path == "/needs" || path == "/all" {
 		return true
 	}
 	if id, ok := strings.CutPrefix(path, "/needs/"); ok {
+		return !strings.Contains(id, "/") && segment(id)
+	}
+	if id, ok := strings.CutPrefix(path, "/all/tasks/"); ok {
 		return !strings.Contains(id, "/") && segment(id)
 	}
 	if _, ok := CardID(path); ok {

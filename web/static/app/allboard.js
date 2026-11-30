@@ -1,0 +1,300 @@
+import { $, h, ib, ico, plural } from "./dom.js";
+import * as store from "./store.js";
+import { api } from "./api.js";
+import { attempt, toast } from "./dialogs.js";
+import { state } from "./state.js";
+import { latest } from "./events.js";
+import { renderBoard } from "./branches.js";
+import { renderDetail } from "./detail.js";
+import { projectIcon } from "./projects.js";
+import { renderPerms } from "./review.js";
+import { changed } from "./routes.js";
+import { desktop } from "./viewport.js";
+
+// ------------------------------------------------------------------ all projects
+// The All projects board: the tasks of every project the user can see, in
+// the board's usual columns, so a review in one project and a failure in
+// another are on one screen. It is the Board with state.all on (the URL
+// /all; routes.js): projects.js's selectAll opens it, selectProject leaves
+// it. GET /api/todos reads every project's tasks in one request per computer
+// (this Dash's, and on a hub each runner with projects of its own: never one
+// per project), the merged ones of the last week only: older ones are on
+// each project's board. The event streams keep them current (events.js).
+//
+// While a task's pane is open, state.project is that task's project, so the
+// pane, its actions and the chat act in it, with its settings; with none
+// open it is null. A card's own calls (/api/todos/{id}…) go to its
+// project's computer (api.js: here).
+//
+// Each card has a stripe in its project's color and a chip with its icon
+// and name, as two projects can have similar colors. The row of project
+// chips above the board shows and hides projects, and Group by project
+// splits the board into a row per project (a swimlane); both are kept in
+// this browser.
+
+export const ALL_KEY = "*all"; // dash.project's value while the board is this one
+const HIDDEN = "dash.allHidden", GROUP = "dash.allGroup", NEW = "dash.allNewProject", CHAT = "dash.allChat";
+
+export const all = {
+  older: 0, // merged tasks GET /api/todos left out (older than a week)
+  hidden: new Set(arrayOf(store.getJSON(HIDDEN))), // project ids hidden by the chips
+  group: store.flag(GROUP), // Group by project
+};
+function arrayOf(v) { return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; }
+
+// The projects, by id, once per project list (state.projects is replaced as
+// a whole when it changes), sorted by name.
+let memo = { of: null, list: [], byId: new Map() };
+function index() {
+  if (memo.of !== state.projects) {
+    const list = [...(state.projects || [])].sort((a, b) => a.name.localeCompare(b.name));
+    memo = { of: state.projects, list, byId: new Map(list.map((p) => [p.id, p])) };
+  }
+  return memo;
+}
+// allProjects are the board's projects, by name.
+export const allProjects = () => index().list;
+// allProject is the board's project id (null: not one of them).
+export const allProject = (id) => index().byId.get(id) || null;
+// allShows reports whether the board shows project id's tasks (the chips' filter).
+export const allShows = (id) => index().byId.has(id) && !all.hidden.has(id);
+// shownProjects are the projects the chips leave shown.
+export const shownProjects = () => allProjects().filter((p) => !all.hidden.has(p.id));
+// grouping: Group by project is on (on the all-projects board).
+export const grouping = () => state.all && all.group;
+
+// loadAllTodos reads every project's tasks and requests (GET /api/todos, on
+// each computer with projects), replaying the events that came while it was
+// on its way (latest). A computer that can't answer (offline, or an older
+// Dash without it) is left out, and said so.
+export async function loadAllTodos() {
+  if (!state.all) return;
+  const machines = (state.machines || []).filter((m) => m.ok && allProjects().some((p) => p.machine === m.name));
+  const { data: answers, seen } = await latest(() => Promise.all(machines.map((m) =>
+    api("GET", "/api/todos", null, m.prefix || "").then((d) => ({ m, d }), (e) => ({ m, e })))));
+  if (!state.all) return; // a project opened meanwhile
+  const todos = new Map();
+  let perms = [];
+  all.older = 0;
+  for (const { m, d, e } of answers) {
+    if (e) { toast(`Couldn't read ${m.name}'s tasks: ${e.message}`, { tone: "error" }); continue; }
+    const ours = (t) => allProject(t.project_id)?.machine === m.name;
+    for (const t of d.todos || []) if (ours(t)) todos.set(t.id, t);
+    perms = perms.concat((d.perms || []).filter(ours));
+    all.older += d.older_merged || 0;
+  }
+  for (const { ev, m } of seen) {
+    if (!onAllBoard(ev, m)) continue;
+    if (ev.type === "todo.updated") todos.set(ev.todo_id, ev.data);
+    else if (ev.type === "todo.deleted") todos.delete(ev.todo_id);
+    else if (ev.type === "permission.updated") {
+      perms = perms.filter((x) => x.id !== ev.data.id);
+      if (!ev.data.decision) perms.push(ev.data);
+    }
+  }
+  if (state.todosOf !== ALL_KEY) state.lane = null; // the first load: a phone opens on what needs attention
+  state.todos = todos;
+  state.todosOf = ALL_KEY;
+  state.perms = perms;
+  renderPerms(); // draws the board too
+  if (state.detail) renderDetail();
+}
+
+// onAllBoard reports whether event ev from computer m is about a task the
+// all-projects board has: one of its projects', shown or not (a hidden
+// project's tasks stay current, for when it is shown again).
+export const onAllBoard = (ev, m) => state.all && allProject(ev.project_id)?.machine === m.name;
+
+// ---- the project filter and Group by project
+
+function saveHidden() { store.setJSON(HIDDEN, [...all.hidden]); }
+
+// toggleProject shows or hides project id's tasks; only shows it alone.
+function toggleProject(id, only = false) {
+  if (only) {
+    all.hidden = new Set(allProjects().map((p) => p.id).filter((x) => x !== id));
+  } else if (!all.hidden.delete(id)) all.hidden.add(id);
+  saveHidden();
+  state.lane = null; // an empty lane gives way to one with tasks, as with the other filters
+  renderBoard();
+}
+
+function showEvery() {
+  all.hidden.clear();
+  saveHidden();
+  state.lane = null;
+  renderBoard();
+}
+
+export function setGrouping(on = !all.group) {
+  all.group = on;
+  store.setFlag(GROUP, on);
+  renderBoard();
+  changed("replace");
+}
+
+// counts are the tasks the board has of each project, by id, as its
+// columns would show them (without the chips' filter).
+function counts(items) {
+  const n = new Map();
+  for (const list of Object.values(items)) for (const t of list) n.set(t.project_id, (n.get(t.project_id) || 0) + 1);
+  return n;
+}
+
+// renderAllBar draws the project chips and Group by project, above the
+// board, on the all-projects board only. items: laneItems(true)-like lists
+// (every task the columns would show, the chips' filter aside).
+export function renderAllBar(items) {
+  const bar = $("#all-projects"), group = $("#all-group");
+  bar.hidden = group.hidden = !state.all;
+  if (!state.all) { bar.replaceChildren(); return; }
+  group.setAttribute("aria-pressed", String(all.group));
+  group.title = all.group ? "Show every project's tasks together" : "Split the board into a row per project";
+  const n = counts(items), list = allProjects();
+  const hidden = list.filter((p) => all.hidden.has(p.id)).length;
+  bar.replaceChildren(
+    ...list.map((p) => {
+      const on = !all.hidden.has(p.id);
+      return h("button", {
+        type: "button", class: "all-chip", style: p.color ? `--project: ${p.color}` : null, "aria-pressed": String(on),
+        title: `${on ? "Hide" : "Show"} ${p.name}'s tasks · Alt-click: only ${p.name}`,
+        onclick: (e) => toggleProject(p.id, e.altKey),
+        ondblclick: () => toggleProject(p.id, true),
+      }, h("span", { class: "all-chip-check", "aria-hidden": "true" }, on ? ico("check") : null),
+      projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })),
+      h("span", { class: "all-chip-name" }, p.name),
+      h("span", { class: "n", "aria-label": plural(n.get(p.id) || 0, "task") }, String(n.get(p.id) || 0)));
+    }),
+    ...(hidden ? [h("button", { type: "button", class: "link all-show-every", onclick: showEvery }, `Show all ${list.length}`)] : []));
+}
+$("#all-group").addEventListener("click", () => setGrouping());
+
+// ---- the cards
+
+// cardProject is task t's project on the all-projects board, or null.
+export const cardProject = (t) => (state.all ? allProject(t.project_id) : null);
+
+// cardStyle gives a card on the all-projects board its project's color, for its stripe.
+export function cardClass(t) {
+  const p = cardProject(t);
+  return p ? { cls: " all-card", style: p.color ? `--project: ${p.color}` : null } : { cls: "", style: null };
+}
+
+// projectChip is the card's chip with its project's icon and name: color
+// isn't enough to tell projects apart. Not in Group by project, whose row
+// says which project it is.
+export function projectChip(t) {
+  const p = cardProject(t);
+  if (!p || all.group) return null;
+  return h("span", { class: "meta-chip all-project-chip", title: `In ${p.name}`, style: p.color ? `--project: ${p.color}` : null },
+    projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })),
+    h("span", { class: "all-project-name" }, p.name));
+}
+
+// swimHead is the head of project p's row in Group by project: its icon,
+// name and color, how many tasks it has, and New task in it.
+export function swimHead(p, n, newTask) {
+  return h("header", { class: "swim-head" },
+    projectIcon(p, h("span", { class: "side-project-icon swim-icon", "aria-hidden": "true" })),
+    h("h3", { class: "swim-name" }, p.name),
+    h("span", { class: "n" }, plural(n, "task")),
+    ib({ type: "button", class: "icon-btn swim-new", title: `New task in ${p.name}`, "aria-label": `New task in ${p.name}`, onclick: attempt(() => newTask(p)) }, "plus"));
+}
+
+// swimRows splits the lanes' items into one per project, in name order:
+// [{ p, items, n }], only the projects shown that have a task. On a phone,
+// which shows one lane, only those with a task in it (lane).
+export function swimRows(items, lane) {
+  const rows = new Map(shownProjects().map((p) => [p.id, { p, items: Object.fromEntries(Object.keys(items).map((k) => [k, []])), n: 0 }]));
+  for (const [k, list] of Object.entries(items)) {
+    for (const t of list) {
+      const r = rows.get(t.project_id);
+      if (!r) continue;
+      r.items[k].push(t);
+      r.n++;
+    }
+  }
+  return [...rows.values()].filter((r) => r.n && (desktop.matches || r.items[lane]?.length));
+}
+
+// crossDrop says, as a toast, that a card can't be dropped in another
+// project's row: a task stays in its project.
+export function crossDrop(t, pid) {
+  const from = allProject(t.project_id), to = allProject(pid);
+  toast(`“${t.title || "This task"}” is in ${from?.name || "another project"}: drag it within its own row.`,
+    { head: `A task can't move to ${to?.name || "another project"}`, tone: "error", icon: "alert" });
+}
+
+// ---- New task's project
+
+// newTaskProject is the project New task files into on the all-projects
+// board: the only one shown, when the chips leave one; else the open task's;
+// else the last one a task was added to from here; else the first.
+export function newTaskProject() {
+  const shown = shownProjects();
+  if (shown.length === 1) return shown[0];
+  if (state.project && allProject(state.project.id)) return state.project;
+  const last = allProject(store.get(NEW));
+  return last || shown[0] || allProjects()[0] || null;
+}
+// usedForNewTask remembers p for the next New task here.
+export function usedForNewTask(p) { if (p) store.set(NEW, p.id); }
+
+// projectOptions fills select with the board's projects, sel picked.
+export function projectOptions(select, sel) {
+  select.replaceChildren(...allProjects().map((p) => h("option", { value: p.id }, p.name)));
+  if (sel) select.value = sel.id;
+}
+
+// ---- the chat's project
+
+// chatProject is the project the chat's project tab talks to on the
+// all-projects board: the open task's, else the one picked for it.
+export function chatProject() {
+  if (!state.all) return state.project;
+  return state.project || allProject(store.get(CHAT)) || newTaskProject();
+}
+
+// renderChatAllBar says, above the project chat on the all-projects board,
+// which project it is in: the open task's (it follows the task), or the one
+// picked here with none open.
+export function renderChatAllBar(projectTab) {
+  const bar = $("#chat-all-bar");
+  bar.hidden = !state.all || !projectTab;
+  if (bar.hidden) { bar.replaceChildren(); return; }
+  const p = chatProject();
+  if (state.project) {
+    bar.replaceChildren(ico("repo"), h("span", {}, "Chatting in ", h("strong", {}, p.name), ", the open task's project"));
+    return;
+  }
+  const sel = h("select", { id: "chat-all-pick", "aria-label": "The project this chat is in" });
+  projectOptions(sel, p);
+  sel.addEventListener("change", () => {
+    store.set(CHAT, sel.value);
+    document.dispatchEvent(new Event("dash:chat-project"));
+  });
+  bar.replaceChildren(h("label", { for: "chat-all-pick" }, "Chatting in"), sel,
+    h("span", { class: "hint" }, "Open a task to chat in its project"));
+}
+
+// ---- the board's empty states
+
+// allEmpty is what the all-projects board says instead of empty columns:
+// no tasks in any project, or every project hidden.
+export function allEmpty(newTask) {
+  if (!shownProjects().length) {
+    return [h("p", { class: "empty-title" }, "Every project is hidden"),
+      h("p", {}, "Pick a project above to show its tasks."),
+      h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: showEvery }, "eye", "Show every project"))];
+  }
+  return [h("p", { class: "empty-title" }, "No tasks yet"),
+    h("p", {}, "None of the projects shown has a task. Add one, in the project you pick."),
+    h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: () => newTask() }, "plus", "New task"))];
+}
+
+// olderNote says where merged tasks older than a week are: on each
+// project's own board (GET /api/todos leaves them out).
+export function olderNote() {
+  if (!state.all || !all.older) return null;
+  return h("p", { class: "hint all-older" }, `${plural(all.older, "older merged task")} ${all.older === 1 ? "is" : "are"} on ${all.older === 1 ? "its project's" : "each project's"} own board.`);
+}

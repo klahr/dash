@@ -3,12 +3,23 @@ import { makeCardDrag } from "./carddrag.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
 import { fail, leave, toast } from "./dialogs.js";
-import { LANES, state } from "./state.js";
+import { LANES, state, taskProject } from "./state.js";
 import { approvable, closable, hasPriority, laneItems, moveWithUndo, renderBoard } from "./branches.js";
 import { laneHidden } from "./vim.js";
 import { hoverCard } from "./hovercard.js";
 import { dropBefore } from "./glide.js";
 import { reworkTodo } from "./drawmode.js";
+import { crossDrop, grouping } from "./allboard.js";
+
+// The queue is one order across projects: the queue takes the first queued
+// task that may start, of any project (queue/todo.go's nextQueued walks every
+// queued task by priority, then age). So on the all-projects board's mixed
+// view a card is reordered among every project's cards. In Group by project a
+// row is one project's: a card is reordered within its row, and can't be
+// dropped in another project's row, as a task can't change project.
+
+// rowOf is the project whose row (Group by project) el is in, or null.
+const rowOf = (el) => (grouping() ? el?.closest(".swimlane")?.dataset.project || null : null);
 
 // ------------------------------------------------------------------ drag & drop
 // Drag a card to another lane to act on it, or within a lane to reorder
@@ -52,6 +63,7 @@ export const drag = makeCardDrag({
   move: moveDrag,
   drop: () => {
     const to = target;
+    if (to?.cross) { crossDrop(drag.data, to.cross); return null; }
     if (!to) return null;
     // drag.data is the task as it was picked up, and the board isn't drawn
     // during a drag: act on the task as it is now, and only if the drop still
@@ -93,7 +105,8 @@ function showDropBar() {
 // a column it would move to says, at its top, what the drop does.
 function markTargets() {
   for (const el of $$(".col[data-lane], .lane-tab[data-lane]")) {
-    const a = dropAction(drag.data, el.dataset.lane);
+    const row = rowOf(el);
+    const a = row && row !== drag.data.project_id ? null : dropAction(drag.data, el.dataset.lane);
     el.classList.toggle("drop-ok", !!a);
     el.classList.toggle("drop-no", !a);
     if (a?.drop && el.matches(".col")) {
@@ -106,8 +119,11 @@ function moveDrag(x, y) {
   const under = document.elementFromPoint(x, y);
   const laneEl = under?.closest(".drop-zone[data-lane], .col[data-lane], .lane-tab[data-lane]");
   const lane = laneEl?.dataset.lane || null;
-  const action = lane ? dropAction(drag.data, lane) : null;
+  const row = rowOf(laneEl);
   $$(".drop-over").forEach((el) => el !== laneEl && el.classList.remove("drop-over"));
+  // Another project's row: no drop, and letting go there says why (crossDrop).
+  if (row && row !== drag.data.project_id) { target = { cross: row }; drag.place(null); return; }
+  const action = lane ? dropAction(drag.data, lane) : null;
   target = action ? { lane, action, index: Infinity } : null;
   if (!action) { drag.place(null); return; }
   laneEl.classList.add("drop-over");
@@ -133,7 +149,7 @@ async function endDrag(t, target) {
     } else if (target.action.kind === "rework") {
       renderBoard();
       // reworkTodo sends the reviewer's draft diff comments with the note.
-      if (!(await reworkTodo(t))) return;
+      if (!(await reworkTodo(t, "", taskProject(t)))) return;
     } else if (target.action.undo) {
       // Shown in its new lane at once; sent once the toast's Undo has passed.
       const lane = LANES.find((l) => l.key === target.lane);
@@ -169,7 +185,8 @@ async function endDrag(t, target) {
 // was already in this lane, so a drop where it was changes nothing.
 async function reorder(t, laneKey, index, inLane = false) {
   if (!Number.isFinite(index)) return; // dropped on a lane tab: no position
-  const all = laneItems()[laneKey];
+  // In Group by project, among the cards of t's row: its project's.
+  const all = laneItems()[laneKey].filter((x) => !grouping() || x.project_id === t.project_id);
   // The card sits where it was dropped (carddrag.js): a drop that changes
   // nothing still renders, to glide it back to its place in the order.
   if (inLane && all.findIndex((x) => x.id === t.id) === index) { renderBoard(); return; }

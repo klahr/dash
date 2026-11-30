@@ -7,9 +7,11 @@ import { renderBoard } from "./branches.js";
 import { renderDetail } from "./detail.js";
 import { scanTasksChanged } from "./scans.js";
 import { renderTryButton } from "./try.js";
+import { loadAllTodos } from "./allboard.js";
 
 // ------------------------------------------------------------------ board
 export async function loadTodos() {
+  if (state.all) return loadAllTodos();
   const p = state.project;
   if (!p) return;
   const { data: list, seen } = await latest(() => api("GET", `/api/projects/${p.id}/todos`));
@@ -34,6 +36,8 @@ export const landsOnGitHub = (p) => p.merge_mode === "pr" || !!p.runs_on?.length
 
 export async function loadUnpushed() {
   const p = state.project;
+  // The all-projects board has no Push: each project's board pushes its own.
+  if (state.all) { state.unpushed = 0; state.unpushedTodos = null; return; }
   if (!p?.remote_url || landsOnGitHub(p)) { state.unpushed = 0; renderTryButton(); return; }
   const { count, todos = [] } = await api("GET", `/api/projects/${p.id}/unpushed`);
   const same = (a, b) => a && a.size === b.length && b.every((id) => a.has(id));

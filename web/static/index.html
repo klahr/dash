@@ -191,11 +191,15 @@
             <button class="icon-btn" type="button" id="board-search-open" aria-label="Search tasks" title="Search tasks" aria-controls="board-search-input" aria-expanded="false" data-icon="search"></button>
             <input type="search" id="board-search-input" aria-label="Search tasks" autocomplete="off" spellcheck="false" enterkeyhint="search" hidden>
           </div>
+          <!-- All projects (app/allboard.js): a row per project instead of every task together. -->
+          <button class="filter-chip all-group" type="button" id="all-group" aria-pressed="false" aria-label="Group by project" data-icon="rows" hidden><span class="all-group-label">Group by project</span></button>
           <button class="fab" id="new-todo" type="button" aria-label="New task" title="New task (n)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
             <span>New task</span>
           </button>
         </div>
+        <!-- All projects: a chip per project (icon and name), which shows or hides its tasks. -->
+        <div class="all-projects" id="all-projects" role="group" aria-label="Projects shown" hidden></div>
         <div class="combine-bar" id="combine-bar" role="toolbar" aria-label="Selected drafts" hidden></div>
         <!-- Banners only for what blocks work; everything else is in the status popover. -->
         <div class="sync-warn disk-warn" id="disk-banner" role="alert" hidden></div>
@@ -408,6 +412,8 @@
         <button class="icon-btn" id="pc-pin" type="button" aria-pressed="false" aria-label="Pin the chat" title="Pin the chat" data-icon="pin"></button>
         <button class="icon-btn" id="pc-close" type="button" aria-label="Close the chat" title="Close (Esc)" data-icon="x"></button>
       </header>
+      <!-- On the all-projects board: which project the project chat is in (the open task's, or one picked). -->
+      <div class="chat-all-bar" id="chat-all-bar" role="status" hidden></div>
       <section class="chat-panel" id="chat-general" role="tabpanel" aria-label="General chat" hidden>
         <!-- On a hub that doesn't run Claude: which of your runners the chat runs on, or why it can't. -->
         <div class="chat-runner" id="chat-runner" role="status" hidden>
@@ -778,6 +784,8 @@
     <form method="dialog" id="quick-form">
       <header class="sheet-head"><h2 id="quick-title">New task</h2><button class="icon-btn" value="cancel" formnovalidate aria-label="Close" data-icon="x"></button></header>
       <p class="hint warn runner-note" id="quick-runner-note" hidden></p>
+      <!-- On the all-projects board: the project the tasks go in (app/allboard.js: newTaskProject). -->
+      <label class="field quick-project" id="quick-project-field" hidden><span>Project</span><select id="quick-project"></select></label>
       <div class="quick-rows" id="quick-rows"></div>
       <div class="quick-tags" id="quick-tags" aria-live="polite" hidden></div>
       <div class="task-links">

@@ -40,10 +40,12 @@ import { planner } from "./planner.js";
 import { agentReadyOn, agentSetup, agentTitle, loadAgents, signInState, suggestAgent, withCode } from "./agents.js";
 import { followProject } from "./planning.js";
 import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed } from "./menudrawer.js";
+import { ALL_KEY, allProject, loadAllTodos } from "./allboard.js";
 import { loadPeople } from "./people.js";
 import { isStarred, loadStars, othersOpen, setOthersOpen, setStar, starsOn } from "./stars.js";
 
 // ------------------------------------------------------------------ projects
+let allKeys = ""; // the projects the all-projects board was read for (loadProjects)
 let starsLoading = null; // the first loadStars, shared by the page's first loads
 export async function loadProjects() {
   if (!state.machines) state.machines = await api("GET", "/api/machines");
@@ -67,10 +69,27 @@ export async function loadProjects() {
   const first = !state.projectsLoaded;
   state.projectsLoaded = true;
   const saved = store.get("dash.project");
+  // The all-projects board stays on through a new project list (its open
+  // task's project is the new copy); the first time, it opens for its link
+  // (/all), or for a plain / when it was shown last.
+  if (first ? initial.all || (!initial.named && saved === ALL_KEY) : state.all) {
+    if (first) await selectAll({ show: false });
+    else {
+      if (state.project) state.project = allProject(state.project.id);
+      // A computer came online, or a project came or went: read the board again.
+      const keys = state.projects.map(projectKey).sort().join();
+      if (keys !== allKeys) loadAllTodos().catch(fail);
+    }
+    allKeys = state.projects.map(projectKey).sort().join();
+    renderProjectHeader();
+    renderProjectList();
+    if (first) startRouter({ moved: !state.all }).catch(fail);
+    return;
+  }
   // The first time, the project the page's URL names wins (routes.js); the
   // router opens the rest of what it names once the project is in.
   const linked = first ? findProject(state.projects, initial.project) : null;
-  const want = projectKey(linked) || projectKey(state.project) || saved;
+  const want = projectKey(linked) || projectKey(state.project) || (saved === ALL_KEY ? store.get("dash.lastProject") : saved);
   const next = state.projects.find((p) => projectKey(p) === want || p.id === want) || state.projects[0] || null;
   // The first pick is the page loading, not a switch: Planning keeps its own
   // filter (the one saved, or All projects).
@@ -97,9 +116,11 @@ export async function loadProjects() {
 export async function selectProject(p, { follow = true, restore = follow } = {}) {
   // Sheets opened for the last project (Back/Forward can switch while one is
   // open) close, so they can't act on this one.
-  if (projectKey(p) !== projectKey(state.project)) {
-    for (const id of ["#delete-project-sheet", "#scan-sheet", "#settings-sheet", "#webhook-sheet"]) if ($(id)?.open) $(id).close();
+  if (projectKey(p) !== projectKey(state.project) || state.all) {
+    for (const id of PROJECT_SHEETS) if ($(id)?.open) $(id).close();
   }
+  const fromAll = state.all;
+  state.all = false; // before closeDetail, which would let go of the open task's project
   state.project = p;
   state.todos = new Map();
   state.lastLine.clear(); // the last project's tasks' live lines
@@ -114,7 +135,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   closeDetail();
   closeCommit();
   changed("push");
-  if (p) store.set("dash.project", projectKey(p));
+  if (p) { store.set("dash.project", projectKey(p)); store.set("dash.lastProject", projectKey(p)); }
   renderProjectHeader();
   refreshLive();
   loadUsage().catch(() => {});
@@ -138,7 +159,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   // From scans.)
   // Planning and Needs you are across projects: they stay (a task opened
   // from Needs you opens over it).
-  let view = restore && !["planning", "needs"].includes(state.view) ? projectView(p) : null;
+  let view = restore && !fromAll && !["planning", "needs"].includes(state.view) ? projectView(p) : null;
   if (view === state.view) view = null;
   if (view) showView(view, { now: true });
   const shows = (v) => !view && state.view === v;
@@ -148,11 +169,67 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   await Promise.all([loadTodos(), loadGoals(), loadProcs(), loadPerms(), loadCI(), shows("history") && loadGraph(), shows("files") && loadFiles(), shows("deploys") && loadDeploys().catch(fail), loadScans().catch(() => {})]);
 }
 
+// The sheets of one project, which close when another (or All projects) opens.
+const PROJECT_SHEETS = ["#delete-project-sheet", "#scan-sheet", "#settings-sheet", "#webhook-sheet"];
+
+// selectAll opens the all-projects board (allboard.js): every project's
+// tasks on the Board. show: switch to the Board (not as the page loads,
+// whose link names the view).
+export async function selectAll({ show = true } = {}) {
+  for (const id of PROJECT_SHEETS) if ($(id)?.open) $(id).close();
+  if (state.project && !state.all) store.set("dash.lastProject", projectKey(state.project));
+  state.all = true;
+  state.project = null;
+  state.todos = new Map();
+  state.lastLine.clear();
+  state.todosOf = null;
+  state.goals = new Map();
+  state.goalFilter = null;
+  state.unpushed = 0;
+  state.unpushedTodos = null;
+  state.procs = [];
+  state.lane = null;
+  state.follow = null;
+  state.perms = [];
+  closeDetail();
+  closeCommit();
+  changed("push");
+  store.set("dash.project", ALL_KEY);
+  renderProjectHeader();
+  refreshLive();
+  renderProjectList();
+  state.ci = null;
+  renderCI();
+  state.remote = null;
+  renderRemote();
+  state.checkouts = [];
+  renderCheckouts();
+  renderChatPane();
+  resetScans();
+  resetGoals();
+  resetDeploys();
+  renderProcs();
+  if (show && state.view !== "board") showView("board", { now: true });
+  renderBoard();
+  await loadAllTodos();
+}
+
+// leaveAll opens a project from the all-projects board, for a view of one
+// project (History, Code, Goals…): the open task's, else the one shown
+// before All projects, else the first. The view stays the one asked for.
+export async function leaveAll() {
+  if (!state.all) return;
+  const last = store.get("dash.lastProject");
+  const p = state.project || state.projects.find((x) => projectKey(x) === last) || state.projects[0] || null;
+  await selectProject(p, { restore: false });
+}
+
 // refreshProject reads the open project's tasks, goals, permission requests and
 // CI again, and the shown view's data: the server doesn't replay events, so a
 // live socket that reconnects calls it for what it missed while it was down.
 // Each load replays the events that arrive while it's on its way (latest).
 export function refreshProject() {
+  if (state.all) return loadAllTodos();
   if (!state.project) return Promise.resolve();
   const shows = (v) => state.view === v;
   return Promise.all([loadTodos(), loadGoals(), loadPerms(), loadCI(), loadScans().catch(() => {}),
@@ -177,14 +254,15 @@ async function loadPerms() {
 // With several computers, the project's computer only fits the header on wide screens; on
 // phones it would crowd the project name, and the menu lists it anyway.
 function renderProjectBranch() {
-  const p = state.project, el = $("#project-branch");
+  const p = state.all ? null : state.project, el = $("#project-branch");
   el.textContent = p && desktop.matches && grouped() ? projectWhere(p) : "";
   el.hidden = !el.textContent;
 }
 
 export function renderProjectHeader() {
-  const p = state.project;
-  $("#project-name").replaceChildren(...(p ? [projectDot(p), p.name].filter(Boolean) : ["No project"]));
+  // On the all-projects board the header names it, not the open task's project.
+  const p = state.all ? null : state.project;
+  $("#project-name").replaceChildren(...(state.all ? [ico("grid"), "All projects"] : p ? [projectDot(p), p.name].filter(Boolean) : ["No project"]));
   renderBrand();
   renderTitle();
   // The project's own color marks the top bar (and the phone's browser chrome).
@@ -219,7 +297,7 @@ export function renderProjectHeader() {
 // while the modules' import cycle still loads.)
 export function applyBrand() {
   const vars = { brand: "--brand", hover: "--brand-hover", on: "--on-brand" };
-  const p = state.project, root = document.documentElement;
+  const p = state.all ? null : state.project, root = document.documentElement;
   let c = null;
   if (p?.color && p.color_buttons !== false && !["planning", "needs"].includes(state.view)) {
     const css = getComputedStyle(root);
@@ -877,7 +955,7 @@ export function projectIcon(p, el = h("span", { class: "side-project-icon", "ari
 // Phones show only the icon (CSS hides the name).
 const dashBrand = { logo: $("#brand-logo"), name: $("#brand-name").textContent };
 function renderBrand() {
-  const p = state.project, brand = $(".brand");
+  const p = state.all ? null : state.project, brand = $(".brand");
   brand.querySelector(".brand-icon, #brand-logo").replaceWith(p ? projectIcon(p, h("span", { class: "side-project-icon brand-icon", "aria-hidden": "true" })) : dashBrand.logo);
   $("#brand-name").textContent = p ? p.name : dashBrand.name;
   // Its name starts with the text it shows (WCAG's label in name).
@@ -902,7 +980,7 @@ export const projectDot = (p) => (p.color ?h("span", { class: "project-dot", sty
 // to icons, the fold is a "more" button between the two.
 export function renderSideProjects() {
   const item = (p) => {
-    const cur = projectKey(state.project) === projectKey(p);
+    const cur = !state.all && projectKey(state.project) === projectKey(p);
     const st = projectStatus(p);
     const stLabel = st === "running" ? "Claude is working" : st === "review" ? "Ready for review" : "";
     const icon = projectIcon(p);
@@ -962,9 +1040,21 @@ export function renderSideProjects() {
       fold,
     ].filter(Boolean);
   }
-  $("#side-project-list").replaceChildren(...(items.length ? items : [h("li", { class: "machine-empty" }, "No projects yet")]));
+  $("#side-project-list").replaceChildren(...(items.length ? [allItem(), ...items] : [h("li", { class: "machine-empty" }, "No projects yet")]));
   syncStarMenu();
   renderRunnersStatus();
+}
+
+// allItem is All projects, at the top of the sidebar's list (and the phone's
+// menu): the board of every project's tasks (allboard.js).
+function allItem() {
+  const cur = state.all;
+  const icon = h("span", { class: "side-project-icon side-all-icon", "aria-hidden": "true" }, ico("grid"));
+  return h("li", { class: cur ? "current side-all" : "side-all" },
+    h("button", {
+      type: "button", class: "side-project", title: "Every project's tasks on one board", "aria-current": cur ? "true" : "false",
+      onclick: attempt(async () => { await selectAll(); setMenu(false); }),
+    }, icon, projectLabel(h("span", { class: "side-project-name" }, "All projects"), null, "side-project-text")));
 }
 
 // toggleStar stars or unstars p (the current project without one), in the
@@ -1155,7 +1245,7 @@ export function setPicker(open) {
   $("#project-switch").setAttribute("aria-expanded", String(open));
   if (!open) return;
   const item = (p) => {
-    const cur = projectKey(state.project) === projectKey(p);
+    const cur = !state.all && projectKey(state.project) === projectKey(p);
     const sub = projectSubtitle(p);
     return h("button", {
       type: "button", role: "menuitem", title: [p.name, sub, p.path].filter(Boolean).join("\n"), "aria-current": cur ? "true" : "false",
@@ -1165,7 +1255,12 @@ export function setPicker(open) {
     runnerBadge(p) ? badgeEl(runnerBadge(p), "project-branch") : h("span", { class: "project-branch" }, baseBranch(p)));
   };
   const items = withHeadings(sidebarOrder(), (g) => h("div", { class: "side-machine", "data-group": g.key }, groupHead(g)), item);
-  list.replaceChildren(...(state.projects.length ? items : [h("div", { class: "machine-empty" }, "No projects yet")]),
+  // All projects first: the board of every project's tasks.
+  const allBtn = h("button", {
+    type: "button", role: "menuitem", class: "picker-all", title: "Every project's tasks on one board", "aria-current": state.all ? "true" : "false",
+    onclick: attempt(async () => { setPicker(false); if (!state.all) await selectAll(); }),
+  }, h("span", { class: "project-name" }, ico("grid"), "All projects"));
+  list.replaceChildren(...(state.projects.length ? [allBtn, ...items] : [h("div", { class: "machine-empty" }, "No projects yet")]),
     h("button", { type: "button", role: "menuitem", class: "picker-new", onclick: () => { setPicker(false); openNewProject(); } }, "+ Add project"));
   ($("button[aria-current=true]", list) || $("button", list))?.focus();
 }

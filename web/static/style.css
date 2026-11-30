@@ -4734,3 +4734,82 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
   /* With the keyboard up the action bar hides (above), and its tip with it. */
   .detail:has(.composer textarea:focus) .tip-slot-actions { display: none; }
 }
+
+/* ---------- all projects (app/allboard.js) ----------
+   The Board with every project's tasks. Each card has a stripe in its project's color and
+   a chip with its icon and name (color alone can't tell two projects apart); the chips above
+   the board show and hide projects; Group by project gives each project a row (a swimlane). */
+.todo.all-card { box-shadow: inset 4px 0 0 var(--project, var(--faint)); }
+.todo.all-card.cursor { box-shadow: inset 4px 0 0 var(--project, var(--faint)), inset 7px 0 0 var(--brand); }
+.all-project-chip { gap: 5px; max-width: 16ch; padding-left: 3px; color: var(--text); border-color: color-mix(in srgb, var(--project, var(--faint)) 55%, var(--line)); }
+.all-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side-project-icon.all-chip-icon { width: 14px; height: 14px; border-radius: 4px; font-size: 9px; }
+.all-project-chip .all-chip-icon { width: 13px; height: 13px; border-radius: 50%; }
+/* The project filter: a row of chips under the board's header, scrolling sideways. */
+.all-projects {
+  display: flex; align-items: center; gap: 6px; padding: 8px var(--pad-x, 16px); overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--line); background: var(--bg);
+}
+.all-projects::-webkit-scrollbar { display: none; }
+.all-projects[hidden], .all-group[hidden] { display: none; }
+.all-chip {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px 0 6px; max-width: 16rem;
+  border: 1px dashed var(--line); border-radius: var(--r-pill); background: transparent; color: var(--faint);
+  font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.all-chip .all-chip-icon { width: 18px; height: 18px; font-size: 10px; opacity: .55; }
+.all-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: line-through; }
+.all-chip .n { color: var(--faint); font-variant-numeric: tabular-nums; font-weight: 500; }
+.all-chip-check { display: grid; place-items: center; width: 14px; height: 14px; flex: none; }
+.all-chip-check .ico { width: 14px; height: 14px; }
+.all-chip:hover { color: var(--text); border-color: var(--faint); }
+/* Shown: solid, its color's border, a check mark, the name plain (not only a color change). */
+.all-chip[aria-pressed="true"] {
+  border-style: solid; color: var(--text);
+  border-color: color-mix(in srgb, var(--project, var(--faint)) 65%, var(--line));
+  background: color-mix(in srgb, var(--project, var(--faint)) 12%, transparent);
+}
+.all-chip[aria-pressed="true"] .all-chip-name { text-decoration: none; }
+.all-chip[aria-pressed="true"] .all-chip-icon { opacity: 1; }
+.all-show-every { flex: none; font-size: var(--fs-xs); white-space: nowrap; }
+.all-group { flex: none; }
+/* A phone: the icon only, so the lane tabs keep their room. */
+@media (max-width: 1023px) { .all-group { min-width: 36px; min-height: 36px; justify-content: center; padding: 0 8px; } .all-group-label { display: none; } }
+.all-older { margin: 4px 16px 12px; font-size: var(--fs-xs); }
+@media (pointer: coarse) { .all-chip { min-height: 36px; } }
+/* Group by project: each project's row, headed by its icon, name and color. */
+.swim-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-weight: 600;
+  border-top: 3px solid var(--project, var(--faint)); border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--project, var(--faint)) 9%, var(--bg));
+}
+.swimlane + .swimlane { margin-top: 12px; }
+.swim-head .swim-icon { width: 22px; height: 22px; }
+.swim-name { margin: 0; font-size: var(--fs-m); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swim-head .n { color: var(--faint); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.swim-new { margin-left: auto; width: 32px; height: 32px; }
+.board.swim .empty-lane { padding: 24px 16px; text-align: center; }
+@media (min-width: 1024px) {
+  .all-projects { padding: 8px 16px; }
+  /* The rows go down the page, the columns of each side by side as on the board. */
+  .board.swim { display: block; overflow: auto; padding-bottom: 32px; }
+  .board.swim::before, .board.swim::after { display: none; }
+  .board.swim .swim-head { position: sticky; left: 0; }
+  .swim-cols { display: flex; min-width: min-content; }
+  .board.swim .col, .board.swim .col.active { min-height: 0; }
+  .board.swim .col-head { position: static; padding: 10px 16px 6px; }
+  .board.swim .col-body { overflow: visible; padding-bottom: 8px; }
+  .board.swim .col.collapsed > .col-strip { padding: 10px 0; }
+}
+/* The chat on the all-projects board says which project it is in. */
+.chat-all-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-s); }
+.chat-all-bar[hidden] { display: none; }
+.chat-all-bar .ico { width: 14px; height: 14px; }
+.chat-all-bar strong { color: var(--text); }
+.chat-all-bar select { width: auto; min-width: 0; max-width: 100%; min-height: 30px; padding: 0 8px; font-size: var(--fs-s); }
+.chat-all-bar .hint { font-size: var(--fs-xs); }
+/* All projects in the sidebar and the project picker. */
+.side-all-icon { --project: var(--muted); }
+.side-all-icon .ico { width: 14px; height: 14px; }
+.picker-all .project-name .ico { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
+#project-name .ico { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }

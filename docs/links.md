@@ -28,6 +28,8 @@ Any other page can be shared by copying the address bar.
 | `/p/<project>/board?sheet=scans` | the **Scans** sheet, over the board     |
 | `/planning`                     | **Planning**                             |
 | `/planning/cards/<id>`          | a Planning card                          |
+| `/all`                          | [**All projects**](all-projects.md): every project's tasks on one board |
+| `/all/tasks/<id>`               | a task, over **All projects**            |
 
 Older addresses still open, at the new place: `files` opens **Code → Files**, `run` **Code →
 Shell**, and `scans` the **Scans** sheet over the board.

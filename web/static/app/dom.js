@@ -238,6 +238,9 @@ const ICONS = {
   crop: "M7 3v14h14M3 7h14v14",
   key: "M15 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12.2 11.8 4 20M7 17l2 2M5 19l2 2",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  // The all-projects board (allboard.js): every project, and Group by project's rows.
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  rows: "M4 5h16v5H4zM4 14h16v5H4z",
 };
 // Technology logos from devicon (MIT, see img/README.md) on a 128px grid: [brand colour, or null when too dark for the dark UI, paths, fill rule ("evenodd" for a logo with holes; default nonzero)].
 const TECH_ICONS = {

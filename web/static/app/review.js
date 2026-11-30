@@ -9,6 +9,7 @@ import { describePerm, duration, isQuestion, isSettingsChange, questionGroups, s
 import { openDetail, renderActions } from "./detail.js";
 import { renderPane, reworkTodo } from "./drawmode.js";
 import { myID } from "./people.js";
+import { allShows } from "./allboard.js";
 
 // ------------------------------------------------------------------ diff comments
 // Comments on lines of a task's diff (Changes), stored with the task until
@@ -511,7 +512,7 @@ function fillChecks(t) {
 // or a question's answers. where is where it shows: "board" (the banner over
 // the board, naming its task, with Open task), "task" (the task's pane) or
 // "needs" (Needs you's pane, needs.js; prefix is the computer of p's project).
-export function permCard(p, where, prefix = here()) {
+export function permCard(p, where, prefix = here(`/api/permissions/${p.id}`)) {
   const withTodo = where === "board";
   if (isQuestion(p)) return questionCard(p, where, prefix);
   const d = describePerm(p);
@@ -591,8 +592,10 @@ export function renderPerms() {
   forgetQuestionCards("board", ids);
   forgetQuestionCards("task", ids);
   const banner = $("#perm-banner");
-  banner.hidden = !state.perms.length;
-  banner.replaceChildren(...state.perms.map((p) => permCard(p, "board")));
+  // On the all-projects board, the projects its chips show.
+  const shown = state.all ? state.perms.filter((p) => allShows(p.project_id)) : state.perms;
+  banner.hidden = !shown.length;
+  banner.replaceChildren(...shown.map((p) => permCard(p, "board")));
   const mine = state.perms.filter((p) => p.todo_id === state.detail);
   $("#d-perms").hidden = !mine.length;
   $("#d-perms").replaceChildren(...mine.map((p) => permCard(p, "task")));

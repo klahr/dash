@@ -3,7 +3,7 @@ import * as store from "./store.js";
 import { desktop, wsURL } from "./viewport.js";
 import { api, on } from "./api.js";
 import { ask, attempt, copy, openSheet, toast } from "./dialogs.js";
-import { state } from "./state.js";
+import { state, taskProject } from "./state.js";
 import { renderBoard } from "./branches.js";
 import { openDetail, renderActions } from "./detail.js";
 import { askFrame, canRework, draw, endDraw, popMenu, previewsSheet, renderPreviewsStatus, reworkTodo, startDraw } from "./drawmode.js";
@@ -27,12 +27,17 @@ export const pv = {
   path: "/",    // the page of the app the frame shows (the path bar)
 };
 const pvKey = (machine, id) => `${machine || ""}/${id}`;
-export const previewOf = (id) => state.previews.get(pvKey(state.project?.machine, id)) || null;
+// On the all-projects board, a task's preview is on its project's computer.
+const boardMachine = (id) => (state.all ? taskProject(state.todos.get(id))?.machine : state.project?.machine);
+export const previewOf = (id) => state.previews.get(pvKey(boardMachine(id), id)) || null;
 // A CLI project (preview_kind "terminal") previews in a terminal and needs no run_command.
 const termProject = () => state.project?.preview_kind === "terminal";
 export const isTermPreview = (p) => (p ? p.kind === "terminal" : termProject());
 // A hub's task previews on its runner, where its worktree is; the hub serves the page.
-export const canPreview = (t) => t?.status === "review" && !!t.worktree && (termProject() || !!state.project?.run_command);
+export const canPreview = (t) => {
+  const p = taskProject(t); // on the all-projects board, the card's own
+  return t?.status === "review" && !!t.worktree && (p?.preview_kind === "terminal" || !!p?.run_command);
+};
 export const PV_LABEL = { starting: "Starting…", live: "Live", crashed: "Crashed" };
 // eslint-disable-next-line no-control-regex
 const stripAnsi = (s) => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-_]|\r(?!\n)/g, "");
@@ -48,7 +53,7 @@ export async function loadPreviews(m) {
 export function previewEvent(p, m) {
   const key = pvKey(m.name, p.todo_id);
   const prev = state.previews.get(key);
-  const ours = state.project && m.name === state.project.machine;
+  const ours = (state.project && m.name === state.project.machine) || state.all;
   if (p.state === "stopped") {
     state.previews.delete(key);
     if (ours && prev && p.reason && p.reason !== "stopped") toast(p.title || "", { head: `Preview stopped: ${p.reason}`, icon: "stop" });
@@ -87,6 +92,8 @@ export function previewButton(t) {
 // previewTodo opens t's preview pane, starting its server if it isn't running.
 export async function previewTodo(t) {
   if (!t) return;
+  // On the all-projects board the task's pane opens first: its project is then the open one.
+  if (state.all && state.detail !== t.id) await openDetail(t.id);
   if (pv.commit) hidePreview();
   paneIn($("#detail"));
   if (!termProject() && !state.project?.run_command) throw new Error("Set a start server command in the project's settings to preview tasks.");

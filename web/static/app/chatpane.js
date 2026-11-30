@@ -6,6 +6,7 @@ import { attempt, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { chatPage, renderNavActive } from "./nav.js";
 import { baseBranch, projectKey } from "./events.js";
+import { chatProject, renderChatAllBar } from "./allboard.js";
 import { grouped, projectDot, projectIcon, projectWhere, selectProject, sharedMark } from "./projects.js";
 import { openDetail } from "./detail.js";
 import { chat, chatActions, chatDismissed, chatUnread, makeChat, paneChatState, projectRunnerPickers, runnerPicker, saveChatUnread, todoChat } from "./chat.js";
@@ -116,7 +117,7 @@ export function projectChatFor(p) {
     // The drafts Claude makes here show with Queue, Open and Discard.
     tasks: {
       prefix: () => proj().prefix || "",
-      local: () => projectKey(proj()) === projectKey(state.project),
+      local: () => state.all || projectKey(proj()) === projectKey(state.project),
       open: (id) => openChatTask(proj(), id),
       note: async (todo, kind) => {
         const m = await api("POST", `/api/projects/${proj().id}/chat/actions`, { todo, kind }, proj().prefix || "");
@@ -134,7 +135,8 @@ export function projectChatFor(p) {
 // the board opens it: in p (selected first, when another is). On a phone,
 // where the chat is a page of its own, the chat closes first.
 async function openChatTask(p, id) {
-  if (projectKey(p) !== projectKey(state.project)) await selectProject(p);
+  // The all-projects board has every project's tasks: no switch.
+  if (!state.all && projectKey(p) !== projectKey(state.project)) await selectProject(p);
   if (!chatBeside.matches) toggleChatPane(false);
   await openDetail(id);
 }
@@ -299,12 +301,12 @@ export function goalChatGone(g, m) {
 // Tabs are This project, General, then the chats added with + in the selected
 // project (each project has its own), then other projects' chats with a reply
 // in flight or unread, until it has been seen ("passing" tabs).
-const addedTabs = () => pane.projectTabs[projectKey(state.project)] || [];
+const addedTabs = () => pane.projectTabs[projectKey(chatProject())] || [];
 // Passing chats stay while they stream, are unread, or are the tab you're on.
 const passingTabs = new Set();
 let passingProject = null;
 function keptTabs() {
-  const cur = projectKey(state.project), added = addedTabs();
+  const cur = projectKey(chatProject()), added = addedTabs();
   // A seen reply's tab doesn't follow you into another project.
   const moved = passingProject !== cur;
   passingProject = cur;
@@ -318,14 +320,14 @@ function keptTabs() {
   return [...new Set([...added, ...passingTabs])].map(projectByKey).filter((p) => p && projectKey(p) !== cur);
 }
 function addChatTab(key) {
-  const cur = projectKey(state.project);
+  const cur = projectKey(chatProject());
   if (!cur || key === cur) return;
   const list = addedTabs();
   if (!list.includes(key)) pane.projectTabs[cur] = [...list, key];
   showChatTab(key);
 }
 function closeChatTab(key) {
-  const cur = projectKey(state.project), list = addedTabs().filter((k) => k !== key);
+  const cur = projectKey(chatProject()), list = addedTabs().filter((k) => k !== key);
   if (list.length) pane.projectTabs[cur] = list;
   else delete pane.projectTabs[cur];
   passingTabs.delete(key);
@@ -341,12 +343,12 @@ function paneTab() {
   const t = pane.tab;
   if (t === "general") return t;
   if (isGoalTab(t) && goalTab(t)) return t;
-  if (t === "project" || (t && t === projectKey(state.project))) return "project";
+  if (t === "project" || (t && t === projectKey(chatProject()))) return "project";
   if (t && keptTabs().some((p) => projectKey(p) === t)) return t;
   // Unset, or a kept chat whose project is gone (or isn't loaded yet).
-  return state.project ? "project" : "general";
+  return chatProject() ? "project" : "general";
 }
-const tabProject = (tab) => (tab === "general" || isGoalTab(tab) ? null : tab === "project" ? state.project : projectByKey(tab));
+const tabProject = (tab) => (tab === "general" || isGoalTab(tab) ? null : tab === "project" ? chatProject() : projectByKey(tab));
 // The controller of the visible tab, if it has one.
 export function activeChat() {
   const tab = paneTab();
@@ -361,11 +363,11 @@ export function activeChat() {
 // Attach goes: the chat shown in the open pane, else this project's chat.
 export function chatTargets() {
   const list = [];
-  if (state.project) list.push({ tab: "project", label: state.project.name, icon: "repo" });
+  if (chatProject()) list.push({ tab: "project", label: chatProject().name, icon: "repo" });
   list.push({ tab: "general", label: "General", icon: "spark" });
   for (const p of addedTabs().map(projectByKey).filter(Boolean)) list.push({ tab: projectKey(p), label: p.name, icon: "repo" });
   if (pane.goal) list.push({ tab: pane.goal.key, label: `Coordinator of ${pane.goal.title}`, icon: "target" });
-  const cur = pane.open ? paneTab() : state.project ? "project" : "general";
+  const cur = pane.open ? paneTab() : chatProject() ? "project" : "general";
   const at = Math.max(0, list.findIndex((x) => x.tab === cur));
   list[at].current = true;
   return [list[at], ...list.filter((_, i) => i !== at)];
@@ -406,8 +408,8 @@ export function renderChatPane() {
   // The selected project's chat leads (General is rarely used), named after
   // it, its icon ringed as the sidebar rings the current project's.
   $("#chat-tabs").replaceChildren(
-    h("div", { class: "chat-pane-tab chat-tab-current" }, tabBtn("project", state.project?.name || "Project", [state.project ? projectIcon(state.project) : ico("repo")],
-      state.project && grouped() ? `${state.project.name} · ${projectWhere(state.project)}` : state.project?.name || "Project")),
+    h("div", { class: "chat-pane-tab chat-tab-current" }, tabBtn("project", chatProject()?.name || "Project", [chatProject() ? projectIcon(chatProject()) : ico("repo")],
+      chatProject() && grouped() ? `${chatProject().name} · ${projectWhere(chatProject())}` : chatProject()?.name || "Project")),
     h("div", { class: "chat-pane-tab" }, tabBtn("general", "General", [ico("spark")])),
     ...keptTabs().map((p) => h("div", { class: "chat-pane-tab" },
       tabBtn(projectKey(p), p.name, [projectIcon(p)], grouped() ? `${p.name} · ${projectWhere(p)}` : p.name),
@@ -417,8 +419,8 @@ export function renderChatPane() {
       ib({ type: "button", class: "icon-btn chat-tab-close", "aria-label": `Close the chat with the coordinator of ${t.title}`, title: "Close this tab", onclick: () => closeGoalTab(t.key) }, "x"))),
   );
   // + adds another project's chat as a tab, in this project only.
-  $("#chat-tab-add").hidden = !state.project;
-  if (!state.project) setChatTabPicker(false);
+  $("#chat-tab-add").hidden = !chatProject();
+  if (!chatProject()) setChatTabPicker(false);
 
   // Show the tab's panel; the others (and their streams) stay as they are.
   const show = (el, on) => {
@@ -426,7 +428,8 @@ export function renderChatPane() {
     el.hidden = !on;
   };
   show($("#chat-general"), tab === "general");
-  show($("#chat-noproject"), tab === "project" && !state.project);
+  show($("#chat-noproject"), tab === "project" && !chatProject());
+  renderChatAllBar(tab === "project"); // on the all-projects board: which project it is in
   if (cur && pane.open) projectChatFor(cur);
   // An empty chat shows what it talks to: the project's name, the goal's title.
   const emptyTitle = (panel, text) => { panel.querySelector(".chat-empty .empty-title").textContent = text; };
@@ -445,7 +448,7 @@ export function renderChatPane() {
 // The + tab's picker: every project but this one and those with a tab already,
 // filtered by what you type.
 function chatTabCandidates() {
-  const have = new Set([projectKey(state.project), ...keptTabs().map(projectKey)]);
+  const have = new Set([projectKey(chatProject()), ...keptTabs().map(projectKey)]);
   const seen = new Set();
   return (state.projects || []).filter((p) => {
     const k = projectKey(p);
@@ -583,12 +586,14 @@ export function togglePin() {
   if (pane.pinned && !wide.matches) toast("Pinned. The chat sits beside the content on wider windows.");
 }
 wide.addEventListener("change", renderChatPane);
+// The all-projects board's chat picked another project (allboard.js).
+document.addEventListener("dash:chat-project", renderChatPane);
 $("#pc-open").addEventListener("click", () => toggleChatPane());
 // The mobile bottom nav's Chat tab: opens the chat page on the current project's chat.
 // Like any other tab, tapping it while it's shown keeps it; beside the content
 // (a tablet), it closes it again.
 $("#nav-chat").addEventListener("click", () => {
-  if (!pane.open) toggleChatPane(true, state.project ? "project" : "general");
+  if (!pane.open) toggleChatPane(true, chatProject() ? "project" : "general");
   else if (chatBeside.matches) toggleChatPane(false);
 });
 // The Chat buttons' badge (the bottom nav's, and the top bar's ⋮ menu and its Chat item): a pane chat waits
@@ -598,7 +603,7 @@ export function renderChatBadge() {
   const chats = [chat, ...[...projectChats.values(), ...goalChats.values()].map((pc) => pc.chat)];
   const waiting = chats.some((c) => c.waiting), busy = chats.some((c) => c.busy);
   // Only chats that still have a tab count: a closed tab's reply can't be read.
-  const tabs = new Set(["general", state.project && projectKey(state.project), ...keptTabs().map(projectKey), pane.goal?.key]);
+  const tabs = new Set(["general", chatProject() && projectKey(chatProject()), ...keptTabs().map(projectKey), pane.goal?.key]);
   const unread = [...chatUnread].some((k) => tabs.has(k));
   const kind = waiting ? "perm" : busy ? "busy" : unread ? "unread" : "";
   const says = { perm: "Claude needs approval", busy: "Claude is answering", unread: "new reply" }[kind];

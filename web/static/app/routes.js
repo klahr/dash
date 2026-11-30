@@ -23,6 +23,8 @@
 //   /planning/cards/{id}           a Planning card, open
 //   /needs                         Needs you: what waits on you, across projects
 //   /needs/{id}                    an item of it, open (a request's id, else its task's)
+//   /all                           the board of every project's tasks (allboard.js)
+//   /all/tasks/{id}                a task, open over it
 //
 // Query parameters, on any of them:
 //   board=<id>, project=<id>, tag=<tag> (any number), target=<target>, mine=1
@@ -80,13 +82,14 @@ export function findProject(list, ref) {
 }
 
 // parse turns a URL (a Location or URL) into a route:
-//   { project: {id, machine} | null, view, task, goal, sha, issue, deploy, card, need,
+//   { project: {id, machine} | null, all, view, task, goal, sha, issue, deploy, card, need,
 //     plBoard, plProject, plTags, plTarget, plMine, sheet, section, pvMax, named }
+// all is the all-projects board (its project is null).
 // named is false for a plain / (no place in it: the saved one applies). A
 // path that isn't the app's parses as / with named false.
 export function parse(loc) {
   const q = new URLSearchParams(loc.search);
-  const r = { project: null, view: null, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null,
+  const r = { project: null, all: false, view: null, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null,
     plBoard: "", plProject: null, plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false, named: false };
   const sheet = q.get("sheet");
   r.pvMax = q.get("preview") === "max";
@@ -108,6 +111,13 @@ export function parse(loc) {
     r.named = true;
     r.view = "needs";
     r.need = parts[1] || null;
+    return r;
+  }
+  if (parts[0] === "all" && (parts.length === 1 || (parts.length === 3 && parts[1] === "tasks" && parts[2]))) {
+    r.named = true;
+    r.all = true;
+    r.view = "board";
+    r.task = parts[2] || null;
     return r;
   }
   if (parts[0] === "p" && parts[1] && parts.length <= 4) {
@@ -154,6 +164,8 @@ export function href(r, p) {
     if (r.plMine) q.set("mine", "1");
   } else if (r.view === "needs") {
     path = "/needs" + (r.need ? `/${enc(r.need)}` : "");
+  } else if (r.all) {
+    path = "/all" + (r.task ? `/tasks/${enc(r.task)}` : "");
   } else if (p) {
     const base = `/p/${projectSegment(p)}`;
     if (r.task) path = `${base}/tasks/${enc(r.task)}`;
@@ -179,7 +191,8 @@ export function href(r, p) {
 export function place(url) {
   const u = new URL(url, "http://x");
   const parts = u.pathname.split("/");
-  const item = (parts[1] === "p" && parts.length === 5) || (parts[1] === "planning" && parts.length === 4) || (parts[1] === "needs" && parts.length === 3);
+  const item = (parts[1] === "p" && parts.length === 5) || (parts[1] === "planning" && parts.length === 4) || (parts[1] === "needs" && parts.length === 3) ||
+    (parts[1] === "all" && parts.length === 4);
   return (item ? parts.slice(0, -1).join("/") + "/*" : u.pathname) + "?" + (u.searchParams.get("sheet") || "") + (u.searchParams.get("preview") === "max" ? "&max" : "");
 }
 

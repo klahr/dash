@@ -9,7 +9,7 @@ import { LANES, STATUS_LABEL, statusLabel, cp, hist, state } from "./state.js";
 import { navView, showView } from "./nav.js";
 import { boardFilter, setScanFilter } from "./tags.js";
 import { baseBranch, projectKey } from "./events.js";
-import { cleanup, grouped, loadProjects, toggleStar, notifyLabel, openDeleteProject, openNewProject, openPlanner, openProjects, projectWhere, selectProject, setPicker, stepProject, toggleProjectPause } from "./projects.js";
+import { cleanup, grouped, loadProjects, toggleStar, notifyLabel, openDeleteProject, openNewProject, openPlanner, openProjects, projectWhere, selectAll, selectProject, setPicker, stepProject, toggleProjectPause } from "./projects.js";
 import { menuOpen, setMenu, setSideCollapsed, sideCollapsed } from "./menudrawer.js";
 import { mineOn, multiMember } from "./people.js";
 import { pushDone } from "./board.js";
@@ -45,6 +45,7 @@ import { closeNeed, needsScroller, openSelected, openedPerm, stepNeed } from "./
 import { focusTry, openTry } from "./try.js";
 import { startVoiceMode } from "./voicemode.js";
 import { BOUND, CTRL_KEYS, VIEWS, ctrlScrolls, openKeys, cursorTodo, enterKey, isTyping, keys, laneCount, laneSkipped, laneTodos, moveCursor, openCommandLine, openDialog, permKey, runCommand, scrollBy, scroller, setMode, stepLane, todoKey } from "./vim.js";
+import { grouping, setGrouping } from "./allboard.js";
 
 // ------------------------------------------------------------------ palette
 // Ctrl-k: one search over commands, projects and the current project's todos.
@@ -75,8 +76,10 @@ function paletteCommands() {
   const go = (view) => () => { closeDetail(); showView(view); };
   const serve = techFor("web:run"), deploy = techFor("task:deploy");
   return [
-    p && ["New task", "plus", () => openQuickAdd(), "n", "add create todo quick"],
-    p && ["New task with all options", "plus", () => openTodoForm(), "N", "add create todo full form title priority dependencies attachments"],
+    (p || state.all) && ["New task", "plus", () => openQuickAdd(), "n", "add create todo quick"],
+    (p || state.all) && ["New task with all options", "plus", () => openTodoForm(), "N", "add create todo full form title priority dependencies attachments"],
+    !state.all && state.projects.length > 1 && ["All projects", "grid", () => selectAll(), "", "every project board mixed together across projects"],
+    state.all && [grouping() ? "Show every project's tasks together" : "Group by project", "rows", () => setGrouping(), "", "swimlanes rows per project all projects"],
     goalsOn(p) && ["New goal", "target", () => openGoalSheet(), "", "goal coordinator plan bigger project objective"],
     ["Board", "flag", go("board"), "gb", "view lanes"],
     p && multiMember() && [mineOn() ? "Show everyone's tasks" : "Show only my tasks", "users", () => runCommand("mine"), ":mine", "mine my own created by me filter board"],
@@ -434,7 +437,7 @@ async function handleNormal(k, n, hadCount) {
       return;
     case "n": case "N":
       // n is a new task (quick sheet), N one with all options (full form).
-      if (!state.project) return;
+      if (!state.project && !state.all) return;
       return k === "n" ? openQuickAdd() : openTodoForm();
     case "/":
       if (state.project) return openPalette("#");

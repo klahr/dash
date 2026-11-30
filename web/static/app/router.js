@@ -3,7 +3,7 @@ import { cp, state } from "./state.js";
 import { fail, railOf, toast } from "./dialogs.js";
 import { SHEETS, findProject, href, initial, parse, place } from "./routes.js";
 import { showView } from "./nav.js";
-import { selectProject } from "./projects.js";
+import { selectAll, selectProject } from "./projects.js";
 import { projectKey } from "./events.js";
 import { closeDetail, openDetail } from "./detail.js";
 import { closeGoal, gp, loadGoals, openGoal } from "./goals.js";
@@ -53,7 +53,7 @@ document.addEventListener("dash:route", (e) => {
 
 // current is the route of what the page shows now.
 function current() {
-  const r = { view: state.view, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null, plBoard: "", plProject: "", plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false };
+  const r = { view: state.view, all: state.all && !["planning", "needs"].includes(state.view), task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null, plBoard: "", plProject: "", plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false };
   if (state.view === "needs") {
     r.need = state.needs.open;
   } else if (state.view === "planning") {
@@ -178,12 +178,21 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
   s.applying++;
   const missing = [];
   try {
-    if (r.project) {
+    if (r.all) {
+      if (!state.all) {
+        for (const k of SHEETS) {
+          const d = $(`#${SHEET_ID(k)}`);
+          if (d?.open && (k !== r.sheet || k === "settings" || k === "scans")) d.close();
+        }
+        await selectAll({ show: false });
+        if (stale()) return false;
+      }
+    } else if (r.project) {
       const p = findProject(state.projects, r.project);
       if (!p) {
         toast("That project isn't on this dashboard, or you can't see it.", { tone: "error" });
         if (r.view !== "planning") r = { ...r, view: startup ? state.view : r.view, task: null, goal: null, sha: null, issue: null, deploy: null, sheet: null };
-      } else if (projectKey(p) !== projectKey(state.project)) {
+      } else if (projectKey(p) !== projectKey(state.project) || state.all) {
         // Sheets close before the switch: what the last project's settings
         // still had to save goes to it (settings.js), not to p. A project's
         // sheet the route names opens again below, for p.

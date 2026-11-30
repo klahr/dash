@@ -65,6 +65,8 @@ shows, on this computer or another one. It looks like this:
    send it back, or **Approve** to merge it.
 4. With several projects, open **Needs you** (<kbd>g</kbd> <kbd>i</kbd>): every task to review,
    question from Claude, failed task and deploy to approve, in one list. See [Needs you](docs/tasks.md#needs-you).
+   Or click **All projects** in the project switcher: every project's tasks on one board. See
+   [All projects](docs/all-projects.md).
 
 Queue as many tasks as you like: they run in parallel. See [Tasks](docs/tasks.md) for the
 details: test commands, priorities, follow-up tasks, pacing and pausing.
@@ -106,6 +108,7 @@ Using Dash:
 - [Live previews](docs/previews.md), [Draw](docs/draw.md) and [before/after screenshots](docs/screenshots.md)
 - [Scans](docs/scans.md): their findings, and problems Claude reports, become tagged drafts on the Board
 - [Task boards](docs/boards.md)
+- [All projects](docs/all-projects.md): every project's tasks on one board
 - [Project color](docs/project-color.md): the top bar, and buttons and highlights
 - [Status](docs/status.md): the top bar's status icon and what it lists
 - [Notifications](docs/notifications.md)

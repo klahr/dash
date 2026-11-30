@@ -15,6 +15,7 @@ import { tagChips } from "./tags.js";
 import { popMenu } from "./popmenu.js";
 import { addTag, quickTags } from "../tagtext.js";
 import { drafts } from "./sheetdraft.js";
+import { allProject, allProjects, allShows, newTaskProject, projectOptions, usedForNewTask } from "./allboard.js";
 
 // ------------------------------------------------------------------ new / edit todo
 // A task's title, instructions and options can be edited while it is a draft,
@@ -41,17 +42,18 @@ export async function updateTodo(t, changes, { asked = false } = {}) {
 
 export let editing = null;
 export let pickProject = false;
-// pick lets you choose the project, for todos made outside a project (the global chat).
-export function openTodoForm(t = null, { pick = false } = {}) {
+// pick lets you choose the project, for todos made outside a project (the
+// global chat, the all-projects board); project is the one picked first.
+export function openTodoForm(t = null, { pick = false, project = null } = {}) {
   editing = t;
-  pickProject = pick && !t;
+  pickProject = (pick || state.all) && !t;
   const f = $("#todo-form");
   f.reset();
   $("#todo-project-field").hidden = !pickProject;
   if (pickProject) {
     f.project.replaceChildren(...state.projects.map((p) =>
       h("option", { value: projectKey(p) }, grouped() ? `${p.name} · ${projectWhere(p)}` : p.name)));
-    f.project.value = projectKey(state.project);
+    f.project.value = projectKey(project || (state.all ? newTaskProject() : state.project));
   }
   // A form that picks the project shows it in its Project field instead.
   sheetTitle($("#todo-sheet-title"), t ? "Edit task" : "New task", pickProject ? null : state.project);
@@ -131,7 +133,16 @@ function quickAddRow(after = null, text = "") {
 // the full form's draft does: closing it (Esc, ✕, a click outside) keeps the
 // text, and the sheet brings it back the next time it opens. Saving the
 // tasks, or carrying the text on to the full form, forgets it.
-const quickDraftKey = () => `quick/${projectKey(state.project)}`;
+const quickDraftKey = () => `quick/${state.all ? "*all" : projectKey(state.project)}`;
+
+// quickProject is the project the quick sheet files into: on the
+// all-projects board the one picked in it, else the open one.
+const quickProject = () => (state.all ? allProject($("#quick-project").value) : state.project);
+// hiddenHere notes, for a toast, that a task added to p doesn't show on
+// the all-projects board, whose chips hide p.
+const hiddenHere = (p) => (state.all && p && !allShows(p.id) ? ` · ${p.name} is hidden on this board` : "");
+// The project picked: what it needs (a runner) is said under the title.
+$("#quick-project").addEventListener("change", () => showRunnerNeeded($("#quick-runner-note"), quickProject()));
 const quickDraft = drafts({
   read: () => ({ texts: quickFields().map((r) => r.value).filter((v) => v.trim()) }),
   write(d) {
@@ -143,14 +154,20 @@ const quickDraft = drafts({
 
 // openQuickAdd opens the quick sheet with its saved draft, if any, and texts
 // (what a failed save gives back) after it.
-export function openQuickAdd(texts = []) {
-  if (!state.project) return toast(projectFirst(), true);
+// On the all-projects board the sheet has a Project field: project, else
+// the one allboard.js's newTaskProject picks.
+export function openQuickAdd(texts = [], project = null) {
+  if (!state.project && !(state.all && allProjects().length)) return toast(projectFirst(), true);
   if (!quick.sheet.open) quickClosed(true); // a close whose event hasn't come yet
   quickPending = true;
   quick.rows.replaceChildren();
-  showRunnerNeeded($("#quick-runner-note"), state.project);
-  sheetTitle($("#quick-title"), "New task", state.project);
-  $("#quick-bigger").hidden = !biggerChoices(state.project).length;
+  $("#quick-project-field").hidden = !state.all;
+  if (state.all) projectOptions($("#quick-project"), project || newTaskProject());
+  const p = quickProject();
+  showRunnerNeeded($("#quick-runner-note"), p);
+  sheetTitle($("#quick-title"), "New task", state.all ? null : p);
+  // A goal or a feature brief is one project's: from that project's board.
+  $("#quick-bigger").hidden = state.all || !biggerChoices(p).length;
   quick.sheet.returnValue = "";
   quick.sheet.showModal();
   quickDraft.open(quickDraftKey()); // with no rows yet, the base is "nothing typed"
@@ -190,7 +207,8 @@ async function submitQuick(enqueue) {
     quickFields().filter((r) => r.value.trim())[bare]?.focus();
     throw new Error("Say what Claude should do, not only tags.");
   }
-  const p = state.project;
+  const p = quickProject();
+  if (!p) throw new Error(projectFirst());
   // The text is in hand: forget the draft now (so opening the sheet while
   // this saves doesn't bring it back); a failed save opens the sheet again
   // with what wasn't saved, which drafts it again.
@@ -209,7 +227,8 @@ async function submitQuick(enqueue) {
     // the project is still open, else as that project's quick draft (after
     // any text typed there since), which its New task brings back.
     const left = texts.slice(done);
-    if (projectKey(state.project) === projectKey(p)) openQuickAdd(left);
+    if (state.all) openQuickAdd(left, p);
+    else if (projectKey(state.project) === projectKey(p)) openQuickAdd(left);
     else {
       const k = `quick/${projectKey(p)}`;
       quickDraft.put(k, { texts: [...(quickDraft.get(k)?.texts || []), ...left] });
@@ -217,8 +236,10 @@ async function submitQuick(enqueue) {
     throw e;
   }
   const n = texts.length;
-  toast(enqueue ? (n > 1 ? `Added ${n} tasks to the queue` : "Added to queue") : (n > 1 ? `Saved ${n} drafts` : "Saved as draft"));
-  if (projectKey(state.project) === projectKey(p)) showNewTasks(enqueue ? "queued" : "draft", ids);
+  const where = state.all ? ` in ${p.name}${hiddenHere(p)}` : "";
+  toast((enqueue ? (n > 1 ? `Added ${n} tasks to the queue` : "Added to queue") : (n > 1 ? `Saved ${n} drafts` : "Saved as draft")) + where);
+  if (state.all) usedForNewTask(p);
+  if (state.all || projectKey(state.project) === projectKey(p)) showNewTasks(enqueue ? "queued" : "draft", ids);
 }
 
 // Show the lane new tasks were added to. The board follows them for a few
@@ -234,8 +255,9 @@ export function showNewTasks(lane, ids) {
 function quickMore() {
   const tasks = quickTexts().map(quickTags);
   const text = tasks.map((x) => x.text).filter(Boolean).join("\n\n");
+  const p = state.all ? quickProject() : null;
   quick.sheet.close("more");
-  openTodoForm();
+  openTodoForm(null, { project: p });
   const tags = tasks.flatMap((x) => x.tags).reduce((list, x) => addTag(list, x).tags, tagPicker.list());
   if (tags.length !== tagPicker.list().length) { tagPicker.reset(tags); draft.changed(); }
   if (!text) return;
@@ -367,10 +389,11 @@ async function saveTodoForm(action) {
   } else {
     // Attachments are uploaded to the current project's computer.
     if (body.attachments.length && p.prefix !== here()) throw new Error(`Attachments can't be sent to ${p.name} on ${p.machine}; remove them or pick a project on this computer.`);
-    const other = projectKey(p) !== projectKey(state.project);
+    const other = state.all || projectKey(p) !== projectKey(state.project);
     const t = await api("POST", `/api/projects/${p.id}/todos`, { ...body, enqueue: action === "queue" }, p.prefix || "");
-    toast(`${action === "queue" ? "Added to queue" : "Saved as draft"}${other ? ` in ${p.name}` : ""}`);
-    if (!other) showNewTasks(action === "queue" ? "queued" : "draft", t?.id ? [t.id] : []);
+    toast(`${action === "queue" ? "Added to queue" : "Saved as draft"}${other ? ` in ${p.name}` : ""}${hiddenHere(p)}`);
+    if (state.all) usedForNewTask(p);
+    if (!other || state.all) showNewTasks(action === "queue" ? "queued" : "draft", t?.id ? [t.id] : []);
   }
 }
 // Native form validation would block "Save draft" too; we validate on close instead.

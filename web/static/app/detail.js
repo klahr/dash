@@ -17,7 +17,9 @@ import { fetchChanges, renderChecks, renderPerms } from "./review.js";
 import { renderTodoChatMode, todoChat } from "./chat.js";
 import { renderRunStats } from "./runstats.js";
 import { renderHints } from "./hints.js";
-import { loadTodoChat } from "./chatpane.js";
+import { loadTodoChat, renderChatPane } from "./chatpane.js";
+import { allProject } from "./allboard.js";
+import { renderTryButton } from "./try.js";
 import { shellBlocked, startProc } from "./terminal.js";
 import { closeCommit } from "./history.js";
 import { PRIORITY_LEVELS, clearPriority, priorityLevel } from "./dnd.js";
@@ -62,6 +64,7 @@ function showSelectedCard() {
 // pane: "diff" opens it on the changes (the card's Review chip) instead of the timeline.
 export async function openDetail(id, { pane = "timeline" } = {}) {
   closeCommit();
+  focusTaskProject(state.todos.get(id));
   // Opening another task from inside the panel keeps the original opener.
   const a = document.activeElement;
   if (a && a !== document.body && !$("#detail").contains(a)) detailOpener = a;
@@ -93,6 +96,7 @@ export function closeDetail() {
   const id = state.detail;
   const wasOpen = id && !$("#detail").hidden;
   state.detail = null;
+  focusTaskProject(null);
   if (id) changed("close");
   const hide = () => { if (!state.detail) { $("#detail").hidden = true; $("#scrim").hidden = true; } };
   if (wasOpen) leave($("#detail"), "closing", hide); else hide();
@@ -110,6 +114,18 @@ export function closeDetail() {
   back?.focus({ preventScroll: false });
 }
 $("#d-close").addEventListener("click", closeDetail);
+
+// focusTaskProject: on the all-projects board, the open task's project is
+// state.project while its pane is open (t; null when it closes), so the
+// pane, its actions and the chat act in the task's own project.
+function focusTaskProject(t) {
+  if (!state.all) return;
+  const p = t ? allProject(t.project_id) : null;
+  if (p === state.project) return;
+  state.project = p;
+  renderChatPane(); // the project chat follows the open task
+  renderTryButton();
+}
 // Copy link: the task's URL (routes.js), which opens it for anyone who can see the project.
 export const taskLink = (id) => linkTo({ view: "board", task: id }, state.project);
 $("#d-link").addEventListener("click", () => { if (state.detail) copy(taskLink(state.detail), "Link copied"); });

@@ -31,6 +31,9 @@ export const state = {
   projects: [],
   projectsLoaded: false, // the board's empty states wait for the first project list
   project: null,
+  // all: the board shows every project's tasks (allboard.js). project is
+  // then the open task's project while its pane is open, else null.
+  all: false,
   todos: new Map(),
   todosOf: null, // the project whose todos are loaded (app/board.js)
   goals: new Map(),   // the project's goals by id, for their tasks' chips
@@ -60,6 +63,9 @@ export const state = {
   unpushedTodos: null, // ids of merged todos origin doesn't have yet (null until known)
   collapsed: new Set(arrayOf(store.getJSON("dash.collapsed"))), // desktop: minimized lane keys
 };
+// taskProject is the project task t is in: the open project, or on the
+// all-projects board the task's own.
+export const taskProject = (t) => (state.all ? (t && state.projects.find((p) => p.id === t.project_id)) || null : state.project);
 // projectFirst says what to do when an action needs a project and none is
 // selected: with none at all, selecting one can't help. hint: e.g. " (p)".
 export const projectFirst = (hint = "") => (state.projects.length ? `Select a project first${hint}.` : "Create a project first.");

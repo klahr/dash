@@ -99,6 +99,8 @@ The board's columns follow a task: *Drafts*, *Queued*, *Running*, *Review*, *Mer
 - Click a card to open the task in a pane beside the board. The card stays marked; click another
   card to switch. The **×** at the top right of the pane or <kbd>Esc</kbd> closes it. On a phone
   the task opens full screen, with **Back** at the top left.
+- **All projects**, at the top of the project switcher, shows every project's tasks on one
+  board. See [All projects](all-projects.md).
 
 ## Tags
 

@@ -156,6 +156,6 @@ export function updateNeedsYou(items) {
   renderTitle();
 }
 export function renderTitle() {
-  const base = state.project ? `${state.project.name} | Dash` : "Dash";
+  const base = state.all ? "All projects | Dash" : state.project ? `${state.project.name} | Dash` : "Dash";
   document.title = state.needsYou ? `(${state.needsYou}) ${base}` : base;
 }

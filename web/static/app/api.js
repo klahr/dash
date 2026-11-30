@@ -7,7 +7,18 @@ import { state } from "./state.js";
 // API calls go to the computer it lives on (its prefix); login, logout and
 // the computer list always go to this one.
 const HUB_ONLY = /^\/api\/(login|logout|me|machines|version|chat|connector|runners|auth|orgs|invitations|push)\b/;
-export const here = () => state.project?.prefix || "";
+// here is the prefix of the computer a call goes to: the open project's. On
+// the all-projects board (allboard.js) a task's calls (/api/todos/{id}…) and
+// a request's answer (/api/permissions/{id}) go to its project's computer.
+export const here = (path = "") => {
+  if (state.all) {
+    const [, kind, id] = /^\/api\/(todos|permissions)\/([^/?]+)/.exec(path) || [];
+    const pid = kind === "todos" ? state.todos.get(id)?.project_id : kind === "permissions" ? state.perms.find((x) => x.id === id)?.project_id : null;
+    const p = pid && state.projects.find((x) => x.id === pid);
+    if (p) return p.prefix || "";
+  }
+  return state.project?.prefix || "";
+};
 
 // signIn goes to the sign-in page, which comes back to this page's URL.
 export function signIn() {
@@ -21,7 +32,7 @@ export const on = (prefix, path) => (HUB_ONLY.test(path) ? path : `${prefix}${pa
 // the server's error message. It returns the answer (data) and the response
 // (res), for callers that read a header. body is sent as JSON, or with raw as
 // it is (a File or Blob, with its own Content-Type).
-export async function request(method, path, { body, raw = false, prefix = here(), signal } = {}) {
+export async function request(method, path, { body, raw = false, prefix = here(path), signal } = {}) {
   let headers = {};
   if (raw && body) headers = { "Content-Type": body.type || "application/octet-stream" };
   else if (body) headers = { "Content-Type": "application/json" };
@@ -59,6 +70,6 @@ export async function request(method, path, { body, raw = false, prefix = here()
 }
 
 // api is request for the usual call: a JSON body in, the answer out.
-export async function api(method, path, body, prefix = here(), { signal } = {}) {
+export async function api(method, path, body, prefix = here(path), { signal } = {}) {
   return (await request(method, path, { body, prefix, signal })).data;
 }

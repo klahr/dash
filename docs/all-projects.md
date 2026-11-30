@@ -1,0 +1,86 @@
+# All projects
+
+One board with the tasks of every project you can see, so you don't have to switch between
+projects. Its columns are the usual ones: a single **Review** column holds every project's
+reviews.
+
+## Open it
+
+- Click **All projects** at the top of the project switcher (the top bar's project name, or the
+  sidebar's project list; on a phone, the menu).
+- Or open `/all`, for example `https://dash.example.com/all`. A task open on it has its own link,
+  `/all/tasks/<id>`. A reload or a shared link opens the same place.
+
+Pick a project in the switcher to go back to its own board. Goals, History and Code are one
+project's: they open the project of the open task, else the last project you had open.
+
+## Tell the projects apart
+
+Each card has:
+
+- a stripe down its left edge in its project's color,
+- a chip with the project's icon and name.
+
+Two projects can have similar colors, so the chip names it too. Set a project's color and icon in
+**Project settings → General** (see [Project color](project-color.md)).
+
+## Show and hide projects
+
+The row of project chips above the board shows each project's icon, name and number of tasks.
+
+- Click a chip to hide that project's tasks, or show them again. A shown chip has a check mark;
+  a hidden one is dashed and struck through.
+- <kbd>Alt</kbd>-click (or double-click) a chip to show only that project.
+- **Show all** shows every project again.
+
+This browser keeps your choice.
+
+## Group by project
+
+Click **Group by project** in the board's header (on a phone, the icon beside search) to give each
+project a row of its own, headed by its icon, name and color. Each row has the usual columns, and
+**+** in its head adds a task to that project. Click it again to mix the tasks together. This
+browser keeps your choice.
+
+## Act on a card
+
+Approve, Ask for changes, Queue, Retry, Stop, Preview and the task's pane act in the card's own
+project, with that project's settings and your rights in it. Live updates arrive for every project
+on the board, hidden ones included.
+
+## New task
+
+**New task** (<kbd>n</kbd>) has a **Project** field. It starts on:
+
+1. the only project shown, when the chips hide all the others;
+2. else the project of the open task;
+3. else the project you last added a task to from this board.
+
+**+** in a project's row (Group by project) picks that project.
+
+## Chat
+
+A project chat runs in one project's checkout. On this board:
+
+- with a task open, the chat is in that task's project, and says so above the messages;
+- with no task open, pick the project under **Chatting in**.
+
+## Queue order
+
+The queue is one order across projects: when a runner is free, Dash starts the first queued task
+that may start, of any project. So:
+
+- In the mixed view, drag a queued card above or below any other card to change its place.
+- In **Group by project**, a row is one project's. Drag a card within its own row. A card dropped
+  in another project's row goes back, with a note: a task stays in its project.
+
+## What it shows
+
+- The projects you can see in the organization you work in. Another organization's tasks are
+  never on it.
+- Merged tasks of the last 7 days, at most the newest 100; those older than a day show under
+  **Show older merged tasks**. Older ones are on each project's own board.
+- Drafts' **Select**, **Group** and **Delete merged…** are on each project's own board.
+
+The board is read in one request per computer (this Dash, and each runner with projects of its
+own), not one per project.
