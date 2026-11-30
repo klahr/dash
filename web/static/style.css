@@ -3730,9 +3730,10 @@ a.claude-incident-name:hover { text-decoration: underline; }
 }
 /* Desktop: the task on the left, the preview on the right. */
 @media (min-width: 1024px) {
-  /* The preview is the larger part: the task's column keeps to 300–340px. */
+  /* The preview is the larger part: the task's column keeps to 300–340px. It starts at
+     the sidebar's edge, so collapsing the sidebar ([) gives the preview its room. */
   .detail.previewing {
-    left: max(72px, 100vw - 2240px); width: auto;
+    left: var(--side-w); width: auto;
     display: grid; grid-template-columns: clamp(300px, 22%, 340px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
   }
   .detail.previewing > .detail-head { grid-column: 1; grid-row: 1; }
