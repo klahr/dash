@@ -8,6 +8,7 @@ import { openDetail } from "./detail.js";
 import { goalHue } from "./goals.js";
 import { MAX_TAG_LEN, addTag, cleanTag } from "../tagtext.js";
 import { popMenu } from "./drawmode.js";
+import { groupAndCombine } from "./groupcombine.js";
 
 // ------------------------------------------------------------------ tags
 // Tasks carry short tags. A draft made from a reported issue (a scan's
@@ -204,8 +205,9 @@ export function clearPicked() {
   renderBoard();
 }
 
-// renderCombineBar shows "N selected · Select all · Queue · Combine · Clear"
-// while picking (only drafts that are still drafts count); Combine from two on.
+// renderCombineBar shows "N selected · Select all · Queue · Combine · Group &
+// combine · Clear" while picking (only drafts that are still drafts count);
+// Combine from two on, Group & combine (groupcombine.js) from three.
 export function renderCombineBar() {
   sameProject();
   for (const id of [...picked]) if (state.todos.get(id)?.status !== "draft") picked.delete(id);
@@ -220,7 +222,8 @@ export function renderCombineBar() {
   bar.replaceChildren(...[h("span", { class: "combine-count" }, `${n} selected`),
     drafts.some((t) => !picked.has(t.id)) ? h("button", { type: "button", class: "link select-all", onclick: () => { for (const t of drafts) picked.add(t.id); renderBoard(); } }, "Select all") : null,
     n ? h("button", { type: "button", class: `btn small${n > 1 ? "" : " primary"} queue-picked`, onclick: attempt(queuePicked) }, ico("queue"), "Queue") : null,
-    n > 1 ? h("button", { type: "button", class: "btn small primary combine", onclick: attempt(combinePicked) }, ico("box"), "Combine") : null,
+    n > 1 ? h("button", { type: "button", class: `btn small${n > 2 ? "" : " primary"} combine`, onclick: attempt(combinePicked) }, ico("box"), "Combine") : null,
+    n > 2 ? h("button", { type: "button", class: "btn small primary group-combine", title: "Dash sorts them into groups of related drafts; you check the groups, then each becomes one task", onclick: (e) => attempt(() => groupAndCombine([...picked], e.currentTarget))() }, ico("box"), "Group & combine…") : null,
     h("button", { type: "button", class: "link clear-picks", onclick: clearPicked }, "Clear")].filter(Boolean));
 }
 

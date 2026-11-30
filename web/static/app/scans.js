@@ -11,6 +11,7 @@ import { showRunnerNeeded } from "./runners.js";
 import { notifyOn } from "./notifications.js";
 import { openDetail } from "./detail.js";
 import { pickDrafts, worstSeverity } from "./tags.js";
+import { groupAndCombine } from "./groupcombine.js";
 import { sheetDraft } from "./sheetdraft.js";
 import { renderMarkdown } from "../markdown.js";
 
@@ -98,12 +99,15 @@ function takeRun(run) {
 // high issues.
 export function scanFinished(run, p, where = projectName(p)) {
   if (run.status === "running" || !run.finished_at) return;
-  const go = p ? { label: "Show", run: async () => { if (projectKey(state.project) !== projectKey(p)) await selectProject(p); showRunTasks(run); } } : null;
+  const there = async () => { if (projectKey(state.project) !== projectKey(p)) await selectProject(p); };
+  const go = p ? { label: "Show", run: async () => { await there(); showRunTasks(run); } } : null;
+  // Many drafts: offer to sort them into groups and combine each.
+  const group = p && runTasks(run).length > 2 ? { label: "Group & combine", run: async () => { await there(); await groupRun(run); } } : null;
   const head = scanLabel(run.scan);
   if (run.trigger !== "manual") {
     if (run.status !== "succeeded" || !run.urgent) return;
     const msg = `${plural(run.urgent, "new critical or high draft")} · ${scanSummary(run)}`;
-    toast(msg, { tone: "error", icon: "bug", where, head, action: go, ms: 12000 });
+    toast(msg, { tone: "error", icon: "bug", where, head, actions: [go, group], ms: 12000 });
     if (notifyOn() && "Notification" in window && Notification.permission === "granted" && !(document.visibilityState === "visible" && document.hasFocus())) {
       const n = new Notification(head, { body: [where, msg].filter(Boolean).join("\n"), tag: `dash-scan-${run.id}` });
       n.onclick = () => { window.focus(); go?.run(); n.close(); };
@@ -111,7 +115,7 @@ export function scanFinished(run, p, where = projectName(p)) {
     return;
   }
   if (run.status === "failed") toast(run.error, { tone: "error", where, head: `${head} failed` });
-  else if (run.status === "succeeded" || run.status === "skipped") toast(scanSummary(run), { tone: "ok", where, head, action: run.status === "succeeded" && runTasks(run).length ? go : null });
+  else if (run.status === "succeeded" || run.status === "skipped") toast(scanSummary(run), { tone: "ok", where, head, actions: run.status === "succeeded" && runTasks(run).length ? [go, group] : [] });
 }
 
 const scanLabel = (name) => scans.list.find((s) => s.name === name)?.title || name;
@@ -172,6 +176,21 @@ function showRunTasks(run) {
   showView("board");
   if (ids.length === 1) openDetail(ids[0]);
   else if (ids.length) pickDrafts(ids);
+}
+
+// groupRun sorts what a run added that is still a draft into groups to
+// combine (groupcombine.js), with btn busy meanwhile; the Board shows them
+// picked under the proposal.
+async function groupRun(run, btn = null) {
+  const ids = runTasks(run).filter((id) => state.todos.get(id)?.status === "draft");
+  await groupAndCombine(ids, btn, {
+    before: () => {
+      const sheet = $("#scans-sheet");
+      if (sheet.open) sheet.close();
+      showView("board");
+      pickDrafts(ids);
+    },
+  });
 }
 
 
@@ -621,7 +640,8 @@ function scanReport(r, compact = false, lead = false) {
       since(st.fixed, "fixed", "Drafts from this run that were merged since"),
       since(st.gone, "deleted", "Drafts from this run deleted since or merged into another draft"),
       lead ? null : badge,
-      pickable > 1 ? ib({ type: "button", class: "btn small scan-select", onclick: () => showRunTasks(r) }, "checks", `Select ${pickable} on the Board`) : null);
+      pickable > 1 ? ib({ type: "button", class: "btn small scan-select", onclick: () => showRunTasks(r) }, "checks", `Select ${pickable} on the Board`) : null,
+      pickable > 2 ? ib({ type: "button", class: "btn small scan-group", title: "Dash sorts them into groups of related drafts; you check the groups, then each becomes one task", onclick: (e) => attempt(() => groupRun(r, e.currentTarget))() }, "box", "Group & combine…") : null);
     if (lead && !body.children.length) body = null;
   } else if (!lead || r.status === "failed") {
     body = h("p", { class: `scan-msg${r.status === "failed" ? " error" : ""}` }, r.status === "running" ? h("span", { class: "spinner", "aria-hidden": "true" }) : null, scanSummary(r));

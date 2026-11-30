@@ -213,3 +213,28 @@ func CombineTool(c Combiner) Tool {
 			return c.CombineTodos(ids)
 		}}
 }
+
+// Grouper is a Board that proposes groups of related drafts, for
+// group_todos.
+type Grouper interface {
+	// GroupTodos proposes how to sort drafts of one project into groups to
+	// combine, like Group & combine on the board. It changes nothing.
+	GroupTodos(ids []string) (model.GroupProposal, error)
+}
+
+// GroupTool returns group_todos.
+func GroupTool(g Grouper) Tool {
+	return Tool{"group_todos", "Propose how to sort many draft tasks of one project (e.g. a scan's findings) into groups of related drafts, " +
+		"like Group & combine on the board: drafts that touch the same files or area, or need the same kind of fix, about 2 to 6 per group. " +
+		"It changes nothing. Returns groups (a name and draft ids, the most severe first), the drafts that fit in no group (alone), " +
+		"and by: claude, or rules when Claude wasn't available. Show the user the groups; once they agree, call combine_todos once per group, " +
+		"with its ids in the order given.",
+		[]Param{{"todos", "array", "Ids of the drafts to sort, two or more, all of one project.", true}},
+		func(a Args) (any, error) {
+			ids := a.List("todos")
+			if len(ids) < 2 {
+				return nil, errors.New("give at least two draft ids")
+			}
+			return g.GroupTodos(ids)
+		}}
+}

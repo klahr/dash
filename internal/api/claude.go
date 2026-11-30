@@ -251,7 +251,7 @@ var errNoSplitter = errors.New("splitting a task is not available")
 // now: this Dash has no Claude for the call, or the caller has no runner
 // online (or one too old for it).
 func claudeUnavailable(err error) bool {
-	return errors.Is(err, errNoRefiner) || errors.Is(err, errNoSplitter) || errors.Is(err, errNoPlanner) ||
+	return errors.Is(err, errNoRefiner) || errors.Is(err, errNoSplitter) || errors.Is(err, errNoPlanner) || errors.Is(err, errNoGrouper) ||
 		errors.Is(err, errNoClaudeRunner) || errors.Is(err, tunnel.ErrOffline) || errors.Is(err, errOldRunner)
 }
 
@@ -471,6 +471,13 @@ func (s *Server) hubClaude(w http.ResponseWriter, r *http.Request) {
 		call = s.Small.Refine
 	case "suggest":
 		call = s.Small.Suggest
+	case "group":
+		g, ok := s.Small.(grouper)
+		if !ok {
+			writeError(w, http.StatusNotFound, "no such call")
+			return
+		}
+		call = g.Group
 	case "plan": // a project's, as before kinds
 		call = func(ctx context.Context, in string) (string, error) { return s.Small.Plan(ctx, model.PlanProject, in) }
 	default:

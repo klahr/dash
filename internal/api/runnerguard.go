@@ -69,6 +69,7 @@ func init() {
 		// Reported issues, as draft tasks (findings.go).
 		"POST /api/projects/{pid}/issues",
 		"POST /api/projects/{pid}/todos/merge",
+		"POST /api/projects/{pid}/todos/group", "POST /api/projects/{pid}/todos/combine-groups",
 
 		"GET /api/projects/{pid}/scans", "POST /api/projects/{pid}/scans/{name}/run", "PATCH /api/projects/{pid}/scans/{name}",
 		"GET /api/projects/{pid}/scan-runs", "GET /api/scan-runs/{rid}/log",

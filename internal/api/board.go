@@ -661,6 +661,21 @@ func (b board) CombineTodos(ids []string) (model.Todo, error) {
 	return b.sv.combineTodos(first.ProjectID, ids)
 }
 
+// GroupTodos proposes how to group drafts of one project for Group &
+// combine, for group_todos: nothing changes.
+func (b board) GroupTodos(ids []string) (model.GroupProposal, error) {
+	if len(ids) == 0 {
+		return model.GroupProposal{}, fmt.Errorf("%w: choose at least two drafts", store.ErrBadMerge)
+	}
+	first, err := b.Todo(ids[0])
+	if err != nil {
+		return model.GroupProposal{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	return b.sv.proposeGroups(ctx, first.ProjectID, ids)
+}
+
 // ReadTry is the end of the project's Try terminal, read from the runner
 // it runs on (try.go), for the chat's read_try_terminal.
 func (b board) ReadTry(projectID string, lines int) (mcptools.TryOutput, error) {

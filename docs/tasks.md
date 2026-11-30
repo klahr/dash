@@ -127,6 +127,8 @@ its severity and its source (`scan:<scan name>` or `reported`).
   shows only the tasks scans added. **⋮ → Scans…** opens the scans.
 - To combine drafts into one, pick two or more and click **Combine**. See [Queue it](#queue-it)
   for how to pick drafts.
+- To turn many drafts into a few tasks, use **Group & combine** instead. See
+  [Group & combine](#group--combine).
 
 See [Scans](scans.md#findings-on-the-board) for how Dash spots the same problem twice.
 
@@ -141,7 +143,27 @@ form <kbd>Ctrl</kbd>+<kbd>S</kbd> saves a draft.
 To queue a draft from the board, point at its card and click **Queue**. To queue several, tick
 the box beside **Queue** on each, or click **Select** at the foot of *Drafts* (on a phone, that is
 the way to pick). The bar at the bottom then has **Queue** for the picked drafts, **Select all**,
-**Combine** (from two) and **Clear**. <kbd>Esc</kbd> clears it too.
+**Combine** (from two), **Group & combine…** (from three) and **Clear**. <kbd>Esc</kbd> clears it
+too.
+
+### Group & combine
+
+**Group & combine** turns many drafts, such as the 40 a scan added, into a few tasks: one per
+group of related drafts.
+
+1. Pick the drafts and click **Group & combine…** in the bar. With many drafts, **Group &
+   combine all N…** at the foot of *Drafts* picks them all. A scan's run in **⋮ → Scans…** and
+   the toast when a scan finishes have it too.
+2. Claude sorts the drafts into groups: drafts that touch the same file or area of the code, or
+   that need the same kind of fix, about 2 to 6 per group. A draft that fits in no group stays
+   on its own. If Claude isn't available (no runner of yours is online, say), Dash groups them
+   by scan and folder, then by rule, and says so.
+3. Check the groups. Move a draft to another group, to **New group** or to **No group** with the
+   menu beside it. Drop a group with its **×**: its drafts stay as they are.
+4. Click **Combine N groups**. Each group becomes one task, the most severe draft keeping its
+   place. A toast says what the drafts became, e.g. "40 drafts → 10 tasks".
+
+Nothing is combined before you click **Combine N groups**, and combining can't be undone.
 
 The task moves to *Queued*, then *Running* as soon as Claude starts on it in its own worktree.
 Open the card to follow along. If Claude needs permission for something, Dash asks you.

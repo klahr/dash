@@ -87,6 +87,27 @@ func main() {
 				`"open_questions": [], "verdict": {"ready": true, "summary": "Enough to build it."}}`)
 			return
 		}
+		// Group & combine's: the first two drafts in one group, the next
+		// two in another, the rest alone.
+		if i := slices.Index(args, "--system-prompt"); i >= 0 && i+1 < len(args) && strings.Contains(args[i+1], "groups to combine") {
+			var ids []string
+			_, drafts, _ := strings.Cut(string(stdin), "Drafts:\n")
+			for _, l := range strings.Split(drafts, "\n") {
+				var d struct {
+					ID string `json:"id"`
+				}
+				if json.Unmarshal([]byte(l), &d) == nil && d.ID != "" {
+					ids = append(ids, d.ID)
+				}
+			}
+			var groups []map[string]any
+			for n := 0; n+1 < len(ids) && n < 4; n += 2 {
+				groups = append(groups, map[string]any{"name": fmt.Sprintf("Fake group %d", n/2+1), "ids": ids[n : n+2]})
+			}
+			out, _ := json.Marshal(groups)
+			fmt.Println(string(out))
+			return
+		}
 		// A split's system prompt asks for JSON: two tasks, the second
 		// building on the first.
 		if i := slices.Index(args, "--system-prompt"); i >= 0 && i+1 < len(args) && strings.Contains(args[i+1], "JSON") {

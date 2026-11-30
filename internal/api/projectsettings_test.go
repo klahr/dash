@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -231,5 +232,42 @@ func TestChatCombineTodos(t *testing.T) {
 	o2 := report(other.ID, "Weak hash")
 	if text, isErr := call(t, h, pt, "combine_todos", `{"todos":["`+o.ID+`","`+o2.ID+`"]}`); !isErr {
 		t.Fatalf("a project's chat combined another project's drafts: %s", text)
+	}
+}
+
+// group_todos proposes groups of drafts like the board's Group & combine,
+// and changes nothing; a project's chat groups its own project's drafts only.
+func TestChatGroupTodos(t *testing.T) {
+	s, _, p := boardServer(t)
+	h := s.Routes()
+	token, release := s.Board.Register(chatCaller(t, s), "", nil)
+	defer release()
+	report := func(project, title, file string) model.Todo {
+		t.Helper()
+		r, err := s.as(Caller{Org: chatCaller(t, s).Org, User: chatCaller(t, s).User}).reportIssue(model.Issue{ProjectID: project, Title: title, Type: "bug", Severity: "high", File: file, Source: "scan:security"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Todo
+	}
+	a, b, c := report(p.ID, "XSS in search", "web/search.js"), report(p.ID, "XSS in profile", "web/profile.js"), report(p.ID, "Weak hash", "auth/hash.go")
+	text, isErr := call(t, h, token, "group_todos", `{"todos":["`+a.ID+`","`+b.ID+`","`+c.ID+`"]}`)
+	var got model.GroupProposal
+	if isErr || json.Unmarshal([]byte(text), &got) != nil || len(got.Groups) != 1 || len(got.Groups[0].IDs) != 2 || !slices.Equal(got.Alone, []string{c.ID}) {
+		t.Fatalf("group_todos: %s", text)
+	}
+	if _, err := raw(s).GetTodo(b.ID); err != nil {
+		t.Error("proposing groups combined drafts")
+	}
+	other := project(t, s, "other")
+	o := report(other.ID, "Open redirect", "web/x.js")
+	if text, isErr := call(t, h, token, "group_todos", `{"todos":["`+a.ID+`","`+o.ID+`"]}`); !isErr {
+		t.Fatalf("grouped two projects' drafts: %s", text)
+	}
+	pt, release2 := s.Board.Register(chatCaller(t, s), p.ID, nil)
+	defer release2()
+	o2 := report(other.ID, "Weak hash", "web/y.js")
+	if text, isErr := call(t, h, pt, "group_todos", `{"todos":["`+o.ID+`","`+o2.ID+`"]}`); !isErr {
+		t.Fatalf("a project's chat grouped another project's drafts: %s", text)
 	}
 }

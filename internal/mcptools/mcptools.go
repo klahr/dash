@@ -525,7 +525,7 @@ type Options struct {
 var (
 	ReadTools  = []string{"list_projects", "list_todos", "get_todo", "get_project", "read_try_terminal", "list_goals", "get_goal", "list_cards", "get_card", "list_deploys", ShowImageTool}
 	BoardTools = []string{"list_projects", "list_todos", "get_todo", "create_todo", "queue_todo", "stop_todo", "restart_todo", "update_todo", "create_release", "delete_todo",
-		"combine_todos", "get_project", UpdateProjectTool,
+		"combine_todos", "group_todos", "get_project", UpdateProjectTool,
 		"report_issue", "read_try_terminal",
 		"list_goals", "get_goal", "create_goal", "update_goal", "pause_goal", "resume_goal", "stop_goal", "delete_goal", "accept_goal_plan", "reject_goal_plan", "message_goal",
 		"list_cards", "get_card", "create_card", "update_card", "comment_card", "start_card", "link_card",
@@ -543,7 +543,7 @@ var (
 // Tools returns list_projects, list_todos, get_todo, create_todo,
 // queue_todo, stop_todo and restart_todo (when b is a Restarter),
 // update_todo, create_release and delete_todo; combine_todos when b combines
-// drafts (Combiner); get_project and update_project when b changes project
+// drafts (Combiner); group_todos when b groups them (Grouper); get_project and update_project when b changes project
 // settings (SettingsBoard); the IssueTools; read_try_terminal when
 // b reads Try terminals (TryReader); the goal tools when b manages goals (GoalManager);
 // the planning tools when b has the org's plan (CardBoard); the deploy
@@ -552,6 +552,9 @@ func Tools(b Board, o Options) []Tool {
 	tools := boardTools(b, o)
 	if c, ok := b.(Combiner); ok {
 		tools = append(tools, CombineTool(c))
+	}
+	if g, ok := b.(Grouper); ok {
+		tools = append(tools, GroupTool(g))
 	}
 	if sb, ok := b.(SettingsBoard); ok {
 		tools = append(tools, ChatProjectTools(sb, o)...)

@@ -366,9 +366,19 @@ To keep the Board usable when scans find a lot:
 - Pick two or more drafts (tick their boxes, or **Select** at the foot of *Drafts*) and click
   **Combine** to make them one draft. It keeps all their
   fingerprints, so later reports of any of them land on it, and adds up their counts.
+- To turn a run's many drafts into a few tasks, click **Group & combine…** beside **Select N on
+  the Board** in **⋮ → Scans…**, or in the toast when the scan finishes. Claude proposes groups
+  of related drafts, you check them, and each group becomes one task. See
+  [Group & combine](tasks.md#group--combine).
 
 ## API
 
+- `POST /api/projects/{pid}/todos/group` with `{"ids": [...]}` proposes how to group those
+  drafts: `{"groups": [{"name", "ids"}], "alone": [ids], "by": "claude" | "rules"}`. Each
+  group's most severe draft is first. It changes nothing.
+- `POST /api/projects/{pid}/todos/combine-groups` with `{"groups": [{"name", "ids"}]}` combines
+  each group into one task, the most severe draft kept. Every group is checked first: two or
+  more drafts of the project each, no draft in two groups. It answers `{"tasks": [...], "drafts": N}`.
 - `GET /api/projects/{pid}/scans` lists the scans, each with `source` (`builtin`, `repo` or
   `dash`); a repository scan replaced by a Dash scan of the same name is listed too, with
   `shadowed_by: "dash"`. `tools_approved` says whether it runs with its tools; a built-in that

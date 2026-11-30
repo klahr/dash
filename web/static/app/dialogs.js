@@ -19,8 +19,10 @@ export function leave(el, cls, done, ms = 180) {
 const TOAST_ICONS = { info: "bell", ok: "check", error: "x", review: "eye", approval: "flag", pr: "merge" };
 export function toast(msg, opts = {}) {
   if (typeof opts === "boolean") opts = { tone: opts ? "error" : "info" };
+  // action is its button ({ label, run }); actions, several.
   const { tone = "info", head, where, action, icon = TOAST_ICONS[tone] || "bell", onClose } = opts;
-  const ms = opts.ms ?? (tone === "error" || action ? 7000 : 3500);
+  const actions = (opts.actions || [action]).filter(Boolean);
+  const ms = opts.ms ?? (tone === "error" || actions.length ? 7000 : 3500);
   let timer, start, left = ms, held = 0, gone = false;
   // onClose(acted) runs once the toast goes, however it goes; acted: its action was clicked.
   const close = (acted = false) => {
@@ -33,7 +35,7 @@ export function toast(msg, opts = {}) {
   const t = h("div", { class: `toast ${tone}`, role: tone === "error" ? "alert" : "status", style: `--ms: ${ms}ms` },
     h("span", { class: "toast-icon" }, ico(icon)),
     h("div", { class: "toast-body" }, where ? h("small", { class: "toast-where" }, where) : null, head ? h("strong", {}, head) : null, msg ? h("span", {}, msg) : null),
-    action ? h("button", { class: "toast-action", type: "button", onclick: () => { close(true); attempt(action.run)(); } }, action.label) : null,
+    ...actions.map((a) => h("button", { class: "toast-action", type: "button", onclick: () => { close(true); attempt(a.run)(); } }, a.label)),
     ib({ class: "toast-close", type: "button", "aria-label": "Dismiss", title: "Dismiss", onclick: () => close() }, "x"),
     h("span", { class: "toast-bar" }));
   const run = () => { start = Date.now(); timer = setTimeout(close, left); };

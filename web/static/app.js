@@ -102,6 +102,7 @@ import "./app/dnd.js";
 import "./app/hovercard.js";
 import "./app/tags.js";
 import "./app/scans.js";
+import "./app/groupcombine.js";
 import { setMode } from "./app/vim.js";
 import "./app/palette.js";
 import "./app/updates.js";

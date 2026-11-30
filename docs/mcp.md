@@ -100,7 +100,7 @@ sends it only to that one of the project's runners),
 also a queued task, when you ask to start it now despite the weekly pace), `stop_todo` and
 `restart_todo` (see below), `update_todo` (title, prompt, priority, or
 `clear_priority` to unset it, dependencies, `builds_on`, `run_on` or `tags`; the prompt, `builds_on` and `run_on` only while the task is a draft, queued or failed), `delete_todo` (only
-draft, queued or failed tasks, when you ask to remove one), `combine_todos` and
+draft, queued or failed tasks, when you ask to remove one), `combine_todos`, `group_todos` and
 `get_project`, `update_project` (see [Project settings and combining drafts](#project-settings-and-combining-drafts)), `create_release`,
 `report_issue` (see [Tags and reported problems](#tags-and-reported-problems)), the
 [goal tools](#goals), the [planning tools](#planning), the [deploy tools](#deploys) and
@@ -195,6 +195,11 @@ status except running or merging.
   **Combine** on the board. The other drafts are removed; their reported problems and scan
   findings stay linked to the combined task. It returns the combined task. Only drafts, all in
   one project.
+- `group_todos(todos)` proposes how to sort many drafts of one project into groups of related
+  drafts, like **Group & combine** on the board. It changes nothing: it returns the groups (a
+  name and the drafts' ids, the most severe first), the drafts that fit in no group, and `by`
+  (`claude`, or `rules` when Claude wasn't available). Claude shows you the groups, then calls
+  `combine_todos` once per group when you agree.
 
 ### Task priority
 

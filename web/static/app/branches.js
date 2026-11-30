@@ -29,6 +29,7 @@ import { chatPage } from "./nav.js";
 import { goalChip, renderGoalFilter, showAllGoals, waitingGoals } from "./goals.js";
 import { creator, mineOn, multiMember, myID, people, setMine } from "./people.js";
 import { isQuestion } from "./chatparts.js";
+import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
@@ -382,6 +383,7 @@ function laneColumn(l, li, items) {
     l.key === "done" ? pushBar() : null,
     items.length ? h("ol", { class: "cards" }, items.map((t, ri) => h("li", {}, todoRow(t, li, ri)))) : null,
     l.key === "draft" ? selectBtn(items) : null,
+    l.key === "draft" ? groupAllBtn(items) : null,
     l.key === "done" ? oldToggle() : null,
     l.key === "done" ? clearDoneBtn() : null));
 }

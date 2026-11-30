@@ -353,3 +353,13 @@ func (pb projectBoard) CombineTodos(ids []string) (model.Todo, error) {
 	}
 	return pb.b.CombineTodos(ids)
 }
+
+// GroupTodos proposes groups of drafts of the run's project only.
+func (pb projectBoard) GroupTodos(ids []string) (model.GroupProposal, error) {
+	for _, id := range ids {
+		if _, err := pb.todo(id); err != nil {
+			return model.GroupProposal{}, err
+		}
+	}
+	return pb.b.GroupTodos(ids)
+}

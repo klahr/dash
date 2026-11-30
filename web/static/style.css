@@ -3114,6 +3114,24 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 #split-order-row { display: flex; }
 @media (max-width: 1023px) { .split-title, .split-prompt { font-size: var(--fs-in); } } /* no iOS zoom */
 
+/* Group & combine (app/groupcombine.js): the proposed groups of drafts, each a
+   card of its drafts with a menu to move one to another group. */
+.group-hint { margin: 0 0 4px; }
+.group-list { list-style: none; margin: 8px -3px 0; padding: 3px; display: flex; flex-direction: column; gap: 12px; max-height: min(64dvh, 720px); overflow-y: auto; }
+.group-card { padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--raised); }
+.group-card.alone { background: transparent; border-style: dashed; }
+.group-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.group-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.group-count { flex: 1; color: var(--muted); font-size: var(--fs-s); }
+.group-drafts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.group-draft { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.group-draft:first-child { border-top: 0; }
+.group-draft-title { flex: 1 1 16ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-m); }
+.group-move { width: auto; flex: 0 1 auto; max-width: 40%; min-height: 32px; padding: 0 8px; font-size: var(--fs-s); background: var(--surface); }
+@media (max-width: 1023px) {
+  .group-move { flex: 1 1 100%; max-width: none; min-height: 36px; font-size: var(--fs-in); } /* no iOS zoom */
+}
+
 /* ---- update bar ---- */
 .update-bar {
   position: fixed; z-index: 60; left: 50%; bottom: calc(var(--nav-h) + var(--safe-b) + 84px); transform: translateX(-50%);
@@ -3807,7 +3825,11 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .combine-bar[hidden] { display: none; }
 .combine-count { font-weight: 600; white-space: nowrap; }
 .combine-bar .link { white-space: nowrap; }
-@media (max-width: 1023px) { .picking .fab { display: none; } }
+@media (max-width: 1023px) {
+  .picking .fab { display: none; }
+  /* With Group & combine too, a phone's bar is two rows rather than wider than the screen. */
+  .combine-bar { flex-wrap: wrap; justify-content: center; row-gap: 6px; width: max-content; }
+}
 
 /* ---------- scans ---------- */
 /* The Scans sheet (opened from the Board): its list scrolls inside it. */

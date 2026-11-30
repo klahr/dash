@@ -373,6 +373,9 @@ func (s *Server) buildMux() *http.ServeMux {
 	// it), and drafts can be merged.
 	mux.HandleFunc("POST /api/projects/{pid}/issues", s.reportIssue)
 	mux.HandleFunc("POST /api/projects/{pid}/todos/merge", s.mergeTodos)
+	// Group & combine: groups of related drafts proposed, then combined (groups.go).
+	mux.HandleFunc("POST /api/projects/{pid}/todos/group", s.proposeGroups)
+	mux.HandleFunc("POST /api/projects/{pid}/todos/combine-groups", s.combineGroups)
 
 	// Goals: a coordinator plans and dispatches tasks towards each
 	s.goalRoutes(mux)
