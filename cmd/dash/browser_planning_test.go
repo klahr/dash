@@ -63,7 +63,7 @@ func TestBrowserPlanningBoard(t *testing.T) {
 
 	// Switching project in the sidebar shows that project's cards here too;
 	// loading the page (above) left the filter on all projects.
-	b.clickTextUntil(`#side-project-list .side-project`, "shop", `document.querySelector("#pl-tag-filter .pl-project-on .pl-tag-name")?.textContent === "shop" && !document.querySelector("#view-planning .pl-card")`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "shop", `document.querySelector("#pl-tag-filter .pl-project-on .pl-tag-name")?.textContent === "shop" && !document.querySelector("#view-planning .pl-card")`)
 	b.menuPick("#pl-filter", "All projects", `document.querySelector("#view-planning .pl-card") && document.querySelector("#pl-tag-filter").hidden`, "")
 
 	// Search: the cards whose title or description has each word; Esc clears it.

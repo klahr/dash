@@ -187,8 +187,8 @@ func TestBrowserSwitchProjectWhileLoading(t *testing.T) {
 	name := func(n string) string {
 		return fmt.Sprintf(`document.querySelector("#project-name")?.textContent === %q`, n)
 	}
-	b.waitJS("both projects", `document.querySelectorAll("#side-project-list .side-project").length === 2`)
-	b.clickTextUntil(`#side-project-list .side-project`, "web", name("web"))
+	b.waitJS("both projects", `document.querySelectorAll("#side-project-list li:not(.side-all) .side-project").length === 2`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "web", name("web"))
 	b.waitJS("web's URL", `location.pathname.startsWith("/p/`+web.ID+`@laptop/")`)
 
 	// Reload with web's tasks held: the page's first load of web waits.
@@ -197,7 +197,7 @@ func TestBrowserSwitchProjectWhileLoading(t *testing.T) {
 	}
 	b.reload()
 	b.waitJS("web loading, its tasks held", name("web")+` && window.e2eHeld > 0`)
-	b.clickTextUntil(`#side-project-list .side-project`, "app", name("app"))
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "app", name("app"))
 	if _, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`e2eRelease(); true`)); err != nil {
 		t.Fatal(err)
 	}

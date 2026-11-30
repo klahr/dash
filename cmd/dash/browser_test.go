@@ -189,7 +189,7 @@ func TestBrowserMainFlows(t *testing.T) {
 	const peer = "/peer/laptop"
 	var local struct{ ID string }
 	api.must("POST", peer+"/api/projects", map[string]any{"name": "local"}, http.StatusCreated, &local)
-	b.clickTextUntil(`#side-project-list .side-project`, "local", `document.querySelector("#project-name")?.textContent === "local"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "local", `document.querySelector("#project-name")?.textContent === "local"`)
 	var third struct{ ID string }
 	api.must("POST", peer+"/api/projects/"+local.ID+"/todos", map[string]any{"title": "Needs a command", "prompt": "ask permission to run a command", "enqueue": true},
 		http.StatusCreated, &third)
@@ -598,7 +598,7 @@ func TestBrowserTerminalPreview(t *testing.T) {
 		http.StatusCreated, &task)
 	waitStatus(t, api, peer+"/api/todos/"+task.ID, "review", nil)
 
-	b.clickTextUntil(`#side-project-list .side-project`, "cli", `document.querySelector("#project-name")?.textContent === "cli"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "cli", `document.querySelector("#project-name")?.textContent === "cli"`)
 	b.waitCard(task.ID, "review")
 	b.openTask(task.ID)
 
@@ -655,9 +655,9 @@ func TestBrowserStarredProjects(t *testing.T) {
 	api.must("POST", peer+"/api/projects", map[string]any{"name": "lib"}, http.StatusCreated, nil)
 	api.must("POST", peer+"/api/projects", map[string]any{"name": "web"}, http.StatusCreated, &web)
 	b.do("reload", chromedp.Reload())
-	names := `[...document.querySelectorAll("#side-project-list .side-project-name")].map((n) => n.textContent).join(",")`
-	b.waitJS("every project, no sections", `document.querySelectorAll("#side-project-list .side-project").length === 3 && !document.querySelector("#side-others-fold") && !document.querySelector(".side-starred-head")`)
-	b.clickTextUntil(`#side-project-list .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
+	names := `[...document.querySelectorAll("#side-project-list li:not(.side-all) .side-project-name")].map((n) => n.textContent).join(",")`
+	b.waitJS("every project, no sections", `document.querySelectorAll("#side-project-list li:not(.side-all) .side-project").length === 3 && !document.querySelector("#side-others-fold") && !document.querySelector(".side-starred-head")`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
 
 	// Star web from its row: it comes first, the rest fold away, app (the
 	// current project) stays in sight under it.
@@ -682,11 +682,11 @@ func TestBrowserStarredProjects(t *testing.T) {
 	b.waitJS("still open after a reload", `document.querySelector("#side-others-fold")?.getAttribute("aria-expanded") === "true" && `+names+` === "web,app,lib"`)
 
 	// Unstar it from the project menu: the list is as it was.
-	b.clickTextUntil(`#side-project-list .side-project`, "web", `document.querySelector("#project-name")?.textContent === "web"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "web", `document.querySelector("#project-name")?.textContent === "web"`)
 	b.until("open the project menu", `document.querySelector("#project-menu").open`, chromedp.Click(chromedp.CSS("#project-menu summary")))
 	b.waitJS("Unstar project in the menu", `document.querySelector("#pm-star")?.textContent === "Unstar project"`)
 	b.do("unstar web", chromedp.Click(chromedp.ID("pm-star")))
-	b.waitJS("no sections again", `!document.querySelector("#side-others-fold") && document.querySelectorAll("#side-project-list .side-project").length === 3`)
+	b.waitJS("no sections again", `!document.querySelector("#side-others-fold") && document.querySelectorAll("#side-project-list li:not(.side-all) .side-project").length === 3`)
 	waitFor(t, h.hub, "no stars on the server", func() bool { return len(stars()) == 0 })
 }
 
@@ -711,8 +711,8 @@ func TestBrowserChatTabs(t *testing.T) {
 		api.must("POST", peer+"/api/projects", map[string]any{"name": name}, http.StatusCreated, nil)
 	}
 	b.reload()
-	b.waitJS("every project", `document.querySelectorAll("#side-project-list .side-project").length === 3`)
-	b.clickTextUntil(`#side-project-list .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
+	b.waitJS("every project", `document.querySelectorAll("#side-project-list li:not(.side-all) .side-project").length === 3`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
 
 	tabs := func(want string) {
 		b.t.Helper()
@@ -740,13 +740,13 @@ func TestBrowserChatTabs(t *testing.T) {
 	b.waitJS("the picker closed", `document.querySelector("#chat-tab-picker").hidden`)
 
 	// Another project has its own tabs.
-	b.clickTextUntil(`#side-project-list .side-project`, "lib", `document.querySelector("#project-name")?.textContent === "lib"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "lib", `document.querySelector("#project-name")?.textContent === "lib"`)
 	tabs("lib,General")
 	b.until("open the + picker in lib", `!document.querySelector("#chat-tab-picker").hidden`, chromedp.Click(chromedp.ID("chat-tab-add")))
 	b.waitJS("app and web", options+` === "app,web"`)
 	b.clickText("#chat-tab-options button", "app")
 	tabs("lib,General,app")
-	b.clickTextUntil(`#side-project-list .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
 	tabs("app,General,web")
 
 	// They survive a reload.
@@ -768,7 +768,7 @@ func TestBrowserChatTabs(t *testing.T) {
 	panel := `#chat-pane .chat-panel[data-chat]:not([hidden])`
 	b.do("ask app's chat", chromedp.SendKeys(chromedp.CSS(panel+` textarea`), "Hi\r"))
 	b.waitJS("the reply streaming", `document.querySelector("`+panel+`")?.textContent.includes("Hello from the runner")`)
-	b.clickTextUntil(`#side-project-list .side-project`, "web", `document.querySelector("#project-name")?.textContent === "web"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "web", `document.querySelector("#project-name")?.textContent === "web"`)
 	tabs("web,General,app")
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
@@ -784,7 +784,7 @@ func TestBrowserChatTabs(t *testing.T) {
 	tabs("web,General")
 
 	// Closing a tab.
-	b.clickTextUntil(`#side-project-list .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "app", `document.querySelector("#project-name")?.textContent === "app"`)
 	tabs("app,General,web")
 	b.until("close web's tab", `![...document.querySelectorAll("#chat-tabs .chat-tab-name")].some((n) => n.textContent === "web")`,
 		chromedp.Click(chromedp.CSS(`#chat-tabs .chat-tab-close`)))

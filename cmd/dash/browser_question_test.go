@@ -40,7 +40,7 @@ func TestBrowserQuestionCard(t *testing.T) {
 	const peer = "/peer/laptop"
 	var local struct{ ID string }
 	api.must("POST", peer+"/api/projects", map[string]any{"name": "local"}, http.StatusCreated, &local)
-	b.clickTextUntil(`#side-project-list .side-project`, "local", `document.querySelector("#project-name")?.textContent === "local"`)
+	b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, "local", `document.querySelector("#project-name")?.textContent === "local"`)
 	var task struct{ ID string }
 	api.must("POST", peer+"/api/projects/"+local.ID+"/todos", map[string]any{"title": "Needs a choice", "prompt": "ask a question first", "enqueue": true},
 		http.StatusCreated, &task)
