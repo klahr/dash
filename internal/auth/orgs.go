@@ -100,6 +100,13 @@ func (a *Auth) sessionOnly(h func(http.ResponseWriter, *http.Request, *Identity)
 	return RequireSession(a.signedIn(h)).ServeHTTP
 }
 
+// signedUp tells OnSignup of a new account, which joined org ("" if none).
+func (a *Auth) signedUp(u store.User, org, via string) {
+	if a.OnSignup != nil {
+		a.OnSignup(u, org, via)
+	}
+}
+
 // membersChanged tells OnMembersChanged that orgID's members changed.
 func (a *Auth) membersChanged(orgID int64) {
 	if a.OnMembersChanged != nil {
@@ -535,6 +542,7 @@ func (a *Auth) register(w http.ResponseWriter, r *http.Request) {
 	}
 	a.release(f)
 	a.membersChanged(m.ID)
+	a.signedUp(u, m.Name, "invitation")
 	if err := a.startSession(w, r, u.ID); err != nil {
 		accountError(w, err)
 		return

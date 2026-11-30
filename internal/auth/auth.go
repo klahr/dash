@@ -117,6 +117,11 @@ type Auth struct {
 	// OnMembersChanged is told after someone joins or leaves an org, so its
 	// subscription's seats follow (billing; optional).
 	OnMembersChanged func(orgID int64)
+	// OnSignup is told of each new account (optional; it must not block):
+	// its address confirmed, made from an invitation or by Google sign-in.
+	// org is the org it joined ("" if none), via how: "email",
+	// "invitation" or "google".
+	OnSignup func(u store.User, org, via string)
 	// InviteNotice is added to an invitation's answer as "billing" when
 	// not nil: the org will need a subscription (billing; optional).
 	InviteNotice func(orgID int64) any

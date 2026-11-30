@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"time"
 
@@ -18,6 +19,10 @@ import (
 //
 //	GET  /api/me/notifications                the settings, with what the page needs to show them
 //	PUT  /api/me/notifications                save them (fields left out keep their value)
+//
+// A platform admin's answer also has "admin": each admin event
+// (model.AdminEvents) and whether it is on for them; they save theirs with
+// "admin": {"<event>": true|false}. Those are per account, not per org.
 //	POST /api/me/notifications/test-summary   send the summary now, to the chosen destinations
 //
 // and GET/POST /api/notify/unsubscribe/{token}, a summary email's
@@ -41,6 +46,20 @@ func (s *Server) emailNote(email string) string {
 // notifyView is the settings page's data. A planner's is what they may
 // choose: card news (all that is pushed to them).
 func (s *Server) notifyView(sv *service, set model.NotifySettings, st model.NotifyState) (map[string]any, error) {
+	view, err := s.notifyViewOrg(sv, set, st)
+	if err != nil || !sv.c.PlatformAdmin || sv.c.Machine {
+		return view, err
+	}
+	// A platform admin's admin notifications (Admin): theirs on every org.
+	admin, err := s.Store.Accounts().AdminNotifySettings(sv.c.User)
+	if err != nil {
+		return nil, err
+	}
+	view["admin"] = admin.View()
+	return view, nil
+}
+
+func (s *Server) notifyViewOrg(sv *service, set model.NotifySettings, st model.NotifyState) (map[string]any, error) {
 	u, err := s.Store.Accounts().User(sv.c.User)
 	if err != nil {
 		return nil, err
@@ -111,8 +130,22 @@ func (s *Server) putNotifySettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := decode(r, &set); err != nil {
+	// admin: a platform admin's admin notifications, event → on (left out:
+	// as they are).
+	body := struct {
+		*model.NotifySettings
+		Admin model.AdminNotifySettings `json:"admin"`
+	}{NotifySettings: &set}
+	if err := decode(r, &body); err != nil {
 		writeErr(w, err)
+		return
+	}
+	if body.Admin != nil && (!sv.c.PlatformAdmin || sv.c.Machine) {
+		writeErr(w, fmt.Errorf("%w: admin notifications are for platform admins", errForbidden))
+		return
+	}
+	if err := body.Admin.Normalize(); err != nil {
+		writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
 		return
 	}
 	if sv.c.Planner {
@@ -144,6 +177,18 @@ func (s *Server) putNotifySettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if len(body.Admin) > 0 {
+		admin, err := s.Store.Accounts().AdminNotifySettings(sv.c.User)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		maps.Copy(admin, body.Admin)
+		if _, err := s.Store.Accounts().SaveAdminNotifySettings(sv.c.User, admin, time.Now()); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	res, err := s.notifyView(sv, set, st)
 	if err != nil {

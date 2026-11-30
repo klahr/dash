@@ -38,6 +38,10 @@ type Notification struct {
 	Card *CardRef `json:"card,omitempty"`
 	// Summary is a summary event's content.
 	Summary *Summary `json:"summary,omitempty"`
+	// Backup is the scheduled backup a backup.* event is about.
+	Backup *BackupRef `json:"backup,omitempty"`
+	// Account is the new account a user.signup event is about.
+	Account *AccountRef `json:"account,omitempty"`
 	// Message is a one-line human summary (the error of a failed task, …).
 	Message string `json:"message,omitempty"`
 
@@ -52,6 +56,8 @@ type Notification struct {
 	owners    []int64
 	// head, if set, is the heading (a card.activity's: what happened).
 	head string
+	// admin: an admin event, about the server, for platform admins only.
+	admin bool
 }
 
 // CardRef is a Planning card.
@@ -152,6 +158,11 @@ var looks = map[model.NotifyEvent]struct {
 	model.NotifyCard:       {"Planning", ":memo:", "memo", false},
 	model.NotifySummary:    {"Summary", ":newspaper:", "newspaper", false},
 	model.NotifyTest:       {"Test notification", ":wave:", "wave", false},
+
+	model.NotifyBackupDone:      {"Backup written", ":package:", "package", false},
+	model.NotifyBackupFailed:    {"Backup failed", ":warning:", "warning", true},
+	model.NotifyBackupRecovered: {"Backups work again", ":white_check_mark:", "white_check_mark", false},
+	model.NotifySignup:          {"New account", ":bust_in_silhouette:", "bust_in_silhouette", false},
 }
 
 // ClosedNoChanges is the message of a task.merged notification for a task
@@ -228,6 +239,9 @@ func (n Notification) URL() string {
 // subject is what the notification is about: the task's title, else the
 // project's name.
 func (n Notification) subject() string {
+	if n.admin {
+		return n.adminSubject()
+	}
 	if n.Card != nil && n.Card.Title != "" {
 		return n.Card.Title
 	}
@@ -278,7 +292,10 @@ func request(ctx context.Context, w model.Webhook, n Notification, now time.Time
 	case model.WebhookNtfy:
 		body = []byte(ntfyMessage(n))
 		hdr.Set("Content-Type", "text/plain; charset=utf-8")
-		title := n.Head() + " · " + n.Project.Name
+		title := n.Head()
+		if n.Project.Name != "" {
+			title += " · " + n.Project.Name
+		}
 		if n.Summary != nil {
 			body = []byte(ntfySummary(*n.Summary))
 			title = "Dash summary: " + n.Summary.CountText()

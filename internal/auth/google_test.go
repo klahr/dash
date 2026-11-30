@@ -693,6 +693,13 @@ func TestGoogleInvitation(t *testing.T) {
 	t.Parallel()
 
 	e := newGEnv(t, false, false)
+	var mu sync.Mutex
+	var signups []string // OnSignup: "email org via"
+	e.a.OnSignup = func(u store.User, org, via string) {
+		mu.Lock()
+		signups = append(signups, u.Email+" "+org+" "+via)
+		mu.Unlock()
+	}
 	admin, _ := e.a.acc.EnvUser()
 	accept := func(tok string, who person) *httptest.ResponseRecorder {
 		b := newGBrowser(t, e.h)
@@ -717,6 +724,13 @@ func TestGoogleInvitation(t *testing.T) {
 	if _, err := e.a.acc.InvitationByToken(tok); err == nil {
 		t.Fatal("invitation still pending")
 	}
+	// The platform admins hear of the new account, and the org it joined;
+	// the refused sign-in made none.
+	mu.Lock()
+	if want := "ida@example.org " + e.acme.Name + " google"; len(signups) != 1 || signups[0] != want {
+		t.Fatalf("signups %q, want [%q]", signups, want)
+	}
+	mu.Unlock()
 	// Any address, when the inviter allowed it.
 	tok, _, _ = e.a.acc.InviteWith(admin.ID, e.acme.ID, "jo@example.org", store.RoleMember, true)
 	accept(tok, person{sub: "g-jo", email: "jo.private@gmail.com"})

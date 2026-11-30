@@ -15,6 +15,7 @@ daily or weekly **summary** by email or webhook.
 - **Push**: **Push to this browser**, and which events [push](#push-notifications) to your browsers
 - **Webhooks**: your [personal webhooks](#notification-webhooks). Add, test and change them
   here. A webhook gets each event the moment it happens.
+- **Admin** (platform admins only): news about this Dash itself ([admin notifications](#admin-notifications))
 
 Dash keeps your settings in the organization you are in, so they apply on every device. Each
 organization you are in has its own. **Push to this browser** is the one setting of the browser
@@ -141,6 +142,10 @@ and how long, and the error if it failed. Deleting a webhook deletes its history
 | `checkout.behind`   | a runner's checkout was left behind origin (off by default)  |
 | `webhook.test`      | the Send test button (always sent, whatever is ticked)       |
 | `summary`           | your [summary](#summary), to the webhooks you chose for it    |
+| `backup.failed`     | a scheduled backup failed; platform admins only ([admin notifications](#admin-notifications)) |
+| `backup.recovered`  | backups work again after failing; platform admins only       |
+| `backup.done`       | a scheduled backup was written; platform admins only (off by default) |
+| `user.signup`       | a new account was created; platform admins only              |
 
 These are the moments the web app notifies you of. Links point back to the task in Dash
 (`/p/<project>/tasks/<id>`, see [Links](links.md)); set `-public-url` (or `DASH_PUBLIC_URL`) so they use the address
@@ -215,6 +220,11 @@ Dash-Signature: t=1794139200,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff
 compare in constant time, and refuse requests whose `t` is more than a few minutes from now.
 In Go, `notify.Verify(body, header, secret, time.Now(), 5*time.Minute)` does all of this.
 
+Admin events have no `project`. `backup.*` events have `"backup": {"path", "failures", "since"}`,
+and `backup.failed` says in `message` why it failed. `user.signup` events have
+`"account": {"id", "username", "email", "org", "via"}`: the org it joined (if any), and how it
+signed up (`email`, `google` or `invitation`).
+
 ### Delivery
 
 Deliveries run in the background, so a slow or unreachable service never holds up the queue.
@@ -231,6 +241,25 @@ so internal services aren't reachable through a webhook. An invite-only self-hos
 (no Stripe billing, no open signup, not internet-facing) allows these addresses, so you can notify a service on your own network.
 `-webhook-private=on|off` (or `DASH_WEBHOOK_PRIVATE`) overrides the default; `on` on an internet-facing Dash logs an
 `UNSAFE` warning at every start.
+
+## Admin notifications
+
+[Platform admins](users.md#admin) can hear about the server itself. Choose under **Account →
+Notifications → Admin**; other people don't see this group, and org owners and admins don't get
+these.
+
+| Event              | On by default | When |
+| ------------------ | ------------- | ---- |
+| `backup.failed`    | yes | a [scheduled backup](service.md#back-up-and-restore) failed: writing it, checking it or removing old ones. The error is in the message. A backup that keeps failing notifies at most once every 6 hours. |
+| `backup.recovered` | with `backup.failed` | the first backup that works after a failure you were told about |
+| `backup.done`      | no  | a scheduled backup was written (every interval) |
+| `user.signup`      | yes | a new account: its email address confirmed, made from an invitation, or by signing in with Google. It names the username, email and the org it joined. |
+
+They go to your browsers that have push on (in any org), to your enabled personal webhooks in
+every org you are in (each URL once, whatever events the webhook is set to), and by email when
+this Dash has SMTP set up ([signup.md](signup.md)); without SMTP, email is skipped. Your choices
+are the same in every org. Deliveries run in the background like any other, so a slow service
+never holds up a backup or a signup. Only the hub sends them; runners don't.
 
 ## Summary
 
@@ -333,6 +362,10 @@ project's **Scans** sheet. A summary has no `project`.
 
 Personal webhooks and notification settings need a person: a signed-in session or one of
 your API tokens.
+For a platform admin, `GET /api/me/notifications` also has `admin`: each admin event, its label,
+its default and whether it is `on`. Change them with `PUT /api/me/notifications` and
+`{"admin": {"backup.done": true}}`; events left out keep their value. Anyone else who sends
+`admin` gets 403.
 
 Runners (`dash runner`) send no notifications. Their hub sends them for the tasks it gives
 the runners.

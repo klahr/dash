@@ -71,10 +71,20 @@ function renderNotify() {
   fill($("#notify-push"), [...view.push_choices.map((e) => h("label", { class: "toggle" },
     h("input", { type: "checkbox", name: "push", value: e, checked: push.has(e) }), h("span", {}, PUSH_LABELS[e] || WEBHOOK_EVENTS[e] || e))),
   h("label", { class: "toggle" }, h("input", { type: "checkbox", name: "cards", checked: s.cards !== false }), h("span", {}, CARDS_LABEL))]);
+  renderAdmin();
   state.pushEvents = push; // the page's own notifications follow it too (notifications.js)
   state.pushTasks = form.tasks.value;
   syncNotify();
   renderState();
+}
+
+// renderAdmin shows a platform admin's admin notifications (view.admin:
+// each event, its label and whether it is on); others don't get the group.
+function renderAdmin() {
+  const admin = view.admin || [];
+  $("#notify-admin").hidden = !admin.length;
+  fill($("#notify-admin-events"), admin.map((a) => h("label", { class: "toggle" },
+    h("input", { type: "checkbox", name: "admin", value: a.event, checked: a.on }), h("span", {}, a.label))));
 }
 
 // renderDests lists the personal webhooks the summary can go to, those in dests ticked.
@@ -128,6 +138,7 @@ function collect() {
     push: picks("push"),
     cards: form.cards ? form.cards.checked : true,
     tasks: form.tasks.value || "mine",
+    ...(view?.admin?.length ? { admin: Object.fromEntries([...form.querySelectorAll('input[name="admin"]')].map((x) => [x.value, x.checked])) } : {}),
   };
 }
 

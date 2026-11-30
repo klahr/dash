@@ -114,6 +114,8 @@ func TestSignupNeedsVerification(t *testing.T) {
 	t.Parallel()
 
 	a, h, box := newSignupServer(t)
+	var signups []string // OnSignup: "username email org via"
+	a.OnSignup = func(u store.User, org, via string) { signups = append(signups, u.Username+" "+u.Email+" "+org+" "+via) }
 	anon := &client{t: t, h: h}
 	if w := anon.do("GET", "/api/signup", ""); !strings.Contains(w.Body.String(), `"open":true`) {
 		t.Fatalf("status: %s", w.Body)
@@ -149,11 +151,18 @@ func TestSignupNeedsVerification(t *testing.T) {
 	if n, err := a.acc.ForOrg(me.Org.ID).MemberCount(); err != nil || n != 1 {
 		t.Fatalf("member count %d, %v", n, err)
 	}
+	// The platform admins hear of it once, when the address is confirmed.
+	if want := "Carla.Doe Carla.Doe+dash@example.com " + me.Org.Name + " email"; len(signups) != 1 || signups[0] != want {
+		t.Fatalf("signups %q, want [%q]", signups, want)
+	}
 	// The link works once.
 	if w := anon.do("POST", "/api/signup/verify", `{"token":"`+tok+`","password":"other-password"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("link again: %d", w.Code)
 	}
 	signIn(t, h, "carla.doe+dash@example.com", "carla-password")
+	if len(signups) != 1 {
+		t.Fatalf("signups %q", signups)
+	}
 }
 
 func TestSignupDoesntRevealAccounts(t *testing.T) {

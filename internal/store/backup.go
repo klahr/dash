@@ -143,7 +143,10 @@ func PruneBackups(dir string, keep int) ([]string, error) {
 // keeping the newest keep backups. The first one is due an interval after
 // the newest backup already in dir (at once if there is none), so
 // restarting Dash doesn't add a backup each time and push older ones out.
-func ScheduleBackups(ctx context.Context, src, dir string, every time.Duration, keep int) {
+// report, if set, is told how each backup went: its path ("" if none was
+// written) and its error (the write, the check or the prune). It must not
+// block (the notifier's doesn't).
+func ScheduleBackups(ctx context.Context, src, dir string, every time.Duration, keep int, report func(path string, err error)) {
 	wait := time.Duration(0)
 	if last, ok := newestBackup(dir); ok {
 		metrics.SetLastBackup(last)
@@ -174,6 +177,9 @@ func ScheduleBackups(ctx context.Context, src, dir string, every time.Duration, 
 			metrics.Backups.Inc("ok")
 			metrics.SetLastBackup(now)
 			slog.Info("backup written", "path", dest)
+		}
+		if report != nil {
+			report(dest, err)
 		}
 		t.Reset(every)
 	}

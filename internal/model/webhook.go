@@ -35,7 +35,44 @@ const (
 	// NotifySummary is a user's daily or weekly summary. A webhook gets it
 	// when the user chose it as a summary destination, whatever its events.
 	NotifySummary NotifyEvent = "summary"
+
+	// Admin events are about the server, not a project: they go to platform
+	// admins only, each as their admin settings say (AdminEvents).
+	NotifyBackupDone      NotifyEvent = "backup.done"      // a scheduled backup was written
+	NotifyBackupFailed    NotifyEvent = "backup.failed"    // a scheduled backup failed (written, checked or pruned)
+	NotifyBackupRecovered NotifyEvent = "backup.recovered" // backups work again after failing
+	NotifySignup          NotifyEvent = "user.signup"      // a new account was created
 )
+
+// AdminEvent is one choice in the platform admins' notification settings:
+// an event, and whether it is on for an admin who hasn't chosen.
+type AdminEvent struct {
+	Event   NotifyEvent `json:"event"`
+	Label   string      `json:"label"`
+	Default bool        `json:"default"`
+	// Also are events that follow this one's setting (a failure streak's
+	// end follows the failures).
+	Also []NotifyEvent `json:"-"`
+}
+
+// AdminEvents are the events platform admins can be notified of, in
+// display order, with their defaults. A new admin event is added here.
+var AdminEvents = []AdminEvent{
+	{Event: NotifyBackupFailed, Label: "A scheduled backup fails, and when backups work again", Default: true, Also: []NotifyEvent{NotifyBackupRecovered}},
+	{Event: NotifyBackupDone, Label: "A scheduled backup is written", Default: false},
+	{Event: NotifySignup, Label: "A new account signs up", Default: true},
+}
+
+// AdminChoice is the admin setting ev follows, and whether ev is an admin
+// event at all.
+func AdminChoice(ev NotifyEvent) (AdminEvent, bool) {
+	for _, a := range AdminEvents {
+		if a.Event == ev || slices.Contains(a.Also, ev) {
+			return a, true
+		}
+	}
+	return AdminEvent{}, false
+}
 
 // NotifyEvents are the events a webhook can subscribe to, in display order.
 // NotifyBehind and NotifyIssue are never on unless chosen (see

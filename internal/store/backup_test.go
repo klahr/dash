@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -165,7 +166,14 @@ func TestScheduleBackupsMetrics(t *testing.T) {
 	backups := filepath.Join(dir, "backups")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); ScheduleBackups(ctx, src, backups, time.Hour, 3) }()
+	reports := make(chan error, 4)
+	report := func(path string, err error) {
+		if err == nil && path == "" {
+			err = errors.New("no path")
+		}
+		reports <- err
+	}
+	go func() { defer close(done); ScheduleBackups(ctx, src, backups, time.Hour, 3, report) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for metrics.Backups.Value("ok") == ok && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -174,6 +182,9 @@ func TestScheduleBackupsMetrics(t *testing.T) {
 	<-done
 	if got := metrics.Backups.Value("ok"); got != ok+1 {
 		t.Fatalf("ok backups = %v, want %v", got, ok+1)
+	}
+	if err := <-reports; err != nil {
+		t.Errorf("reported %v for a backup that worked", err)
 	}
 	var out strings.Builder
 	metrics.Default.Write(&out)
@@ -186,7 +197,7 @@ func TestScheduleBackupsMetrics(t *testing.T) {
 	done = make(chan struct{})
 	go func() {
 		defer close(done)
-		ScheduleBackups(ctx, filepath.Join(dir, "missing.db"), t.TempDir(), time.Hour, 3)
+		ScheduleBackups(ctx, filepath.Join(dir, "missing.db"), t.TempDir(), time.Hour, 3, report)
 	}()
 	deadline = time.Now().Add(10 * time.Second)
 	for metrics.Backups.Value("failed") == failed && time.Now().Before(deadline) {
@@ -196,5 +207,8 @@ func TestScheduleBackupsMetrics(t *testing.T) {
 	<-done
 	if got := metrics.Backups.Value("failed"); got != failed+1 {
 		t.Errorf("failed backups = %v, want %v", got, failed+1)
+	}
+	if err := <-reports; err == nil {
+		t.Error("a failed backup was reported as written")
 	}
 }

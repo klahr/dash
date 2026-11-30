@@ -921,6 +921,12 @@ func (a *app) setupHub() {
 			"(-webhook-private=" + wp + "): whoever takes over an account can probe this hub's network")
 	}
 	notifier := a.newNotifier(allowPrivate)
+	// Admin notifications: email too when SMTP is set up, and new
+	// accounts from signup, invitations and Google sign-in.
+	notifier.Mail, notifier.Brand = authn.Mailer(), apiSrv.Brand.Name
+	authn.OnSignup = func(u store.User, org, via string) {
+		notifier.Signup(notify.AccountRef{ID: u.ID, Username: u.Username, Email: u.Email, Org: org, Via: via})
+	}
 	events.Observe = notifier.Observe
 	notifier.Start(ctx)
 	apiSrv.Notify = notifier
@@ -1395,7 +1401,13 @@ func (a *app) startWorkers() {
 			dir = filepath.Join(o.dataDir, dir)
 		}
 		slog.Info("scheduled backups", "dir", dir, "every", every, "keep", keep)
-		go store.ScheduleBackups(ctx, filepath.Join(o.dataDir, "dash.db"), dir, every, keep)
+		// A hub tells its platform admins how they go (a runner has no
+		// notifier).
+		var report func(string, error)
+		if n := a.apiSrv.Notify; n != nil {
+			report = n.BackupResult
+		}
+		go store.ScheduleBackups(ctx, filepath.Join(o.dataDir, "dash.db"), dir, every, keep, report)
 	}
 	go a.builds.Run(ctx)
 	if o.scanSchedules {

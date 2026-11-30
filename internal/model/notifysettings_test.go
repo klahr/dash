@@ -122,3 +122,30 @@ func TestNotifySettingsNormalize(t *testing.T) {
 		t.Fatal("TaskEvent")
 	}
 }
+
+func TestAdminNotifyDefaults(t *testing.T) {
+	var none AdminNotifySettings
+	for ev, want := range map[NotifyEvent]bool{
+		NotifyBackupFailed: true, NotifyBackupRecovered: true, NotifyBackupDone: false, NotifySignup: true,
+		NotifyReview: false, // not an admin event
+	} {
+		if got := none.Wants(ev); got != want {
+			t.Errorf("default %s = %v, want %v", ev, got, want)
+		}
+	}
+	// The end of a failure streak follows the failures' setting.
+	off := AdminNotifySettings{NotifyBackupFailed: false, NotifyBackupDone: true}
+	if off.Wants(NotifyBackupRecovered) || off.Wants(NotifyBackupFailed) || !off.Wants(NotifyBackupDone) {
+		t.Errorf("chosen %v", off)
+	}
+	if err := (AdminNotifySettings{NotifyBackupRecovered: true}).Normalize(); err == nil {
+		t.Error("backup.recovered has no setting of its own")
+	}
+	if err := off.Normalize(); err != nil {
+		t.Error(err)
+	}
+	v := off.View()
+	if len(v) != len(AdminEvents) || v[0].Event != NotifyBackupFailed || v[0].On || !v[0].Default || !v[1].On {
+		t.Errorf("view %+v", v)
+	}
+}

@@ -124,3 +124,67 @@ func TestNotifySettingsAPI(t *testing.T) {
 		t.Fatalf("forged: %d", rec.Code)
 	}
 }
+
+// Admin notifications are a platform admin's only: shown and saved for
+// them, per account; others neither see nor may set them.
+func TestAdminNotifySettingsAPI(t *testing.T) {
+	s, _, _ := boardServer(t)
+	s.Notify = &notify.Notifier{Store: raw(s)}
+	h := s.mux()
+	admin := ownerSession(t, s)
+	admin.User.PlatformAdmin = true
+	member := admin
+	member.User.PlatformAdmin = false
+	call := func(sess store.Session, method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/me/notifications", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(auth.WithSession(r.Context(), sess)))
+		return w
+	}
+	type view struct {
+		Admin    []model.AdminChoiceView `json:"admin"`
+		Settings model.NotifySettings    `json:"settings"`
+	}
+	read := func(w *httptest.ResponseRecorder) view {
+		t.Helper()
+		var v view
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return v
+	}
+	on := func(v view) map[model.NotifyEvent]bool {
+		out := map[model.NotifyEvent]bool{}
+		for _, a := range v.Admin {
+			out[a.Event] = a.On
+		}
+		return out
+	}
+
+	if v := read(call(member, "GET", "")); v.Admin != nil {
+		t.Fatalf("a member sees admin notifications: %+v", v.Admin)
+	}
+	v := read(call(admin, "GET", ""))
+	if got := on(v); len(got) != len(model.AdminEvents) || !got[model.NotifyBackupFailed] || got[model.NotifyBackupDone] || !got[model.NotifySignup] {
+		t.Fatalf("defaults %v", got)
+	}
+	// Saved with the rest; what is left out keeps its value.
+	v = read(call(admin, "PUT", `{"tasks":"all","admin":{"backup.done":true}}`))
+	if got := on(v); !got[model.NotifyBackupDone] || !got[model.NotifySignup] || v.Settings.Tasks != model.TasksAll {
+		t.Fatalf("after saving backup.done: %v, tasks %q", got, v.Settings.Tasks)
+	}
+	v = read(call(admin, "PUT", `{"admin":{"user.signup":false}}`))
+	if got := on(v); !got[model.NotifyBackupDone] || got[model.NotifySignup] {
+		t.Fatalf("after turning signups off: %v", got)
+	}
+	if w := call(admin, "PUT", `{"admin":{"task.review":true}}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("an event that isn't an admin one: %d %s", w.Code, w.Body)
+	}
+	if w := call(member, "PUT", `{"admin":{"backup.done":true}}`); w.Code != http.StatusForbidden {
+		t.Fatalf("a member setting admin notifications: %d %s", w.Code, w.Body)
+	}
+	if set, _ := raw(s).AdminNotifySettings(admin.User.ID); !set.Wants(model.NotifyBackupDone) || set.Wants(model.NotifySignup) {
+		t.Fatalf("stored %v", set)
+	}
+}

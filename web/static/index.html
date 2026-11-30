@@ -1643,6 +1643,12 @@
               <label class="toggle"><input type="checkbox" name="notify" form="prefs-form"><span>Push to this browser</span></label>
               <p class="hint" id="push-hint" hidden><button type="button" class="link inline" id="push-test">Send a test</button></p>
               <div class="notify-push" id="notify-push"></div>
+              <!-- Platform admins only (app/notifysettings.js): news about this Dash itself. -->
+              <div id="notify-admin" hidden>
+                <h3 class="section-head">Admin</h3>
+                <p class="hint">About this Dash, for its platform admins: by push, to your webhooks and by email (when this Dash has SMTP). The same in every organization.</p>
+                <div class="notify-push" id="notify-admin-events"></div>
+              </div>
             </form>
             <div id="notify-webhooks">
               <h3 class="section-head">Webhooks</h3>

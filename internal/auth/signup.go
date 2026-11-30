@@ -301,12 +301,27 @@ func (a *Auth) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.release(f)
+	a.signedUp(u, a.personalOrgName(u.ID), "email")
 	// A new account has no second factor yet, nor an org requiring one.
 	if err := a.startSession(w, r, u.ID); err != nil {
 		accountError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": u})
+}
+
+// personalOrgName is the name of uid's personal workspace ("" if none).
+func (a *Auth) personalOrgName(uid int64) string {
+	ms, err := a.acc.Memberships(uid)
+	if err != nil {
+		return ""
+	}
+	for _, m := range ms {
+		if m.Personal {
+			return m.Name
+		}
+	}
+	return ""
 }
 
 func (a *Auth) forgotPassword(w http.ResponseWriter, r *http.Request) {

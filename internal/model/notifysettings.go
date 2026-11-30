@@ -302,6 +302,57 @@ func dedupe(ids []string) []string {
 	return out
 }
 
+// AdminNotifySettings are a platform admin's choices of admin events
+// (AdminEvents), kept per account, not per org: the events they turned on
+// or off. An event they haven't chosen has its default.
+type AdminNotifySettings map[NotifyEvent]bool
+
+// Wants reports whether the admin wants ev (an admin event, or one that
+// follows one's setting).
+func (a AdminNotifySettings) Wants(ev NotifyEvent) bool {
+	choice, ok := AdminChoice(ev)
+	if !ok {
+		return false
+	}
+	if on, chosen := a[choice.Event]; chosen {
+		return on
+	}
+	return choice.Default
+}
+
+// Normalize checks that every event is one of AdminEvents.
+func (a AdminNotifySettings) Normalize() error {
+	for ev := range a {
+		if !slices.ContainsFunc(AdminEvents, func(c AdminEvent) bool { return c.Event == ev }) {
+			return fmt.Errorf("%q isn't an admin notification", ev)
+		}
+	}
+	return nil
+}
+
+// AdminChoiceView is one admin event as the settings show it.
+type AdminChoiceView struct {
+	AdminEvent
+	On bool `json:"on"`
+}
+
+// View lists every admin event with whether it is on.
+func (a AdminNotifySettings) View() []AdminChoiceView {
+	out := make([]AdminChoiceView, 0, len(AdminEvents))
+	for _, c := range AdminEvents {
+		out = append(out, AdminChoiceView{AdminEvent: c, On: a.Wants(c.Event)})
+	}
+	return out
+}
+
+// AdminRecipient is a platform admin as admin notifications reach them.
+type AdminRecipient struct {
+	UserID   int64
+	Username string
+	Email    string
+	Settings AdminNotifySettings
+}
+
 // Activity is one moment a summary may tell about, as the notifier saw it.
 type Activity struct {
 	ID        int64     `json:"id"`

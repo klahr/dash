@@ -402,6 +402,8 @@ func pushPayload(n Notification, actions []PushAction) PushPayload {
 		p.Tag = "dash-build-" + n.Project.ID
 	case n.Type == model.NotifyDisk && n.Runner != nil:
 		p.Tag = "dash-disk-" + n.Runner.ID
+	case n.Backup != nil:
+		p.Tag = "dash-backup" // the latest news of backups replaces the last
 	default:
 		p.Tag = "dash-" + n.ID
 	}

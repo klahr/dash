@@ -608,10 +608,13 @@ func (a *Auth) googleUser(w http.ResponseWriter, r *http.Request, f *oidcFlow, c
 			return store.User{}, nil, false, &flowError{Code: "failed", Err: err}
 		}
 		a.audit(r, store.AuthEvent{UserID: u.ID, Kind: "account.created.google", Detail: identityDetail(cl)})
+		org := ""
 		if m != nil {
 			a.membersChanged(m.ID)
 			a.audit(r, store.AuthEvent{OrgID: m.ID, UserID: u.ID, Kind: joinKind(j), Detail: string(m.Role)})
+			org = m.Name
 		}
+		a.signedUp(u, org, "google")
 		return u, m, true, nil
 	default:
 		return store.User{}, nil, false, &flowError{Code: "failed", Err: err}

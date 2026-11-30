@@ -23,6 +23,7 @@ import (
 
 	"github.com/klahr/dash/internal/applink"
 	"github.com/klahr/dash/internal/ci"
+	"github.com/klahr/dash/internal/mail"
 	"github.com/klahr/dash/internal/metrics"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/perm"
@@ -103,6 +104,21 @@ type Notifier struct {
 	// DiskEvery is how often, at most, one runner's disk running low
 	// notifies (DefaultDiskEvery).
 	DiskEvery time.Duration
+	// BackupFailedEvery is how often, at most, failing scheduled backups
+	// notify (DefaultBackupFailedEvery).
+	BackupFailedEvery time.Duration
+
+	// Mail, if set, emails admin notifications to the platform admins
+	// (admin.go); nil (no SMTP): they go by push and webhook only. Brand
+	// names Dash in them ("" = "Dash").
+	Mail  mail.Sender
+	Brand string
+
+	// adminMu guards what admin notifications keep: the backups' failure
+	// streak, and the context deliveries run in (Start's).
+	adminMu sync.Mutex
+	backups backupStreak
+	ctx     context.Context
 
 	// Seen by the run loop only.
 	status map[string]model.TodoStatus // todo id → last status
@@ -156,6 +172,17 @@ func (n *Notifier) backoff() time.Duration {
 	return DefaultBackoff
 }
 
+// context is what deliveries started outside the run loop run in: Start's
+// context, or (not started) one that never ends.
+func (n *Notifier) context() context.Context {
+	n.adminMu.Lock()
+	defer n.adminMu.Unlock()
+	if n.ctx == nil {
+		return context.Background()
+	}
+	return n.ctx
+}
+
 func (n *Notifier) now() time.Time {
 	if n.Now != nil {
 		return n.Now()
@@ -191,6 +218,9 @@ func (n *Notifier) Observe(ev model.Event) {
 // Wait.
 func (n *Notifier) Start(ctx context.Context) {
 	n.init()
+	n.adminMu.Lock()
+	n.ctx = ctx
+	n.adminMu.Unlock()
 	for _, t := range n.Store.ListTodos("") {
 		n.status[t.ID] = t.Status
 	}
@@ -796,6 +826,9 @@ func (n *Notifier) deliver(ctx context.Context, w model.Webhook, note Notificati
 	}
 	if note.Summary != nil {
 		d.Subject = note.Message
+	}
+	if note.admin {
+		d.Subject = note.subject()
 	}
 	start := time.Now()
 	var err error
