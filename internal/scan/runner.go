@@ -413,67 +413,120 @@ func underPath(files []string, dir string) []string {
 func (r *Runner) remote() bool { return r.Remote != nil }
 
 func (r *Runner) execute(ctx context.Context, p model.Project, t Template, run model.ScanRun, from *model.ScanRun, account string, full bool) {
-	logf, _ := r.openLog(run.ID)
-	defer func() {
-		if logf != nil {
-			logf.Close()
-		}
-	}()
-	var logMu sync.Mutex // Claude's stdout and stderr report from their own goroutines
-	var logSize int64
-	logLine := func(s string) {
-		logMu.Lock()
-		defer logMu.Unlock()
-		if logf == nil || s == "" {
-			return
-		}
-		at := time.Now().Format("15:04:05")
-		n, _ := fmt.Fprintf(logf, "%s %s\n", at, s)
-		logSize += int64(n)
-		if max := r.logMaxBytes(); max > 0 && logSize > max {
-			// Cut it to its newest half, as todo logs are (queue.TodoLog).
-			path := logf.Name()
-			logf.Close()
-			logSize = disk.CapFile(path, max, func([]byte) string {
-				return at + " " + disk.TrimmedNote(max) + "\n"
-			})
-			logf, _ = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
-		}
-	}
-	finish := func(fn func(*model.ScanRun)) {
-		now := r.now()
-		run, _ = r.Store.UpdateScanRun(run.ID, true, func(x *model.ScanRun) {
-			fn(x)
-			x.FinishedAt, x.Activity = &now, ""
-		})
-		if run.Error != "" {
-			logLine("✖ " + run.Error)
-		}
-	}
-	fail := func(err error) {
-		finish(func(x *model.ScanRun) {
-			x.Status, x.Error = model.ScanFailed, err.Error()
-			if ctx.Err() != nil {
-				x.Status, x.Error = model.ScanInterrupted, ""
-				x.Note = "Dash shut down during the scan"
-				if errors.Is(context.Cause(ctx), errUserCanceled) {
-					x.Status, x.Note = model.ScanCanceled, ""
-				}
-			}
-		})
-	}
-	logLine(fmt.Sprintf("▶ scan %s (%s) of %s", t.Name, t.Scope, p.Name))
+	log := r.newScanLog(run.ID)
+	defer log.Close()
+	log.Line(fmt.Sprintf("▶ scan %s (%s) of %s", t.Name, t.Scope, p.Name))
 
+	job := r.buildJob(p, t, run, from, account, full, log)
+	hooks := r.scanHooks(&run, log)
+	var out Outcome
+	var err error
+	if r.remote() {
+		out, err = r.runRemote(ctx, p, job, hooks)
+	} else {
+		out, err = r.Work(ctx, p, job, hooks)
+	}
+	if err == nil && out.Skip != "" {
+		log.Line("⏭ " + out.Skip)
+		r.finishRun(&run, log, func(x *model.ScanRun) { x.Status, x.Note = model.ScanSkipped, out.Skip })
+		return
+	}
+	if out.CostUSD != 0 || out.Turns != 0 {
+		run, _ = r.Store.UpdateScanRun(run.ID, false, func(x *model.ScanRun) { x.CostUSD, x.Turns = out.CostUSD, out.Turns })
+	}
+	if err != nil {
+		r.failRun(ctx, &run, log, err)
+		return
+	}
+	if err := r.recordResult(t, &run, out, log); err != nil {
+		r.failRun(ctx, &run, log, err)
+	}
+}
+
+// scanLog is a scan run's log file, cut to its newest half when it grows
+// past max bytes (0: no cap).
+type scanLog struct {
+	mu   sync.Mutex // Claude's stdout and stderr report from their own goroutines
+	f    *os.File   // nil when the log couldn't be opened
+	size int64
+	max  int64
+}
+
+func (r *Runner) newScanLog(runID string) *scanLog {
+	f, _ := r.openLog(runID)
+	return &scanLog{f: f, max: r.logMaxBytes()}
+}
+
+// Line appends s to the log, with the time.
+func (l *scanLog) Line(s string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil || s == "" {
+		return
+	}
+	at := time.Now().Format("15:04:05")
+	n, _ := fmt.Fprintf(l.f, "%s %s\n", at, s)
+	l.size += int64(n)
+	if l.max > 0 && l.size > l.max {
+		// Cut it to its newest half, as todo logs are (queue.TodoLog).
+		path := l.f.Name()
+		l.f.Close()
+		l.size = disk.CapFile(path, l.max, func([]byte) string {
+			return at + " " + disk.TrimmedNote(l.max) + "\n"
+		})
+		l.f, _ = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	}
+}
+
+func (l *scanLog) Close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f != nil {
+		l.f.Close()
+		l.f = nil
+	}
+}
+
+// finishRun ends run with fn's changes, and logs its error, if any.
+func (r *Runner) finishRun(run *model.ScanRun, log *scanLog, fn func(*model.ScanRun)) {
+	now := r.now()
+	*run, _ = r.Store.UpdateScanRun(run.ID, true, func(x *model.ScanRun) {
+		fn(x)
+		x.FinishedAt, x.Activity = &now, ""
+	})
+	if run.Error != "" {
+		log.Line("✖ " + run.Error)
+	}
+}
+
+// failRun ends run as failed with err, or as interrupted or canceled when
+// ctx ended.
+func (r *Runner) failRun(ctx context.Context, run *model.ScanRun, log *scanLog, err error) {
+	r.finishRun(run, log, func(x *model.ScanRun) {
+		x.Status, x.Error = model.ScanFailed, err.Error()
+		if ctx.Err() != nil {
+			x.Status, x.Error = model.ScanInterrupted, ""
+			x.Note = "Dash shut down during the scan"
+			if errors.Is(context.Cause(ctx), errUserCanceled) {
+				x.Status, x.Note = model.ScanCanceled, ""
+			}
+		}
+	})
+}
+
+// buildJob is the job of run, the scan of p with t; from is the run it
+// resumes, if any. It logs when t's tools aren't approved.
+func (r *Runner) buildJob(p model.Project, t Template, run model.ScanRun, from *model.ScanRun, account string, full bool, log *scanLog) Job {
 	set, has := r.Store.ScanSetting(p.ID, t.Name)
 	tools, approved := Tools(t, set, has)
 	sandboxTools := SandboxTools(t, approved)
 	switch {
 	case approved:
 	case sandboxTools != nil:
-		logLine(fmt.Sprintf("⚠ %s needs approval for this project (%s), or a runner that runs Claude in a sandbox (-claude-sandbox): "+
+		log.Line(fmt.Sprintf("⚠ %s needs approval for this project (%s), or a runner that runs Claude in a sandbox (-claude-sandbox): "+
 			"without either it doesn't run", t.Name, strings.Join(t.Tools, ", ")))
 	default:
-		logLine(fmt.Sprintf("⚠ the template asks for tools that are not approved in Dash (%s): running with read-only tools", strings.Join(t.Tools, ", ")))
+		log.Line(fmt.Sprintf("⚠ the template asks for tools that are not approved in Dash (%s): running with read-only tools", strings.Join(t.Tools, ", ")))
 	}
 	job := Job{RunID: run.ID, Template: t, Tools: tools, SandboxTools: sandboxTools, Timeout: r.runTimeout(), Known: r.scanIssues(p.ID, t), For: run.StartedBy, Account: account}
 	if t.Kind == KindDigest {
@@ -494,18 +547,24 @@ func (r *Runner) execute(ctx context.Context, p model.Project, t Template, run m
 			job.LastCommit = ""
 		}
 	}
+	return job
+}
+
+// scanHooks report a running scan to run (its target and, at most once a
+// second, its activity) and to log.
+func (r *Runner) scanHooks(run *model.ScanRun, log *scanLog) Hooks {
 	var mu sync.Mutex
 	var lastActivity time.Time
-	hooks := Hooks{
-		Log: logLine,
+	return Hooks{
+		Log: log.Line,
 		Target: func(o Outcome) {
-			run, _ = r.Store.UpdateScanRun(run.ID, true, func(x *model.ScanRun) {
+			*run, _ = r.Store.UpdateScanRun(run.ID, true, func(x *model.ScanRun) {
 				x.Commit, x.Since, x.Incremental, x.Note = o.Commit, o.Since, o.Incremental, o.Note
 			})
 		},
 		Event: func(e model.RunEvent) {
 			line := agent.Summary(e)
-			logLine(line)
+			log.Line(line)
 			mu.Lock()
 			defer mu.Unlock()
 			if e.Kind != "tool_use" && e.Kind != "text" || time.Since(lastActivity) < time.Second {
@@ -519,54 +578,40 @@ func (r *Runner) execute(ctx context.Context, p model.Project, t Template, run m
 			_, _ = r.Store.UpdateScanRun(run.ID, false, func(x *model.ScanRun) { x.Activity = textutil.Clip(oneLine(act), 120) })
 		},
 	}
-	var out Outcome
-	var err error
-	if r.remote() {
-		out, err = r.runRemote(ctx, p, job, hooks)
-	} else {
-		out, err = r.Work(ctx, p, job, hooks)
-	}
-	if err == nil && out.Skip != "" {
-		logLine("⏭ " + out.Skip)
-		finish(func(x *model.ScanRun) { x.Status, x.Note = model.ScanSkipped, out.Skip })
-		return
-	}
-	if out.CostUSD != 0 || out.Turns != 0 {
-		run, _ = r.Store.UpdateScanRun(run.ID, false, func(x *model.ScanRun) { x.CostUSD, x.Turns = out.CostUSD, out.Turns })
-	}
-	if err != nil {
-		fail(err)
-		return
-	}
+}
+
+// recordResult parses a scan's answer (out.Result), records its findings
+// and ends run as succeeded. On an error it keeps the answer on run and
+// leaves ending the run to the caller.
+func (r *Runner) recordResult(t Template, run *model.ScanRun, out Outcome, log *scanLog) error {
 	ans, err := ParseAnswer(out.Result)
 	var digest *model.ScanDigest
 	if err == nil && t.Kind == KindDigest {
 		digest, err = ans.Digest.Model()
 	}
 	if err != nil {
-		run, _ = r.Store.UpdateScanRun(run.ID, false, func(x *model.ScanRun) { x.Answer = textutil.Clip(out.Result, maxAnswer) })
-		fail(err)
-		return
+		*run, _ = r.Store.UpdateScanRun(run.ID, false, func(x *model.ScanRun) { x.Answer = textutil.Clip(out.Result, maxAnswer) })
+		return err
 	}
 	issues, invalid := Issues(t, out.Dir, ans.Findings)
 	for _, e := range invalid {
-		logLine("dropped finding: " + e.Error())
+		log.Line("dropped finding: " + e.Error())
 	}
 	run.Invalid = len(invalid)
-	rec, err := Record(r.Store, run, issues)
+	rec, err := Record(r.Store, *run, issues)
 	if err != nil {
-		fail(err)
-		return
+		return err
 	}
-	finish(func(x *model.ScanRun) {
+	r.finishRun(run, log, func(x *model.ScanRun) {
 		*x = rec
 		x.Status, x.Digest = model.ScanSucceeded, digest
 	})
 	if digest != nil {
-		logLine(fmt.Sprintf("✔ digest: %d headline items, %d characters", len(digest.Headline), len(digest.Text)))
+		log.Line(fmt.Sprintf("✔ digest: %d headline items, %d characters", len(digest.Headline), len(digest.Text)))
 	}
-	logLine(fmt.Sprintf("✔ %d findings: %d new, %d updated, %d known, %d reopened",
+	log.Line(fmt.Sprintf("✔ %d findings: %d new, %d updated, %d known, %d reopened",
 		run.Findings, run.Counts.New, run.Counts.Updated, run.Counts.Known, run.Counts.Reopened))
+	return nil
 }
 
 // maxMerged is how many merged tasks a digest scan's job carries.

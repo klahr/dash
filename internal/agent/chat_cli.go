@@ -238,22 +238,11 @@ func (c ClaudeCodeChat) Stream(ctx context.Context, dir string, history []ChatMe
 	if coordinator || readOnlyFrom(ctx) {
 		c.Tools = ChatReadOnly // a coordinator only reads the code; its tasks change it
 	}
-	servers := map[string]any{}
-	// The tools and permission prompts act as the user the turn runs for, in
-	// their org; a turn without one (no signed-in user) gets neither.
-	caller, hasCaller := mcptools.CallerFrom(ctx)
-	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
-		defer release()
-		servers[mcptools.ServerName] = cfg
-	}
-	if ask := approverFrom(ctx); c.shell() && ask != nil && c.Perms != nil && c.PermURL != "" && hasCaller {
-		token, release := c.Perms.RegisterFunc(caller, ask)
-		defer release()
-		servers[perm.ServerName] = perm.ServerConfig(c.PermURL, token)
-	}
+	servers, release := c.chatServers(ctx)
+	defer release()
 	cmd := exec.CommandContext(ctx, bin, c.args(dir, servers, coordinator)...)
 	cmd.Env = localrun.Environ()
-	if servers[perm.ServerName] != nil || servers[mcptools.ServerName] != nil {
+	if len(servers) > 0 {
 		// Claude waits on the MCP tool while the user decides; don't let it time out first.
 		cmd.Env = append(cmd.Env, "MCP_TOOL_TIMEOUT=3600000")
 	}
@@ -262,105 +251,18 @@ func (c ClaudeCodeChat) Stream(ctx context.Context, dir string, history []ChatMe
 		return err
 	}
 
-	var resultErr error
-	var wroteText, newMessage bool
-	started := time.Now()
-	think := newThinkClock()
-	var usage *model.ChatUsage
-	tools := map[string]string{}           // tool_use id → tool
-	inputs := map[string]json.RawMessage{} // tool_use id → input, of show_image calls
+	st := &chatStreamState{
+		emit:        emit,
+		onRateLimit: c.OnRateLimit,
+		started:     time.Now(),
+		think:       newThinkClock(),
+		tools:       map[string]string{},
+		inputs:      map[string]json.RawMessage{},
+	}
 	check := c.CLI.Stream()
 	pumpLines(stdout, func(line string) {
 		check.Line(line) // the chat has no log: the Runners page shows them
-		var ev struct {
-			Type          string          `json:"type"`
-			IsError       bool            `json:"is_error"`
-			Result        string          `json:"result"`
-			RateLimitInfo json.RawMessage `json:"rate_limit_info"`
-			DurationMS    int64           `json:"duration_ms"`
-			Usage         *cliUsage       `json:"usage"`
-			Event         struct {
-				Type         string `json:"type"`
-				ContentBlock struct {
-					Type string `json:"type"`
-				} `json:"content_block"`
-				Delta struct {
-					Type     string `json:"type"`
-					Text     string `json:"text"`
-					Thinking string `json:"thinking"`
-				} `json:"delta"`
-			} `json:"event"`
-			Message struct {
-				Content []contentBlock `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal([]byte(line), &ev) != nil {
-			return
-		}
-		switch ev.Type {
-		case "rate_limit_event":
-			if c.OnRateLimit != nil && len(ev.RateLimitInfo) > 0 {
-				c.OnRateLimit(ev.RateLimitInfo)
-			}
-		case "stream_event":
-			switch ev.Event.Type {
-			case "message_start":
-				newMessage = true
-			case "content_block_start":
-				if t := ev.Event.ContentBlock.Type; t == "thinking" || t == "redacted_thinking" {
-					think.begin()
-				}
-			case "content_block_stop":
-				think.end()
-			}
-			if ev.Event.Type != "content_block_delta" {
-				return
-			}
-			switch ev.Event.Delta.Type {
-			case "text_delta":
-				text := ev.Event.Delta.Text
-				// Tool use splits a reply across messages; keep their text apart.
-				if newMessage && wroteText {
-					text = "\n\n" + text
-				}
-				newMessage, wroteText = false, true
-				emit(ChatDelta{Kind: "text", Text: text})
-			case "thinking_delta":
-				if ev.Event.Delta.Thinking == "" {
-					return
-				}
-				emit(ChatDelta{Kind: "thinking", Text: ev.Event.Delta.Thinking})
-			}
-		case "assistant", "user":
-			for _, b := range ev.Message.Content {
-				d, ok := b.delta()
-				if !ok {
-					continue
-				}
-				if b.Type == "tool_use" {
-					tools[b.ID] = b.Name
-					if showImageTool(b.Name) {
-						inputs[b.ID] = b.Input
-					}
-				}
-				// The task create_todo made, read from its whole result
-				// (the chat's copy may be cut short).
-				if b.Type == "tool_result" && !b.IsError && createTodoTool(tools[b.ToolUseID]) {
-					d.Task = CreatedTask(b.resultText())
-				}
-				if b.Type == "tool_result" && !b.IsError && showImageTool(tools[b.ToolUseID]) {
-					d.Image = ShownImage(inputs[b.ToolUseID])
-				}
-				emit(d)
-			}
-		case "result":
-			if ev.IsError {
-				resultErr = fmt.Errorf("claude: %s", ev.Result)
-			}
-			u := ev.Usage.chatUsage()
-			u.DurationMS = ev.DurationMS
-			usage = &u
-		}
+		st.line(line)
 	})
 	err = cmd.Wait()
 	localrun.Reap(cmd)
@@ -368,25 +270,177 @@ func (c ClaudeCodeChat) Stream(ctx context.Context, dir string, history []ChatMe
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if resultErr != nil {
-			return resultErr
+		if st.resultErr != nil {
+			return st.resultErr
 		}
 		return fmt.Errorf("claude exited: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	if resultErr != nil {
-		return resultErr
+	if st.resultErr != nil {
+		return st.resultErr
 	}
 	check.End()
-	if usage == nil {
-		usage = &model.ChatUsage{}
-	}
-	if usage.DurationMS == 0 {
-		usage.DurationMS = time.Since(started).Milliseconds()
-	}
-	usage.ThinkingMS = think.ms()
-	emit(usageDelta(*usage))
+	emit(usageDelta(st.finishUsage()))
 	emit(ChatDelta{Kind: "done"})
 	return nil
+}
+
+// chatServers are Dash's MCP servers for a chat turn run with ctx, by name
+// (see args), and the release of their tokens. The tools and permission
+// prompts act as the user the turn runs for, in their org; a turn without
+// one (no signed-in user) gets neither.
+func (c ClaudeCodeChat) chatServers(ctx context.Context) (map[string]any, func()) {
+	servers := map[string]any{}
+	var releases []func()
+	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
+		releases = append(releases, release)
+		servers[mcptools.ServerName] = cfg
+	}
+	caller, hasCaller := mcptools.CallerFrom(ctx)
+	if ask := approverFrom(ctx); c.shell() && ask != nil && c.Perms != nil && c.PermURL != "" && hasCaller {
+		token, release := c.Perms.RegisterFunc(caller, ask)
+		releases = append(releases, release)
+		servers[perm.ServerName] = perm.ServerConfig(c.PermURL, token)
+	}
+	return servers, func() {
+		for i := len(releases) - 1; i >= 0; i-- {
+			releases[i]()
+		}
+	}
+}
+
+// chatStreamState turns the stream-json lines of one chat turn into
+// ChatDeltas, and keeps what the turn ends with: its error and usage.
+type chatStreamState struct {
+	emit        func(ChatDelta)
+	onRateLimit func(json.RawMessage)
+	started     time.Time
+	think       *thinkClock
+
+	wroteText, newMessage bool
+	usage                 *model.ChatUsage
+	tools                 map[string]string          // tool_use id → tool
+	inputs                map[string]json.RawMessage // tool_use id → input, of show_image calls
+	resultErr             error
+}
+
+// chatEvent is the part of a stream-json line the chat reads.
+type chatEvent struct {
+	Type          string          `json:"type"`
+	IsError       bool            `json:"is_error"`
+	Result        string          `json:"result"`
+	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
+	DurationMS    int64           `json:"duration_ms"`
+	Usage         *cliUsage       `json:"usage"`
+	Event         struct {
+		Type         string `json:"type"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
+		Delta struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
+		} `json:"delta"`
+	} `json:"event"`
+	Message struct {
+		Content []contentBlock `json:"content"`
+	} `json:"message"`
+}
+
+// line handles one stream-json line.
+func (s *chatStreamState) line(line string) {
+	var ev chatEvent
+	if json.Unmarshal([]byte(line), &ev) != nil {
+		return
+	}
+	switch ev.Type {
+	case "rate_limit_event":
+		if s.onRateLimit != nil && len(ev.RateLimitInfo) > 0 {
+			s.onRateLimit(ev.RateLimitInfo)
+		}
+	case "stream_event":
+		s.streamEvent(&ev)
+	case "assistant", "user":
+		s.message(ev.Message.Content)
+	case "result":
+		if ev.IsError {
+			s.resultErr = fmt.Errorf("claude: %s", ev.Result)
+		}
+		u := ev.Usage.chatUsage()
+		u.DurationMS = ev.DurationMS
+		s.usage = &u
+	}
+}
+
+// streamEvent handles a partial message event: text and thinking deltas.
+func (s *chatStreamState) streamEvent(ev *chatEvent) {
+	switch ev.Event.Type {
+	case "message_start":
+		s.newMessage = true
+	case "content_block_start":
+		if t := ev.Event.ContentBlock.Type; t == "thinking" || t == "redacted_thinking" {
+			s.think.begin()
+		}
+	case "content_block_stop":
+		s.think.end()
+	case "content_block_delta":
+		switch d := ev.Event.Delta; d.Type {
+		case "text_delta":
+			text := d.Text
+			// Tool use splits a reply across messages; keep their text apart.
+			if s.newMessage && s.wroteText {
+				text = "\n\n" + text
+			}
+			s.newMessage, s.wroteText = false, true
+			s.emit(ChatDelta{Kind: "text", Text: text})
+		case "thinking_delta":
+			if d.Thinking != "" {
+				s.emit(ChatDelta{Kind: "thinking", Text: d.Thinking})
+			}
+		}
+	}
+}
+
+// message handles the tool_use and tool_result blocks of a complete message.
+func (s *chatStreamState) message(content []contentBlock) {
+	for _, b := range content {
+		d, ok := b.delta()
+		if !ok {
+			continue
+		}
+		if b.Type == "tool_use" {
+			s.tools[b.ID] = b.Name
+			if showImageTool(b.Name) {
+				s.inputs[b.ID] = b.Input
+			}
+		}
+		if b.Type == "tool_result" && !b.IsError {
+			tool := s.tools[b.ToolUseID]
+			// The task create_todo made, read from its whole result
+			// (the chat's copy may be cut short).
+			if createTodoTool(tool) {
+				d.Task = CreatedTask(b.resultText())
+			}
+			if showImageTool(tool) {
+				d.Image = ShownImage(s.inputs[b.ToolUseID])
+			}
+		}
+		s.emit(d)
+	}
+}
+
+// finishUsage is the turn's usage, with its duration measured here when
+// the result didn't report one, and the time spent thinking.
+func (s *chatStreamState) finishUsage() model.ChatUsage {
+	var u model.ChatUsage
+	if s.usage != nil {
+		u = *s.usage
+	}
+	if u.DurationMS == 0 {
+		u.DurationMS = time.Since(s.started).Milliseconds()
+	}
+	u.ThinkingMS = s.think.ms()
+	return u
 }
 
 // chatBoard is the config of the Dash task tools' server for a chat turn
@@ -474,7 +528,7 @@ func (b contentBlock) resultText() string {
 // createTodoTool reports whether tool (as Claude Code names it, e.g.
 // "mcp__dash_board__create_todo") is the Dash board's create_todo.
 func createTodoTool(tool string) bool {
-	return tool == "create_todo" || tool == "mcp__"+mcptools.ServerName+"__create_todo"
+	return tool == "create_todo" || tool == mcptools.ToolName(mcptools.ServerName, "create_todo")
 }
 
 // showImageTool reports whether tool (as Claude Code names it, e.g.
