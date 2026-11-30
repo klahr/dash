@@ -32,6 +32,7 @@ import (
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/hub"
+	"github.com/klahr/dash/internal/liveedit"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/mail"
 	"github.com/klahr/dash/internal/mcptools"
@@ -831,6 +832,11 @@ func (a *app) newAPIServer() {
 			PricingURL:      o.pricingURL,
 		}.WithDefaults(),
 	}
+	// Live edits in running previews: a commit preview whose worktree has
+	// some isn't stopped as idle (see preview.Manager.Edited).
+	live := &liveedit.Manager{Git: a.git}
+	a.apiSrv.Live = live
+	a.previews.Edited = func(key string) bool { return live.Edited(context.Background(), api.TryLiveKey(key)) }
 }
 
 // configureServer checks monitoring, branding, email and the safety of an

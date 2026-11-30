@@ -767,6 +767,16 @@ func (e *TodoEngine) work(ctx context.Context, t model.Todo) {
 			return
 		}
 	}
+	// So do live edits made in a commit preview: their commit is the branch.
+	if r.t.LiveCommit != "" && !r.t.EditsApplied {
+		if done, err := r.applyLiveCommit(); err != nil || done {
+			if err != nil {
+				r.fail(err)
+			}
+			return
+		}
+		editing = true
+	}
 
 	// 3–4. Claude, commit, tests; loop while tests fail and fixes remain.
 	for {
@@ -791,6 +801,46 @@ func (e *TodoEngine) work(ctx context.Context, t model.Todo) {
 
 	// 5. Hand off.
 	r.handOff()
+}
+
+// applyLiveCommit moves the task's new branch on to its LiveCommit, the
+// live edits of a commit preview rebased onto the default branch. When that
+// rebase conflicted, the files have conflict markers: the task goes
+// straight to Review, with its tests failed on that, so the conflict shows
+// there (and Rework resolves it) rather than Claude being sent to fix tests
+// unasked; done says so.
+func (r *todoRun) applyLiveCommit() (done bool, err error) {
+	e, ctx, p, wt := r.e, r.ctx, r.p, r.wt
+	if err := e.Git.FastForwardTo(ctx, p.ID, wt.Path, r.t.LiveCommit); err != nil {
+		return false, fmt.Errorf("start the branch at the live edits' commit: %w", err)
+	}
+	r.log("✎ live edits from a commit preview: " + gitops.ShortSHA(r.t.LiveCommit))
+	// The branch has it now: the scratch ref that kept it can go.
+	_ = e.Git.DropRefs(ctx, p.ID, p.Path, "refs/dash/live-commit/"+r.t.LiveCommit+"/")
+	if len(r.t.LiveConflicts) == 0 {
+		return false, nil
+	}
+	files := strings.Join(r.t.LiveConflicts, ", ")
+	r.log("⚠ the live edits conflict with " + p.Base() + " in " + files + ": the conflict markers are in the branch")
+	checks := model.Checks{Command: "rebase onto " + p.Base(), Passed: false, ExitCode: 1, Stage: "review", At: time.Now(),
+		Output: "The live edits were made at an older commit, and " + p.Base() + " has changed the same lines since.\nConflicts (with markers) in: " + files +
+			"\nRework the task to have Claude resolve them, or edit the files in Changes."}
+	if err := r.update(func(x *model.Todo) {
+		x.EditsApplied, x.HadConflict, x.Checks = true, true, &checks
+	}); err != nil {
+		return false, err
+	}
+	if files, add, del, err := e.Git.DiffStat(ctx, p.ID, wt.Path, p.Base()); err == nil {
+		_ = r.update(func(x *model.Todo) { x.DiffFiles, x.DiffAdd, x.DiffDel = files, add, del })
+	}
+	if head, mb, err := e.Git.ReviewPoint(ctx, p.ID, wt.Path, p.Base()); err == nil {
+		_ = r.update(func(x *model.Todo) { x.ReviewHead, x.ReviewBase = head, mb })
+	}
+	r.log("✖ ready for review, with conflicts to resolve")
+	if _, err := e.Store.SetStatus(r.t.ID, model.StatusReview, ""); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // todoRun is one run of TodoEngine.work on task t: the task as last saved,
@@ -877,6 +927,13 @@ func (r *todoRun) ensureWorktree() error {
 		base, err := e.Git.Head(ctx, p.ID, p.Path, p.Base())
 		if err != nil {
 			return err
+		}
+		if r.t.LiveCommit != "" && !r.t.EditsApplied {
+			// Live edits: the branch starts where their commit was rebased onto.
+			if base, err = e.Git.Head(ctx, p.ID, p.Path, r.t.LiveCommit+"^"); err != nil {
+				return fmt.Errorf("the live edits' commit %s isn't on this runner: %w", gitops.ShortSHA(r.t.LiveCommit), err)
+			}
+			base = strings.TrimSpace(base)
 		}
 		name := "todo-" + r.t.ID
 		wt := model.Worktree{Name: name, Path: filepath.Join(e.WorktreeRoot, p.ID, name), Branch: "dash/" + name, BaseCommit: base, BaseBranch: p.Base()}
@@ -1034,7 +1091,7 @@ func (r *todoRun) commitAndCheck() (step, error) {
 	if _, err := e.Git.CommitAll(ctx, p.ID, wt.Path, "dash: "+msg); err != nil {
 		return 0, err
 	}
-	editsPending := len(r.t.Edits) > 0 && !r.t.EditsApplied
+	editsPending := (len(r.t.Edits) > 0 || r.t.LiveCommit != "") && !r.t.EditsApplied
 	if head, err := e.Git.Head(ctx, p.ID, wt.Path, "HEAD"); err != nil {
 		return 0, err
 	} else if head == wt.BaseCommit && editsPending {

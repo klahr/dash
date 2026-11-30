@@ -47,6 +47,8 @@ export function openSettings() {
   f.preview_kind.value = p.preview_kind || "web";
   f.preview_command.value = p.preview_command || "";
   f.commit_previews.checked = p.commit_previews !== false;
+  f.live_edit_model.value = p.live_edit_model || "";
+  f.live_edit_restart.checked = !!p.live_edit_restart;
   showShots(f, p);
   showSpending(f, p);
   f.auto_push.checked = !!p.auto_push;
@@ -622,6 +624,8 @@ const FIELDS = {
   preview_kind: { read: (f) => f.preview_kind.value },
   preview_command: { read: (f) => f.preview_command.value.trim() },
   commit_previews: { read: (f) => f.commit_previews.checked },
+  live_edit_model: { read: (f) => f.live_edit_model.value.trim() },
+  live_edit_restart: { read: (f) => f.live_edit_restart.checked },
   screenshots: { read: readShots, el: () => $("#settings-shots") },
   spending: { read: readSpending, el: () => $("#settings-spending") },
   auto_push: { read: (f) => f.auto_push.checked },

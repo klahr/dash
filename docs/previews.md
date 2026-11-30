@@ -189,6 +189,10 @@ The rules are Try's:
   replaces the running one, after asking.
 - It stops after 30 minutes without traffic, or with **Stop** (or the header's **Terminate**). Its
   worktree is removed when it stops. **Hide preview** only hides it.
+- With [live edits](#change-it-live) not committed or discarded, it isn't stopped after 30 idle
+  minutes. It is kept for 24 hours without traffic, and the pending changes bar says until when.
+  **Stop**, **Update** and previewing another commit ask first: commit the changes, discard them,
+  or cancel.
 - It needs a preview domain (below).
 
 The commit runs in a worktree, not in a sandbox. It shares the runner's dev database, its services
@@ -210,6 +214,58 @@ Leave out `ref` for the tip of the default branch, as the header's **Run** does.
 session, with `url` and `open_url` (`/preview/<project>--<runner>`, which signs
 the browser in). `GET /api/projects/<id>/try/log?lines=N` returns it with the end of the server's
 log, and `DELETE /api/projects/<id>/try` stops it.
+
+## Change it live
+
+A live web preview (a task's in Review, or a commit preview) can be changed while it runs. Claude
+edits the files the preview's server serves, and the dev server's hot reload shows the change in
+seconds. Nothing is installed or built again.
+
+1. Press **Change** (<kbd>C</kbd>) in the preview's bar. On a phone, use **Ask for a change…** in the
+   actions button's menu.
+2. Say what to change, such as `make the Save button green`, and press `Enter`. To point at
+   something, use [Draw](draw.md#change-it-live) and **Change it live**: the picture goes with the
+   request.
+3. The line below the bar shows what Claude is doing, then its short answer. **Cancel** stops it.
+
+One change runs per preview at a time. Ask again for more changes in the same preview.
+
+While the preview has uncommitted changes, a bar shows **N files changed · Diff · Undo · Commit… ·
+Discard all**:
+
+- **Diff** opens the changes beside the page (full screen on a phone, with Back). `Esc` closes it.
+- **Undo** puts back the files as they were before the last change. Each change is kept as a
+  checkpoint, so you can undo them one by one.
+- **Discard all** undoes every change.
+- **Commit…**, on a commit preview, makes a task in **Review**. Its branch has the changes rebased
+  onto the latest default branch, and its prompt has your requests, drawings and the diff. Approve it
+  as any task: it goes through the merge queue and CI. If the default branch changed the same lines,
+  the task still goes to **Review**, with the conflict markers in its branch and its tests marked
+  failed; **Rework** asks Claude to resolve them. The task's own **Preview** starts a server in its
+  worktree.
+- **Commit…**, on a task's preview, adds a commit with the changes to the task's branch.
+
+Without hot reload, turn on **Restart the server after each live edit** in **Project settings →
+Commands**. Dash then starts the start server command again after each change, without the setup
+command. If a change crashes the server, Dash starts it again the same way, and the server log opens
+when that fails too. A crashed commit preview with live edits offers **Restart the server**.
+
+Changes run on a small, fast model (`haiku`). Set another in **Project settings → Commands → Live
+edit model**. A change runs on the preview's runner with its owner's Claude login, so only the
+runner's owner can ask for one, and only members who can create tasks in the project. Claude runs
+without a shell or web access, and may read and write files only in that preview's worktree.
+
+Through the API (`/api/todos/<id>/live` for a task's preview works the same):
+
+```sh
+curl -X POST https://dash.example.com/api/projects/<id>/try/live/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"instruction": "make the Save button green"}'
+```
+
+`GET …/try/live` returns the changed files, the runs and the one running. `GET …/try/live/diff`
+returns the diff. `POST …/try/live/undo`, `discard`, `cancel`, `restart` and `commit`
+(`{"title": "…"}`) do what the buttons do.
 
 ## Setting up a preview domain
 

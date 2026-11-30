@@ -122,6 +122,11 @@ func init() {
 		// worktree at one of them; checked in try.go and (terminals) hubCheck.
 		"GET /api/hub/projects/{hpid}/commits", "GET /api/hub/projects/{hpid}/try", "POST /api/hub/projects/{hpid}/try",
 		"DELETE /api/hub/projects/{hpid}/try", "GET /api/hub/projects/{hpid}/try/log", "GET /ws/hub/projects/{hpid}/try",
+		// Live edits in a commit preview or a task's preview: Claude in its
+		// worktree, for the owner only (hubCheck); checked in liveedit.go.
+		"GET /api/hub/projects/{hpid}/try/live", "GET /api/hub/projects/{hpid}/try/live/diff",
+		"POST /api/hub/projects/{hpid}/try/live/{op}",
+		"GET /api/todos/{tid}/live", "GET /api/todos/{tid}/live/diff", "POST /api/todos/{tid}/live/{op}",
 		// Deploys of linked projects to their environments, with the
 		// commands the hub linked them with; checked in deploys.go.
 		"POST /api/hub/projects/{hpid}/deploys", "GET /api/hub/projects/{hpid}/deploys/{id}",
@@ -226,6 +231,10 @@ func (s *Server) hubCheck(r *http.Request) error {
 	case "GET /api/hub/projects/{hpid}/try", "POST /api/hub/projects/{hpid}/try", "DELETE /api/hub/projects/{hpid}/try",
 		"GET /api/hub/projects/{hpid}/try/log", "GET /ws/hub/projects/{hpid}/try":
 		// A try session is a terminal in a worktree of the project here.
+		return s.hubTerminal(r)
+	case "GET /api/hub/projects/{hpid}/try/live", "GET /api/hub/projects/{hpid}/try/live/diff", "POST /api/hub/projects/{hpid}/try/live/{op}",
+		"GET /api/todos/{tid}/live", "GET /api/todos/{tid}/live/diff", "POST /api/todos/{tid}/live/{op}":
+		// A live edit is Claude on the owner's login, in a worktree here.
 		return s.hubTerminal(r)
 	case "POST /api/todos/{tid}/preview":
 		// A terminal preview is a shell in the task's worktree.

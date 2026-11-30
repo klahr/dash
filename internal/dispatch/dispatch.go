@@ -255,7 +255,7 @@ func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r 
 	ds := r.Disk
 	task := Task{Attachments: files, HubTodoID: t.ID, HubProjectID: p.ID, Title: t.Title, Prompt: t.Prompt, Model: t.Model, Feedback: t.Feedback,
 		Fresh: t.Runner != r.ID, Disk: &ds, StartNow: t.StartNow, Rejoin: t.Rejoin && t.Runner == r.ID, TakesDone: true,
-		For: t.WorkFor(), CapUSD: model.TaskCap(p, t), SpentUSD: t.CostUSD}
+		For: t.WorkFor(), CapUSD: model.TaskCap(p, t), SpentUSD: t.CostUSD, LiveCommit: t.LiveCommit, LiveConflicts: t.LiveConflicts}
 	if len(p.AgentOrder()) > 1 {
 		// The project falls back to other agents: the runner runs this
 		// one, not the project's own (an older runner runs that).

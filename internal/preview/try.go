@@ -108,7 +108,7 @@ func (m *Manager) StartTry(s TryStart) (model.TrySession, error) {
 		info = model.Preview{ProjectID: s.Project.ID, ProcessID: proc.ID, Kind: model.PreviewTerminal, State: model.PreviewLive,
 			TerminalURL: TryPath(s.Key), StartedAt: proc.StartedAt}
 	}
-	e := &entry{done: make(chan struct{}), cleanup: s.Cleanup, info: info,
+	e := &entry{done: make(chan struct{}), cleanup: s.Cleanup, info: info, dir: s.Dir, command: s.Command,
 		try: &model.TrySession{ProjectID: s.Key, Ref: s.Ref, Branch: s.Project.DefaultBranch,
 			Commit: s.Commit.SHA, Subject: s.Commit.Subject, Author: s.Commit.Author},
 	}
@@ -204,6 +204,69 @@ func (m *Manager) TryLog(key string, lines int) ([]byte, error) {
 		lines = DefaultLogLines
 	}
 	return LastLines(PlainText(b), lines), nil
+}
+
+// TryDir is the worktree key's try session runs in.
+func (m *Manager) TryDir(key string) (string, bool) {
+	e := m.tryEntry(key)
+	if e == nil || e.dir == "" {
+		return "", false
+	}
+	return e.dir, true
+}
+
+// RestartTry starts key's commit preview's server again with command (the
+// start server command alone: no setup, nothing installed again), in the
+// same worktree, which stays. The session is starting again until the new
+// server answers.
+func (m *Manager) RestartTry(key, command string) (model.TrySession, error) {
+	m.mu.Lock()
+	old := m.entries[tryKey(key)]
+	m.mu.Unlock()
+	if old == nil {
+		return model.TrySession{}, ErrNoTry
+	}
+	info := old.snapshot()
+	if info.Kind != model.PreviewWeb {
+		return model.TrySession{}, ErrNotTerminal
+	}
+	proc, err := m.Procs.StartWebFor(info.ProjectID, "", old.dir, command)
+	if err != nil {
+		return model.TrySession{}, err
+	}
+	old.mu.Lock()
+	try := *old.try
+	old.mu.Unlock()
+	try.Reason, try.KeptUntil = "", nil
+	e := &entry{done: make(chan struct{}), cleanup: old.cleanup, dir: old.dir, command: old.command, try: &try,
+		info: model.Preview{ProjectID: info.ProjectID, ProcessID: proc.ID, Kind: model.PreviewWeb, Port: proc.Port,
+			State: model.PreviewStarting, LocalURL: fmt.Sprintf("http://localhost:%d/", proc.Port), StartedAt: proc.StartedAt}}
+	e.touch()
+	m.mu.Lock()
+	if m.entries[tryKey(key)] != old { // stopped or replaced meanwhile
+		m.mu.Unlock()
+		_ = m.Procs.Stop(proc.ID)
+		return model.TrySession{}, ErrNoTry
+	}
+	m.entries[tryKey(key)] = e
+	m.mu.Unlock()
+	// The old server goes, its worktree stays (the new entry cleans it up).
+	old.mu.Lock()
+	gone := old.gone
+	if !gone {
+		old.gone = true
+		close(old.done)
+	}
+	oldProc := old.info.ProcessID
+	old.mu.Unlock()
+	if !gone {
+		if err := m.Procs.Stop(oldProc); err != nil && !errors.Is(err, runner.ErrNotFound) {
+			slog.Warn("restart try server", "project", key, "err", err)
+		}
+		m.waitExited(oldProc)
+	}
+	go m.watch(e)
+	return trySnapshot(e), nil
 }
 
 // StopTry stops key's try session and removes its worktree (Cleanup).

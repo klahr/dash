@@ -125,6 +125,11 @@ type Project struct {
 	// on. An old commit shares the runner's dev database and copied files
 	// (.env), so a project can turn it off. See CommitPreviewsOn.
 	CommitPreviews *bool `json:"commit_previews,omitempty"`
+	// LiveEditModel is the model live edits in its previews run on
+	// ("": a small, fast one, haiku). LiveEditRestart starts the preview's
+	// server again after each live edit, for an app without hot reload.
+	LiveEditModel   string `json:"live_edit_model,omitempty"`
+	LiveEditRestart bool   `json:"live_edit_restart,omitempty"`
 	// Screenshots are its before/after screenshots of finished tasks (nil: off).
 	Screenshots *ScreenshotSettings `json:"screenshots,omitempty"`
 	// SetupCommand runs once in every new worktree before Claude starts,
@@ -644,6 +649,13 @@ type Todo struct {
 	// later runs (rework, failing tests) are Claude's as usual.
 	Edits        []FileEdit `json:"edits,omitempty"`
 	EditsApplied bool       `json:"edits_applied,omitempty"`
+	// LiveCommit is a commit live edits in a commit preview made (on the
+	// runner RunOn names, rebased onto the default branch there): the
+	// task's first run starts its branch at it instead of running Claude,
+	// and sets EditsApplied. LiveConflicts are the files whose rebase
+	// conflicted: the commit has them with conflict markers.
+	LiveCommit    string   `json:"live_commit,omitempty"`
+	LiveConflicts []string `json:"live_conflicts,omitempty"`
 	// MergedCommit is the commit that landed the todo on the default branch.
 	MergedCommit string       `json:"merged_commit,omitempty"`
 	PR           *PullRequest `json:"pr,omitempty"`     // in "pr" merge mode

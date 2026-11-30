@@ -195,6 +195,10 @@ type Task struct {
 	// falls back to other agents (model.Project.AgentFallback): its own
 	// (Link.Agent) or the one the hub fell back to. "": the project's.
 	Agent string `json:"agent,omitempty"`
+	// LiveCommit and LiveConflicts are model.Todo's: the commit, made from
+	// live edits on this runner, the task's branch starts at.
+	LiveCommit    string   `json:"live_commit,omitempty"`
+	LiveConflicts []string `json:"live_conflicts,omitempty"`
 }
 
 // UploadPath is PUT on a runner: the hub sends one of a task's attachments

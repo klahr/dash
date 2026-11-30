@@ -41,6 +41,11 @@ var (
 // DefaultIdle is how long a preview runs without traffic before it's stopped.
 const DefaultIdle = 30 * time.Minute
 
+// DefaultKeepEdited is how long a commit preview whose worktree has live
+// edits not committed or discarded yet (Manager.Edited) is kept without
+// traffic, instead of DefaultIdle: its worktree goes when it stops.
+const DefaultKeepEdited = 24 * time.Hour
+
 type entry struct {
 	mu   sync.Mutex
 	info model.Preview
@@ -54,6 +59,8 @@ type entry struct {
 	// tryKey(project) rather than a todo id; cleanup runs once it stops.
 	try     *model.TrySession
 	cleanup func()
+	dir     string // a try session's worktree
+	command string // a commit preview's command, its setup included
 }
 
 func (e *entry) snapshot() model.Preview {
@@ -79,6 +86,12 @@ type Manager struct {
 	// Secure reports whether a request reached Dash over HTTPS.
 	Secure    func(*http.Request) bool
 	IdleAfter time.Duration
+	// KeepEdited is how long a try session with live edits (Edited) is
+	// kept without traffic (0: DefaultKeepEdited).
+	KeepEdited time.Duration
+	// Edited, if set, reports whether the try session of project key has
+	// live edits in its worktree that would be lost with it.
+	Edited func(key string) bool
 	// OriginFor, if set, is the Dash origin the preview with host label
 	// (a todo id, or <todo>-<runner> for a runner's) signs in at and may be
 	// captured from (with org subdomains, the todo's org's); "" falls back
@@ -401,8 +414,23 @@ func (m *Manager) sweep(now time.Time) {
 	if idle <= 0 {
 		idle = DefaultIdle
 	}
+	keep := m.KeepEdited
+	if keep <= 0 {
+		keep = DefaultKeepEdited
+	}
 	for _, s := range m.Tries() {
-		if now.Sub(s.LastSeen) > idle {
+		if now.Sub(s.LastSeen) <= idle {
+			m.setKept(s.ProjectID, time.Time{})
+			continue
+		}
+		edited := s.Web() && m.Edited != nil && m.Edited(s.ProjectID)
+		stop, kept := IdleRule(s.LastSeen, now, idle, keep, edited)
+		switch {
+		case kept:
+			m.setKept(s.ProjectID, s.LastSeen.Add(keep))
+		case stop && edited:
+			_ = m.StopTry(s.ProjectID, fmt.Sprintf("no traffic for %d hours, with live edits not committed", int(keep.Hours())))
+		case stop:
 			what := "typing"
 			if s.Web() {
 				what = "traffic"
@@ -423,6 +451,36 @@ func (m *Manager) sweep(now time.Time) {
 		} else if t.Status != model.StatusReview {
 			_ = m.Stop(p.TodoID, leftReview(t.Status))
 		}
+	}
+}
+
+// IdleRule says what becomes of a try session last seen at last, as of now:
+// stopped once idle for idle, unless its worktree has live edits (edited),
+// which keep it (kept) until it has been idle for keep.
+func IdleRule(last, now time.Time, idle, keep time.Duration, edited bool) (stop, kept bool) {
+	quiet := now.Sub(last)
+	switch {
+	case quiet <= idle:
+		return false, false
+	case edited && quiet <= keep:
+		return false, true
+	}
+	return true, false
+}
+
+// setKept marks project key's try session as kept for its live edits
+// until until (zero: not kept).
+func (m *Manager) setKept(key string, until time.Time) {
+	e := m.tryEntry(key)
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if until.IsZero() {
+		e.try.KeptUntil = nil
+	} else {
+		e.try.KeptUntil = &until
 	}
 }
 

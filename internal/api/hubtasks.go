@@ -876,6 +876,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 		SharedWork:  shared,
 		Attachments: atts,
 		CapUSD:      hubTaskCap(req, 0),
+		LiveCommit:  liveCommitSHA(req.LiveCommit), LiveConflicts: req.LiveConflicts,
 	})
 	if err != nil {
 		writeErr(w, err)

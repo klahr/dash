@@ -9,7 +9,8 @@
 // answer to permission.txt; one whose prompt says "ask a question" asks two
 // questions with AskUserQuestion through the same tool and writes the
 // answers it got to question.txt; a resumed run (rework) writes the notes it got
-// to rework-by-runner.txt. A chat turn that wakes a goal's coordinator to plan
+// to rework-by-runner.txt. A live edit in a preview writes the colour its
+// request ends with into style.css. A chat turn that wakes a goal's coordinator to plan
 // proposes a plan, or asks a question (see "chat" below).
 package main
 
@@ -45,6 +46,8 @@ func main() {
 		kind = "small"
 	case has("--include-partial-messages"):
 		kind = "chat"
+	case strings.Contains(string(stdin), "You are making a small change to a web app"):
+		kind = "live"
 	case has("dontAsk"):
 		kind = "scan"
 	}
@@ -180,6 +183,23 @@ func main() {
 			}
 		}
 		result("Hello from the runner")
+	case "live":
+		// A live edit in a preview: the colour the request ends with goes
+		// into style.css, as h1's.
+		_, change, _ := strings.Cut(string(stdin), "The change to make:\n")
+		words := strings.Fields(change)
+		color := "black"
+		if len(words) > 0 {
+			color = strings.Trim(words[len(words)-1], ".!")
+		}
+		if err := os.WriteFile("style.css", []byte("h1 { color: "+color+"; }\n"), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		line(map[string]any{"type": "system", "subtype": "init", "session_id": "fake-live"})
+		line(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
+			map[string]any{"type": "tool_use", "id": "t1", "name": "Edit", "input": map[string]any{"file_path": "style.css"}}}}})
+		result("Made the heading " + color + " in style.css.")
 	case "scan":
 		result("Looked around.\n\n```json\n" + `{"findings": [{"title": "Scan finding from the runner", "type": "bug", "severity": "high", ` +
 			`"file": "README.md", "line": 1, "details": "found", "fingerprint": "fake:readme"}]}` + "\n```")

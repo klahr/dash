@@ -22,6 +22,7 @@ import { popMenu } from "./popmenu.js";
 import { askChat } from "./palette.js";
 import { shotsView } from "./screenshots.js";
 import { renderHints } from "./hints.js";
+import { addPicture, canEditLive } from "./liveedit.js";
 
 // The chat pane (Attach to chat), loaded when first used: it draws itself as
 // it loads, so importing it here would change the order the modules start in.
@@ -192,6 +193,7 @@ export async function startDraw() {
     // A task's picture goes to its rework notes, a commit's to a chat.
     $("#draw-add").hidden = !src.todo;
     $("#draw-attach").hidden = !!src.todo;
+    $("#draw-live").hidden = !canEditLive();
     drawSurfaceOnce().open(shot.bitmap, shot.width, shot.height);
     renderPreview();
   } finally {
@@ -370,6 +372,23 @@ async function attachShot(tab) {
   }).finally(() => { draw.busy = false; });
 }
 
+// liveShot is Draw → Change it live: the picture goes with the next live
+// edit request (liveedit.js), with where it is from and the elements under
+// its marks put in the request's box to say what to change about them.
+async function liveShot() {
+  const src = drawnSource();
+  if (!src || draw.busy || !canEditLive()) return;
+  draw.busy = true;
+  await busy($("#draw-live"), async () => {
+    const { blob, hints } = await shotPicture(src);
+    const a = await uploadFile(new File([blob], shotName(draw.meta.path), { type: "image/png" }), src.p?.prefix ?? here());
+    endDraw();
+    const ta = $("#pv-ask-text");
+    if (hints.length && !ta.value.trim()) ta.value = `${hints.map((x) => `- ${x}`).join("\n")}\n`;
+    addPicture(a);
+  }).finally(() => { draw.busy = false; });
+}
+
 // The ▾ beside Attach to chat: which chat the picture goes to.
 async function pickChat(anchor) {
   if (!drawnSource() || draw.busy) return;
@@ -470,6 +489,7 @@ $("#pv-draw-btn").addEventListener("click", attempt(() => (draw.on ? endDraw() :
 $("#draw-done").addEventListener("click", endDraw);
 $("#draw-exact").addEventListener("click", attempt(() => retakeDraw(!draw.meta?.exact)));
 $("#draw-add").addEventListener("click", attempt(addShot));
+$("#draw-live").addEventListener("click", attempt(liveShot));
 $("#draw-chat").addEventListener("click", attempt(() => attachShot()));
 $("#draw-chat-pick").addEventListener("click", attempt((e) => pickChat(e.currentTarget)));
 $("#draw-copy").addEventListener("click", attempt(copyShot));
@@ -493,6 +513,7 @@ addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey) return; // the browser's own (copy, zoom, …)
   if (k === "Escape") { e.preventDefault(); return endDraw(); }
   if (k === "Enter") { e.preventDefault(); return attempt(addShot)(); }
+  if (k === "l" && canEditLive()) { e.preventDefault(); return attempt(liveShot)(); }
   if (DRAW_KEYS[k]) { s.tool = DRAW_KEYS[k]; return; }
   if (k === "x" && exactCapture.supported() && !draw.src?.shot) { attempt(() => retakeDraw(!draw.meta?.exact))(); return; }
   if (["1", "2", "3"].includes(k)) { s.color = Object.values(COLORS)[k - 1]; return; }

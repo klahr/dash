@@ -37,11 +37,15 @@ type TrySession struct {
 	OpenURL string `json:"open_url,omitempty"`
 	// TerminalURL is the WebSocket path that attaches to it (on the hub:
 	// the hub's, which goes through to the runner).
-	TerminalURL string    `json:"terminal_url,omitempty"`
-	ExitCode    *int      `json:"exit_code,omitempty"`
-	Reason      string    `json:"reason,omitempty"` // why it stopped
-	StartedAt   time.Time `json:"started_at"`
-	LastSeen    time.Time `json:"last_seen"` // last keystroke
+	TerminalURL string `json:"terminal_url,omitempty"`
+	ExitCode    *int   `json:"exit_code,omitempty"`
+	Reason      string `json:"reason,omitempty"` // why it stopped
+	// KeptUntil is set while a commit preview idle for longer than its
+	// idle limit is kept for the live edits in its worktree, not committed
+	// or discarded yet: it stops at KeptUntil without traffic.
+	KeptUntil *time.Time `json:"kept_until,omitempty"`
+	StartedAt time.Time  `json:"started_at"`
+	LastSeen  time.Time  `json:"last_seen"` // last keystroke
 }
 
 // CommitInfo is one commit in a project's history, for the Try commit picker.

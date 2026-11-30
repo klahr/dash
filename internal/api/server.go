@@ -31,6 +31,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/hub"
+	"github.com/klahr/dash/internal/liveedit"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/metrics"
@@ -59,6 +60,12 @@ type Server struct {
 	Merges   *queue.MergeQueue
 	Procs    *runner.Manager
 	Previews *preview.Manager // live previews of todos in review (optional)
+	// Live is the live edits in this computer's previews (made on first
+	// use when nil), and LiveExec the agent they run with (nil: the
+	// project's, as its tasks run; tests set a fake).
+	Live     *liveedit.Manager
+	LiveExec agent.Executor
+	liveMu   sync.Mutex
 	Chat     agent.Chatter
 	// ChatFor, if set, is the chatter of a project's chats: its agent's
 	// (model.Project.AgentName). Nil, or nil for a project, is Chat.
@@ -291,6 +298,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	s.hubTaskRoutes(mux)
 	// Try: a terminal on a project at a commit, on a runner (try.go)
 	s.tryRoutes(mux)
+	s.liveRoutes(mux)
 	// Deploys to the projects' environments (deploys.go)
 	s.deployRoutes(mux)
 
@@ -743,6 +751,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		if callErr.Status == http.StatusForbidden || callErr.Status == http.StatusConflict || callErr.Status == http.StatusBadRequest {
 			code = callErr.Status
 		}
+	case errors.Is(err, liveedit.ErrBusy), errors.Is(err, liveedit.ErrNothing):
+		code = http.StatusConflict
 	case errors.Is(err, errForbidden):
 		code = http.StatusForbidden
 	case errors.Is(err, errConflict):

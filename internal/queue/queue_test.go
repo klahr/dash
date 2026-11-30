@@ -813,3 +813,70 @@ func TestPauseProjectPausesItsTasksUntilResumed(t *testing.T) {
 		t.Errorf("after resume: project paused %v, paused todos %v", p.Paused, p.PausedTodos)
 	}
 }
+
+// A task made from a commit preview's live edits starts its branch at their
+// commit (rebased onto main) instead of running Claude, and goes to Review;
+// with a conflict in that commit it goes there at once, its checks failed
+// on the conflict, so Review shows it rather than Claude being sent to fix
+// failing tests unasked.
+func TestLiveCommitTaskStartsAtTheCommit(t *testing.T) {
+	parallel(t)
+
+	exe := &fakeExec{fn: func(int, agent.ExecRequest) error { return nil }}
+	h := newHarness(t, exe, model.Project{Name: "p"})
+	ctx := context.Background()
+	write(t, h.proj.Path, "style.css", "red\n")
+	if _, err := h.git.CommitAll(ctx, "p", h.proj.Path, "add style.css"); err != nil {
+		t.Fatal(err)
+	}
+	main, _ := h.git.Head(ctx, "p", h.proj.Path, "main")
+	main = strings.TrimSpace(main)
+	// A commit on top of main, as the runner makes it from live edits.
+	commitOnMain := func(content, msg string) string {
+		t.Helper()
+		tree := strings.TrimSpace(gitOut(t, h.proj.Path, "hash-object", content, "-w", "--stdin"))
+		idx := strings.TrimSpace(gitOut(t, h.proj.Path, "mktree", "100644 blob "+tree+"\tstyle.css\n"))
+		return strings.TrimSpace(gitOut(t, h.proj.Path, "commit-tree", "", idx, "-p", main, "-m", msg))
+	}
+	queue := func(commit string, conflicts []string) model.Todo {
+		td, err := h.st.CreateTodo(model.Todo{ProjectID: h.proj.ID, Title: "Green", Prompt: "make it green", LiveCommit: commit, LiveConflicts: conflicts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if td, err = h.st.SetStatus(td.ID, model.StatusQueued, ""); err != nil {
+			t.Fatal(err)
+		}
+		h.engine.Kick()
+		return td
+	}
+
+	green := commitOnMain("green\n", "Make it green")
+	td := h.waitFor(queue(green, nil).ID, model.StatusReview)
+	if !td.EditsApplied || len(exe.Calls()) != 0 || td.DiffFiles != 1 {
+		t.Fatalf("applied %v, Claude calls %d, files %d", td.EditsApplied, len(exe.Calls()), td.DiffFiles)
+	}
+	if head := strings.TrimSpace(gitOut(t, td.Worktree.Path, "rev-parse", "", "HEAD")); head != green {
+		t.Fatalf("branch at %s, want the live commit %s", head, green)
+	}
+	if td.Worktree.BaseCommit != main {
+		t.Errorf("base %s, want main %s", td.Worktree.BaseCommit, main)
+	}
+
+	conflicted := commitOnMain("<<<<<<< main\nblue\n=======\npurple\n>>>>>>> live\n", "Purple")
+	td = h.waitFor(queue(conflicted, []string{"style.css"}).ID, model.StatusReview)
+	if len(exe.Calls()) != 0 || !td.HadConflict || td.Checks == nil || td.Checks.Passed || !strings.Contains(td.Checks.Output, "style.css") {
+		t.Fatalf("conflicting live commit: calls %d, conflict %v, checks %+v", len(exe.Calls()), td.HadConflict, td.Checks)
+	}
+}
+
+// gitOut runs git subcommand sub in dir, with stdin and args.
+func gitOut(t *testing.T, dir string, sub, stdin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", sub}, args...)...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s %v: %v %s", sub, args, err, out)
+	}
+	return string(out)
+}

@@ -961,6 +961,17 @@ func rulePath(p string) string {
 	return "/" + strings.TrimPrefix(s, "/")
 }
 
+// PathRules are the permission rules for tool on everything below dir (and
+// below its real path, when dir is reached through a link): what confines
+// a file tool, an editing one too, to a worktree.
+func PathRules(tool, dir string) []string {
+	out := []string{pathRule(tool, dir, true)}
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+		out = append(out, pathRule(tool, real, true))
+	}
+	return out
+}
+
 // Confine replaces the unscoped file tools (Read, Grep, Glob) in tools with
 // ones limited to the checkout dir. Other tools, and file tools a trusted
 // or approved template already scoped itself, are left as they are.

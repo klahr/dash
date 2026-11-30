@@ -3665,6 +3665,47 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .qr { display: block; margin: 8px auto; border-radius: var(--r-m); background: #fff; image-rendering: pixelated; }
 .qr-url { font: var(--fs-code) var(--mono); overflow-wrap: anywhere; }
 
+/* Live edits (app/liveedit.js): ask for a change, see what it does, and the
+   uncommitted changes with Diff · Undo · Commit… */
+.pv-ask-btn[aria-expanded="true"] { color: var(--brand); }
+.pv-ask { display: flex; align-items: flex-end; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
+.pv-ask textarea { flex: 1 1 120px; min-width: 0; height: 34px; min-height: 34px; max-height: 160px; padding: 6px 10px; resize: none; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-s); line-height: 1.4; }
+.pv-ask textarea:focus { outline: none; border-color: var(--brand); }
+.pv-ask-pics { display: flex; gap: 6px; flex-basis: 100%; }
+.pv-ask-pics[hidden] { display: none; }
+.pv-live-status { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--raised); font-size: var(--fs-s); }
+.pv-live-status .pv-live-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pv-live-status .pv-live-step { color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); }
+.pv-live-status.error { color: var(--failed); }
+.pv-live-status > .ico { flex: none; color: var(--brand); }
+.pv-live-status.error > .ico { color: var(--failed); }
+.pv-live-status .icon-btn { flex: none; width: 28px; height: 28px; }
+.pv-pending { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--brand) 8%, var(--surface)); flex-wrap: wrap; font-size: var(--fs-s); }
+.pv-pending-count { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: pre; }
+.pv-kept { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.pv-pending .btn[aria-pressed="true"] { background: var(--raised); color: var(--brand); }
+.pv-discard { color: var(--failed); }
+@container preview (max-width: 560px) { .pv-pending .pv-label { display: none; } }
+/* The diff beside the page (desktop), over it (phone, with Back). */
+.pv-diff { flex: none; width: min(46%, 640px); display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); }
+.pv-diff[hidden] { display: none; }
+.preview.pv-diffing .pv-stage { justify-content: flex-start; }
+.preview.pv-diffing .pv-frame { flex: 1 1 auto; width: auto; min-width: 0; }
+.pv-diff-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.pv-diff-head h3 { margin: 0; font-size: var(--fs-s); }
+@media (min-width: 1024px) { .pv-diff-head > .pane-close { order: 9; margin-left: auto; } }
+.pv-diff-body { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.pv-diff-body .diff-file { margin-bottom: 8px; }
+.pv-diff-body .hint { padding: 12px; }
+@container preview (max-width: 720px) {
+  .pv-diff { position: absolute; inset: 0; width: auto; z-index: 3; border-left: 0; }
+}
+@media (max-width: 1023px) {
+  .pv-diff { position: absolute; inset: 0; width: auto; z-index: 3; border-left: 0; }
+  .pv-ask textarea { font-size: var(--fs-in); } /* no iOS zoom */
+  .pv-pending .pv-label { display: none; }
+}
+
 /* Phone: the preview takes the whole screen; the button leads back. */
 @media (max-width: 1023px) {
   .preview { position: fixed; inset: var(--vv-top, 0px) 0 auto 0; height: var(--vv-h, 100dvh); z-index: 45; padding-top: env(safe-area-inset-top); }

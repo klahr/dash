@@ -202,3 +202,7 @@ func (m *Manager) DialPreview(id string) (net.Conn, int, error) {
 }
 
 var _ tunnel.PreviewDialer = (*Manager)(nil)
+
+// ForgetPort forgets the port of the runner's preview at label, after its
+// server was started again (on another port), so the next request asks.
+func (m *Manager) ForgetPort(label string) { m.remotePorts.Delete(label) }

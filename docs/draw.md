@@ -43,6 +43,20 @@ beside **Attach to chat** and pick one. **Copy** works as on a task's preview.
 Started with **Run**, the preview offers **New commit abc1234 · Update** once the fix is merged.
 Press it to see the fix (see [Run and Terminate](previews.md#run-and-terminate-the-latest-commit-in-one-click)).
 
+## Change it live
+
+On a live preview that takes [live edits](previews.md#change-it-live), Draw has **Change it live**
+(<kbd>L</kbd>). It puts the picture, with the elements under your marks, into the preview's
+**Change** box:
+
+1. Press **Draw** (<kbd>P</kbd>) on the live page.
+2. Circle what you mean, for example a button.
+3. Press **Change it live**.
+4. Say what to change, such as `make this green`, and press `Enter`.
+
+Claude changes the preview's files, and the page reloads by itself. Undo, look at the diff, or
+commit the changes from the bar above the page.
+
 ## Exact capture
 
 The picture is the page's own rendering of itself, which can be wrong for WebGL, video or unusual

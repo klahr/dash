@@ -556,6 +556,8 @@
             <button type="button" data-width="full" data-icon="monitor" title="Full width" aria-label="Full width"></button>
           </div>
           <button class="btn small pv-draw-btn" type="button" id="pv-draw-btn" data-icon="edit" title="Draw on a snapshot of the page, crop it and add it to the review (D)" aria-keyshortcuts="Shift+D"><span class="pv-label">Draw</span></button>
+          <!-- Live edits: ask Claude for a change made in the preview's own worktree (app/liveedit.js) -->
+          <button class="btn small pv-ask-btn" type="button" id="pv-ask-btn" data-icon="wand" title="Ask for a change, made live in this preview (C)" aria-keyshortcuts="Shift+C" aria-expanded="false" aria-controls="pv-ask" hidden><span class="pv-label">Change</span></button>
           <button class="btn small pv-transcript-btn" type="button" id="pv-transcript" data-icon="redo" title="Rework with the terminal's last lines, or only what you selected in it" hidden>Rework with transcript…</button>
           <!-- The page's path: Enter loads it in the frame (app/preview.js) -->
           <form class="pv-path" id="pv-path-form">
@@ -570,8 +572,25 @@
           <button class="icon-btn pv-max-btn" type="button" id="pv-max" data-icon="maximize" title="Maximize preview (m)" aria-label="Maximize preview" aria-pressed="false" aria-keyshortcuts="M"></button>
           <button class="icon-btn" type="button" id="pv-close" data-icon="x" title="Hide the preview (it keeps running)" aria-label="Hide preview"></button>
         </div>
+        <form class="pv-ask" id="pv-ask" aria-label="Ask for a change" hidden>
+          <div class="pv-ask-pics" id="pv-ask-pics"></div>
+          <textarea id="pv-ask-text" rows="1" maxlength="4000" placeholder="What to change, such as: make the Save button green" aria-label="What to change" enterkeyhint="send"></textarea>
+          <button class="btn small primary" type="submit" id="pv-ask-send" data-icon="send">Change</button>
+          <button class="icon-btn" type="button" id="pv-ask-close" data-icon="x" title="Close (Esc)" aria-label="Close"></button>
+        </form>
+        <div class="pv-live-status" id="pv-live-status" role="status" aria-live="polite" hidden></div>
+        <!-- Uncommitted live edits: N files changed · Diff · Undo · Commit… -->
+        <div class="pv-pending" id="pv-pending" role="toolbar" aria-label="Live edits" hidden></div>
         <div class="pv-stage">
           <div class="pv-frame" id="pv-frame"><iframe id="pv-iframe" title="Live preview" hidden></iframe></div>
+          <!-- The live edits' diff, beside the page (full screen on a phone, with Back); Esc closes it -->
+          <aside class="pv-diff" id="pv-diff" aria-labelledby="pv-diff-title" hidden>
+            <header class="pv-diff-head">
+              <button class="icon-btn pane-close" type="button" id="pv-diff-close"></button>
+              <h3 id="pv-diff-title">Live edits</h3>
+            </header>
+            <div class="pv-diff-body" id="pv-diff-body"></div>
+          </aside>
           <!-- Terminal preview (CLI projects): the preview's PTY in xterm.js -->
           <div class="pv-term" id="pv-term" hidden></div>
           <div class="pv-status" id="pv-status" hidden></div>
@@ -599,6 +618,7 @@
           <span class="pv-spacer"></span>
           <button class="icon-btn" type="button" id="draw-copy" data-icon="copy" title="Copy the picture" aria-label="Copy"></button>
           <button class="btn small" type="button" id="draw-done" data-icon="x" title="Back to the live page (Esc)">Done</button>
+          <button class="btn small" type="button" id="draw-live" data-icon="wand" title="Ask for a change with this picture, made live in the preview (L)" hidden>Change it live</button>
           <button class="btn small primary" type="button" id="draw-add" data-icon="plus" title="Add the picture to the rework notes (Enter)">Add to rework notes</button>
           <!-- A commit's preview (History, Run) has no task: its picture goes to a chat -->
           <span class="draw-attach" id="draw-attach" role="group" aria-label="Attach to chat" hidden>
@@ -1280,6 +1300,8 @@
             <label class="field inline"><span>Preview tasks in</span><select name="preview_kind"><option value="web">a browser (start server command)</option><option value="terminal">a terminal (CLI tools)</option></select></label>
             <label class="field"><span>Terminal preview command <em>empty: a plain shell; ./.dash-bin is on PATH as $DASH_BIN</em></span><input name="preview_command" placeholder="go build -o $DASH_BIN/tool . &amp;&amp; exec $SHELL" spellcheck="false"></label>
             <label class="toggle"><input type="checkbox" name="commit_previews"><span>Preview old commits from History <em>runs the start server command at a commit, on a runner; it shares that runner's dev database and .env</em></span></label>
+            <label class="field inline"><span>Live edit model <em>for changes asked for in a preview; empty: haiku</em></span><input name="live_edit_model" placeholder="haiku" spellcheck="false" autocomplete="off"></label>
+            <label class="toggle"><input type="checkbox" name="live_edit_restart"><span>Restart the server after each live edit <em>for an app without hot reload</em></span></label>
           </section>
           <!-- Before/after screenshots of finished tasks, for Review (app/screenshots.js, internal/screenshot) -->
           <section class="rail-section" data-section="screenshots">

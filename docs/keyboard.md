@@ -65,6 +65,7 @@ On the board the keys act on the task under the cursor; in an open task, on that
 | `t`                  | live preview                                                      |
 | `P`                  | draw on the live preview (see [Draw](draw.md))                    |
 | `m`                  | maximize the live preview, or restore it (desktop; `Esc` restores it too) |
+| `C`                  | ask for a change in the live preview (see [Change it live](previews.md#change-it-live)) |
 | `!`                  | shell in the task's worktree                                      |
 | `T`                  | run the tests again                                               |
 | `Y`                  | duplicate as a draft                                              |
@@ -85,6 +86,7 @@ On a live preview, a task's or a commit's in **History**, `P` starts drawing (se
 | `x`                     | exact capture (desktop Chrome)   |
 | `Ctrl-z`                | undo                             |
 | `Enter`                 | add to the rework notes (a task) or attach to the chat (a commit) |
+| `l`                     | change it live: the picture goes with a live edit request |
 | `Esc`                   | done                             |
 
 ## Approvals

@@ -38,6 +38,7 @@ import "./app/detailpane.js";
 import "./app/detail.js";
 import "./app/inlineedit.js";
 import "./app/preview.js";
+import "./app/liveedit.js";
 import "./app/drawmode.js";
 import "./app/screenshots.js";
 import "./app/diffedit.js";

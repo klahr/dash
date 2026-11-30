@@ -7,6 +7,7 @@ import { hidePreview, paneClosed, paneIn, pv, renderLog, renderPreview, setCommi
 import { chooseRunner, loadTry, rememberRunner, renderTryButton } from "./try.js";
 import { latestCommit, selectCommit, showCommitAt } from "./history.js";
 import { endDraw } from "./drawmode.js";
+import { keepLiveEdits } from "./liveedit.js";
 
 // ------------------------------------------------------------------ commit preview
 // History's Preview: a web project's app as it was at a commit of the default
@@ -103,6 +104,7 @@ export function graphChanged() {
 export async function updateCommitPreview() {
   const p = state.project, sha = newerCommit(), runner = webSession()?.runner_id;
   if (!p || !sha || !runner) return;
+  if (await keepLiveEdits(`Updating to ${shortSHA(sha)}`) === false) return;
   open(p, sha, shortSHA(sha));
   selectCommit(sha).catch(fail);
   await start(p, runner, "", true);
@@ -176,6 +178,7 @@ export async function previewOnRunner(ref, runner) {
   // says which it checked out, so it warns.
   const latest = !ref || ref === branch || ref === `origin/${branch}` || (exact && isLatest(p, sha));
   if (!latest && !await warned(p)) return;
+  if (webSession() && await keepLiveEdits("Starting a new preview") === false) return;
   open(p, sha, !ref ? `the latest ${branch}` : exact ? shortSHA(sha) : ref);
   await start(p, runner, ref, !ref || ref === branch || ref === `origin/${branch}`);
 }
@@ -187,7 +190,9 @@ export async function startCommitPreview(anchor = $("#pv-status")) {
   if (!p || !pv.commit) return;
   if (!isLatest(p, cpv.sha) && !await warned(p)) return closeCommitPreview();
   const s = tryState.session;
-  if (s && s.commit !== cpv.sha && s.state === "live" &&
+  const kept = s && s.commit !== cpv.sha && s.kind === "web" ? await keepLiveEdits(`Previewing ${cpv.short}`) : null;
+  if (kept === false) return renderPreview();
+  if (kept === null && s && s.commit !== cpv.sha && s.state === "live" &&
     !await ask({ title: `Preview ${cpv.short} instead?`, body: `${s.kind === "web" ? "A preview" : "A Try terminal"} runs at ${shortSHA(s.commit)} on ${s.runner}. One runs per project: it stops, and its worktree is removed.`, ok: "Replace it" })) {
     return renderPreview();
   }
@@ -269,6 +274,7 @@ function poll() {
 export async function stopCommitPreview() {
   const p = state.project;
   if (!p) return;
+  if (await keepLiveEdits("Stopping the preview") === false) return;
   tryState.stopAsked = false;
   await api("DELETE", `/api/projects/${p.id}/try`);
   tryState.session = null;

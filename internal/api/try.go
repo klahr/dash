@@ -799,7 +799,7 @@ func (s *Server) hubTryStart(w http.ResponseWriter, r *http.Request) {
 	}
 	pid, path := p.ID, p.Path
 	start := preview.TryStart{Key: key, Project: p, Dir: dir, Ref: req.Ref, Commit: c,
-		Cleanup: func() { s.removeTryWorktree(pid, path, dir) }}
+		Cleanup: func() { s.forgetTryLive(key); s.removeTryWorktree(pid, path, dir) }}
 	if web {
 		start.Web, start.Command = true, tryWebScript(p, copyTryFiles(p, dir))
 	}

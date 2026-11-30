@@ -452,7 +452,10 @@ type projectUpdate struct {
 	InvestigateCI   *bool   `json:"investigate_ci"`
 	// CommitPreviews is model.Project.CommitPreviews.
 	CommitPreviews *bool `json:"commit_previews"`
-	MaxRunMinutes  *int  `json:"max_run_minutes"`
+	// LiveEditModel and LiveEditRestart are model.Project's.
+	LiveEditModel   *string `json:"live_edit_model"`
+	LiveEditRestart *bool   `json:"live_edit_restart"`
+	MaxRunMinutes   *int    `json:"max_run_minutes"`
 	// TestTimeout is model.Project.TestTimeoutMinutes (0: the default).
 	TestTimeout *int    `json:"test_timeout_minutes"`
 	MaxTurns    *int    `json:"max_turns"`
@@ -808,6 +811,16 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	if req.CommitPreviews != nil {
 		v := *req.CommitPreviews
 		p.CommitPreviews = &v
+	}
+	if req.LiveEditModel != nil {
+		m, err := model.CleanModel(*req.LiveEditModel)
+		if err != nil {
+			return fmt.Errorf("%w: live edit model: %v", errBadRequest, err)
+		}
+		p.LiveEditModel = m
+	}
+	if req.LiveEditRestart != nil {
+		p.LiveEditRestart = *req.LiveEditRestart
 	}
 	if req.Screenshots != nil {
 		p.Screenshots = cleanScreenshotSettings(req.Screenshots)

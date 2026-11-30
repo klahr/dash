@@ -9,6 +9,7 @@ import { openDetail, renderActions } from "./detail.js";
 import { askFrame, canRework, draw, endDraw, popMenu, previewsSheet, renderPreviewsStatus, reworkTodo, startDraw } from "./drawmode.js";
 import { procTerminal } from "./terminal.js";
 import { changed } from "./routes.js";
+import { liveMenuItems, renderLive, restartButton } from "./liveedit.js";
 
 // ------------------------------------------------------------------ live preview
 // A task in review can run the project's server (run_command) in its worktree.
@@ -262,6 +263,7 @@ async function sendBackWithTranscript(t) {
 export function renderPreview() {
   renderPane();
   applyMax();
+  renderLive();
 }
 
 function renderPane() {
@@ -418,8 +420,8 @@ function renderCommitPreview() {
     case "crashed":
       if (pv.crashed !== p.process_id) { pv.crashed = p.process_id; $("#pv-log").open = true; }
       return fill(status, h("strong", { class: "pv-err" }, `The server exited${p.exit_code != null ? ` with code ${p.exit_code}` : ""}`),
-        h("p", { class: "hint" }, "At this commit the setup or start server command failed. The log says why."),
-        tail(), h("div", { class: "pv-status-actions" }, restart()));
+        h("p", { class: "hint" }, restartButton() ? "The server stopped after a live edit. Restart it (the start server command alone: your changes stay), or undo the edit." : "At this commit the setup or start server command failed. The log says why."),
+        tail(), h("div", { class: "pv-status-actions" }, restartButton(), restartButton() ? null : restart()));
     case "live": // no preview domain: the hub would have refused it
       return fill(status, h("strong", {}, "This device can't open the preview"),
         h("p", { class: "hint" }, "Dash has no preview domain set up (-preview-domain, see docs/previews.md)."));
@@ -655,7 +657,7 @@ $("#pv-fab").addEventListener("click", attempt(async (e) => {
     if (newer) page.push(["merge", `New commit ${newer.slice(0, 7)} · Update`, () => commitSrc?.update()]);
     if (p?.url) link.push(["external", "Open in a new tab", () => window.open(pageURL(p), "_blank", "noopener")], ["link", "Copy link", () => copy(pageURL(p), "Preview link copied")]);
     if (p) stop.push(["stop", "Stop the preview", () => commitSrc?.stop()]);
-    return popMenu(e.currentTarget, [page, link, stop]);
+    return popMenu(e.currentTarget, [page, liveMenuItems(), link, stop]);
   }
   const t = state.todos.get(pv.todo);
   if (!t) return hidePreview();
@@ -671,7 +673,7 @@ $("#pv-fab").addEventListener("click", attempt(async (e) => {
     if (!term && p.url) link.push(["link", "Copy link", () => copy(pageURL(p), "Preview link copied")]);
     stop.push(["stop", "Stop the preview", () => stopPreview(t.id)]);
   }
-  await popMenu(e.currentTarget, [page, rework, link, stop]);
+  await popMenu(e.currentTarget, [page, term ? [] : liveMenuItems(), rework, link, stop]);
 }));
 
 // Phone: the bar is hidden; the actions button's Go to path… asks for one.
