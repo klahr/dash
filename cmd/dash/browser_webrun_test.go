@@ -80,7 +80,7 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	// the pane has its own, beside its Close.
 	b.waitJS("the pane's Refresh", `(() => { const r = document.querySelector("#cd-refresh").getBoundingClientRect(),
 		c = document.querySelector("#cd-close").getBoundingClientRect();
-		return r.width > 0 && Math.abs(r.top - c.top) < 2 && r.right <= c.left; })()`)
+		return r.width > 0 && Math.abs(r.top + r.height / 2 - c.top - c.height / 2) < 2 && r.right <= c.left; })()`)
 	b.do("click the pane's Refresh", chromedp.Click(chromedp.ID("cd-refresh")))
 	b.waitJS("New commit · Update, as tall as Draw", `(() => { const u = document.querySelector("#pv-update");
 		return !u.hidden && u.textContent === "New commit `+next[:7]+` · Update" && u.getBoundingClientRect().height === document.querySelector("#pv-draw-btn").getBoundingClientRect().height; })()`)

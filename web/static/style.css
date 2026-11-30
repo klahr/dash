@@ -3748,13 +3748,17 @@ a.claude-incident-name:hover { text-decoration: underline; }
   .detail.previewing > .rework-box { grid-column: 1; grid-row: 3; }
   .detail.previewing > .actionbar { grid-column: 1; grid-row: 4; }
   .detail.previewing > .preview { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--line); }
-  /* A History commit with its preview (app/commitpreview.js): the commit on the left, its
-     message and files scrolling as one (the diff beside them has no room), the app on the right. */
-  .commit-detail.previewing { grid-template-rows: auto minmax(0, 1fr); }
-  .commit-detail.previewing .commit-actions { margin: 0; }
-  .commit-detail.previewing > .detail-body { display: block; overflow-y: auto; padding-bottom: 24px; }
-  .commit-detail.previewing .commit-diff { display: none; }
-  .commit-detail.previewing .commit-files { border-right: 0; }
+  /* A History commit with its preview (app/commitpreview.js): the app takes the pane's whole
+     width; the commit keeps only its head, on one line above it (subject, SHA, tags, actions).
+     Its message, files and diff come back with Hide preview. */
+  .commit-detail.previewing { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .commit-detail.previewing > .detail-head { grid-column: 1; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); align-items: center; }
+  .commit-detail.previewing .detail-titles { flex-wrap: nowrap; padding-top: 0; min-width: 0; }
+  .commit-detail.previewing .detail-titles h2 { flex: 0 1 auto; min-width: 4em; margin: 0; font-size: var(--fs-l); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .commit-detail.previewing .detail-meta { flex: none; flex-wrap: nowrap; }
+  .commit-detail.previewing .commit-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .commit-detail.previewing > .detail-body { display: none; }
+  .commit-detail.previewing > .preview { grid-column: 1; grid-row: 2; border-left: 0; }
   .pv-fab { display: none; }
   .pv-keys { display: none; }
   /* Maximized (app/preview.js: .pv-max): the preview over everything below the top

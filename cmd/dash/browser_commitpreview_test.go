@@ -50,12 +50,14 @@ func TestBrowserCommitPreview(t *testing.T) {
 	b.waitJS("the warning", `document.querySelector("#ask-sheet").open && /dev database/.test(document.querySelector("#ask-body").textContent)`)
 	b.until("accept it", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
 
-	// The pane, beside the commit, shows the start-up and its log.
+	// The pane, in the commit's, shows the start-up and its log.
 	inPane := `(() => { const p = document.querySelector("#d-preview"); return !!p && !p.hidden && p.parentElement.id === "commit-detail" && document.querySelector("#commit-detail").classList.contains("previewing"); })()`
 	b.waitJS("the preview pane in the commit pane", inPane)
 	b.waitJS("starting, with the setup and the server in its log",
 		`/Setting up and starting the server/.test(document.querySelector("#pv-status").textContent) && /installing-deps/.test(document.querySelector("#pv-status").textContent) && /starting-the-app/.test(document.querySelector("#pv-log-text").textContent)`)
-	b.waitJS("beside the commit, wide", `(() => { const p = document.querySelector("#d-preview").getBoundingClientRect(), c = document.querySelector("#cd-title").getBoundingClientRect(); return p.left >= c.right - 1 && p.width > 400; })()`)
+	// The app takes the pane's whole width: the commit keeps only its head, on a line above it.
+	b.waitJS("below the commit's head, as wide as the pane", `(() => { const p = document.querySelector("#d-preview").getBoundingClientRect(), c = document.querySelector("#cd-title").getBoundingClientRect(),
+		pane = document.querySelector("#commit-detail").getBoundingClientRect(); return p.top >= c.bottom - 1 && p.width >= pane.width - 2 && getComputedStyle(document.querySelector("#cd-body")).display === "none"; })()`)
 	b.waitJS("Draw, greyed out until the page is live", `(() => { const d = document.querySelector("#pv-draw-btn"); return getComputedStyle(d).display !== "none" && d.disabled && /attach it to a chat/.test(d.title); })()`)
 	b.waitJS("the button says Hide preview", previewBtn+`?.textContent.includes("Hide preview")`)
 	var st struct {

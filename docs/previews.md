@@ -93,7 +93,7 @@ A web project with a start server command has the same button, with a
 [commit preview](#preview-a-commit-from-history) instead of a terminal:
 
 - **Run** previews the tip of the default branch on a runner. It opens **History** on that commit
-  with the app beside it, as **Preview** there does (full screen on a phone, with a button that
+  with the app in the pane, as **Preview** there does (full screen on a phone, with a button that
   leads back). `Esc` closes the pane; the preview keeps running.
 - When a newer commit lands on the default branch, the preview's bar shows **New commit abc1234 ·
   Update** (on a phone: in the preview's actions button, which gets a dot). Press it to preview
@@ -158,8 +158,10 @@ Open a commit in **History → Commits** to run the project as it was at that co
 - A CLI project (**Preview tasks in** *a terminal*) has **Try at this commit**. It opens the Try
   terminal on **Code → Shell** at that commit, as **commit…** there does.
 - A web project with a start server command has **Preview**. It runs the app at that commit and
-  shows it beside the commit (full screen on a phone, with a button that leads back). `Esc` closes
-  the preview, and `Esc` again the commit. The header's **Run** does the same for the latest
+  shows it in the commit's pane, at its full width: the commit keeps only a line above it with its
+  subject, SHA, tags and actions (full screen on a phone, with a button that leads back). **Hide
+  preview** or `Esc` closes the preview and shows the commit's files again; `Esc` again closes the
+  commit. The header's **Run** does the same for the latest
   commit (see [Run and Terminate](#run-and-terminate-the-latest-commit-in-one-click)).
 - **Draw** (<kbd>P</kbd>) works on a live commit preview too. With no task to send the picture
   back to, **Attach to chat** puts it in a chat's composer instead (see [Draw](draw.md#on-a-commit-preview)).
