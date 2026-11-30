@@ -39,6 +39,9 @@ function dropAction(t, lane) {
   return null;
 }
 
+// sameDrop reports whether two drop actions do the same thing.
+const sameDrop = (a, b) => a.kind === b.kind && a.verb === b.verb && a.drop === b.drop && a.status === b.status;
+
 // What is dragged is the task; target is where it would drop: { lane, action, index }.
 let target = null;
 export const drag = makeCardDrag({
@@ -48,8 +51,16 @@ export const drag = makeCardDrag({
   start() { hoverCard.close(); markTargets(); showDropBar(); },
   move: moveDrag,
   drop: () => {
-    const t = drag.data, to = target;
-    return to ? () => endDrag(t, to) : null;
+    const to = target;
+    if (!to) return null;
+    // drag.data is the task as it was picked up, and the board isn't drawn
+    // during a drag: act on the task as it is now, and only if the drop still
+    // does what the lane said (a queued card a runner took meanwhile isn't
+    // stopped by a drop on Drafts). Otherwise the card goes back.
+    const t = state.todos.get(drag.data.id);
+    const action = t && dropAction(t, to.lane);
+    if (!action || !sameDrop(action, to.action)) return null;
+    return () => endDrag(t, { ...to, action });
   },
   end() {
     target = null;

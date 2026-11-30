@@ -339,19 +339,54 @@ export const tagChips = (tags) => tags.map((x) => {
 });
 
 // ------------------------------------------------------------------ a task's pane
-// The tags, editable; a change is saved at once and shows when the task updates.
+// The tags, editable; a change shows at once and is saved right away.
 let detailTask = null, detailTags = null;
+
+// A task's tag saves from the pane go one at a time, in order. Until the last
+// is done, the pane shows (and the next edit builds on) the tags as last
+// edited, not the task's, which only catch up when its update comes: typing
+// "bug,ui," quickly keeps both, and two Backspaces take off two tags.
+const tagSaves = new Map(); // task id → { tags, chain, left }
+
+function paneTags(id) {
+  const s = tagSaves.get(id);
+  if (s) return s.tags;
+  return (detailTask?.id === id ? detailTask : state.todos.get(id))?.tags || [];
+}
+
+function saveTags(id, tags) {
+  let s = tagSaves.get(id);
+  if (!s) tagSaves.set(id, s = { tags, chain: Promise.resolve(), left: 0 });
+  s.tags = tags;
+  s.left++;
+  if (detailTask?.id === id) detailTags?.render();
+  const run = s.chain.then(async () => {
+    const saved = await api("PATCH", `/api/todos/${id}`, { tags });
+    // The saved task, as updateTodo keeps it, so the pane doesn't wait for its event.
+    if (saved?.id === id && state.todos.has(id)) {
+      state.todos.set(id, saved);
+      if (detailTask?.id === id) detailTask = saved;
+      renderBoard();
+    }
+  });
+  s.chain = run.catch(() => {});
+  return run.finally(() => {
+    if (--s.left) return;
+    tagSaves.delete(id); // the task's own tags again: the server's
+    if (detailTask?.id === id) detailTags?.render();
+  });
+}
 
 export function renderDetailTags(t) {
   detailTask = t;
   detailTags ||= tagInput($("#d-tags"), {
-    tags: () => detailTask?.tags || [],
-    save: async (tags) => { if (detailTask) await api("PATCH", `/api/todos/${detailTask.id}`, { tags }); },
+    tags: () => detailTask ? paneTags(detailTask.id) : [],
+    save: (tags) => detailTask ? saveTags(detailTask.id, tags) : null,
     bind: () => {
       const id = detailTask?.id;
       return {
-        tags: () => (detailTask?.id === id ? detailTask : state.todos.get(id))?.tags || [],
-        save: async (tags) => { if (id != null) await api("PATCH", `/api/todos/${id}`, { tags }); },
+        tags: () => id != null ? paneTags(id) : [],
+        save: (tags) => id != null ? saveTags(id, tags) : null,
       };
     },
   });

@@ -1,4 +1,4 @@
-import { $, isApple } from "./dom.js";
+import { $, $$, isApple } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
 import { ask, attempt, railOf, toast } from "./dialogs.js";
@@ -58,8 +58,14 @@ export function setMode() {
 }
 document.addEventListener("focusin", setMode);
 document.addEventListener("focusout", () => setTimeout(setMode));
-// Mouse or touch hides the keyboard cursor; a key brings it back.
-document.addEventListener("pointerdown", () => { if (keys.active) { keys.active = false; renderBoard(); } });
+// Mouse or touch hides the keyboard cursor; a key brings it back. Only its
+// class goes: drawing the board again here would replace the pressed card
+// before its click, which would then be lost.
+document.addEventListener("pointerdown", () => {
+  if (!keys.active) return;
+  keys.active = false;
+  $$(".todo.cursor, .col.cursor").forEach((el) => el.classList.remove("cursor"));
+});
 
 export function laneCount() { return LANES.length; }
 export function laneTodos(li) { return laneItems()[LANES[li].key] || []; }

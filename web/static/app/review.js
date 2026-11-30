@@ -203,18 +203,31 @@ export function commentsBar(t) {
 // to it the first time the task's diff shows.
 // Read when first needed, after the signed-in user claimed this browser's
 // private keys (store.claimPrivate), so another user's are already gone.
+// Each comment leaves this browser only once the task has it; one that
+// can't be moved stays, says so, and is tried again next session.
+const legacyMoving = new Set(); // task ids being moved, or that failed this session
 function moveLegacy(t) {
-  const legacy = store.getJSON("dash.comments", null);
-  const list = legacy?.[t.id];
-  if (!list) return;
-  delete legacy[t.id];
-  if (Object.keys(legacy).length) store.setJSON("dash.comments", legacy);
-  else store.remove("dash.comments");
+  const id = t.id;
+  if (legacyMoving.has(id) || !store.getJSON("dash.comments", null)?.[id]?.length) return;
+  legacyMoving.add(id);
   (async () => {
     let res = null;
-    for (const c of list) res = await api("POST", `/api/todos/${t.id}/comments`, { file: c.file, side: c.side, line: c.line, code: c.code, text: c.text });
-    applyTodo(res);
-  })().catch(() => {});
+    for (;;) {
+      const c = store.getJSON("dash.comments", null)?.[id]?.[0];
+      if (!c) break;
+      res = await api("POST", `/api/todos/${id}/comments`, { file: c.file, side: c.side, line: c.line, code: c.code, text: c.text });
+      const legacy = store.getJSON("dash.comments", null) || {};
+      legacy[id] = (legacy[id] || []).slice(1);
+      if (!legacy[id].length) delete legacy[id];
+      if (Object.keys(legacy).length) store.setJSON("dash.comments", legacy);
+      else store.remove("dash.comments");
+    }
+    legacyMoving.delete(id);
+    if (res) applyTodo(res);
+  })().catch((e) => {
+    const left = store.getJSON("dash.comments", null)?.[id]?.length || 0;
+    toast(`Couldn't move ${plural(left, "comment")} kept in this browser to the task: ${e.message || e}. They stay here, and Dash tries again after a reload.`, true);
+  });
 }
 
 // keepCommentBoxes runs rebuild (which replaces the diff's rows) and puts the

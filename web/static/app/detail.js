@@ -2,7 +2,7 @@ import { renderMarkdown } from "../editor.js";
 import { $, $$, dateText, dateTimeText, h, ib, ico, money, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
-import { ask, attempt, busy, copy, fail, leave, toast } from "./dialogs.js";
+import { ask, attempt, copy, fail, leave, toast } from "./dialogs.js";
 import { attachThumb } from "./attachments.js";
 import { statusLabel, state } from "./state.js";
 import { BUSY, approvable, autoTag, buildsOnMeta, busyTodos, closable, closeTodo, closedNoChanges, canMergePR, whileBusy, doneMeta, conflictMeta, mergePR, depMeta, hasPriority, prChecksEl, prChecksTitle, prReviewTag, prStatus, prTone, waitsOnGitHub } from "./branches.js";
@@ -120,12 +120,16 @@ desktop.addEventListener("change", () => { if (state.detail) { syncDetailMode();
 // Esc closes the panel in palette.js: not in a field (but the empty composer),
 // where it only leaves the field, nor while it cancels an IME composition.
 
+// Each loadDiff takes a number: only the latest one's answer is shown, so an
+// older diff that comes back last doesn't replace a newer one.
+let diffSeq = 0;
 export async function loadDiff() {
+  const seq = ++diffSeq;
   const id = state.detail;
   const t = state.todos.get(id);
   if (!t?.worktree) { state.diff = ""; state.diffSince = null; renderPane(); return; }
   const { text, since } = await fetchChanges(t).catch((e) => ({ text: `error: ${e.message}`, since: null }));
-  if (state.detail !== id) return;
+  if (seq !== diffSeq || state.detail !== id) return;
   state.diff = text;
   state.diffSince = since && { ...since, todo: id };
   renderPane();
@@ -263,8 +267,13 @@ export function renderActions(t) {
 // taskPane is false: Preview and Edit, which work in the task pane, are left out.
 export function fillActions(box, t, { project = state.project, taskPane = true } = {}) {
   const prefix = project?.prefix || "";
-  // Disabled while its request is in flight: a double click sends it once.
-  const post = (verb, body, msg) => attempt((e) => busy(e.currentTarget, async () => { await api("POST", `/api/todos/${t.id}/${verb}`, body, prefix); toast(msg); }));
+  // The whole bar is disabled while a request is in flight (busyTodos), also
+  // when the task's update redraws it first: a double click on Queue sends
+  // Queue once, not Queue and then Move to drafts in the same spot.
+  const post = (verb, body, msg) => attempt(async () => {
+    if (await whileBusy(t, VERB_BUSY[verb] || "Working…", () => api("POST", `/api/todos/${t.id}/${verb}`, body, prefix)) === BUSY) return;
+    toast(msg);
+  });
   const b = (icon, label, onclick, cls = "") => ib({ class: `btn ${cls}`, onclick }, icon, label);
   const rework = attempt(() => reworkTodo(t, "", project));
   // With comments on the diff waiting, Rework sends them: it says how many.
@@ -303,7 +312,6 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
       if (closable(t)) {
         btns.push(b("redo", "Ask for changes…", rework));
         btns.push(b("check", "Close", attempt(() => closeTodo(t, project)), "review grow"));
-        if (busyTodos.has(t.id)) disableWhileBusy(box, btns, busyTodos.get(t.id));
         break;
       }
       // Preview · Rework · Approve (Claude's review is on the card and in ⋯)
@@ -322,7 +330,6 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
         btns.push(h("a", { class: "btn primary grow", href: t.pr.url, target: "_blank", rel: "noopener", title: "Review, approve or close it on GitHub" },
           ico("external"), `Review PR #${t.pr.number} on GitHub`));
       }
-      if (busyTodos.has(t.id)) disableWhileBusy(box, btns, busyTodos.get(t.id));
       break;
     case "merging":
       if (t.pr) btns.push(h("a", { class: "btn primary grow", href: t.pr.url, target: "_blank", rel: "noopener" }, ico("external"), `Open pull request #${t.pr.number}`));
@@ -337,12 +344,16 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
       if (!t.revert && !closedNoChanges(t)) btns.push(b("undo", "Revert…", attempt(() => revertTodo(t)), "grow"));
       break;
   }
-  if (!busyTodos.has(t.id)) box.removeAttribute("aria-busy");
+  if (busyTodos.has(t.id)) disableWhileBusy(box, btns, busyTodos.get(t.id));
+  else box.removeAttribute("aria-busy");
   box.replaceChildren(...btns.filter(Boolean));
 }
 
-// disableWhileBusy disables the pane's buttons (in box) while the task is
-// approved, merged or closed, with label on the main one (the last).
+// What the main button says while post's request for a verb is in flight.
+const VERB_BUSY = { enqueue: "Queueing…", cancel: "Moving…", resume: "Resuming…", pause: "Pausing…", approve: "Merging…", "start-now": "Starting…" };
+
+// disableWhileBusy disables the pane's buttons (in box) while a request for
+// the task is in flight (busyTodos), with label on the main one (the last).
 function disableWhileBusy(box, btns, label) {
   const els = btns.filter(Boolean);
   for (const el of els) {
@@ -392,10 +403,10 @@ export const startNow = (t) => api("POST", `/api/todos/${t.id}/start-now`)
 function startNowButton(t, post) {
   if (goesAfter(t)) {
     const why = `${t.waiting}. Start now runs it beside that task anyway; they may then conflict when they merge, which Dash sends back to Claude to fix.`;
-    return ib({ class: "btn primary grow", title: why, onclick: attempt((e) => busy(e.currentTarget, () => startNow(t))) }, "play", "Start now");
+    return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");
   }
   const why = `${state.usage?.pacing && state.usage.reason ? state.usage.reason : t.waiting || "The queue waits for the weekly pace"}. ${startNowHelp}`;
-  return ib({ class: "btn primary grow", title: why, onclick: attempt((e) => busy(e.currentTarget, () => startNow(t))) }, "play", "Start now");
+  return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");
 }
 
 $("#d-more").addEventListener("click", attempt(async (e) => {
