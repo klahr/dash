@@ -40,7 +40,7 @@ import { onPlanningEvent } from "./planning.js";
 import { loadClaudeStatus, onClaudeStatus } from "./claudestatus.js";
 import { goalTaskChanged, onAllEvent, onGoalDeleted, onGoalEvent, showGoal, shownStatus } from "./goals.js";
 import { onDeployEvent } from "./deploys.js";
-import { goalChatEvent, goalChatGone, projectChatEvent } from "./chatpane.js";
+import { goalChatEvent, goalChatGone, projectChatEvent, reloadProjectChats } from "./chatpane.js";
 import { loadNeeds, onNeedsEvent, renderNeeds } from "./needs.js";
 import { allProject, onAllBoard } from "./allboard.js";
 
@@ -94,6 +94,7 @@ function opened(m) {
     again && (state.all || (state.project?.machine === m.name && projectKey(state.project) === before)) && refreshProject(),
   ])).catch(fail);
   loadPreviews(m).catch(() => {});
+  reloadProjectChats(m); // one loaded before this opened may have missed a turn begun or ended
 }
 
 // Back on the page (see onReturn): connect again the sockets that went stale,

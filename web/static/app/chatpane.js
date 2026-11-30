@@ -75,7 +75,7 @@ export function projectChatFor(p) {
   const remote = h("p", { class: "chat-remote", role: "status", hidden: true },
     h("span", { class: "act-spin", "aria-hidden": "true" }), " Claude is answering on another of your devices…");
   panel.querySelector("form").before(remote);
-  const pc = { panel, loaded: false, remote, remoteBusy: false, dirty: false, seq: 0, proj };
+  const pc = { panel, loaded: false, remote, remoteBusy: false, busySeq: 0, dirty: false, seq: 0, proj };
   // Which of your runners that work on the project the chat runs on, when
   // there's a choice; kept per project, apart from General's.
   pc.runner = runnerPicker(panel.querySelector(".chat-runner"), {
@@ -155,7 +155,7 @@ async function loadProjectChat(p, force = false) {
   if (!pc.loaded) pc.runner.load().catch(() => {});
   pc.loaded = true;
   pc.dirty = false;
-  const seq = ++pc.seq;
+  const seq = ++pc.seq, busySeq = pc.busySeq;
   let saved, res;
   try {
     ({ data: saved, res } = await request("GET", `/api/projects/${p.id}/chat`, { prefix: p.prefix || "" }));
@@ -164,7 +164,9 @@ async function loadProjectChat(p, force = false) {
     throw e;
   }
   if (seq !== pc.seq) return; // a newer load is on its way
-  pc.remoteBusy = !!res.headers.get("X-Chat-Busy");
+  // A turn's begin or end told meanwhile is newer than the header, read
+  // before it: the header would hide (or keep) the note until the next one.
+  if (busySeq === pc.busySeq) pc.remoteBusy = !!res.headers.get("X-Chat-Busy");
   pc.chat.past = Number(res.headers.get("X-Chat-Past")) || 0;
   if (pc.chat.busy) pc.dirty = true; // a turn began meanwhile: load when it ends
   else if (!sameChat(pc.chat.history, saved || [])) pc.chat.reset(saved || []);
@@ -177,11 +179,19 @@ async function loadProjectChat(p, force = false) {
 export function projectChatEvent(ev, m) {
   const pc = projectChats.get(`${m.name}/${ev.project_id}`);
   if (!pc?.loaded) return; // read when it's first shown
-  if (typeof ev.data?.busy === "boolean") pc.remoteBusy = ev.data.busy;
+  if (typeof ev.data?.busy === "boolean") { pc.remoteBusy = ev.data.busy; pc.busySeq++; }
   renderRemote(pc);
   if (ev.data?.busy) return; // nothing saved yet: the reply loads when it's done
   if (pc.chat.busy) pc.dirty = true;
   else loadProjectChat(pc.proj(), true).catch(() => {});
+}
+// reloadProjectChats reads again the project chats on computer m that were
+// loaded: its event stream (re)connected, and the server doesn't replay
+// what was sent while it was down (a turn begun or ended, a save).
+export function reloadProjectChats(m) {
+  for (const pc of projectChats.values()) {
+    if (pc.loaded && pc.proj().machine === m.name) loadProjectChat(pc.proj(), true).catch(() => {});
+  }
 }
 
 // ------------------------------------------------------------------ goal chats
