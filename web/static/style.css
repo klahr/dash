@@ -20,10 +20,14 @@
   --on-review: #08202a;
   /* Brand: buttons, links, focus rings, checkboxes, the selected item. The project's
      colour, made readable, when its settings say so (app/projects.js: applyBrand);
-     else these, which match --accent. Status colours never take it. */
-  --brand: #8aa4ff;
-  --brand-hover: #a3b8ff;
-  --on-brand: #0d1424;  /* text on a solid --brand fill */
+     else these, which match --accent. Status colours never take it. The -base ones stay
+     the stylesheet's, for a part that sets its own (the chat pane, for another project). */
+  --brand-base: #8aa4ff;
+  --brand-hover-base: #a3b8ff;
+  --on-brand-base: #0d1424;
+  --brand: var(--brand-base);
+  --brand-hover: var(--brand-hover-base);
+  --on-brand: var(--on-brand-base);  /* text on a solid --brand fill */
   --on-running: #2a1d00;
   /* Terminals, logs and diffs. */
   --term-bg: #0a0f17;   /* terminals, previews, draw mode */
@@ -865,10 +869,14 @@ button.shot-img { cursor: crosshair; }
 .chat-pane-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .chat-pane-tab { --project: var(--accent); flex: 0 1 auto; min-width: 72px; display: flex; align-items: center; max-width: 200px; height: 42px; border-radius: var(--r-s) var(--r-s) 0 0; color: var(--muted); }
 .chat-pane-tab:hover { --tab-bg: var(--surface); color: var(--text); background: var(--tab-bg); }
-/* The tab shown: raised, as the selected page tab is, and underlined in the brand colour (the chat's project is the page's). */
+/* The tab shown: raised, as the selected page tab is, and underlined in the brand colour (General, a goal, a project without a color). */
 .chat-pane-tab:has([aria-selected="true"]) { --tab-bg: var(--raised); color: var(--text); background: var(--tab-bg); box-shadow: inset 0 -2px 0 var(--brand); }
 /* The selected project's chat: its icon ringed, as the collapsed sidebar marks the current project. */
 .chat-pane-tab.chat-tab-current .side-project-icon { box-shadow: 0 0 0 2px var(--tab-bg, var(--bg)), 0 0 0 3px var(--brand); }
+/* A project's tab with a color (chatpane.js sets --project on it): underlined and ringed in
+   its own project's color, so each tab says whose it is, whatever the page's brand. */
+.chat-pane-tab.has-project-color:has([aria-selected="true"]) { box-shadow: inset 0 -2px 0 var(--project); }
+.chat-pane-tab.chat-tab-current.has-project-color .side-project-icon { box-shadow: 0 0 0 2px var(--tab-bg, var(--bg)), 0 0 0 3px var(--project); }
 .chat-pane-tab-btn { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 7px; padding: 0 10px; color: inherit; font-size: var(--fs-m); font-weight: 500; white-space: nowrap; }
 .chat-pane-tab-btn[aria-selected="true"] { font-weight: 600; }
 .chat-pane-tab-btn > .ico { width: 18px; height: 18px; flex: none; }
@@ -4865,6 +4873,8 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 .chat-all-bar strong { color: var(--text); }
 .chat-all-bar select { width: auto; min-width: 0; max-width: 100%; min-height: 30px; padding: 0 8px; font-size: var(--fs-s); }
 .chat-all-bar .hint { font-size: var(--fs-xs); }
+/* The chat's project has a color (chatpane.js: renderChatColor): the bar is tinted in it, as a swimlane's head is. */
+.chat-pane.has-project-color .chat-all-bar { box-shadow: inset 3px 0 0 var(--project); background: color-mix(in srgb, var(--project) 9%, var(--bg)); }
 /* All projects in the sidebar and the project picker. */
 .side-all-icon { --project: var(--muted); }
 .side-all-icon .ico { width: 14px; height: 14px; }

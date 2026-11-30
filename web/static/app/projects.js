@@ -261,7 +261,7 @@ function renderProjectBranch() {
 
 export function renderProjectHeader() {
   // On the all-projects board the header names it, not the open task's project.
-  const p = state.all ? null : state.project;
+  const p = brandedProject();
   $("#project-name").replaceChildren(...(state.all ? [ico("grid"), "All projects"] : p ? [projectDot(p), p.name].filter(Boolean) : ["No project"]));
   renderBrand();
   renderTitle();
@@ -296,19 +296,38 @@ export function renderProjectHeader() {
 // (A function declaration with nothing at the top level: nav.js calls it
 // while the modules' import cycle still loads.)
 export function applyBrand() {
+  const p = ["planning", "needs"].includes(state.view) ? null : brandedProject();
+  setBrandVars(document.documentElement, projectBrand(p));
+  document.dispatchEvent(new Event("dash:brand"));
+}
+
+// brandedProject is the project whose color the page wears (applyBrand and
+// the top bar's --project): none on the all-projects board.
+export function brandedProject() {
+  return state.all ? null : state.project;
+}
+
+// projectBrand is p's brand colours (brandColors), made readable on the page's
+// background, or null when it keeps the stylesheet's: no project, no color,
+// buttons not colored (color_buttons), or Blue, which is the stylesheet's.
+export function projectBrand(p) {
+  if (!p?.color || p.color_buttons === false) return null;
+  const css = getComputedStyle(document.documentElement);
+  const v = (name, def) => css.getPropertyValue(name).trim() || def;
+  const bg = v("--bg", BG), surface = v("--surface", SURFACE), raised = v("--raised", RAISED);
+  const c = brandColors(p.color, { bg, surface, raised, dark: luminance(bg) < 0.5 });
+  return c?.brand === DEFAULT_BRAND ? null : c;
+}
+
+// setBrandVars sets --brand, --brand-hover and --on-brand on el from c
+// (projectBrand), or clears them for null so el inherits them. "base" sets
+// the stylesheet's own (style.css: --brand-base), whatever el would inherit.
+export function setBrandVars(el, c) {
   const vars = { brand: "--brand", hover: "--brand-hover", on: "--on-brand" };
-  const p = state.all ? null : state.project, root = document.documentElement;
-  let c = null;
-  if (p?.color && p.color_buttons !== false && !["planning", "needs"].includes(state.view)) {
-    const css = getComputedStyle(root);
-    const v = (name, def) => css.getPropertyValue(name).trim() || def;
-    const bg = v("--bg", BG), surface = v("--surface", SURFACE), raised = v("--raised", RAISED);
-    c = brandColors(p.color, { bg, surface, raised, dark: luminance(bg) < 0.5 });
-    if (c?.brand === DEFAULT_BRAND) c = null; // Blue: exactly the stylesheet's
-  }
   for (const [k, name] of Object.entries(vars)) {
-    if (c) root.style.setProperty(name, c[k]);
-    else root.style.removeProperty(name);
+    if (c === "base") el.style.setProperty(name, `var(${name}-base)`);
+    else if (c) el.style.setProperty(name, c[k]);
+    else el.style.removeProperty(name);
   }
 }
 

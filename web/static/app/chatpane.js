@@ -7,7 +7,7 @@ import { state } from "./state.js";
 import { chatPage, renderNavActive } from "./nav.js";
 import { baseBranch, projectKey } from "./events.js";
 import { chatProject, renderChatAllBar } from "./allboard.js";
-import { grouped, projectDot, projectIcon, projectWhere, selectProject, sharedMark } from "./projects.js";
+import { brandedProject, grouped, projectBrand, projectDot, projectIcon, projectWhere, selectProject, setBrandVars, sharedMark } from "./projects.js";
 import { openDetail } from "./detail.js";
 import { chat, chatActions, chatDismissed, chatUnread, makeChat, paneChatState, projectRunnerPickers, runnerPicker, saveChatUnread, todoChat } from "./chat.js";
 import { addWorkerEvent, worker } from "./timeline.js";
@@ -393,6 +393,23 @@ export function attachToChat(tab, files, text = "") {
   if (desktop.matches) c.input.focus();
 }
 
+// renderChatColor colors the pane by the shown tab's project (p) when it
+// isn't the one the page is colored by: on the all-projects board, or a kept
+// tab for another project. --project and the brand colours are set on the
+// pane, as projects.js sets them app-wide; one without a color (or without
+// colored buttons) takes the stylesheet's, not the page project's. General,
+// the goal tabs and the page's own project inherit the page's.
+function renderChatColor(p = tabProject(paneTab())) {
+  const el = $("#chat-pane"), page = brandedProject();
+  const own = !!p && projectKey(p) !== projectKey(page);
+  if (own) el.style.setProperty("--project", p.color || "initial"); // initial: var()'s fallback
+  else el.style.removeProperty("--project");
+  el.classList.toggle("has-project-color", own && !!p.color);
+  setBrandVars(el, own ? projectBrand(p) || (page ? "base" : null) : null);
+}
+// The page's colors changed (another project, the all-projects board, a theme).
+document.addEventListener("dash:brand", () => renderChatColor());
+
 export function renderChatPane() {
   const app = $(".app");
   app.classList.toggle("chat-open", pane.open);
@@ -410,6 +427,7 @@ export function renderChatPane() {
 
   const tab = paneTab();
   const cur = tabProject(tab);
+  renderChatColor(cur);
   const tabBtn = (id, label, kids, title = label) => h("button", {
     type: "button", role: "tab", class: "chat-pane-tab-btn", "aria-selected": String(tab === id), title,
     "data-chat": tabChatKey(id) || "", "data-title": title,
@@ -417,13 +435,18 @@ export function renderChatPane() {
   }, ...kids, h("span", { class: "chat-tab-name" }, label), h("span", { class: "chat-tab-unread", "aria-hidden": "true" }));
   // The selected project's chat leads (General is rarely used), named after
   // it, its icon ringed as the sidebar rings the current project's.
+  // Each project's tab is underlined (and ringed) in its own project's color.
+  const tabColor = (el, p) => {
+    if (p?.color) { el.style.setProperty("--project", p.color); el.classList.add("has-project-color"); }
+    return el;
+  };
   $("#chat-tabs").replaceChildren(
-    h("div", { class: "chat-pane-tab chat-tab-current" }, tabBtn("project", chatProject()?.name || "Project", [chatProject() ? projectIcon(chatProject()) : ico("repo")],
-      chatProject() && grouped() ? `${chatProject().name} · ${projectWhere(chatProject())}` : chatProject()?.name || "Project")),
+    tabColor(h("div", { class: "chat-pane-tab chat-tab-current" }, tabBtn("project", chatProject()?.name || "Project", [chatProject() ? projectIcon(chatProject()) : ico("repo")],
+      chatProject() && grouped() ? `${chatProject().name} · ${projectWhere(chatProject())}` : chatProject()?.name || "Project")), chatProject()),
     h("div", { class: "chat-pane-tab" }, tabBtn("general", "General", [ico("spark")])),
-    ...keptTabs().map((p) => h("div", { class: "chat-pane-tab" },
+    ...keptTabs().map((p) => tabColor(h("div", { class: "chat-pane-tab" },
       tabBtn(projectKey(p), p.name, [projectIcon(p)], grouped() ? `${p.name} · ${projectWhere(p)}` : p.name),
-      ib({ type: "button", class: "icon-btn chat-tab-close", "aria-label": `Close the ${p.name} chat`, title: "Close this tab", onclick: () => closeChatTab(projectKey(p)) }, "x"))),
+      ib({ type: "button", class: "icon-btn chat-tab-close", "aria-label": `Close the ${p.name} chat`, title: "Close this tab", onclick: () => closeChatTab(projectKey(p)) }, "x")), p)),
     ...(pane.goal ? [pane.goal] : []).map((t) => h("div", { class: "chat-pane-tab chat-tab-goal" },
       tabBtn(t.key, t.title, [ico("target")], `Coordinator of the goal ${t.title}`),
       ib({ type: "button", class: "icon-btn chat-tab-close", "aria-label": `Close the chat with the coordinator of ${t.title}`, title: "Close this tab", onclick: () => closeGoalTab(t.key) }, "x"))),
