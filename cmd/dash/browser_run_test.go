@@ -53,11 +53,12 @@ func TestBrowserRunButton(t *testing.T) {
 		})()`)
 		b.run(size.name+": remember Run's width", `window.runWidth = document.querySelector("#run-main").offsetWidth; true`)
 
-		// ▾: the runners, online, then Pick a commit…, then Configure… last; arrows move, Esc closes it back on ▾.
+		// ▾: the runners, with a status dot (idle: green) and the state in words, then Pick a commit…, then Configure… last; arrows move, Esc closes it back on ▾.
 		b.until(size.name+": open the list", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("run-pick")))
-		b.waitJS(size.name+": laptop online, then Pick a commit…, then Configure…", `(() => {
+		b.waitJS(size.name+": laptop idle, then Pick a commit…, then Configure…", `(() => {
 			const rows = [...document.querySelectorAll(".pop-menu button")];
-			return rows.length === 3 && rows[0].textContent.includes("laptop") && rows[0].textContent.includes("online") && !rows[0].disabled
+			return rows.length === 3 && rows[0].textContent.includes("laptop") && rows[0].querySelector(".menu-note")?.textContent === "idle" && !rows[0].disabled
+				&& rows[0].classList.contains("tone-on") && rows[0].querySelector(".runner-dot") && rows[0].title.includes("laptop: idle")
 				&& rows[1].textContent.includes("Pick a commit") && rows[2].textContent.includes("Configure…")
 				&& rows[2].previousElementSibling?.matches("hr.menu-sep") && document.activeElement === rows[0];
 		})()`)

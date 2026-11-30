@@ -1581,6 +1581,12 @@ button.shot-img { cursor: crosshair; }
 :is(.runner-rail, .runner-row-btn, .runner-head):is(.tone-busy, .tone-paused) { --tone: var(--running); }
 :is(.runner-rail, .runner-row-btn, .runner-head) .runner-dot { background: var(--tone); }
 :is(.runner-row-btn, .runner-head):is(.tone-on, .tone-busy) .runner-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 22%, transparent); }
+/* The Run ▾ menu's runners (try.js runnerRow): the same dot, in the icon's 16px, and the note in its tone. */
+.pop-menu button:has(> .runner-dot) { --tone: var(--faint); }
+.pop-menu button.tone-on { --tone: var(--merged); }
+.pop-menu button:is(.tone-busy, .tone-paused) { --tone: var(--running); }
+.pop-menu button > .runner-dot { margin: 0 4px; background: var(--tone); }
+.pop-menu button:is(.tone-on, .tone-busy, .tone-paused) > .menu-note { color: var(--tone); }
 /* A runner on the rail: its dot and name, and (beside the sections) what it does. */
 .rail-item.runner-rail { gap: 8px; max-width: 240px; }
 .runner-rail-text { min-width: 0; display: grid; }

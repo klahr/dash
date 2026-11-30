@@ -88,23 +88,36 @@ type tryRunner struct {
 }
 
 // tryCandidate is a runner working on the project, as the Run button's list
-// shows it: Why says, when set, why Try can't run on it.
+// shows it: Why says, when set, why Try can't run on it. The rest is what
+// it is doing, named as in tunnel.Runner, for the list's status dot (the
+// web app's runnerTone): Paused, Update (in progress), Limited (waiting on
+// its owner's Claude limits), and Running tasks of its Slots.
 type tryCandidate struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Online bool   `json:"online"`
-	Why    string `json:"why,omitempty"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Online  bool           `json:"online"`
+	Why     string         `json:"why,omitempty"`
+	Paused  bool           `json:"paused,omitempty"`
+	Update  *tunnel.Update `json:"update,omitempty"`
+	Limited bool           `json:"limited,omitempty"`
+	Running int            `json:"running"`
+	Slots   int            `json:"slots"`
 }
 
 // tryCandidates are the runners working on p (tunnel.Runner.Serves), each
-// with why c can't try p on it ("" when c can).
+// with why c can't try p on it ("" when c can) and what it is doing (the
+// fleet's Running filled in by the caller).
 func tryCandidates(fleet []tunnel.Runner, p model.Project, c Caller) []tryCandidate {
 	out := []tryCandidate{}
 	for _, r := range fleet {
 		if !r.Serves(p) {
 			continue
 		}
-		x := tryCandidate{ID: r.ID, Name: r.Name, Online: r.Online}
+		x := tryCandidate{ID: r.ID, Name: r.Name, Online: r.Online, Paused: r.Paused, Update: r.Update,
+			Running: r.Running, Slots: max(r.SlotsNow(), r.Running)}
+		if r.Reported != nil && r.Reported.Usage != nil {
+			x.Limited = r.Reported.Usage.Known && r.Reported.Usage.Paused
+		}
 		switch {
 		case !r.Online:
 			x.Why = "Not connected."
@@ -304,7 +317,11 @@ func (s *Server) getTry(w http.ResponseWriter, r *http.Request) {
 		st.Runners = []tryRunner{}
 	}
 	if s.hub() && s.Dispatch != nil {
-		st.Candidates = tryCandidates(s.fleet().List(), p, sv.c)
+		fleet := s.fleet().List()
+		for i := range fleet {
+			fleet[i].Running = s.Dispatch.Busy(fleet[i].ID)
+		}
+		st.Candidates = tryCandidates(fleet, p, sv.c)
 	}
 	if len(runs) == 1 {
 		st.Default = runs[0].ID

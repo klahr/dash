@@ -16,6 +16,7 @@ import { ensureShell, procTerminal, runTests, serverRunning, testStatus, toggleS
 import { pushDone, pushStatus } from "./board.js";
 import { buildStatus, openCI } from "./actions.js";
 import { previewOnRunner, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
+import { runnerTone } from "./runners.js";
 
 // ------------------------------------------------------------------ try: the project's CLI on a runner
 // (tryState is declared with state, near the top: views render before this runs.)
@@ -206,7 +207,24 @@ export async function chooseRunner(anchor, then) {
   const id = ok.includes(tryState.session?.runner_id) ? tryState.session.runner_id : runRunner();
   if (id) return then(id);
   const last = state.project ? lastRunner(state.project.id) : "";
-  await popMenu(anchor, [tryState.runners.map((r) => ["computer", r.id === last ? `${r.name} (last used)` : r.name, () => then(r.id)])], { heading: "Run on" });
+  await popMenu(anchor, [tryState.runners.map((r) => runnerRow(candidate(r), last, () => then(r.id)))], { heading: "Run on" });
+}
+
+// candidate is runner r (one of tryState.runners) with what it is doing,
+// from its tryState.candidates entry (none, as off a hub: online, idle).
+const candidate = (r) => tryState.candidates.find((c) => c.id === r.id) || { ...r, online: true };
+
+// runnerRow is a popMenu row for runner r (a tryState.candidates entry) that
+// runs fn: its status dot, its name ("(last used)" when it is last) and its
+// state in words (runnerTone), dot and words in its tone, as on the Runners
+// sheet. cant, when set, is why it can't run the project: the row is greyed,
+// saying so (when online), with cant in its tooltip. off greys it too, with
+// off in its tooltip, but keeps its state (a preview that can't run anywhere).
+function runnerRow(r, last, fn, { cant = "", off = "" } = {}) {
+  const st = runnerTone(r);
+  const shown = cant && r.online ? { tone: "off", label: "can't run it" } : st;
+  return [h("span", { class: "runner-dot", "aria-hidden": "true" }), r.id === last ? `${r.name} (last used)` : r.name, fn,
+    { disabled: !!(cant || off), note: shown.label, tone: shown.tone, title: [`${r.name}: ${st.label}`, cant || off].filter(Boolean).join("\n") }];
 }
 
 // tryAtCommit opens the Shell page's Try terminal at commit sha (History's
@@ -264,12 +282,8 @@ function runMenu() {
   const cands = tryState.candidates.length ? tryState.candidates : tryState.runners.map((r) => ({ ...r, online: true }));
   const ok = new Set(tryState.runners.map((r) => r.id));
   const last = state.project ? lastRunner(state.project.id) : "";
-  const rows = cands.map((r) => {
-    const can = ok.has(r.id) && !off;
-    const why = ok.has(r.id) ? off : r.why || tryState.disabled || "Can't run this project.";
-    return ["computer", r.id === last ? `${r.name} (last used)` : r.name, () => runOn(r.id),
-      { disabled: !can, note: !r.online ? "offline" : ok.has(r.id) ? "online" : "can't run it", title: why }];
-  });
+  const rows = cands.map((r) => runnerRow(r, last, () => runOn(r.id),
+    ok.has(r.id) ? { off } : { cant: r.why || tryState.disabled || "Can't run this project." }));
   if (!rows.length) rows.push(["computer", "No runner", () => {}, { disabled: true, title: tryState.disabled }]);
   const pick = ["log", "Pick a commit…", () => { tryState.runner ||= runRunner(); return pickCommit(); }, { disabled: !!off, title: off }];
   return popMenu($("#run-pick"), [rows, [pick], checkout, actionRows(), conf], { heading: web ? "Preview on" : "Run on" });

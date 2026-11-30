@@ -23,6 +23,7 @@ import (
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/testbin"
 	"github.com/klahr/dash/internal/tunnel"
+	"github.com/klahr/dash/internal/usage"
 )
 
 // Try runs only on a runner that is connected, has the project linked and
@@ -78,6 +79,35 @@ func TestTryRunnerEligibility(t *testing.T) {
 	}
 	if _, ok := cands["unlinked"]; ok || len(cands) != 4 {
 		t.Errorf("listed a runner not working on the project: %+v", cands)
+	}
+	if x := cands["ok"]; x.Running != 0 || x.Slots != 1 || x.Paused || x.Update != nil || x.Limited {
+		t.Errorf("an idle runner's state: %+v", x)
+	}
+
+	// What each candidate is doing, for the list's status dot: busy with
+	// tasks of its slots, paused, updating or waiting on Claude limits.
+	busy := []tunnel.Runner{
+		{ID: "busy", Online: true, Owner: own, Reported: terms, Parallel: 3, Running: 2},
+		{ID: "over", Online: true, Owner: own, Reported: terms, Running: 2},
+		{ID: "paused", Online: true, Owner: own, Reported: terms, Paused: true},
+		{ID: "updating", Online: true, Owner: own, Reported: terms, Update: &tunnel.Update{Target: "v2", Phase: "updating"}},
+		{ID: "limited", Online: true, Owner: own, Reported: &tunnel.Reported{Terminals: true, Usage: &usage.Snapshot{Known: true, Paused: true}}},
+	}
+	for i := range busy {
+		busy[i].Labels = []string{"web"}
+	}
+	st := map[string]tryCandidate{}
+	for _, x := range tryCandidates(busy, p, me) {
+		st[x.ID] = x
+	}
+	if x := st["busy"]; x.Running != 2 || x.Slots != 3 {
+		t.Errorf("busy runner: %+v, want running 2 of 3", x)
+	}
+	if x := st["over"]; x.Slots != 2 {
+		t.Errorf("a runner running more than its limit: %+v, want slots 2", x)
+	}
+	if !st["paused"].Paused || st["updating"].Update == nil || st["updating"].Update.Phase != "updating" || !st["limited"].Limited || st["busy"].Limited {
+		t.Errorf("paused, updating or limited: %+v", st)
 	}
 
 	for _, c := range []struct {

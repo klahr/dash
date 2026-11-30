@@ -444,21 +444,38 @@ function runnerDisk(r) {
     gc?.error ? h("p", { class: "hint warn" }, gc.error) : null);
 }
 
-// runnerStatus is what runner r is doing, in a few words, and its tone
-// (on, busy, paused, off) for the dot and the card's accent.
-function runnerStatus(r) {
-  const n = (k) => plural(k, "task");
+// runnerTone is runner r's tone (on, busy, paused, off) for its dot, and its
+// state in a word or two: "idle", "busy 2/3", "paused", "updating",
+// "on limits" (waiting on Claude limits) or "offline". r is a runner as
+// GET /api/runners has it, or a Run menu's candidate (api/try.go's
+// tryCandidate: limited and slots instead of reported).
+export function runnerTone(r) {
   // Updating (maintenance mode): it takes no new tasks, apart from its pause.
-  const u = r.update;
-  if (u?.phase === "updating") return { tone: "paused", text: `Updating to ${u.target}…` };
-  if (u && !r.online) return { tone: "off", text: `Offline · updates to ${u.target} when back` };
-  if (u) return { tone: "paused", text: r.running ? `Waiting for ${n(r.running)} to finish…` : "Updating soon…" };
-  if (!r.online) return { tone: "off", text: r.last_seen ? `Offline · seen ${agoText(r.last_seen)}` : "Never connected" };
-  if (r.paused) return { tone: "paused", text: r.running ? `Paused · finishing ${n(r.running)}` : "Paused" };
+  if (r.update?.phase === "updating") return { tone: "paused", label: "updating" };
+  if (!r.online) return { tone: "off", label: "offline" };
+  if (r.update) return { tone: "paused", label: "updating" };
+  if (r.paused) return { tone: "paused", label: "paused" };
   const usage = r.reported?.usage;
-  if (usage?.known && usage.paused) return { tone: "paused", text: `Waiting on Claude limits${usage.reason ? ` (${usage.reason})` : ""}` };
-  if (r.running) return { tone: "busy", text: `Running ${r.running} of ${runnerSlots(r)}${boostNote(r)}` };
-  return { tone: "on", text: `Idle · up to ${runnerSlots(r)} at once${boostNote(r)}` };
+  if (r.limited || (usage?.known && usage.paused)) return { tone: "paused", label: "on limits" };
+  if (r.running) return { tone: "busy", label: `busy ${r.running}/${r.slots || runnerSlots(r)}` };
+  return { tone: "on", label: "idle" };
+}
+
+// runnerStatus is what runner r is doing, in a few words, and its tone
+// (runnerTone's) for the dot and the card's accent.
+function runnerStatus(r) {
+  const { tone } = runnerTone(r);
+  const n = (k) => plural(k, "task");
+  const u = r.update, usage = r.reported?.usage;
+  const text = u?.phase === "updating" ? `Updating to ${u.target}…`
+    : u && !r.online ? `Offline · updates to ${u.target} when back`
+    : u ? (r.running ? `Waiting for ${n(r.running)} to finish…` : "Updating soon…")
+    : !r.online ? (r.last_seen ? `Offline · seen ${agoText(r.last_seen)}` : "Never connected")
+    : r.paused ? (r.running ? `Paused · finishing ${n(r.running)}` : "Paused")
+    : tone === "paused" ? `Waiting on Claude limits${usage.reason ? ` (${usage.reason})` : ""}`
+    : r.running ? `Running ${r.running} of ${runnerSlots(r)}${boostNote(r)}`
+    : `Idle · up to ${runnerSlots(r)} at once${boostNote(r)}`;
+  return { tone, text };
 }
 
 // runnerUsageMeters shows how much of its owner's Claude subscription
