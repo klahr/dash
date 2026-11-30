@@ -20,12 +20,6 @@ const $ = (id) => document.getElementById(id);
 // h builds an element; strings become text nodes (never HTML).
 const h = DashPage.el;
 
-function svg(tag, attrs) {
-  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  return el;
-}
-
 // ---- formatting ----
 
 const pad = (n) => String(n).padStart(2, "0");

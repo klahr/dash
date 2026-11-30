@@ -349,7 +349,6 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .col { display: none; }
 .col.active { display: block; }
 .col-head, .col-strip { display: none; }
-.col-empty { padding: 36px 24px; text-align: center; color: var(--muted); }
 
 /* A lane's cards: a plain list, one card per task. */
 .cards { list-style: none; margin: 0; padding: 0; position: relative; }
@@ -2881,7 +2880,6 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .col-strip .n { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
   .col.cursor .col-head { color: var(--brand); box-shadow: inset 0 -2px 0 var(--brand); }
   .col-body { flex: 1; overflow-y: auto; padding-bottom: 32px; }
-  .col-empty { padding: 20px 16px; text-align: left; font-size: var(--fs-m); color: var(--faint); }
   /* minmax(0, …) and wrapping keep a card inside its column: tags and actions wrap
      instead of running out under the next column. */
   .todo { padding: 12px 14px; grid-template-columns: minmax(0, 1fr); }

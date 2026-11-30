@@ -57,7 +57,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	if d := newest("fast"); d.Status != model.DeployQueued {
 		t.Fatalf("fast: %+v", d)
 	}
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployWaitingBuild {
 		t.Fatalf("still building, staging: %+v", d)
 	}
@@ -66,7 +66,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	// store, and the waiting deploys from the store go on once it passed.
 	s.CI = &ci.Watcher{Store: raw(s)}
 	build("1.0.0", sha("a"), ci.ReleasePublished)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployQueued || d.Error != "" {
 		t.Fatalf("passed, staging: %+v", d)
 	}
@@ -79,7 +79,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 		model.CIRun{Workflow: "Release", Status: "completed", Conclusion: "failure", SHA: sha("b")},
 		model.CIRun{Workflow: "Tests", Status: "completed", Conclusion: "success", SHA: sha("b")})
 	release("1.0.1", sha("b"))
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployFailed || d.Error != "the release build of 1.0.1 failed (Release), so it didn't deploy" {
 		t.Fatalf("failed build: %+v", d)
 	}
@@ -87,18 +87,18 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	// No workflow ran.
 	build("1.0.2", sha("c"), ci.ReleaseNoBuild)
 	release("1.0.2", sha("c"))
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployFailed || !strings.Contains(d.Error, "no GitHub Actions workflow ran for 1.0.2") {
 		t.Fatalf("no build: %+v", d)
 	}
 
 	// Dash knows of no build: it waits a while, then gives up.
 	release("1.0.3", sha("d"))
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployWaitingBuild {
 		t.Fatalf("no build yet: %+v", d)
 	}
-	s.checkBuildWaits(time.Now().Add(waitNoBuild + time.Minute))
+	s.checkWaits(time.Now().Add(waitNoBuild+time.Minute), "", nil)
 	if d := newest("staging"); d.Status != model.DeployFailed || !strings.Contains(d.Error, "found no release build of 1.0.3") {
 		t.Fatalf("no build found: %+v", d)
 	}
@@ -106,7 +106,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	// Building for too long.
 	build("1.0.4", sha("e"), ci.ReleaseBuilding)
 	release("1.0.4", sha("e"))
-	s.checkBuildWaits(time.Now().Add(waitBuildFor + time.Minute))
+	s.checkWaits(time.Now().Add(waitBuildFor+time.Minute), "", nil)
 	if d := newest("staging"); d.Status != model.DeployFailed || !strings.Contains(d.Error, "didn't finish within 6 hours") {
 		t.Fatalf("too long: %+v", d)
 	}
@@ -114,7 +114,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	// The tag moved to another commit meanwhile.
 	build("1.0.5", sha("f"), ci.ReleasePublished)
 	release("1.0.5", sha("9"))
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployFailed || !strings.Contains(d.Error, "was moved") {
 		t.Fatalf("moved tag: %+v", d)
 	}
@@ -129,7 +129,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body)
 	}
 	build("1.0.6", sha("1"), ci.ReleasePublished)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d, _ := raw(s).GetDeploy(waiting.ID); d.Status != model.DeployFailed || !d.Cancelled {
 		t.Fatalf("cancelled: %+v", d)
 	}
@@ -147,7 +147,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	}
 	p = withEnvs(t, s, p, frozen...)
 	build("1.0.8", sha("3"), ci.ReleasePublished)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Tag != "1.0.8" || d.Status != model.DeployFailed || !strings.Contains(d.Error, "frozen") || !strings.Contains(d.Error, "code freeze") {
 		t.Fatalf("frozen meanwhile: %+v", d)
 	}
@@ -163,7 +163,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 		}
 	}
 	p = withEnvs(t, s, p, kept...)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Tag != "1.0.9" || d.Status != model.DeployFailed || d.Error != "the environment was removed while it waited" {
 		t.Fatalf("removed meanwhile: %+v", d)
 	}
@@ -177,7 +177,7 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 		envs[i].WaitForBuild = false
 	}
 	p = withEnvs(t, s, p, envs...)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployQueued || d.Tag != "1.0.7" {
 		t.Fatalf("setting off: %+v", d)
 	}
@@ -220,13 +220,13 @@ func TestWaitingDeploySuperseded(t *testing.T) {
 	build("1.0", sha("a"), ci.ReleaseBuilding)
 	build("1.1", sha("b"), ci.ReleaseBuilding)
 	old, cur := release("1.0", sha("a")), release("1.1", sha("b"))
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := get(old.ID); d.Status != model.DeployFailed || !d.Cancelled || !strings.Contains(d.Error, "superseded by 1.1") {
 		t.Fatalf("1.0 while 1.1 waits: %+v", d)
 	}
 	build("1.1", sha("b"), ci.ReleasePublished)
 	build("1.0", sha("a"), ci.ReleasePublished)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := get(cur.ID); d.Status != model.DeployQueued {
 		t.Fatalf("1.1: %+v", d)
 	}
@@ -240,7 +240,7 @@ func TestWaitingDeploySuperseded(t *testing.T) {
 		t.Fatal(err)
 	}
 	build("1.2", sha("c"), ci.ReleasePublished)
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 	if d := get(waiting.ID); d.Status != model.DeployFailed || !d.Cancelled || !strings.Contains(d.Error, "superseded by 1.3") {
 		t.Fatalf("1.2 after a hand deploy of 1.3: %+v", d)
 	}

@@ -107,12 +107,6 @@ func (s *Server) releaseBuildOf(projectID, tag string) (model.ReleaseBuild, erro
 	return s.CI.ReleaseBuild(projectID, tag)
 }
 
-// checkBuildWaits moves each deploy waiting for its release build on, as of
-// now: on to the queue when the build passed, failed when it can't pass.
-func (s *Server) checkBuildWaits(now time.Time) {
-	s.checkWaits(now, "", nil)
-}
-
 // releaseBuildEnded moves the deploys of project projectID waiting for
 // tag's release build on at once: the CI watcher saved it ended. Deploys
 // of other tags and projects are left to the ticker.

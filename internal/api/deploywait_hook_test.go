@@ -99,7 +99,7 @@ func TestBuildEndedAndTickQueueOnce(t *testing.T) {
 	s.pollBuildWaits(time.Now())
 	<-done
 	s.releaseBuildEnded(p.ID, "1.0.0")
-	s.checkBuildWaits(time.Now())
+	s.checkWaits(time.Now(), "", nil)
 
 	queued := 0
 	evs.mu.Lock()
