@@ -1,6 +1,6 @@
 import { $, $$, fitHeight, h } from "./dom.js";
 import { api, here } from "./api.js";
-import { attempt, toast } from "./dialogs.js";
+import { ask, attempt, toast } from "./dialogs.js";
 import { buildOnPicker, depPicker, runOnPicker, tagPicker, draft, draftKey, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
 import { projectFirst, state } from "./state.js";
 import { projectKey } from "./events.js";
@@ -38,6 +38,46 @@ export async function updateTodo(t, changes, { asked = false } = {}) {
     renderBoard();
   }
   return saved;
+}
+
+// The fields an edit of a task can change, each as compared: what a form
+// sends for it, and how it reads on a task.
+const asSet = (a) => [...(a || [])].sort();
+const FIELDS = {
+  title: [(v) => (v || "").trim(), (t) => (t.title || "").trim()],
+  prompt: [(v) => (v || "").trim(), (t) => (t.prompt || "").trim()],
+  priority: [(v) => v ?? null, (t) => t.priority ?? null],
+  model: [(v) => v || "", (t) => t.model || ""],
+  depends_on: [asSet, (t) => asSet(t.depends_on)],
+  builds_on: [(v) => v || "", (t) => t.builds_on || ""],
+  run_on: [(v) => v || "", (t) => t.run_on || ""],
+  tags: [asSet, (t) => asSet(t.tags)],
+  attachments: [(v) => v || [], (t) => (t.attachments || []).map((a) => a.id)],
+};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// changedFields is the part of body that differs from base, the task as the
+// editor opened with it. Only those are sent, so a field changed elsewhere
+// meanwhile (a teammate, the agent, another tab) that this edit didn't touch
+// keeps its new value.
+export function changedFields(base, body) {
+  return Object.fromEntries(Object.entries(body).filter(([k, v]) => !(k in FIELDS) || !same(FIELDS[k][0](v), FIELDS[k][1](base))));
+}
+
+// keepMine asks before changes overwrite a field that was also changed
+// elsewhere since base (the task as the editor opened with it): false when
+// the person chose not to save.
+export async function keepMine(base, changes) {
+  const now = state.todos.get(base.id);
+  if (!now) return true;
+  const names = { title: "title", prompt: "instructions", priority: "priority", model: "model", depends_on: "dependencies", builds_on: "the task it builds on", run_on: "runner", tags: "tags", attachments: "attachments" };
+  const both = Object.keys(changes).filter((k) => k in FIELDS && !same(FIELDS[k][1](now), FIELDS[k][1](base)));
+  if (!both.length) return true;
+  return !!await ask({
+    title: "Changed elsewhere",
+    body: `The task's ${both.map((k) => names[k]).join(", ")} changed elsewhere while you edited ${both.length > 1 ? "them" : "it"}. Save yours over ${both.length > 1 ? "those changes" : "that change"}?`,
+    ok: "Save mine",
+  });
 }
 
 export let editing = null;
@@ -382,8 +422,11 @@ async function saveTodoForm(action) {
   const attached = todoAttach.take();
   body.attachments = await attached();
   if (t) {
-    if (!await confirmRunAs(t, body, action === "queue" && t.status !== "queued")) return false;
-    await updateTodo(t, body, { asked: true });
+    // Only what was changed in the form: t is the task as the form opened with it.
+    const changes = changedFields(t, body);
+    if (!await keepMine(t, changes)) return false;
+    if (!await confirmRunAs(t, changes, action === "queue" && t.status !== "queued")) return false;
+    if (Object.keys(changes).length) await updateTodo(state.todos.get(t.id) || t, changes, { asked: true });
     if (action === "queue" && t.status !== "queued") await api("POST", `/api/todos/${t.id}/enqueue`);
     toast(action === "queue" ? "Saved and queued" : "Saved");
   } else {

@@ -45,7 +45,20 @@ export function drafts({ read, write, onStatus }) {
     if (!key) return;
     const now = snapshot();
     if (now === base) { draftStore.del(key); return; } // back to what's saved on the server
-    if (draftStore.set(key, { ...JSON.parse(now), at: Date.now() })) onStatus("saved");
+    // base: what the form opened with, so a restored draft only puts back
+    // the fields that were changed in it (see open).
+    if (draftStore.set(key, { ...JSON.parse(now), base: JSON.parse(base), at: Date.now() })) onStatus("saved");
+  };
+  // mine is the draft d to write into the form: of a draft that knows what
+  // its form opened with, only the fields changed in it; the others keep
+  // what the form holds now, which may have been changed elsewhere since.
+  const mine = (d) => {
+    if (!d.base) return d; // a draft from before bases: all of it
+    const out = {};
+    for (const [k, v] of Object.entries(read())) {
+      out[k] = k in d && JSON.stringify(d[k]) !== JSON.stringify(d.base[k]) ? d[k] : v;
+    }
+    return out;
   };
   return {
     // open starts editing under key; returns the restored draft, if any.
@@ -55,7 +68,7 @@ export function drafts({ read, write, onStatus }) {
       base = snapshot();
       const d = draftStore.get(k);
       if (!d) { onStatus(""); return null; }
-      write(d);
+      write(mine(d));
       if (snapshot() === base) { draftStore.del(k); onStatus(""); return null; }
       onStatus("restored", d.at);
       return d;

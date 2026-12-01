@@ -101,4 +101,37 @@ func TestBrowserTaskTags(t *testing.T) {
 	b.do("type a tag, not ended", chromedp.Click(chromedp.CSS(`#todo-tags .tag-input`)), chromedp.SendKeys(chromedp.CSS(`#todo-tags .tag-input`), "later"))
 	b.until("save", `!document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.CSS(`#todo-form button[value=draft]`)))
 	waitFor(t, nil, "the edited tags", func() bool { return slices.Equal(tagsOf(id), []string{"ui", "later"}) })
+
+	// A field changed elsewhere while the form is open, and not touched in
+	// it, keeps its new value: the form sends only what was changed in it.
+	b.clickTextUntil("#detail .btn", "Edit", `document.querySelector("#todo-sheet").open`)
+	b.waitJS("the task's tags in the form", chips("#todo-tags")+` === "ui,later"`)
+	api.must("PATCH", "/api/todos/"+id, map[string]any{"tags": []string{"elsewhere"}, "prompt": "Changed elsewhere"}, http.StatusOK, nil)
+	b.run("rename the task in the form", `document.querySelector("#todo-form").title.value = "Renamed in the form"; true`)
+	b.until("save", `!document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.CSS(`#todo-form button[value=draft]`)))
+	var got struct {
+		Title, Prompt string
+		Tags          []string
+	}
+	waitFor(t, nil, "the title saved", func() bool {
+		api.must("GET", "/api/todos/"+id, nil, http.StatusOK, &got)
+		return got.Title == "Renamed in the form"
+	})
+	if got.Prompt != "Changed elsewhere" || !slices.Equal(got.Tags, []string{"elsewhere"}) {
+		t.Fatalf("the form undid changes made elsewhere: prompt %q, tags %q", got.Prompt, got.Tags)
+	}
+
+	// The same field changed elsewhere too: asked first, then saved over it.
+	b.clickTextUntil("#detail .btn", "Edit", `document.querySelector("#todo-sheet").open`)
+	b.waitJS("the task's title in the form", `document.querySelector("#todo-form").title.value === "Renamed in the form"`)
+	api.must("PATCH", "/api/todos/"+id, map[string]any{"title": "Renamed elsewhere"}, http.StatusOK, nil)
+	b.waitJS("the change made elsewhere has come", `document.querySelector("#d-title").textContent.includes("Renamed elsewhere")`)
+	b.run("rename the task in the form", `document.querySelector("#todo-form").title.value = "Mine"; true`)
+	b.until("save", `!document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.CSS(`#todo-form button[value=draft]`)))
+	b.waitJS("asked about the change made elsewhere", `document.querySelector("#ask-sheet").open && document.querySelector("#ask-title").textContent === "Changed elsewhere"`)
+	b.until("save mine", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
+	waitFor(t, nil, "my title saved", func() bool {
+		api.must("GET", "/api/todos/"+id, nil, http.StatusOK, &got)
+		return got.Title == "Mine"
+	})
 }

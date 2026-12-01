@@ -5,7 +5,7 @@ import { attempt, busy, toast } from "./dialogs.js";
 import { attachBox } from "./attachments.js";
 import { state } from "./state.js";
 import { title } from "./branches.js";
-import { editable, openTodoForm, updateTodo } from "./todos.js";
+import { changedFields, editable, keepMine, openTodoForm, updateTodo } from "./todos.js";
 import { buildOnOptions, depOptions, draft, markRunOnChoices, promptEditor, runOnOptions, setModelField, todoAttach } from "./todoform.js";
 import { levelPriority, priorityLevel } from "./dnd.js";
 import { agentCan, cantSay } from "./agents.js";
@@ -89,11 +89,13 @@ const ed = mdEditor(promptIn);
 const attach = attachBox($("#d-prompt-attach"), ed.el, () => {}, { zone: promptBox });
 dictation({ ed }, { place: (b) => $("#d-prompt-full").before(b), text: true, cls: "btn small" });
 let promptFor = null; // the task whose instructions are being edited
+let promptBase = null; // that task as the editor opened with it
 
 export function editPrompt(text, atts) {
   const t = cur();
   if (!inlineEdits(t)) return;
   promptFor = t.id;
+  promptBase = t;
   promptIn.value = text ?? t.prompt;
   attach.reset(atts ?? t.attachments ?? []);
   refresh();
@@ -138,12 +140,12 @@ async function savePromptNow() {
   if (!t) return endPrompt();
   if (!editable(t)) throw new Error("This task has started, so its instructions can't be changed now. Copy your text before cancelling.");
   await attach.settled();
-  const changes = {};
-  const prompt = promptIn.value.trim();
-  if (prompt !== t.prompt) changes.prompt = prompt;
-  const ids = attach.ids();
-  if (!sameIds(ids, (t.attachments || []).map((a) => a.id))) changes.attachments = ids;
+  // Only what was changed here: compared with the task as the editor opened
+  // with it, so a change made elsewhere meanwhile isn't undone.
+  const base = promptBase?.id === t.id ? promptBase : t;
+  const changes = changedFields(base, { prompt: promptIn.value.trim(), attachments: attach.ids() });
   if (Object.keys(changes).length) {
+    if (!await keepMine(base, changes)) return; // keep editing
     if (!await busy($("#d-prompt-save"), () => updateTodo(t, changes), { label: "Saving…" })) return; // cancelled: keep editing
     toast("Instructions saved", { tone: "ok" });
   }
