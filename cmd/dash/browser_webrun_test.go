@@ -48,15 +48,17 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	})()`)
 	b.until("close ▾", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
 
-	// ▶ Run: the preview in its own window over the board, starting; no
+	// ▶ Run: the preview in its own window over the board (the sidebar stays
+	// in view), starting; no
 	// History, no commit pane, no warning.
 	b.until("Run", `document.querySelector("#run-main").classList.contains("stop")`, chromedp.Click(chromedp.ID("run-main")))
 	inPane := `(() => { const p = document.querySelector("#d-preview"); return !!p && !p.hidden && p.parentElement.id === "run-preview" && !document.querySelector("#run-preview").hidden; })()`
 	b.waitJS("the preview's window over the board", `document.querySelector("#view-board.active") && !document.querySelector("#view-history.active")
 		&& document.querySelector("#commit-detail").hidden && `+inPane+` && !document.querySelector("#ask-sheet").open`)
-	b.waitJS("the window covers the page below the top bar, its X at the top right", `(() => {
+	b.waitJS("the window covers the main area below the top bar, beside the sidebar, its X at the top right", `(() => {
 		const w = document.querySelector("#run-preview").getBoundingClientRect(), x = document.querySelector("#rp-close").getBoundingClientRect();
-		return Math.abs(w.left) < 2 && Math.abs(w.right - innerWidth) < 2 && w.top > 0 && x.right > w.right - 60 && x.top < w.top + 60
+		const side = document.querySelector(".sidebar").getBoundingClientRect();
+		return side.width > 0 && Math.abs(w.left - side.right) < 2 &&Math.abs(w.right - innerWidth) < 2 && w.top > 0 && x.right > w.right - 60 && x.top < w.top + 60
 			&& document.querySelector("#rp-close").getAttribute("aria-label") === "Close"
 			&& !document.querySelector("#pv-close").getClientRects().length && !document.querySelector("#pv-max").getClientRects().length;
 	})()`)
