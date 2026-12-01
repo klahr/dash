@@ -55,6 +55,19 @@ func gitChangedErr(who string) error {
 	return fmt.Errorf("%s changed the worktree's git metadata (.git, commondir or config.worktree): Dash won't run git there", who)
 }
 
+// finishRun ends a run of agent who: with why, the run failed, it reports
+// that and returns an error; without, it succeeded with last, its final text.
+func finishRun(res ExecResult, who, why, last string, emit func(model.RunEvent)) (ExecResult, error) {
+	if why != "" {
+		res.Stop = "error"
+		emit(model.RunEvent{Kind: "result", Text: "error: " + why, IsError: true})
+		return res, fmt.Errorf("%s reported an error: %s", who, why)
+	}
+	res.Stop = "success"
+	emit(model.RunEvent{Kind: "result", Text: last})
+	return res, nil
+}
+
 // stderrTailLines is how many of an agent's last stderr lines an error keeps.
 const stderrTailLines = 5
 

@@ -168,215 +168,20 @@ func (s *Server) runnerNeeds(c Caller, runners []tunnel.Runner) map[string]tunne
 }
 
 func (s *Server) runnerRoutes(mux routeMux, rh *tunnel.Hub) {
-	mux.HandleFunc("GET /api/runners", func(w http.ResponseWriter, r *http.Request) {
-		c, ok := s.callerOr(w, r)
-		if !ok {
-			return
-		}
-		out := []runnerView{}
-		var load map[string]int // one walk of the store for every runner
-		if s.Dispatch != nil {
-			load = s.Dispatch.Loads()
-		}
-		for _, x := range rh.List() {
-			if sees(c, x) {
-				out = append(out, s.viewLoad(c, x, load))
-			}
-		}
-		// hub and version: for the command that updates an outdated runner.
-		hubURL, _ := s.hubURL(r)
-		// can_update: runners can update themselves to the hub's release (not
-		// for a hub built from source). needs: why the caller's tasks of
-		// each project would wait for a runner (runnerNeeds).
-		writeJSON(w, http.StatusOK, map[string]any{"runners": out, "hub": hubURL, "version": buildinfo.Version, "can_update": rh.Release != "",
-			"needs": s.runnerNeeds(c, rh.List())})
-	})
+	mux.HandleFunc("GET /api/runners", s.listRunners)
 	// A code registers a runner as the caller's, in their active org; only
 	// a signed-in browser makes one (not an API token).
-	mux.Handle("POST /api/runners/codes", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := s.caller(r); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
-			return
-		}
-		code, expires, err := rh.NewCode(s.requestOwner(r))
-		if err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
-			return
-		}
-		hubURL, _ := s.hubURL(r)
-		writeJSON(w, http.StatusOK, map[string]any{"code": code, "expires": expires, "hub": hubURL})
-	})))
-	mux.Handle("DELETE /api/runners/{id}", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, x, ok := s.managedRunner(w, r)
-		if !ok {
-			return
-		}
-		if err := rh.Revoke(x.ID); err != nil {
-			writeError(w, http.StatusNotFound, err.Error())
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})))
-	mux.HandleFunc("PATCH /api/runners/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Name       *string        `json:"name"`
-			Parallel   *int           `json:"parallel"`
-			Paused     *bool          `json:"paused"`
-			AutoUpdate *bool          `json:"auto_update"`
-			Disk       *disk.Settings `json:"disk"`
-			Labels     *[]string      `json:"labels"`
-			// Shared is Take other members' tasks (tunnel.Runner.Shared).
-			Shared *bool `json:"shared"`
-		}
-		c, x, ok := s.managedRunner(w, r)
-		if !ok {
-			return
-		}
-		if err := decode(r, &req); err != nil {
-			writeErr(w, err)
-			return
-		}
-		if c.Planner && (req.Parallel != nil || req.Paused != nil || req.AutoUpdate != nil || req.Disk != nil || req.Labels != nil || req.Shared != nil) {
-			// A planner's runner takes no work: there is nothing to tune.
-			writeErr(w, fmt.Errorf("%w: a planner can rename and remove their runner only", errBadRequest))
-			return
-		}
-		if req.Parallel != nil && (*req.Parallel < 0 || *req.Parallel > 64) {
-			writeErr(w, fmt.Errorf("%w: parallel is 0 (the runner's own limit) to 64", errBadRequest))
-			return
-		}
-		var gone []model.Project
-		if req.Labels != nil {
-			var err error
-			if gone, err = s.as(c).checkRelabel(x, *req.Labels); err != nil {
-				writeErr(w, err)
-				return
-			}
-		}
-		if req.Shared != nil && *req.Shared && !x.Shared {
-			// Refused here, before anything else changes, for a runner
-			// that signs in to Claude with a subscription (or doesn't say).
-			if why := x.CanShare(rh.Release); why != "" {
-				writeErr(w, fmt.Errorf("%w: %s", errBadRequest, why))
-				return
-			}
-		}
-		if req.Name != nil {
-			switch err := rh.Rename(x.ID, *req.Name); {
-			case errors.Is(err, tunnel.ErrNameTaken):
-				writeErr(w, fmt.Errorf("%w: another runner is called %s: pick another name", errConflict, strings.ToLower(strings.TrimSpace(*req.Name))))
-				return
-			case errors.Is(err, tunnel.ErrNameHub):
-				writeErr(w, fmt.Errorf("%w: that name is the hub's own: pick another", errConflict))
-				return
-			case err != nil:
-				writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
-				return
-			}
-		}
-		if err := rh.Configure(x.ID, req.Parallel, req.Paused); err != nil {
-			writeErr(w, err)
-			return
-		}
-		if req.AutoUpdate != nil {
-			if err := rh.SetAutoUpdate(x.ID, *req.AutoUpdate); err != nil {
-				writeErr(w, err)
-				return
-			}
-		}
-		if req.Disk != nil {
-			if err := rh.SetDisk(x.ID, *req.Disk); err != nil {
-				writeErr(w, err)
-				return
-			}
-		}
-		if req.Shared != nil {
-			if err := rh.SetShared(x.ID, *req.Shared); err != nil {
-				writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
-				return
-			}
-			if !*req.Shared && s.Dispatch != nil {
-				s.Dispatch.StopOthersWork(x.ID) // its other members' tasks wait for another runner
-			}
-		}
-		if req.Labels != nil {
-			if err := rh.SetLabels(x.ID, *req.Labels); err != nil {
-				writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
-				return
-			}
-			s.unlinkLater(gone, []string{x.ID})
-		}
-		s.Todos.Kick()
-		x, _ = rh.Get(x.ID)
-		writeJSON(w, http.StatusOK, s.view(c, x))
-	})
+	mux.Handle("POST /api/runners/codes", auth.RequireSession(http.HandlerFunc(s.newRunnerCode)))
+	mux.Handle("DELETE /api/runners/{id}", auth.RequireSession(http.HandlerFunc(s.deleteRunner)))
+	mux.HandleFunc("PATCH /api/runners/{id}", s.patchRunner)
 	// Updating a runner to the hub's release: it takes no new tasks, finishes
 	// its running ones, then updates itself and restarts (tunnel/update.go).
 	// While it waits for its tasks, the update can be cancelled.
-	mux.HandleFunc("POST /api/runners/{id}/update", func(w http.ResponseWriter, r *http.Request) {
-		c, x, ok := s.managedRunner(w, r)
-		if !ok {
-			return
-		}
-		switch err := rh.StartUpdate(x.ID); {
-		case errors.Is(err, tunnel.ErrNoRelease), errors.Is(err, tunnel.ErrUpToDate):
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		case err != nil:
-			writeErr(w, err)
-			return
-		}
-		x, _ = rh.Get(x.ID)
-		writeJSON(w, http.StatusOK, s.view(c, x))
-	})
-	mux.HandleFunc("DELETE /api/runners/{id}/update", func(w http.ResponseWriter, r *http.Request) {
-		c, x, ok := s.managedRunner(w, r)
-		if !ok {
-			return
-		}
-		switch err := rh.CancelUpdate(x.ID); {
-		case errors.Is(err, tunnel.ErrNoUpdate), errors.Is(err, tunnel.ErrUpdating):
-			writeError(w, http.StatusConflict, err.Error())
-			return
-		case err != nil:
-			writeErr(w, err)
-			return
-		}
-		s.Todos.Kick() // it takes tasks again
-		x, _ = rh.Get(x.ID)
-		writeJSON(w, http.StatusOK, s.view(c, x))
-	})
+	mux.HandleFunc("POST /api/runners/{id}/update", s.startRunnerUpdate)
+	mux.HandleFunc("DELETE /api/runners/{id}/update", s.cancelRunnerUpdate)
 	// Check again: the runner runs its doctor checks now (tunnel/doctor.go).
 	// Anyone who sees the runner may ask: the checks only look.
-	mux.HandleFunc("POST /api/runners/{id}/doctor", func(w http.ResponseWriter, r *http.Request) {
-		c, x, ok := s.runnerFor(w, r, func(Caller, tunnel.Runner) bool { return true }, deny(""))
-		if !ok {
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-		defer cancel()
-		var rep doctor.Report
-		err := rh.Call(ctx, x.ID, http.MethodPost, tunnel.DoctorPath, nil, &rep)
-		var ce *tunnel.CallError
-		switch {
-		case errors.Is(err, tunnel.ErrOffline):
-			writeError(w, http.StatusConflict, x.Name+" is offline: it checks again once it is back")
-			return
-		case errors.As(err, &ce) && (ce.Status == http.StatusForbidden || ce.Status == http.StatusNotFound || ce.Status == http.StatusMethodNotAllowed):
-			// A runner from before the doctor: its guard refuses the route.
-			writeError(w, http.StatusConflict, x.Name+" runs a Dash without doctor checks: update the runner")
-			return
-		case err != nil:
-			writeErr(w, err)
-			return
-		}
-		if err := rh.SetDoctor(x.ID, rep); err != nil {
-			writeErr(w, err)
-			return
-		}
-		x, _ = rh.Get(x.ID)
-		writeJSON(w, http.StatusOK, s.view(c, x))
-	})
+	mux.HandleFunc("POST /api/runners/{id}/doctor", s.runnerDoctor)
 	// The repositories on the caller's own runner, to add as its projects (repos.go).
 	mux.HandleFunc("GET /api/runners/{id}/repos", s.runnerRepos)
 	mux.HandleFunc("POST /api/runners/{id}/repos", s.addRunnerRepos)
@@ -398,6 +203,237 @@ func (s *Server) runnerRoutes(mux routeMux, rh *tunnel.Hub) {
 	mux.HandleFunc("GET /runner/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"version": buildinfo.Version})
 	})
+}
+
+// writeRunnerView answers with runner id as c sees it now.
+func (s *Server) writeRunnerView(w http.ResponseWriter, c Caller, id string) {
+	x, _ := s.fleet().Get(id)
+	writeJSON(w, http.StatusOK, s.view(c, x))
+}
+
+// listRunners lists the runners the caller sees.
+func (s *Server) listRunners(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.callerOr(w, r)
+	if !ok {
+		return
+	}
+	rh := s.fleet()
+	out := []runnerView{}
+	var load map[string]int // one walk of the store for every runner
+	if s.Dispatch != nil {
+		load = s.Dispatch.Loads()
+	}
+	for _, x := range rh.List() {
+		if sees(c, x) {
+			out = append(out, s.viewLoad(c, x, load))
+		}
+	}
+	// hub and version: for the command that updates an outdated runner.
+	hubURL, _ := s.hubURL(r)
+	// can_update: runners can update themselves to the hub's release (not
+	// for a hub built from source). needs: why the caller's tasks of
+	// each project would wait for a runner (runnerNeeds).
+	writeJSON(w, http.StatusOK, map[string]any{"runners": out, "hub": hubURL, "version": buildinfo.Version, "can_update": rh.Release != "",
+		"needs": s.runnerNeeds(c, rh.List())})
+}
+
+// newRunnerCode makes a code that registers a runner as the caller's.
+func (s *Server) newRunnerCode(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.caller(r); err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	code, expires, err := s.fleet().NewCode(s.requestOwner(r))
+	if err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	hubURL, _ := s.hubURL(r)
+	writeJSON(w, http.StatusOK, map[string]any{"code": code, "expires": expires, "hub": hubURL})
+}
+
+// deleteRunner revokes a runner.
+func (s *Server) deleteRunner(w http.ResponseWriter, r *http.Request) {
+	_, x, ok := s.managedRunner(w, r)
+	if !ok {
+		return
+	}
+	if err := s.fleet().Revoke(x.ID); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// runnerPatch is a change to a runner's settings; nil fields stay as they are.
+type runnerPatch struct {
+	Name       *string        `json:"name"`
+	Parallel   *int           `json:"parallel"`
+	Paused     *bool          `json:"paused"`
+	AutoUpdate *bool          `json:"auto_update"`
+	Disk       *disk.Settings `json:"disk"`
+	Labels     *[]string      `json:"labels"`
+	// Shared is Take other members' tasks (tunnel.Runner.Shared).
+	Shared *bool `json:"shared"`
+}
+
+// patchRunner changes a runner's settings.
+func (s *Server) patchRunner(w http.ResponseWriter, r *http.Request) {
+	c, x, ok := s.managedRunner(w, r)
+	if !ok {
+		return
+	}
+	var req runnerPatch
+	if err := decode(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	gone, err := s.checkRunnerPatch(c, x, req)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := s.applyRunnerPatch(x, req, gone); err != nil {
+		writeErr(w, err)
+		return
+	}
+	s.Todos.Kick()
+	s.writeRunnerView(w, c, x.ID)
+}
+
+// checkRunnerPatch checks req before anything changes. It returns the
+// projects that new labels would take off the runner (checkRelabel).
+func (s *Server) checkRunnerPatch(c Caller, x tunnel.Runner, req runnerPatch) (gone []model.Project, err error) {
+	if c.Planner && (req.Parallel != nil || req.Paused != nil || req.AutoUpdate != nil || req.Disk != nil || req.Labels != nil || req.Shared != nil) {
+		// A planner's runner takes no work: there is nothing to tune.
+		return nil, fmt.Errorf("%w: a planner can rename and remove their runner only", errBadRequest)
+	}
+	if req.Parallel != nil && (*req.Parallel < 0 || *req.Parallel > 64) {
+		return nil, fmt.Errorf("%w: parallel is 0 (the runner's own limit) to 64", errBadRequest)
+	}
+	if req.Labels != nil {
+		if gone, err = s.as(c).checkRelabel(x, *req.Labels); err != nil {
+			return nil, err
+		}
+	}
+	if req.Shared != nil && *req.Shared && !x.Shared {
+		// Refused here, before anything else changes, for a runner
+		// that signs in to Claude with a subscription (or doesn't say).
+		if why := x.CanShare(s.fleet().Release); why != "" {
+			return nil, fmt.Errorf("%w: %s", errBadRequest, why)
+		}
+	}
+	return gone, nil
+}
+
+// applyRunnerPatch makes the changes of a checked req; gone is what
+// checkRunnerPatch returned.
+func (s *Server) applyRunnerPatch(x tunnel.Runner, req runnerPatch, gone []model.Project) error {
+	rh := s.fleet()
+	if req.Name != nil {
+		switch err := rh.Rename(x.ID, *req.Name); {
+		case errors.Is(err, tunnel.ErrNameTaken):
+			return fmt.Errorf("%w: another runner is called %s: pick another name", errConflict, strings.ToLower(strings.TrimSpace(*req.Name)))
+		case errors.Is(err, tunnel.ErrNameHub):
+			return fmt.Errorf("%w: that name is the hub's own: pick another", errConflict)
+		case err != nil:
+			return fmt.Errorf("%w: %w", errBadRequest, err)
+		}
+	}
+	if err := rh.Configure(x.ID, req.Parallel, req.Paused); err != nil {
+		return err
+	}
+	if req.AutoUpdate != nil {
+		if err := rh.SetAutoUpdate(x.ID, *req.AutoUpdate); err != nil {
+			return err
+		}
+	}
+	if req.Disk != nil {
+		if err := rh.SetDisk(x.ID, *req.Disk); err != nil {
+			return err
+		}
+	}
+	if req.Shared != nil {
+		if err := rh.SetShared(x.ID, *req.Shared); err != nil {
+			return fmt.Errorf("%w: %w", errBadRequest, err)
+		}
+		if !*req.Shared && s.Dispatch != nil {
+			s.Dispatch.StopOthersWork(x.ID) // its other members' tasks wait for another runner
+		}
+	}
+	if req.Labels != nil {
+		if err := rh.SetLabels(x.ID, *req.Labels); err != nil {
+			return fmt.Errorf("%w: %w", errBadRequest, err)
+		}
+		s.unlinkLater(gone, []string{x.ID})
+	}
+	return nil
+}
+
+// startRunnerUpdate starts updating a runner to the hub's release.
+func (s *Server) startRunnerUpdate(w http.ResponseWriter, r *http.Request) {
+	c, x, ok := s.managedRunner(w, r)
+	if !ok {
+		return
+	}
+	switch err := s.fleet().StartUpdate(x.ID); {
+	case errors.Is(err, tunnel.ErrNoRelease), errors.Is(err, tunnel.ErrUpToDate):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
+		writeErr(w, err)
+		return
+	}
+	s.writeRunnerView(w, c, x.ID)
+}
+
+// cancelRunnerUpdate cancels an update that waits for the runner's tasks.
+func (s *Server) cancelRunnerUpdate(w http.ResponseWriter, r *http.Request) {
+	c, x, ok := s.managedRunner(w, r)
+	if !ok {
+		return
+	}
+	switch err := s.fleet().CancelUpdate(x.ID); {
+	case errors.Is(err, tunnel.ErrNoUpdate), errors.Is(err, tunnel.ErrUpdating):
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		writeErr(w, err)
+		return
+	}
+	s.Todos.Kick() // it takes tasks again
+	s.writeRunnerView(w, c, x.ID)
+}
+
+// runnerDoctor has the runner run its doctor checks now, and saves the report.
+func (s *Server) runnerDoctor(w http.ResponseWriter, r *http.Request) {
+	c, x, ok := s.runnerFor(w, r, func(Caller, tunnel.Runner) bool { return true }, deny(""))
+	if !ok {
+		return
+	}
+	rh := s.fleet()
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	var rep doctor.Report
+	err := rh.Call(ctx, x.ID, http.MethodPost, tunnel.DoctorPath, nil, &rep)
+	var ce *tunnel.CallError
+	switch {
+	case errors.Is(err, tunnel.ErrOffline):
+		writeError(w, http.StatusConflict, x.Name+" is offline: it checks again once it is back")
+		return
+	case errors.As(err, &ce) && (ce.Status == http.StatusForbidden || ce.Status == http.StatusNotFound || ce.Status == http.StatusMethodNotAllowed):
+		// A runner from before the doctor: its guard refuses the route.
+		writeError(w, http.StatusConflict, x.Name+" runs a Dash without doctor checks: update the runner")
+		return
+	case err != nil:
+		writeErr(w, err)
+		return
+	}
+	if err := rh.SetDoctor(x.ID, rep); err != nil {
+		writeErr(w, err)
+		return
+	}
+	s.writeRunnerView(w, c, x.ID)
 }
 
 // runnerFor is the runner in r's path if allowed lets the caller at it;

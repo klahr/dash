@@ -403,14 +403,7 @@ func (c Codex) Run(ctx context.Context, req ExecRequest, emit func(model.RunEven
 			why = waitErr.Error()
 		}
 	}
-	if why != "" {
-		res.Stop = "error"
-		emit(model.RunEvent{Kind: "result", Text: "error: " + why, IsError: true})
-		return res, fmt.Errorf("codex reported an error: %s", why)
-	}
-	res.Stop = "success"
-	emit(model.RunEvent{Kind: "result", Text: tr.Last})
-	return res, nil
+	return finishRun(res, "codex", why, tr.Last, emit)
 }
 
 // Chat is the Codex chat set up as cfg says, on c's binary. Codex's chat

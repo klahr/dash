@@ -297,35 +297,11 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 		res.ResumeFailed = true
 		return res, fmt.Errorf("the %s can't %s a session", p.Title, map[bool]string{true: "fork", false: "resume"}[req.ForkSession])
 	}
-	env := slices.Clone(req.Env)
-	key := ""
-	if p.KeyEnv != "" {
-		key = strings.TrimSpace(os.Getenv(p.KeyEnv))
-	}
-	if req.Shared != "" {
-		senv, k, err := a.sharedEnv(req.Shared)
-		if err != nil {
-			return res, err
-		}
-		env, key = append(env, senv...), k
+	env, key, err := a.taskEnv(req)
+	if err != nil {
+		return res, err
 	}
 	name, args := a.command(a.runExtra(req), true)
-	env = localrun.Environ(env...)
-	if req.Shared != "" && len(p.LoginEnv) > 0 {
-		// Without the owner's login; the config folder of its own, if
-		// that is one of them, was set last and stays.
-		home := ""
-		if p.HomeEnv != "" {
-			home = p.HomeEnv + "=" + req.Shared
-		}
-		env = slices.DeleteFunc(env, func(kv string) bool {
-			k, _, _ := strings.Cut(kv, "=")
-			return slices.Contains(p.LoginEnv, k) && kv != home
-		})
-	}
-	if len(a.Sandbox) > 0 {
-		env = append(env, "DASH_WORKTREE="+req.Dir)
-	}
 	git := guardGit(len(a.Sandbox) > 0, req.Dir)
 
 	// Updates arrive on the connection's reader, in order; a permission
@@ -386,52 +362,14 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	for _, w := range a.CLI.CLIStatus().Warnings {
 		send(model.RunEvent{Kind: "status", Text: p.warnPrefix() + w})
 	}
-	servers, dropped := acpServers(req.MCPServers, req.PermissionTool.Server, caps.HTTP)
-	if len(dropped) > 0 {
-		send(model.RunEvent{Kind: "status", Text: fmt.Sprintf("the %s can't use MCP servers over HTTP: the run goes without %s", p.Title, strings.Join(dropped, ", "))})
-	}
-	open := acpOpen{Cwd: req.Dir, Servers: servers, Key: key, Always: req.Shared != ""}
-	if req.Resume != "" {
-		open.Resume, open.Fork = req.Resume, req.ForkSession
-	}
-	info, err := proc.open(ctx, p, open)
+	info, err := a.openSession(ctx, proc, req, key, caps.HTTP, &res, send)
 	mu.Lock()
 	replaying = false
 	mu.Unlock()
-	if errors.Is(err, errACPLoggedOut) {
-		a.CLI.signedOut()
-		return res, a.loggedOut()
-	}
 	if err != nil {
-		if req.Resume != "" && ctx.Err() == nil {
-			// The agent doesn't have the session (it ran on another
-			// computer, in another directory, or was deleted).
-			res.ResumeFailed = true
-		}
-		return res, fmt.Errorf("%s: open the session: %w", p.Title, err)
+		return res, err
 	}
-	res.SessionID = info.SessionID
-	verb := "started"
-	if req.Resume != "" {
-		verb = "continued"
-	}
-	send(model.RunEvent{Kind: "status", Text: fmt.Sprintf("▶ %s session %s", p.Title, verb)})
-	mode := p.TaskMode
-	if req.Unattended {
-		mode = p.UnattendedMode
-	}
-	if req.Model != "" && res.Model == "" {
-		send(model.RunEvent{Kind: "status", Text: "model " + req.Model + " isn't one of the " + p.Title + "'s: it runs on its default model"})
-	}
-	for _, n := range proc.configure(ctx, info, mode, res.Model, p.Effort[req.Effort]) {
-		send(model.RunEvent{Kind: "status", Text: "⚠ " + n})
-	}
-	if req.Effort != "" && p.Effort[req.Effort] == "" {
-		send(model.RunEvent{Kind: "status", Text: "effort " + req.Effort + " doesn't apply to the " + p.Title})
-	}
-	if req.MaxTurns > 0 {
-		send(model.RunEvent{Kind: "status", Text: "the turn limit doesn't apply to the " + p.Title + ": the time limit does"})
-	}
+	a.configure(ctx, proc, info, req, res.Model, send)
 	prompt := req.Prompt
 	if req.AppendSystem != "" && req.Resume == "" {
 		// ACP has no system prompt: it leads the first prompt.
@@ -455,28 +393,121 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	if ctx.Err() != nil {
 		return res, ctx.Err()
 	}
-	why := ""
-	switch {
-	case perr != nil:
+	why := acpStopWhy(stop)
+	if perr != nil {
 		why = perr.Error() + tail(stderr.get())
-	case stop == "end_turn" || stop == "":
-	case stop == "max_tokens":
-		why = "the agent reached its output token limit"
-	case stop == "max_turn_requests":
-		why = "the agent reached its own limit of model requests in a turn"
-	case stop == "refusal":
-		why = "the agent refused to go on"
-	case stop == "cancelled":
-		why = "the agent cancelled the turn"
-	default:
-		why = "the turn stopped: " + stop
 	}
-	if why != "" {
-		res.Stop = "error"
-		send(model.RunEvent{Kind: "result", Text: "error: " + why, IsError: true})
-		return res, fmt.Errorf("%s reported an error: %s", p.Title, why)
+	return finishRun(res, p.Title, why, tr.Last, send)
+}
+
+// taskEnv is a task run's environment, before the sandbox's DASH_WORKTREE,
+// and the API key to sign in with ("" for none): req.Env, and for work for
+// another member the runner's key, without the owner's login.
+func (a ACP) taskEnv(req ExecRequest) (env []string, key string, err error) {
+	p := a.Profile
+	env = slices.Clone(req.Env)
+	if p.KeyEnv != "" {
+		key = strings.TrimSpace(os.Getenv(p.KeyEnv))
 	}
-	res.Stop = "success"
-	send(model.RunEvent{Kind: "result", Text: tr.Last})
-	return res, nil
+	if req.Shared != "" {
+		senv, k, err := a.sharedEnv(req.Shared)
+		if err != nil {
+			return nil, "", err
+		}
+		env, key = append(env, senv...), k
+	}
+	env = localrun.Environ(env...)
+	if req.Shared != "" && len(p.LoginEnv) > 0 {
+		// Without the owner's login; the config folder of its own, if
+		// that is one of them, was set last and stays.
+		home := ""
+		if p.HomeEnv != "" {
+			home = p.HomeEnv + "=" + req.Shared
+		}
+		env = slices.DeleteFunc(env, func(kv string) bool {
+			k, _, _ := strings.Cut(kv, "=")
+			return slices.Contains(p.LoginEnv, k) && kv != home
+		})
+	}
+	if len(a.Sandbox) > 0 {
+		env = append(env, "DASH_WORKTREE="+req.Dir)
+	}
+	return env, key, nil
+}
+
+// openSession opens the run's session on proc: a new one, or req.Resume
+// continued or forked. It sets res's SessionID, or ResumeFailed when the
+// agent doesn't have the session to resume.
+func (a ACP) openSession(ctx context.Context, proc *acpProc, req ExecRequest, key string, http bool, res *ExecResult, send func(model.RunEvent)) (acpSessionInfo, error) {
+	p := a.Profile
+	servers, dropped := acpServers(req.MCPServers, req.PermissionTool.Server, http)
+	if len(dropped) > 0 {
+		send(model.RunEvent{Kind: "status", Text: fmt.Sprintf("the %s can't use MCP servers over HTTP: the run goes without %s", p.Title, strings.Join(dropped, ", "))})
+	}
+	open := acpOpen{Cwd: req.Dir, Servers: servers, Key: key, Always: req.Shared != ""}
+	if req.Resume != "" {
+		open.Resume, open.Fork = req.Resume, req.ForkSession
+	}
+	info, err := proc.open(ctx, p, open)
+	if errors.Is(err, errACPLoggedOut) {
+		a.CLI.signedOut()
+		return info, a.loggedOut()
+	}
+	if err != nil {
+		if req.Resume != "" && ctx.Err() == nil {
+			// The agent doesn't have the session (it ran on another
+			// computer, in another directory, or was deleted).
+			res.ResumeFailed = true
+		}
+		return info, fmt.Errorf("%s: open the session: %w", p.Title, err)
+	}
+	res.SessionID = info.SessionID
+	verb := "started"
+	if req.Resume != "" {
+		verb = "continued"
+	}
+	send(model.RunEvent{Kind: "status", Text: fmt.Sprintf("▶ %s session %s", p.Title, verb)})
+	return info, nil
+}
+
+// configure sets the open session's mode, model and effort, and says which
+// of the run's settings don't apply to the agent.
+func (a ACP) configure(ctx context.Context, proc *acpProc, info acpSessionInfo, req ExecRequest, runModel string, send func(model.RunEvent)) {
+	p := a.Profile
+	mode := p.TaskMode
+	if req.Unattended {
+		mode = p.UnattendedMode
+	}
+	if req.Model != "" && runModel == "" {
+		send(model.RunEvent{Kind: "status", Text: "model " + req.Model + " isn't one of the " + p.Title + "'s: it runs on its default model"})
+	}
+	for _, n := range proc.configure(ctx, info, mode, runModel, p.Effort[req.Effort]) {
+		send(model.RunEvent{Kind: "status", Text: "⚠ " + n})
+	}
+	if req.Effort != "" && p.Effort[req.Effort] == "" {
+		send(model.RunEvent{Kind: "status", Text: "effort " + req.Effort + " doesn't apply to the " + p.Title})
+	}
+	if req.MaxTurns > 0 {
+		send(model.RunEvent{Kind: "status", Text: "the turn limit doesn't apply to the " + p.Title + ": the time limit does"})
+	}
+}
+
+// acpStopWhys say why a turn that stopped for a reason other than its end
+// failed, by ACP stop reason.
+var acpStopWhys = map[string]string{
+	"end_turn":          "",
+	"":                  "",
+	"max_tokens":        "the agent reached its output token limit",
+	"max_turn_requests": "the agent reached its own limit of model requests in a turn",
+	"refusal":           "the agent refused to go on",
+	"cancelled":         "the agent cancelled the turn",
+}
+
+// acpStopWhy is why a turn that stopped for reason stop failed, or "" when
+// it ended as it should.
+func acpStopWhy(stop string) string {
+	if why, ok := acpStopWhys[stop]; ok {
+		return why
+	}
+	return "the turn stopped: " + stop
 }

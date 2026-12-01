@@ -390,175 +390,173 @@ func (a *Accounts) ExportUser(uid int64, now time.Time) (AccountExport, error) {
 		return x, err
 	}
 
-	each := func(q string, scan func(*sql.Rows) error) error {
-		rows, err := a.db.Query(q, uid)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			if err := scan(rows); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	}
-	x.Organizations = []ExportMembership{}
-	if err := each(`SELECT o.id, o.name, o.slug, m.role, m.created_at FROM org_memberships m JOIN organizations o ON o.id = m.org_id
-		WHERE m.user_id = ? ORDER BY o.id`, func(r *sql.Rows) error {
-		var m ExportMembership
-		var at int64
-		err := r.Scan(&m.ID, &m.Name, &m.Slug, &m.Role, &at)
-		m.Joined = time.Unix(at, 0).UTC()
-		x.Organizations = append(x.Organizations, m)
-		return err
-	}); err != nil {
+	if x.Organizations, err = queryAll(a.db, scanExportMembership, `SELECT o.id, o.name, o.slug, m.role, m.created_at
+		FROM org_memberships m JOIN organizations o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.id`, uid); err != nil {
 		return x, err
 	}
-	x.Identities = []ExportIdentity{}
-	if err := each(identityCols+" WHERE user_id = ?", func(r *sql.Rows) error {
-		id, err := scanIdentity(r)
-		x.Identities = append(x.Identities, ExportIdentity{Identity: id, Subject: id.Subject})
-		return err
-	}); err != nil {
+	if x.Identities, err = queryAll(a.db, scanExportIdentity, identityCols+" WHERE user_id = ?", uid); err != nil {
 		return x, err
 	}
-	x.Sessions = []ExportSession{}
-	if err := each(`SELECT created_at, expires_at, method, COALESCE(active_org_id, 0), auth_at FROM sessions
-		WHERE user_id = ? ORDER BY created_at`, func(r *sql.Rows) error {
-		var s ExportSession
-		var c, e, at int64
-		err := r.Scan(&c, &e, &s.Method, &s.OrgID, &at)
-		s.Created, s.Expires = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC()
-		s.SignedIn = unixOrZero(at)
-		x.Sessions = append(x.Sessions, s)
-		return err
-	}); err != nil {
+	if x.Sessions, err = queryAll(a.db, scanExportSession, `SELECT created_at, expires_at, method, COALESCE(active_org_id, 0), auth_at FROM sessions
+		WHERE user_id = ? ORDER BY created_at`, uid); err != nil {
 		return x, err
 	}
 	if x.Tokens, err = a.Tokens(uid); err != nil {
 		return x, err
 	}
-	x.Push = []ExportPush{}
-	if err := each(`SELECT org_id, user_agent, created_at, COALESCE(last_at, 0) FROM push_subscriptions
-		WHERE user_id = ? ORDER BY created_at`, func(r *sql.Rows) error {
-		var p ExportPush
-		var c, last int64
-		err := r.Scan(&p.OrgID, &p.UserAgent, &c, &last)
-		p.Created = time.Unix(c, 0).UTC()
-		p.LastAt = unixOrZero(last)
-		x.Push = append(x.Push, p)
-		return err
-	}); err != nil {
+	if x.Push, err = queryAll(a.db, scanExportPush, `SELECT org_id, user_agent, created_at, COALESCE(last_at, 0) FROM push_subscriptions
+		WHERE user_id = ? ORDER BY created_at`, uid); err != nil {
 		return x, err
 	}
-	x.Webhooks = []ExportWebhook{}
-	if err := each(`SELECT org_id, name, url, format, events, created_at FROM webhooks
-		WHERE user_id = ? ORDER BY created_at`, func(r *sql.Rows) error {
-		var w ExportWebhook
-		var events string
-		var c int64
-		err := r.Scan(&w.OrgID, &w.Name, &w.URL, &w.Format, &events, &c)
-		w.Events, w.Created = json.RawMessage(events), time.Unix(c, 0).UTC()
-		if !json.Valid(w.Events) {
-			w.Events = json.RawMessage("[]")
-		}
-		x.Webhooks = append(x.Webhooks, w)
-		return err
-	}); err != nil {
+	if x.Webhooks, err = queryAll(a.db, scanExportWebhook, `SELECT org_id, name, url, format, events, created_at FROM webhooks
+		WHERE user_id = ? ORDER BY created_at`, uid); err != nil {
 		return x, err
 	}
-	x.Notifications = []ExportNotify{}
-	if err := each(`SELECT org_id, settings, last_sent FROM notify_settings WHERE user_id = ? ORDER BY org_id`, func(r *sql.Rows) error {
-		var n ExportNotify
-		var raw string
-		var sent int64
-		err := r.Scan(&n.OrgID, &raw, &sent)
-		n.Settings, n.LastSent = json.RawMessage(raw), unixOrZero(sent)
-		if !json.Valid(n.Settings) {
-			n.Settings = json.RawMessage("{}")
-		}
-		x.Notifications = append(x.Notifications, n)
-		return err
-	}); err != nil {
+	if x.Notifications, err = queryAll(a.db, scanExportNotify, `SELECT org_id, settings, last_sent FROM notify_settings
+		WHERE user_id = ? ORDER BY org_id`, uid); err != nil {
 		return x, err
 	}
-	x.Starred = []ExportStar{}
-	if err := each(`SELECT org_id, project_key, created_at FROM starred_projects WHERE user_id = ? ORDER BY org_id, created_at, rowid`, func(r *sql.Rows) error {
-		var st ExportStar
-		var at int64
-		err := r.Scan(&st.OrgID, &st.Project, &at)
-		st.Starred = time.Unix(at, 0).UTC()
-		x.Starred = append(x.Starred, st)
-		return err
-	}); err != nil {
+	if x.Starred, err = queryAll(a.db, scanExportStar, `SELECT org_id, project_key, created_at FROM starred_projects
+		WHERE user_id = ? ORDER BY org_id, created_at, rowid`, uid); err != nil {
 		return x, err
 	}
-	x.Plans = []ExportPlan{}
-	if err := each(`SELECT org_id, data FROM plans WHERE user_id = ? ORDER BY updated_at`, func(r *sql.Rows) error {
-		var p ExportPlan
-		var data string
-		err := r.Scan(&p.OrgID, &data)
-		p.Plan = json.RawMessage(data)
-		if !json.Valid(p.Plan) {
-			p.Plan = json.RawMessage("{}")
-		}
-		x.Plans = append(x.Plans, p)
-		return err
-	}); err != nil {
+	if x.Plans, err = queryAll(a.db, scanExportPlan, `SELECT org_id, data FROM plans WHERE user_id = ? ORDER BY updated_at`, uid); err != nil {
 		return x, err
 	}
-	x.Comments = []ExportComment{}
-	if err := each(`SELECT c.org_id, c.id, c.title, m.text, m.created_at FROM planning_comments m JOIN planning_cards c ON c.id = m.card_id
-		WHERE m.author = ? ORDER BY m.id`, func(r *sql.Rows) error {
-		var m ExportComment
-		var at int64
-		err := r.Scan(&m.OrgID, &m.CardID, &m.Card, &m.Text, &at)
-		m.Created = time.Unix(at, 0).UTC()
-		x.Comments = append(x.Comments, m)
-		return err
-	}); err != nil {
+	if x.Comments, err = queryAll(a.db, scanExportComment, `SELECT c.org_id, c.id, c.title, m.text, m.created_at
+		FROM planning_comments m JOIN planning_cards c ON c.id = m.card_id WHERE m.author = ? ORDER BY m.id`, uid); err != nil {
 		return x, err
 	}
-	x.AuthEvents = []AuthEvent{}
-	if err := each(`SELECT id, at, COALESCE(org_id, 0), COALESCE(user_id, 0), COALESCE(actor_id, 0), kind, detail, ip FROM auth_events
-		WHERE user_id = ?1 OR actor_id = ?1 ORDER BY id`, func(r *sql.Rows) error {
-		var e AuthEvent
-		var at int64
-		err := r.Scan(&e.ID, &at, &e.OrgID, &e.UserID, &e.Actor, &e.Kind, &e.Detail, &e.IP)
-		e.At = time.Unix(at, 0).UTC()
-		x.AuthEvents = append(x.AuthEvents, e)
-		return err
-	}); err != nil {
+	if x.AuthEvents, err = queryAll(a.db, scanExportAuthEvent, `SELECT id, at, COALESCE(org_id, 0), COALESCE(user_id, 0), COALESCE(actor_id, 0), kind, detail, ip
+		FROM auth_events WHERE user_id = ?1 OR actor_id = ?1 ORDER BY id`, uid); err != nil {
 		return x, err
 	}
 	x.Tasks, x.Messages = a.s.authoredBy(uid)
 	// Their past chats (put aside with New chat): what they asked there.
-	if err := each(`SELECT project_id, COALESCE(org_id, 0), data FROM past_chats WHERE user_id = ? ORDER BY at`, func(r *sql.Rows) error {
-		var project string
-		var org int64
-		var raw []byte
-		if err := r.Scan(&project, &org, &raw); err != nil {
-			return err
-		}
-		var pc model.PastChat
-		if err := json.Unmarshal(raw, &pc); err != nil {
-			return err
-		}
-		conv := "general"
-		if project != "" {
-			conv = "project"
-		}
-		for _, m := range pc.Messages {
-			if m.Role == "user" {
-				x.Messages = append(x.Messages, ExportMessage{Conversation: conv, Of: project, OrgID: org, Content: m.Content, At: m.At})
-			}
-		}
-		return nil
-	}); err != nil {
+	past, err := queryAll(a.db, scanPastChatAsks, `SELECT project_id, COALESCE(org_id, 0), data FROM past_chats WHERE user_id = ? ORDER BY at`, uid)
+	if err != nil {
 		return x, err
 	}
+	for _, ms := range past {
+		x.Messages = append(x.Messages, ms...)
+	}
 	return x, nil
+}
+
+// The scan functions of ExportUser, one per table, in its order.
+
+func scanExportMembership(r scanner) (ExportMembership, error) {
+	var m ExportMembership
+	var at int64
+	err := r.Scan(&m.ID, &m.Name, &m.Slug, &m.Role, &at)
+	m.Joined = time.Unix(at, 0).UTC()
+	return m, err
+}
+
+func scanExportIdentity(r scanner) (ExportIdentity, error) {
+	id, err := scanIdentity(r)
+	return ExportIdentity{Identity: id, Subject: id.Subject}, err
+}
+
+func scanExportSession(r scanner) (ExportSession, error) {
+	var s ExportSession
+	var c, e, at int64
+	err := r.Scan(&c, &e, &s.Method, &s.OrgID, &at)
+	s.Created, s.Expires = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC()
+	s.SignedIn = unixOrZero(at)
+	return s, err
+}
+
+func scanExportPush(r scanner) (ExportPush, error) {
+	var p ExportPush
+	var c, last int64
+	err := r.Scan(&p.OrgID, &p.UserAgent, &c, &last)
+	p.Created = time.Unix(c, 0).UTC()
+	p.LastAt = unixOrZero(last)
+	return p, err
+}
+
+func scanExportWebhook(r scanner) (ExportWebhook, error) {
+	var w ExportWebhook
+	var events string
+	var c int64
+	err := r.Scan(&w.OrgID, &w.Name, &w.URL, &w.Format, &events, &c)
+	w.Events, w.Created = jsonOr(events, "[]"), time.Unix(c, 0).UTC()
+	return w, err
+}
+
+func scanExportNotify(r scanner) (ExportNotify, error) {
+	var n ExportNotify
+	var raw string
+	var sent int64
+	err := r.Scan(&n.OrgID, &raw, &sent)
+	n.Settings, n.LastSent = jsonOr(raw, "{}"), unixOrZero(sent)
+	return n, err
+}
+
+func scanExportStar(r scanner) (ExportStar, error) {
+	var st ExportStar
+	var at int64
+	err := r.Scan(&st.OrgID, &st.Project, &at)
+	st.Starred = time.Unix(at, 0).UTC()
+	return st, err
+}
+
+func scanExportPlan(r scanner) (ExportPlan, error) {
+	var p ExportPlan
+	var data string
+	err := r.Scan(&p.OrgID, &data)
+	p.Plan = jsonOr(data, "{}")
+	return p, err
+}
+
+func scanExportComment(r scanner) (ExportComment, error) {
+	var m ExportComment
+	var at int64
+	err := r.Scan(&m.OrgID, &m.CardID, &m.Card, &m.Text, &at)
+	m.Created = time.Unix(at, 0).UTC()
+	return m, err
+}
+
+func scanExportAuthEvent(r scanner) (AuthEvent, error) {
+	var e AuthEvent
+	var at int64
+	err := r.Scan(&e.ID, &at, &e.OrgID, &e.UserID, &e.Actor, &e.Kind, &e.Detail, &e.IP)
+	e.At = time.Unix(at, 0).UTC()
+	return e, err
+}
+
+// scanPastChatAsks reads a past chat: the messages the user wrote in it.
+func scanPastChatAsks(r scanner) ([]ExportMessage, error) {
+	var project string
+	var org int64
+	var raw []byte
+	if err := r.Scan(&project, &org, &raw); err != nil {
+		return nil, err
+	}
+	var pc model.PastChat
+	if err := json.Unmarshal(raw, &pc); err != nil {
+		return nil, err
+	}
+	conv := "general"
+	if project != "" {
+		conv = "project"
+	}
+	var out []ExportMessage
+	for _, m := range pc.Messages {
+		if m.Role == "user" {
+			out = append(out, ExportMessage{Conversation: conv, Of: project, OrgID: org, Content: m.Content, At: m.At})
+		}
+	}
+	return out, nil
+}
+
+// jsonOr is raw as JSON, or def when raw isn't valid JSON.
+func jsonOr(raw, def string) json.RawMessage {
+	if !json.Valid([]byte(raw)) {
+		return json.RawMessage(def)
+	}
+	return json.RawMessage(raw)
 }
 
 // authoredBy is the tasks uid created and the chat messages they wrote.

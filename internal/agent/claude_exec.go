@@ -81,79 +81,18 @@ func (c ClaudeCode) Run(ctx context.Context, req ExecRequest, emit func(model.Ru
 		emit(cliWarning(w))
 	}
 
-	var resultErr error
-	var cost streamCost // the run's cost so far, estimated from its messages' tokens
-	sawInit := false    // Claude Code's system init message, which says how it signed in
-	skipped := pumpLines(proc.Stdout, func(l string) {
-		for _, w := range check.Line(l) {
-			emit(cliWarning(w))
-		}
-		ev, ok := parseStreamLine(l)
-		if !ok {
-			emit(model.RunEvent{Kind: "status", Text: l})
-			return
-		}
-		if req.Shared != "" && !sawInit && ev.Type != "system" {
-			stop(errNotAPIKey{source: "something Dash couldn't check (no init message)"})
-			return
-		}
-		if ev.SessionID != "" && res.SessionID == "" {
-			res.SessionID = ev.SessionID
-		}
-		switch ev.Type {
-		case "rate_limit_event":
-			if c.OnRateLimit != nil && len(ev.RateLimitInfo) > 0 {
-				c.OnRateLimit(ev.RateLimitInfo)
-			}
-			return
-		case "system":
-			if ev.Subtype == "init" && ev.Model != "" {
-				res.Model = ev.Model
-			}
-			if ev.Subtype == "init" {
-				sawInit = true
-			}
-			if ev.Subtype == "init" && req.Shared != "" && ev.APIKeySource != claudecli.KeyEnv {
-				// Before Claude does anything: not on the API key, not at all.
-				src := ev.APIKeySource
-				if src == "" || src == "none" {
-					src = "a subscription login"
-				}
-				stop(errNotAPIKey{source: src})
-			}
-		case "assistant":
-			if ev.Message.Usage != nil {
-				m := ev.Message.Model
-				if m == "" {
-					m = res.Model
-				}
-				usd := cost.add(ev.Message.ID, m, ev.Message.Usage.chatUsage())
-				if req.OnCost != nil {
-					req.OnCost(usd)
-				}
-			}
-		case "result":
-			res.CostUSD, res.Turns, res.Stop, res.Result = ev.Cost, ev.NumTurns, ev.Subtype, ev.Result
-			res.Usage = ev.Usage.chatUsage()
-			res.Usage.DurationMS = ev.DurationMS
-			if ev.IsError || ev.Subtype != "success" {
-				resultErr = fmt.Errorf("claude reported %s: %s", ev.Subtype, strings.TrimSpace(ev.Result))
-			}
-		}
-		for _, e := range events(ev) {
-			emit(e)
-		}
-	})
+	st := &claudeRunState{c: c, req: req, emit: emit, stop: stop, check: check, res: &res}
+	skipped := pumpLines(proc.Stdout, st.line)
 	if skipped > 0 {
 		emit(model.RunEvent{Kind: "status", Text: skippedLines(skipped, "output")})
 	}
 	stderrTail, gitChanged, waitErr := proc.wait()
-	if res.CostUSD == 0 && cost.total > 0 {
+	if res.CostUSD == 0 && st.cost.total > 0 {
 		// Stopped before its result event (a cap, a time limit, a crash):
 		// what its messages' tokens cost, as an estimate.
-		res.CostUSD, res.Estimated = cost.total, true
+		res.CostUSD, res.Estimated = st.cost.total, true
 		if res.Usage == (model.ChatUsage{}) {
-			res.Usage = cost.usage()
+			res.Usage = st.cost.usage()
 		}
 	}
 	if gitChanged {
@@ -166,15 +105,110 @@ func (c ClaudeCode) Run(ctx context.Context, req ExecRequest, emit func(model.Ru
 		return res, ctx.Err()
 	}
 	if waitErr != nil {
-		if resultErr != nil {
-			return res, resultErr
+		if st.resultErr != nil {
+			return res, st.resultErr
 		}
 		return res, fmt.Errorf("claude exited: %w%s", waitErr, tail(stderrTail))
 	}
 	for _, w := range check.End() {
 		emit(cliWarning(w))
 	}
-	return res, resultErr
+	return res, st.resultErr
+}
+
+// claudeRunState reads the stream-json lines of one task run into its
+// result and events.
+type claudeRunState struct {
+	c     ClaudeCode
+	req   ExecRequest
+	emit  func(model.RunEvent)
+	stop  context.CancelCauseFunc
+	check *claudecli.Stream
+	res   *ExecResult
+
+	resultErr error
+	cost      streamCost // the run's cost so far, estimated from its messages' tokens
+	sawInit   bool       // Claude Code's system init message, which says how it signed in
+}
+
+// line handles one line of the run's stdout.
+func (s *claudeRunState) line(l string) {
+	for _, w := range s.check.Line(l) {
+		s.emit(cliWarning(w))
+	}
+	ev, ok := parseStreamLine(l)
+	if !ok {
+		s.emit(model.RunEvent{Kind: "status", Text: l})
+		return
+	}
+	if s.req.Shared != "" && !s.sawInit && ev.Type != "system" {
+		s.stop(errNotAPIKey{source: "something Dash couldn't check (no init message)"})
+		return
+	}
+	if ev.SessionID != "" && s.res.SessionID == "" {
+		s.res.SessionID = ev.SessionID
+	}
+	switch ev.Type {
+	case "rate_limit_event":
+		if s.c.OnRateLimit != nil && len(ev.RateLimitInfo) > 0 {
+			s.c.OnRateLimit(ev.RateLimitInfo)
+		}
+		return
+	case "system":
+		if ev.Subtype == "init" {
+			s.init(ev)
+		}
+	case "assistant":
+		s.assistant(ev)
+	case "result":
+		s.result(ev)
+	}
+	for _, e := range events(ev) {
+		s.emit(e)
+	}
+}
+
+// init reads the system init event: the model, and, for a shared run, that
+// Claude Code signed in with the runner's API key.
+func (s *claudeRunState) init(ev streamEvent) {
+	s.sawInit = true
+	if ev.Model != "" {
+		s.res.Model = ev.Model
+	}
+	if s.req.Shared != "" && ev.APIKeySource != claudecli.KeyEnv {
+		// Before Claude does anything: not on the API key, not at all.
+		src := ev.APIKeySource
+		if src == "" || src == "none" {
+			src = "a subscription login"
+		}
+		s.stop(errNotAPIKey{source: src})
+	}
+}
+
+// assistant adds an assistant message's tokens to the run's estimated cost.
+func (s *claudeRunState) assistant(ev streamEvent) {
+	if ev.Message.Usage == nil {
+		return
+	}
+	m := ev.Message.Model
+	if m == "" {
+		m = s.res.Model
+	}
+	usd := s.cost.add(ev.Message.ID, m, ev.Message.Usage.chatUsage())
+	if s.req.OnCost != nil {
+		s.req.OnCost(usd)
+	}
+}
+
+// result reads the result event that ends the run.
+func (s *claudeRunState) result(ev streamEvent) {
+	res := s.res
+	res.CostUSD, res.Turns, res.Stop, res.Result = ev.Cost, ev.NumTurns, ev.Subtype, ev.Result
+	res.Usage = ev.Usage.chatUsage()
+	res.Usage.DurationMS = ev.DurationMS
+	if ev.IsError || ev.Subtype != "success" {
+		s.resultErr = fmt.Errorf("claude reported %s: %s", ev.Subtype, strings.TrimSpace(ev.Result))
+	}
 }
 
 type streamEvent struct {

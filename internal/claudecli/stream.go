@@ -97,117 +97,159 @@ func checkLine(line string) (string, []string) {
 	c := checker{typ: typ}
 	switch typ {
 	case "system":
-		var sub string
-		_ = json.Unmarshal(ev["subtype"], &sub)
-		if sub != "init" {
+		if !checkSystem(&c, ev) {
 			return "", nil // status updates and the like: not read by Dash
 		}
-		c.typ = "system init"
-		c.want(ev, "session_id", kindString)
 	case "assistant", "user":
-		var msg map[string]json.RawMessage
-		if !c.want(ev, "message", kindObject) || json.Unmarshal(ev["message"], &msg) != nil {
-			break
-		}
-		if typ == "user" && kindOf(msg["content"]) == kindString {
-			break // a plain prompt
-		}
-		if !c.want(msg, "content", kindArray) {
-			break
-		}
-		var blocks []map[string]json.RawMessage
-		_ = json.Unmarshal(msg["content"], &blocks)
-		for _, b := range blocks {
-			var bt string
-			_ = json.Unmarshal(b["type"], &bt)
-			switch bt {
-			case "text":
-				c.want(b, "text", kindString)
-			case "tool_use":
-				c.want(b, "id", kindString)
-				c.want(b, "name", kindString)
-				c.want(b, "input", kindObject)
-			case "tool_result":
-				c.want(b, "tool_use_id", kindString)
-				if k := kindOf(b["content"]); k != kindString && k != kindArray && k != kindNone {
-					c.bad = append(c.bad, "tool_result content is "+string(k))
-				}
-			case "":
-				c.bad = append(c.bad, "a content block without a type")
-			}
-		}
+		checkMessage(&c, ev)
 	case "result":
-		c.want(ev, "subtype", kindString)
-		c.want(ev, "is_error", kindBool)
-		c.want(ev, "session_id", kindString)
-		c.want(ev, "num_turns", kindNumber)
-		c.want(ev, "total_cost_usd", kindNumber)
-		var sub string
-		_ = json.Unmarshal(ev["subtype"], &sub)
-		if sub == "success" {
-			c.want(ev, "result", kindString)
-		}
-		if kindOf(ev["usage"]) != kindNone {
-			c.want(ev, "usage", kindObject)
-		}
+		checkResult(&c, ev)
 	case "rate_limit_event":
-		var info map[string]json.RawMessage
-		if !c.want(ev, "rate_limit_info", kindObject) || json.Unmarshal(ev["rate_limit_info"], &info) != nil {
-			break
-		}
-		c.typ = "rate_limit_info"
-		c.want(info, "status", kindString)
-		switch {
-		case kindOf(info["unifiedWindows"]) == kindObject:
-			var ws map[string]map[string]json.RawMessage
-			if json.Unmarshal(info["unifiedWindows"], &ws) != nil {
-				c.bad = append(c.bad, "unifiedWindows isn't a map of windows")
-				break
-			}
-			for _, name := range slices.Sorted(maps.Keys(ws)) {
-				w := ws[name]
-				for _, f := range []string{"utilization", "resetsAt"} {
-					if kindOf(w[f]) != kindNumber {
-						c.bad = append(c.bad, fmt.Sprintf("unifiedWindows.%s.%s %s", name, f, describe(kindOf(w[f]), kindNumber)))
-					}
-				}
-				if kindOf(w["status"]) != kindString {
-					c.bad = append(c.bad, fmt.Sprintf("unifiedWindows.%s.status %s", name, describe(kindOf(w["status"]), kindString)))
-				}
-			}
-		case kindOf(info["rateLimitType"]) == kindString:
-			c.want(info, "resetsAt", kindNumber) // the older, single-window form
-		default:
-			c.bad = append(c.bad, "neither unifiedWindows nor rateLimitType (the queue can't see the usage windows)")
-		}
+		checkRateLimit(&c, ev)
 	case "stream_event":
-		var e map[string]json.RawMessage
-		if !c.want(ev, "event", kindObject) || json.Unmarshal(ev["event"], &e) != nil {
-			break
-		}
-		c.typ = "stream_event"
-		if !c.want(e, "type", kindString) {
-			break
-		}
-		var et string
-		_ = json.Unmarshal(e["type"], &et)
-		if et == "content_block_delta" && c.want(e, "delta", kindObject) {
-			var d map[string]json.RawMessage
-			_ = json.Unmarshal(e["delta"], &d)
-			var dt string
-			_ = json.Unmarshal(d["type"], &dt)
-			switch dt {
-			case "text_delta":
-				c.want(d, "text", kindString)
-			case "thinking_delta":
-				c.want(d, "thinking", kindString)
-			}
-		}
+		checkStreamEvent(&c, ev)
 	}
 	if len(c.bad) == 0 {
 		return typ, nil
 	}
 	return typ, []string{fmt.Sprintf("stream-json %s: %s", c.typ, strings.Join(c.bad, "; "))}
+}
+
+// checkSystem checks a system event, and reports whether it's the init
+// event: the only one Dash reads.
+func checkSystem(c *checker, ev map[string]json.RawMessage) bool {
+	var sub string
+	_ = json.Unmarshal(ev["subtype"], &sub)
+	if sub != "init" {
+		return false
+	}
+	c.typ = "system init"
+	c.want(ev, "session_id", kindString)
+	return true
+}
+
+// checkMessage checks an assistant or user event and its content blocks.
+func checkMessage(c *checker, ev map[string]json.RawMessage) {
+	var msg map[string]json.RawMessage
+	if !c.want(ev, "message", kindObject) || json.Unmarshal(ev["message"], &msg) != nil {
+		return
+	}
+	if c.typ == "user" && kindOf(msg["content"]) == kindString {
+		return // a plain prompt
+	}
+	if !c.want(msg, "content", kindArray) {
+		return
+	}
+	var blocks []map[string]json.RawMessage
+	_ = json.Unmarshal(msg["content"], &blocks)
+	for _, b := range blocks {
+		checkBlock(c, b)
+	}
+}
+
+// checkBlock checks one content block of a message.
+func checkBlock(c *checker, b map[string]json.RawMessage) {
+	var bt string
+	_ = json.Unmarshal(b["type"], &bt)
+	switch bt {
+	case "text":
+		c.want(b, "text", kindString)
+	case "tool_use":
+		c.want(b, "id", kindString)
+		c.want(b, "name", kindString)
+		c.want(b, "input", kindObject)
+	case "tool_result":
+		c.want(b, "tool_use_id", kindString)
+		if k := kindOf(b["content"]); k != kindString && k != kindArray && k != kindNone {
+			c.bad = append(c.bad, "tool_result content is "+string(k))
+		}
+	case "":
+		c.bad = append(c.bad, "a content block without a type")
+	}
+}
+
+// checkResult checks the result event that ends a run.
+func checkResult(c *checker, ev map[string]json.RawMessage) {
+	c.want(ev, "subtype", kindString)
+	c.want(ev, "is_error", kindBool)
+	c.want(ev, "session_id", kindString)
+	c.want(ev, "num_turns", kindNumber)
+	c.want(ev, "total_cost_usd", kindNumber)
+	var sub string
+	_ = json.Unmarshal(ev["subtype"], &sub)
+	if sub == "success" {
+		c.want(ev, "result", kindString)
+	}
+	if kindOf(ev["usage"]) != kindNone {
+		c.want(ev, "usage", kindObject)
+	}
+}
+
+// checkRateLimit checks a rate_limit_event's rate_limit_info, in either the
+// windowed or the older single-window form.
+func checkRateLimit(c *checker, ev map[string]json.RawMessage) {
+	var info map[string]json.RawMessage
+	if !c.want(ev, "rate_limit_info", kindObject) || json.Unmarshal(ev["rate_limit_info"], &info) != nil {
+		return
+	}
+	c.typ = "rate_limit_info"
+	c.want(info, "status", kindString)
+	switch {
+	case kindOf(info["unifiedWindows"]) == kindObject:
+		checkWindows(c, info["unifiedWindows"])
+	case kindOf(info["rateLimitType"]) == kindString:
+		c.want(info, "resetsAt", kindNumber) // the older, single-window form
+	default:
+		c.bad = append(c.bad, "neither unifiedWindows nor rateLimitType (the queue can't see the usage windows)")
+	}
+}
+
+// checkWindows checks rate_limit_info's unifiedWindows, a map of usage
+// windows by name.
+func checkWindows(c *checker, raw json.RawMessage) {
+	var ws map[string]map[string]json.RawMessage
+	if json.Unmarshal(raw, &ws) != nil {
+		c.bad = append(c.bad, "unifiedWindows isn't a map of windows")
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(ws)) {
+		w := ws[name]
+		for _, f := range []string{"utilization", "resetsAt"} {
+			if kindOf(w[f]) != kindNumber {
+				c.bad = append(c.bad, fmt.Sprintf("unifiedWindows.%s.%s %s", name, f, describe(kindOf(w[f]), kindNumber)))
+			}
+		}
+		if kindOf(w["status"]) != kindString {
+			c.bad = append(c.bad, fmt.Sprintf("unifiedWindows.%s.status %s", name, describe(kindOf(w["status"]), kindString)))
+		}
+	}
+}
+
+// checkStreamEvent checks a stream_event (partial messages) and the text and
+// thinking deltas in it.
+func checkStreamEvent(c *checker, ev map[string]json.RawMessage) {
+	var e map[string]json.RawMessage
+	if !c.want(ev, "event", kindObject) || json.Unmarshal(ev["event"], &e) != nil {
+		return
+	}
+	if !c.want(e, "type", kindString) {
+		return
+	}
+	var et string
+	_ = json.Unmarshal(e["type"], &et)
+	if et != "content_block_delta" || !c.want(e, "delta", kindObject) {
+		return
+	}
+	var d map[string]json.RawMessage
+	_ = json.Unmarshal(e["delta"], &d)
+	var dt string
+	_ = json.Unmarshal(d["type"], &dt)
+	switch dt {
+	case "text_delta":
+		c.want(d, "text", kindString)
+	case "thinking_delta":
+		c.want(d, "thinking", kindString)
+	}
 }
 
 type kind string
