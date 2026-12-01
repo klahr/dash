@@ -294,6 +294,19 @@ func (s *Server) viaRunner(h http.HandlerFunc) http.HandlerFunc {
 			s.pullOnRunner(w, r, sv, p)
 		case "GET /api/projects/{pid}/repo-info":
 			s.repoInfoOnRunner(w, r, sv, p)
+		case "POST /api/projects/{pid}/remote/fetch":
+			res, err := sv.forward(r, p, "", nil)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			res.write(w)
+			// The runner's fetch tells only the runner's dashboards: tell the
+			// hub's too (History's graph, a Run's New commit · Update), as a
+			// fetch on a Dash of its own does.
+			if res.ok() && s.Hub != nil && json.Valid(res.body) {
+				s.Hub.Publish(model.Event{Type: model.EvRemote, ProjectID: p.ID, Data: json.RawMessage(res.body), Time: time.Now()})
+			}
 		case "POST /api/projects/{pid}/tags":
 			// The runner trusts the hub (a Machine caller) to have checked
 			// who may tag: check it here, before forwarding.

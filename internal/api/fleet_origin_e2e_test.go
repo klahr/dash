@@ -74,6 +74,16 @@ func TestRunnersFollowEachOthersPushes(t *testing.T) {
 		t.Skip("git not installed")
 	}
 	hub, _, _ := boardServer(t)
+	// The hub's dashboards' remote.updated events, by project.
+	var remoteMu sync.Mutex
+	remoteNews := map[string]int{}
+	hub.Hub.Observe = func(ev model.Event) {
+		if ev.Type == model.EvRemote {
+			remoteMu.Lock()
+			remoteNews[ev.ProjectID]++
+			remoteMu.Unlock()
+		}
+	}
 	rh := &tunnel.Hub{Accounts: hub.Auth.Accounts()}
 	hub.Peers = &peer.Hub{Self: "hub", Runners: rh}
 	d := &dispatch.Dispatcher{Store: raw(hub), Fleet: rh, Grace: time.Minute, Pub: pubFunc(hub.Hub.Publish)}
@@ -260,6 +270,17 @@ func TestRunnersFollowEachOthersPushes(t *testing.T) {
 		t.Fatal("beta isn't at origin's main after the pull")
 	}
 	eventually(t, "the hub to see beta caught up", func() bool { return len(d.Checkouts(p.ID)) == 0 })
+	// A fetch through a runner (History → Refresh) tells the hub's
+	// dashboards, as a fetch on a Dash of its own does: History's graph and
+	// a Run's New commit · Update follow it.
+	news := func() int { remoteMu.Lock(); defer remoteMu.Unlock(); return remoteNews[p.ID] }
+	had := news()
+	if w := call("POST", "/api/projects/"+p.ID+"/remote/fetch?force=1&wait=1"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"project_id":"`+p.ID+`"`) {
+		t.Fatalf("fetch through a runner: %d %s", w.Code, w.Body)
+	}
+	if news() == had {
+		t.Error("a fetch through a runner published no remote.updated on the hub")
+	}
 	// alpha, which pushed, was never told about its own pushes.
 	if st := a.merges.Remote.Status(pa); st.Behind != 0 || st.Stuck != "" {
 		t.Errorf("alpha's status %+v", st)
