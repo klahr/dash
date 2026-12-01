@@ -572,10 +572,18 @@ async function stopAllPreviews() {
   const prefixes = new Set(all.map((p) => p.prefix));
   const where = prefixes.size > 1 ? ` on ${prefixes.size} computers` : "";
   if (!await ask({ title: `Stop all ${plural(all.length, "preview")}${where}?`, ok: "Stop all", danger: true })) return;
-  let n = 0;
-  for (const prefix of prefixes) n += (await api("DELETE", "/api/previews", null, prefix)).stopped || 0;
-  hidePreview();
-  toast(`Stopped ${plural(n, "preview")}`);
+  // Every computer at once: one that's offline doesn't keep the others' previews running.
+  const list = [...prefixes];
+  const res = await Promise.allSettled(list.map((prefix) => api("DELETE", "/api/previews", null, prefix)));
+  const n = res.reduce((sum, r) => sum + (r.status === "fulfilled" ? r.value?.stopped || 0 : 0), 0);
+  const failed = list.filter((_, i) => res[i].status === "rejected");
+  // Close the shown preview unless its computer is one that failed: that one is still running.
+  const shown = shownPreview();
+  if (!shown || !failed.includes(shown.prefix)) hidePreview();
+  if (!failed.length) return toast(`Stopped ${plural(n, "preview")}`);
+  const name = (prefix) => all.find((p) => p.prefix === prefix)?.machine || "this computer";
+  toast(failed.map((prefix) => `${name(prefix)}: ${res[list.indexOf(prefix)].reason?.message || "failed"}`).join("; "),
+    { tone: "error", head: `Stopped ${plural(n, "preview")}; failed on ${plural(failed.length, "computer")}` });
 }
 
 // The task chat already gives Claude the task's instructions and diff, and runs
