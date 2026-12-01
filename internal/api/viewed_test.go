@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -58,6 +59,28 @@ func TestSetReviewFilesPrunesViewed(t *testing.T) {
 	}
 	if !td.SetReviewFiles([]model.DiffFile{{Path: "a", Lines: 4, Hash: "h3"}, {Path: "b", Lines: 1, Hash: "h2"}}, "k2") || td.Viewed != nil {
 		t.Errorf("a changed: %+v", td.Viewed)
+	}
+}
+
+// A diff of more than MaxReviewFiles files keeps none (they go out with
+// the task in every list and event), and drops the marks.
+func TestSetReviewFilesCapped(t *testing.T) {
+	var td model.Todo
+	td.SetReviewFiles([]model.DiffFile{{Path: "a", Hash: "h1"}}, "k1")
+	td.SetViewed(1, "a", "h1", true)
+	many := make([]model.DiffFile, model.MaxReviewFiles+1)
+	for i := range many {
+		many[i] = model.DiffFile{Path: fmt.Sprint("f", i), Hash: "h"}
+	}
+	many[0] = model.DiffFile{Path: "a", Hash: "h1"}
+	if !td.SetReviewFiles(many, "k2") || td.ReviewFiles != nil || td.Viewed != nil || td.ReviewKey != "k2" {
+		t.Errorf("over the cap: %d files, viewed %+v, key %q", len(td.ReviewFiles), td.Viewed, td.ReviewKey)
+	}
+	if td.SetReviewFiles(many, "k2") {
+		t.Error("the same files over the cap again: changed")
+	}
+	if !td.SetReviewFiles(many[:model.MaxReviewFiles], "k3") || len(td.ReviewFiles) != model.MaxReviewFiles {
+		t.Errorf("at the cap: %d files", len(td.ReviewFiles))
 	}
 }
 

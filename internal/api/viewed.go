@@ -72,7 +72,11 @@ func reviewed(t model.Todo) bool { return commentable(t) && t.Worktree != nil }
 // and drops the viewed marks it outdates. A task that wouldn't change isn't
 // written.
 func (sv *service) setReviewFiles(id, patch string) (model.Todo, error) {
-	files := patchFiles(patch)
+	return sv.setReviewFileList(id, patchFiles(patch))
+}
+
+// setReviewFileList is setReviewFiles of a patch already split into files.
+func (sv *service) setReviewFileList(id string, files []model.DiffFile) (model.Todo, error) {
 	t, err := sv.data.UpdateTodo(id, func(t *model.Todo) error {
 		if !t.SetReviewFiles(files, model.ReviewKeyOf(*t)) {
 			return errSame
@@ -99,8 +103,12 @@ func (sv *service) setViewed(ctx context.Context, id, file string, viewed bool) 
 	if err != nil {
 		return t, err
 	}
-	if t, err = sv.setReviewFiles(id, patch); err != nil {
+	files := patchFiles(patch)
+	if t, err = sv.setReviewFileList(id, files); err != nil {
 		return t, err
+	}
+	if len(files) > model.MaxReviewFiles {
+		return t, fmt.Errorf("%w: the task changes %d files, too many to mark viewed (at most %d)", errBadRequest, len(files), model.MaxReviewFiles)
 	}
 	user := sv.c.author()
 	return sv.data.UpdateTodo(id, func(t *model.Todo) error {

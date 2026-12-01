@@ -1010,6 +1010,11 @@ type ViewedFile struct {
 // MaxViewed bounds a task's viewed marks, across its reviewers.
 const MaxViewed = 2000
 
+// MaxReviewFiles bounds a task's ReviewFiles, which go out with the task in
+// every list and event. A diff of more files (generated or vendored ones,
+// say) keeps none, and its files can't be marked viewed.
+const MaxReviewFiles = 500
+
 // ReviewKeyOf is the version of t's diff its ReviewFiles must be read at:
 // it changes when a run ends, an edit is saved or the diff's size changes.
 func ReviewKeyOf(t Todo) string {
@@ -1022,8 +1027,12 @@ func ReviewKeyOf(t Todo) string {
 
 // SetReviewFiles records files as t's diff at version key, and drops the
 // viewed marks on files that are gone or whose part of the diff changed.
-// It reports whether t changed.
+// More than MaxReviewFiles files are kept as none. It reports whether t
+// changed.
 func (t *Todo) SetReviewFiles(files []DiffFile, key string) bool {
+	if len(files) > MaxReviewFiles {
+		files = nil
+	}
 	hash := make(map[string]string, len(files))
 	for _, f := range files {
 		hash[f.Path] = f.Hash

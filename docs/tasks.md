@@ -272,6 +272,7 @@ view (or the one with focus).
   viewed.
 - After a rework, when **Changes** shows only what changed since your last review, the bar still
   counts every file of the task's changes.
+- A task that changes more than 500 files can't have files marked viewed.
 
 ### After a rework
 
