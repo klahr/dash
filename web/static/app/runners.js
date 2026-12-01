@@ -1,4 +1,4 @@
-import { $, docsLink, fill, h, ib, ico, plural, sizeText } from "./dom.js";
+import { $, docsLink, fill, h, ib, ico, plural, rovingKey, sizeText } from "./dom.js";
 import { api } from "./api.js";
 import { art, ask, attempt, busy, fail, reduceMotion, toast } from "./dialogs.js";
 import { checked, saveField } from "./autosave.js";
@@ -641,12 +641,8 @@ $("#runners-nav").addEventListener("click", (e) => {
 // chosen entry is a tab stop. "Add a runner" isn't picked by passing it.
 $("#runners-nav").addEventListener("keydown", (e) => {
   const items = [...$("#runners-nav").querySelectorAll(".rail-item")];
-  const i = items.indexOf(e.target);
-  if (i < 0) return;
-  const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: items.length - 1 }[e.key];
-  if (next === undefined) return;
-  e.preventDefault();
-  const b = items[(next + items.length) % items.length];
+  const b = rovingKey(e, items, { vertical: true });
+  if (!b) return;
   if (b.dataset.rail === "add" && !runnerAdd) { for (const x of items) x.tabIndex = x === b ? 0 : -1; b.focus(); return; }
   selectRunner(b.dataset.rail);
   $("#runners-nav .rail-item[aria-current]")?.focus();

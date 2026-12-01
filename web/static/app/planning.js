@@ -1,4 +1,4 @@
-import { $, $$, avatarURL, dateText, dateTimeText, debounce, enterSubmits, fill, fitHeight, h, ib, ico, nameHue, plural, sizeText } from "./dom.js";
+import { $, $$, avatarURL, dateText, dateTimeText, debounce, enterSubmits, fill, fitHeight, h, ib, ico, nameHue, plural, rovingKey, searchBox, sizeText } from "./dom.js";
 import { previewText, renderMarkdown } from "../markdown.js";
 import { agoText } from "../time.js";
 import { popMenu } from "./popmenu.js";
@@ -71,7 +71,6 @@ const pl = {
   target: store.get("dash.planning.target", ""),
   mine: store.flag("dash.planning.mine"),
   q: "", // the search: only the cards with each of its words in their title or description
-  searching: false, // the search field is open
   boardEdit: null, // a board's name being typed, over its tab: { id ("": a new board), input }
   loaded: false,
   open: null, // the open card's id
@@ -175,18 +174,8 @@ export function mountPlanning(root, { planner = false, hooks = {}, paneParent = 
             onclick: (e) => { const b = pl.boards.find((x) => x.id === boardShown()); if (b && !allBoards()) boardMenu(b, e.currentTarget); } }, "more")),
         ib({ type: "button", class: "icon-btn pl-board-add", id: "pl-board-add", "aria-label": "Add board", title: "Add board", onclick: () => editBoard("") }, "plus"),
         h("div", { class: "pl-search", id: "pl-search", role: "search" },
-          ib({ type: "button", class: "icon-btn", id: "pl-search-open", "aria-label": "Search cards", title: "Search cards", "aria-controls": "pl-search-input", "aria-expanded": "false",
-            onclick: () => (pl.searching || pl.q ? closeSearch() : openSearch()) }, "search"),
-          h("input", { type: "search", id: "pl-search-input", "aria-label": "Search cards", autocomplete: "off", spellcheck: "false", enterkeyhint: "search", hidden: true,
-            oninput: (e) => setSearch(e.target.value),
-            onkeydown: (e) => {
-              if (e.key !== "Escape" || e.isComposing) return;
-              e.preventDefault();
-              e.stopPropagation(); // not the card's pane
-              closeSearch();
-              $("#pl-search-open").focus();
-            },
-            onblur: () => { if (!pl.q && pl.searching) { pl.searching = false; renderSearch(); } } })),
+          ib({ type: "button", class: "icon-btn", id: "pl-search-open", "aria-label": "Search cards", title: "Search cards", "aria-controls": "pl-search-input", "aria-expanded": "false" }, "search"),
+          h("input", { type: "search", id: "pl-search-input", "aria-label": "Search cards", autocomplete: "off", spellcheck: "false", enterkeyhint: "search", hidden: true })),
         h("span", { class: "pl-tag-filter", id: "pl-tag-filter", hidden: true }),
         ib({ type: "button", class: "btn small pl-mine", id: "pl-mine", "aria-pressed": "false", hidden: true, onclick: () => pickMine(!pl.mine) }, "user", "Mine"),
         h("button", { type: "button", class: "btn small pl-filter-btn", id: "pl-filter", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true,
@@ -215,6 +204,7 @@ export function mountPlanning(root, { planner = false, hooks = {}, paneParent = 
           h("div", { class: "col-body" },
             h("ol", { class: "pl-cards", "data-col": col.key, "aria-labelledby": `pl-col-${col.key}` }),
             ib({ type: "button", class: "pl-add", "data-col": col.key, "aria-label": `Add card to ${col.title}`, onclick: () => openComposer(col.key) }, "plus", "Add card")))))));
+  search.wire(root);
   paneParent.append(
     h("aside", { class: "detail card-detail", id: "card-detail", hidden: true, "aria-labelledby": "pd-title" },
       h("header", { class: "detail-head" },
@@ -389,26 +379,8 @@ function renderFilter() {
 // each of its words in their title or description, as you type. Esc clears
 // it; left empty, it folds back to the magnifier.
 
-function renderSearch() {
-  const input = $("#pl-search-input");
-  if (!input) return;
-  if (document.activeElement !== input && input.value !== pl.q) input.value = pl.q;
-  const open = pl.searching || !!pl.q;
-  input.hidden = !open;
-  $("#pl-head").classList.toggle("searching", open);
-  $("#pl-search-open").setAttribute("aria-expanded", String(open));
-}
-
-function openSearch() {
-  pl.searching = true;
-  renderSearch();
-  $("#pl-search-input").focus();
-}
-
-function closeSearch() {
-  pl.searching = false;
-  setSearch("");
-}
+const search = searchBox({ input: "#pl-search-input", head: "#pl-head", button: "#pl-search-open", getQ: () => pl.q, setQ: setSearch });
+const renderSearch = search.render;
 
 function setSearch(q) {
   if (q === pl.q) { renderSearch(); return; }
@@ -464,13 +436,10 @@ function placeBoardEdit() {
 
 function boardTabsKey(e) {
   const tabs = $$(".pl-board-tab", e.currentTarget);
-  const i = tabs.indexOf(document.activeElement);
-  if (i < 0) return;
-  if (e.key === "F2" && tabs[i].dataset.board !== BOARDS_ALL) { e.preventDefault(); editBoard(tabs[i].dataset.board); return; }
-  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-  if (to === undefined) return;
-  e.preventDefault();
-  const t = tabs[Math.max(0, Math.min(tabs.length - 1, to))];
+  const on = tabs.find((t) => t === document.activeElement);
+  if (on && e.key === "F2" && on.dataset.board !== BOARDS_ALL) { e.preventDefault(); editBoard(on.dataset.board); return; }
+  const t = rovingKey(e, tabs);
+  if (!t) return;
   t.focus();
   pickBoard(t.dataset.board);
 }
@@ -478,13 +447,8 @@ function boardTabsKey(e) {
 // laneTabsKey: Arrow keys, Home and End move between the column tabs (the
 // phone's strip) and show the column, as boardTabsKey does for boards.
 function laneTabsKey(e) {
-  const tabs = $$(".lane-tab", e.currentTarget);
-  const i = tabs.indexOf(document.activeElement);
-  if (i < 0) return;
-  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-  if (to === undefined) return;
-  e.preventDefault();
-  const t = tabs[Math.max(0, Math.min(tabs.length - 1, to))];
+  const t = rovingKey(e, $$(".lane-tab", e.currentTarget));
+  if (!t) return;
   pl.lane = t.dataset.col;
   renderBoard();
   t.focus();

@@ -71,6 +71,65 @@ export function debounce(fn, ms = 200) {
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+// rovingKey moves along a strip of tabs (or a rail's entries): Left and Right
+// (and Up and Down when vertical) to the next one, Home and End to the first
+// and last. It returns the tab to go to, having stopped the key's default, or
+// null for any other key, a key with Alt, Ctrl or Meta held, or focus that
+// isn't on one of tabs. The arrows wrap at the ends unless wrap is false.
+// The caller picks the tab and focuses it.
+export function rovingKey(e, tabs, { wrap = true, vertical = false } = {}) {
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return null;
+  const n = tabs.length;
+  const step = { ArrowRight: 1, ArrowLeft: -1, ...(vertical ? { ArrowDown: 1, ArrowUp: -1 } : {}) }[e.key];
+  let to;
+  if (e.key === "Home") to = 0;
+  else if (e.key === "End") to = n - 1;
+  else if (step !== undefined) to = wrap ? (i + step + n) % n : Math.max(0, Math.min(n - 1, i + step));
+  else return null;
+  e.preventDefault();
+  return tabs[to];
+}
+
+// searchBox wires a header's magnifier and the search field it opens, which
+// filters as you type. Esc clears and closes it; left empty, it folds back to
+// the magnifier. It stays open while it holds text. input, head and button are
+// selectors, looked up each time (the page may be built again: call
+// wire(root) after building it in root). getQ gives the query, setQ sets it (and draws the page).
+export function searchBox({ input, head, button, getQ, setQ }) {
+  let open = false;
+  const render = () => {
+    const el = $(input);
+    if (!el) return;
+    const q = getQ();
+    if (document.activeElement !== el && el.value !== q) el.value = q; // cleared elsewhere
+    const on = open || !!q;
+    el.hidden = !on;
+    $(head).classList.toggle("searching", on);
+    $(button).setAttribute("aria-expanded", String(on));
+  };
+  const show = () => { open = true; render(); $(input).focus(); };
+  const close = () => { open = false; $(input).value = ""; setQ(""); render(); };
+  const wire = (root = document) => {
+    const el = $(input, root);
+    $(button, root).addEventListener("click", () => (open || getQ() ? close() : show()));
+    el.addEventListener("input", () => setQ(el.value));
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation(); // not the pane behind
+      close();
+      $(button).focus();
+    });
+    el.addEventListener("blur", () => {
+      if (getQ() || !open) return;
+      open = false;
+      render();
+    });
+  };
+  return { render, open: show, close, wire };
+}
 export const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {

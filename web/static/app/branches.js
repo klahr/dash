@@ -1,4 +1,4 @@
-import { $, $$, avatar, dateTimeText, h, ib, ico, plural } from "./dom.js";
+import { $, $$, avatar, dateTimeText, h, ib, ico, plural, rovingKey, searchBox } from "./dom.js";
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
 import { api, here, on } from "./api.js";
@@ -472,14 +472,9 @@ function renderReviewBadge() {
 // Lane tabs: Left/Right move to the next shown lane and pick it, Home/End to
 // the first and last. Stopped here, so the board's own h/l keys don't move too.
 function laneTabsKey(e) {
-  const tabs = $$("#lane-tabs .lane-tab").filter((t) => !t.hidden);
-  const i = tabs.indexOf(document.activeElement);
-  if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
-  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-  if (to === undefined) return;
-  e.preventDefault();
+  const t = rovingKey(e, $$("#lane-tabs .lane-tab").filter((x) => !x.hidden));
+  if (!t) return;
   e.stopPropagation();
-  const t = tabs[(to + tabs.length) % tabs.length];
   state.lane = t.dataset.lane;
   t.focus();
   renderBoard();
@@ -641,48 +636,9 @@ $("#mine-filter").addEventListener("click", () => toggleMine());
 // The magnifier in the board's header opens a field that filters the cards by
 // their title and instructions as you type (onBoard in tags.js); Esc clears it.
 // It stays open while it holds text.
-const search = { open: false };
-
-function renderBoardSearch() {
-  const input = $("#board-search-input");
-  const q = boardFilter.q;
-  if (document.activeElement !== input && input.value !== q) input.value = q; // another project's was cleared
-  const open = search.open || !!q;
-  input.hidden = !open;
-  $("#board-head").classList.toggle("searching", open);
-  $("#board-search-open").setAttribute("aria-expanded", String(open));
-}
-
-function openBoardSearch() {
-  search.open = true;
-  renderBoardSearch();
-  $("#board-search-input").focus();
-}
-
-function closeBoardSearch() {
-  search.open = false;
-  $("#board-search-input").value = "";
-  setSearch("");
-}
-
-$("#board-search-open").addEventListener("click", () => {
-  if (search.open || boardFilter.q) closeBoardSearch();
-  else openBoardSearch();
-});
-$("#board-search-input").addEventListener("input", (e) => setSearch(e.target.value));
-$("#board-search-input").addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.isComposing) return;
-  e.preventDefault();
-  e.stopPropagation();
-  closeBoardSearch();
-  $("#board-search-open").focus();
-});
-// Left empty, it folds back to the magnifier.
-$("#board-search-input").addEventListener("blur", () => {
-  if (boardFilter.q || !search.open) return;
-  search.open = false;
-  renderBoardSearch();
-});
+const boardSearch = searchBox({ input: "#board-search-input", head: "#board-head", button: "#board-search-open", getQ: () => boardFilter.q, setQ: setSearch });
+boardSearch.wire();
+const renderBoardSearch = boardSearch.render;
 // The people arrive after the board's first drawing: draw it again with them.
 people.onChange = () => { renderBoard(); if (state.detail) renderDetail(); };
 

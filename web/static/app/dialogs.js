@@ -1,4 +1,4 @@
-import { $, h, ib, ico, setLabel } from "./dom.js";
+import { $, h, ib, ico, rovingKey, setLabel } from "./dom.js";
 import { attachBox } from "./attachments.js";
 import { draftHash, sheetDraft } from "./sheetdraft.js";
 
@@ -337,13 +337,8 @@ function railLayout(dialog) {
     if (b) show(b.dataset.rail);
   });
   nav.addEventListener("keydown", (e) => {
-    const on = items.filter((x) => !x.hidden);
-    const i = on.indexOf(e.target);
-    if (i < 0) return;
-    const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: on.length - 1 }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    show(on[(next + on.length) % on.length].dataset.rail, { focus: true });
+    const b = rovingKey(e, items.filter((x) => !x.hidden), { vertical: true });
+    if (b) show(b.dataset.rail, { focus: true });
   });
   // Saving with a bad field in a section that isn't shown: show that section
   // first, so the browser can point at the field. Only the first bad field.
