@@ -418,7 +418,8 @@ function scanActions(s) {
       title: "Export to repo", input: true, value: s.markdown, ok: "Copy",
       body: `Save this as ${file} and commit it to share the scan with your team. Once it's merged, delete this one here so the repository's file is used: a scan written in Dash replaces a repository file of the same name.`,
     });
-    if (v !== null) await copy(s.markdown, `Copied ${file}`);
+    // Copy the text as edited in the dialog; ask() trims it, so end the file with a newline again.
+    if (v !== null) await copy(`${v}\n`, `Copied ${file}`);
   });
   // A scan of the changes since its last run can be asked to look at everything once.
   const full = attempt(async (e) => {
