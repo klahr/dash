@@ -805,28 +805,37 @@
   <datalist id="task-tag-options"></datalist>
 
   <!-- Voice mode (app/voicemode.js, docs/dictation.md#voice-mode): full screen, listening
-       until it is left. #vm-state is a live region, so a screen reader hears each change. -->
+       until it is left. #vm-state is a live region, so a screen reader hears each change.
+       On a wide screen, .vm-voice is the left column and .vm-data the right. -->
   <dialog class="voice-mode" id="voice-mode" aria-labelledby="vm-title">
-    <div class="vm-head">
-      <h2 id="vm-title">Voice mode</h2>
-      <button type="button" class="btn" id="vm-pause">Pause</button>
-      <button type="button" class="btn primary" id="vm-leave">Leave <kbd>Esc</kbd></button>
+    <div class="vm-voice">
+      <div class="vm-head">
+        <h2 id="vm-title">Voice mode</h2>
+        <button type="button" class="btn" id="vm-pause">Pause</button>
+        <button type="button" class="btn primary" id="vm-leave">Leave <kbd>Esc</kbd></button>
+      </div>
+      <p class="vm-where" id="vm-where"></p>
+      <p class="vm-state" id="vm-state" role="status" aria-live="polite" aria-atomic="true">Listening</p>
+      <p class="vm-error" id="vm-error" role="alert" hidden></p>
+      <p class="vm-note" id="vm-note"></p>
+      <section class="vm-box vm-heard" id="vm-heard-box" aria-labelledby="vm-heard-h" hidden>
+        <h3 id="vm-heard-h">Dictated</h3>
+        <p id="vm-heard"></p>
+      </section>
+      <section class="vm-box" aria-labelledby="vm-said-h">
+        <h3 id="vm-said-h">Dash said</h3>
+        <p id="vm-said">Nothing yet.</p>
+      </section>
+      <section class="vm-box" aria-labelledby="vm-hints-h">
+        <h3 id="vm-hints-h">You can say</h3>
+        <ul class="vm-hints" id="vm-hints"></ul>
+      </section>
     </div>
-    <p class="vm-where" id="vm-where"></p>
-    <p class="vm-state" id="vm-state" role="status" aria-live="polite" aria-atomic="true">Listening</p>
-    <p class="vm-error" id="vm-error" role="alert" hidden></p>
-    <p class="vm-note" id="vm-note"></p>
-    <section class="vm-box vm-heard" id="vm-heard-box" aria-labelledby="vm-heard-h" hidden>
-      <h3 id="vm-heard-h">Dictated</h3>
-      <p id="vm-heard"></p>
-    </section>
-    <section class="vm-box" aria-labelledby="vm-said-h">
-      <h3 id="vm-said-h">Dash said</h3>
-      <p id="vm-said">Nothing yet.</p>
-    </section>
-    <section class="vm-box" aria-labelledby="vm-hints-h">
-      <h3 id="vm-hints-h">You can say</h3>
-      <ul class="vm-hints" id="vm-hints"></ul>
+    <!-- On a wide screen: what voice mode is talking about (the open task, the tasks, an
+         answer, a read-back). A region, not live: the state above already speaks. -->
+    <section class="vm-data" id="vm-data" aria-labelledby="vm-data-h" hidden>
+      <h3 id="vm-data-h">Tasks</h3>
+      <div class="vm-data-body" id="vm-data-body"></div>
     </section>
   </dialog>
 

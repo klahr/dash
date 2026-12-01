@@ -3267,6 +3267,35 @@ dialog.voice-mode::backdrop { background: var(--bg); }
 .vm-heard .vm-interim { color: var(--muted); }
 .vm-hints { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .vm-hints li { font-size: clamp(16px, 2.2vw, 20px); padding: 4px 12px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line); }
+.vm-voice { display: flex; flex-direction: column; gap: 14px; }
+/* On a wide screen, two columns: the voice elements on the left (their large text sized to
+   the narrower column) and, on the right, the data the conversation is about (app/voicemode.js:
+   renderPane), each scrolling on its own. Narrower, one column with no data pane. */
+@media (min-width: 1024px) {
+  dialog.voice-mode[open]:has(> .vm-data:not([hidden])) {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr);
+    gap: clamp(24px, 3vw, 56px); overflow: hidden;
+  }
+  .voice-mode:has(> .vm-data:not([hidden])) .vm-voice { overflow-y: auto; min-height: 0; }
+  .voice-mode:has(> .vm-data:not([hidden])) .vm-where { font-size: clamp(18px, 1.5vw, 26px); }
+  .voice-mode:has(> .vm-data:not([hidden])) .vm-state { font-size: clamp(36px, 3.6vw, 80px); }
+  .voice-mode:has(> .vm-data:not([hidden])) :is(.vm-note, .vm-hints li) { font-size: clamp(16px, 1.3vw, 20px); }
+  .voice-mode:has(> .vm-data:not([hidden])) .vm-box p { font-size: clamp(20px, 1.9vw, 32px); }
+  .vm-data:not([hidden]) { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); padding-left: clamp(24px, 3vw, 56px); }
+}
+.vm-data h3 { margin: 0 0 10px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vm-data-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; padding-bottom: 16px; }
+.vm-data-body > * { flex-shrink: 0; }
+.vm-data-body .chat-log { flex: none; overflow: visible; padding: 0; }
+.vm-task-title { margin: 0; font-size: clamp(20px, 1.8vw, 28px); font-weight: 700; overflow-wrap: anywhere; }
+.vm-task-title .vm-task-state { margin-left: .5em; font-size: var(--fs-body); font-weight: 500; color: var(--muted); }
+.vm-prompt { max-height: 14em; overflow-y: auto; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); }
+.vm-group h4 { margin: 0 0 4px; font-size: var(--fs-body); font-weight: 600; }
+.vm-group .vm-more, .vm-empty { margin: 4px 0 0; color: var(--muted); }
+.vm-draft { margin: 0; font-size: clamp(18px, 1.5vw, 24px); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The pane shows copies: its controls don't act, and a press doesn't take focus (voicemode.js). */
+.vm-data-body :is(button, input, select, textarea) { pointer-events: none; }
+.vm-data-body :is(.card-actions, .msg-actions, .msg-icon) { display: none; }
 /* Toasts raised into voice mode (raiseToasts) go to its bottom, over the hints, not over
    the state and what Dash said (it speaks the news anyway). This beats the phone's
    chat-open rule, which would put them at the top. */

@@ -205,7 +205,13 @@ export function renderBoard() {
   syncRunClocks();
   flipPlay(before);
   hoverCard.sync();
+  for (const f of afterBoardRender) f();
 }
+
+// afterBoardRender: what to run after each render of the board, which follows
+// every change to the tasks and their permission requests (voice mode's data
+// pane, voicemode.js).
+export const afterBoardRender = new Set();
 
 // scheduleBoard is renderBoard for live events: the board is drawn once in
 // the next frame, however many tasks changed before it (on the all-projects

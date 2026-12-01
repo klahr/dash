@@ -117,6 +117,18 @@ In large text: the project and the open task with its state, what Dash is doing 
 **Asking…**, **Dictating**, **Say yes or no**, **Speaking**, **Paused**), what you dictate as you say it, the
 last thing Dash said, and what you can say now.
 
+On a wide screen, a pane beside it shows what Dash is talking about, and keeps it up to date:
+
+- A task is open: its title, state and prompt, a permission request it waits on, and the end of
+  its chat. The last answer shows in full, as the chat shows it; Dash reads it in short.
+- No task is open: the project's tasks that are running, need review, are queued or failed.
+- After "status" or "what's queued": those tasks. After a question: its full answer as it
+  comes in. After "next card" or "previous card": that task. While Dash reads back what you
+  dictated: all of it.
+
+The pane is for reading only: keys still work as above. On a phone or a narrow window there
+is no pane.
+
 A short sound plays on each change, so you know the state without looking: rising when it
 listens, higher when you dictate, a double beep when it waits for yes or no, falling when it
 pauses, low when it stops.

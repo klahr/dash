@@ -1,7 +1,7 @@
-import { $, h } from "./dom.js";
+import { $, atEnd, h } from "./dom.js";
 import { api } from "./api.js";
 import { state, statusLabel } from "./state.js";
-import { title } from "./branches.js";
+import { afterBoardRender, byPriority, title, todoRow } from "./branches.js";
 import { cursorTodo, keys } from "./vim.js";
 import { stopDictation } from "./dictation.js";
 import { hands, hasReadAll, readAll, sayLine, stopSpeaking } from "./speech.js";
@@ -9,6 +9,8 @@ import { commandOf, describeCommand, runVoiceCommand, stopCommands } from "./voi
 import { todoChat } from "./chat.js";
 import { projectChatFor, toggleChatPane } from "./chatpane.js";
 import { showNewTasks } from "./todos.js";
+import { desktop } from "./viewport.js";
+import { renderMarkdown } from "../editor.js";
 import { afterEnd, backoff, classify, hints, initial, modeWord, statusLine, step } from "../voiceloop.js";
 
 // ------------------------------------------------------------------ voice mode (docs/dictation.md#voice-mode)
@@ -32,6 +34,10 @@ import { afterEnd, backoff, classify, hints, initial, modeWord, statusLine, step
 // error): voice mode listens again, at once after a normal end, with backoff
 // after failures (voiceloop.js: afterEnd, backoff). Only errors that listening
 // again can't fix (no microphone permission, no recognition) are shown and said.
+//
+// On a wide screen, a data pane beside it shows what the conversation is
+// about (renderPane): the open task, the project's tasks, an answer, a
+// read-back. It follows the app's own renders, not a timer.
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const dlg = $("#voice-mode");
@@ -45,7 +51,8 @@ const FATAL = {
 
 // vm is voice mode while it is on: { m (the machine), rec, run (the current
 // listen), timer, bo (backoff), fatal, interim, audio, off, ticker, asked
-// (the chat a question went to, until its answer is done) }.
+// (the chat a question went to, until its answer is done), view (what the
+// data pane shows, see paneView) }.
 let vm = null;
 
 // What the machine asks of the app (voiceloop.js step's ctx).
@@ -66,7 +73,7 @@ export function startVoiceMode() {
   stopCommands();
   stopDictation();
   stopSpeaking();
-  const s = vm = { m: initial(), rec: null, run: null, timer: 0, bo: backoff(), fatal: "", interim: "", audio: null, off: new AbortController(), ticker: 0, shown: "", asked: null };
+  const s = vm = { m: initial(), rec: null, run: null, timer: 0, bo: backoff(), fatal: "", interim: "", audio: null, off: new AbortController(), ticker: 0, shown: "", asked: null, view: null };
   // Made on the click or key that starts voice mode: browsers allow sound then.
   try { s.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no sounds */ }
   hands.on = true;
@@ -89,6 +96,8 @@ export function startVoiceMode() {
     if (!document.hidden && vm === s && !s.rec && !s.fatal) listen();
   }, { signal });
   addEventListener("pagehide", stopVoiceMode, { signal });
+  desktop.addEventListener("change", schedulePane, { signal });
+  afterBoardRender.add(schedulePane);
   s.ticker = setInterval(() => { renderWhere(); checkAnswered(); }, 1000);
 
   $("#vm-error").hidden = true;
@@ -110,6 +119,8 @@ export function stopVoiceMode() {
   s.off.abort();
   clearTimeout(s.timer);
   clearInterval(s.ticker);
+  afterBoardRender.delete(schedulePane);
+  closePane();
   try { s.rec?.abort(); } catch { /* already ended */ }
   hands.on = false;
   hands.onSpeak = hands.onQuiet = null;
@@ -145,7 +156,7 @@ function effect(e) {
     case "act": return act(e.action);
     case "ask": return ask(e.text);
     case "cancelAsk": return cancelAsk();
-    case "status": return status();
+    case "status": showPane({ kind: "list" }); return status();
   }
 }
 
@@ -163,9 +174,11 @@ async function run(id) {
   if (r.text) return speak(r.text);
   if (id === "next" || id === "previous") {
     const t = openTask() || (keys.active && state.view === "board" ? cursorTodo() : null);
+    showPane(t ? { kind: "task", id: t.id } : null);
     if (t) speak(`${title(t)}. ${statusLabel(t)}.`);
     return;
   }
+  showPane(null);
   note(`Done: ${id.replace(/^open-/, "opened ")}.`);
 }
 
@@ -208,9 +221,11 @@ const sendMessage = (text) => chatFor().post(text);
 function ask(text) {
   const s = vm;
   try {
-    const chat = chatFor();
+    const chat = chatFor(), t = openTask();
     chat.post(text);
     s.asked = chat;
+    // The answer shows as it streams: in the task's chat, or the project's.
+    showPane(t ? { kind: "task", id: t.id } : { kind: "chat", log: projectChatFor(state.project).panel.querySelector(".chat-log") });
   } catch (e) {
     s.asked = null;
     dispatch({ type: "answered" });
@@ -357,6 +372,7 @@ function render() {
     s.shown = key;
     $("#vm-hints").replaceChildren(...list.map((x) => h("li", {}, `“${x}”`)));
   }
+  schedulePane();
 }
 
 // renderWhere shows the project and the open task, and its state.
@@ -394,6 +410,166 @@ const note = (text) => { $("#vm-note").textContent = text; };
 $("#vm-leave").addEventListener("click", stopVoiceMode);
 $("#vm-pause").addEventListener("click", () => dispatch({ type: "heard", text: vm?.m.state === "paused" ? "resume" : "pause" }));
 $("#voicemode-open").addEventListener("click", startVoiceMode);
+
+// ---- the data pane (a wide screen only)
+// It shows copies of what the app already renders (the board's cards,
+// todoRow; the chat's messages and permission cards, from their logs), so
+// they look the same. The copies are still: no handlers, no ids, no live
+// regions (the state is already read out), out of the tab order, and a press
+// on them doesn't take focus. Voice mode's keys stay on window (startVoiceMode).
+const pane = $("#vm-data"), paneHead = $("#vm-data-h"), paneBody = $("#vm-data-body");
+// What the pane follows besides the board (afterBoardRender): the open task's
+// chat, permission requests and title, or the project chat an answer streams in.
+const paneObs = new MutationObserver(() => schedulePane());
+let paneFrame = 0;
+// The groups "status" talks about, in the order they are shown.
+const GROUPS = [["in_progress", "Running"], ["review", "Needs review"], ["queued", "Queued"], ["failed", "Failed"]];
+const GROUP_MAX = 8; // cards shown per group
+const TAIL = 12;     // messages and events shown at a chat's end
+
+// showPane sets what the pane shows after a command or question: { kind:
+// "list" } the project's tasks, { kind: "task", id }, { kind: "chat", log }
+// a project chat's end; null: whatever is open (paneView).
+function showPane(view) {
+  if (!vm) return;
+  vm.view = view;
+  schedulePane();
+}
+
+function schedulePane() {
+  if (vm && !paneFrame) paneFrame = requestAnimationFrame(() => { paneFrame = 0; renderPane(); });
+}
+
+function closePane() {
+  cancelAnimationFrame(paneFrame);
+  paneFrame = 0;
+  paneObs.disconnect();
+  pane.hidden = true;
+  paneBody.replaceChildren();
+  delete paneBody.dataset.key;
+}
+
+// paneView is what the pane shows now: a read-back while it waits for yes
+// or no, else what the last command or question was about, else the open
+// task, else the project's tasks.
+function paneView(s) {
+  const m = s.m, v = s.view;
+  if (!s.fatal && m.state === "confirming" && m.pending) return { kind: "draft", pending: m.pending };
+  if (v?.kind === "chat" && v.log?.isConnected) return v;
+  if (v?.kind === "list") return v;
+  if (v?.kind === "task" && state.todos.has(v.id)) return v;
+  const t = openTask();
+  return t ? { kind: "task", id: t.id } : { kind: "list" };
+}
+
+function renderPane() {
+  const s = vm;
+  if (!s || !desktop.matches) return closePane();
+  pane.hidden = false;
+  const v = paneView(s);
+  const key = v.kind === "task" ? `task:${v.id}` : v.kind;
+  const same = paneBody.dataset.key === key;
+  // Where the reader was: a chat keeps to its end while they are there.
+  const top = paneBody.scrollTop, end = atEnd(paneBody, 80);
+  paneObs.disconnect();
+  paneObs.observe($("#detail"), { attributes: true, attributeFilter: ["hidden"] });
+  paneObs.observe($("#d-title"), { childList: true, characterData: true, subtree: true });
+  let kids, tail = false;
+  if (v.kind === "draft") {
+    paneHead.textContent = "Read back";
+    const p = v.pending;
+    kids = [
+      h("p", { class: "vm-group" }, h("strong", {}, p.kind === "task" ? "New task" : p.kind === "message" ? `Message to ${p.to || "the chat"}` : "Command")),
+      h("p", { class: "vm-draft" }, p.text || ""),
+    ];
+  } else if (v.kind === "chat") {
+    paneHead.textContent = state.project ? `${state.project.name}'s chat` : "Chat";
+    kids = [logTail(v.log)];
+    paneObs.observe(v.log, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
+    tail = true;
+  } else if (v.kind === "task") {
+    paneHead.textContent = "Task";
+    kids = taskPane(state.todos.get(v.id));
+    tail = v.id === state.detail;
+  } else {
+    paneHead.textContent = state.project ? `Tasks in ${state.project.name}` : "Tasks";
+    kids = taskGroups();
+  }
+  paneBody.replaceChildren(...kids);
+  paneBody.dataset.key = key;
+  paneBody.scrollTop = tail && (!same || end) ? paneBody.scrollHeight : same ? top : 0;
+}
+
+// taskPane is task t: its title and state, its prompt, and, while it is the
+// open task, its pending permission requests and the end of its chat (the
+// agent's work and the side chat, as the task's pane shows them).
+function taskPane(t) {
+  const open = t.id === state.detail && !$("#detail").hidden;
+  const kids = [
+    h("p", { class: "vm-task-title" }, title(t), h("span", { class: "vm-task-state" }, statusLabel(t))),
+    h("div", { class: "vm-prompt md", innerHTML: renderMarkdown(t.prompt || "") }),
+  ];
+  if (!open) return [...kids, cards([t])];
+  const perms = $("#d-perms"), log = $("#d-chat-log");
+  paneObs.observe(perms, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  paneObs.observe(log, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  if (!perms.hidden && perms.children.length) kids.push(h("div", { class: "perm-list" }, ...[...perms.children].map(still)));
+  kids.push(logTail(log));
+  return kids;
+}
+
+// taskGroups is the project's tasks as "status" tells them: running, in
+// review, queued and failed, each as the board's cards.
+function taskGroups() {
+  const p = state.project;
+  const todos = [...state.todos.values()].filter((t) => !p || !t.project_id || t.project_id === p.id);
+  const groups = GROUPS.map(([status, label]) => {
+    const list = todos.filter((t) => t.status === status).sort(byPriority);
+    if (!list.length) return null;
+    return h("section", { class: "vm-group", "aria-label": label },
+      h("h4", {}, `${label} · ${list.length}`),
+      cards(list.slice(0, GROUP_MAX)),
+      list.length > GROUP_MAX ? h("p", { class: "vm-more" }, `and ${list.length - GROUP_MAX} more`) : null);
+  }).filter(Boolean);
+  return groups.length ? groups : [h("p", { class: "vm-empty" }, p ? `Nothing is running, queued, in review or failed in ${p.name}.` : "Open a project to see its tasks.")];
+}
+
+const cards = (list) => h("ol", { class: "cards" }, ...list.map((t) => {
+  const row = still(todoRow(t));
+  row.classList.remove("cursor", "selected");
+  row.removeAttribute("aria-current");
+  row.removeAttribute("data-id"); // the board's code finds its cards by data-id: this isn't one
+  return h("li", {}, row);
+}));
+
+// logTail is the end of a chat log: from its last question on (its whole
+// answer), with what came before it up to TAIL items.
+function logTail(log) {
+  const items = [...log.children].filter((el) => !el.hidden && !el.matches(".pane-empty, .chat-empty"));
+  let from = Math.max(0, items.length - TAIL);
+  const asked = items.findLastIndex((el) => el.matches(".msg.user"));
+  if (asked >= 0 && items.length - asked <= TAIL * 4) from = Math.min(from, asked);
+  return h("div", { class: "chat-log" }, ...items.slice(from).map(still));
+}
+
+// still is a copy of el for the pane (see the top of this section).
+function still(el) {
+  const c = el.cloneNode(true);
+  for (const x of [c, ...c.querySelectorAll("*")]) {
+    x.removeAttribute("id");
+    x.removeAttribute("aria-live");
+    x.removeAttribute("contenteditable");
+    if (["status", "alert", "log"].includes(x.getAttribute("role"))) x.removeAttribute("role");
+    if (x.matches("a[href], button, input, select, textarea, summary, [tabindex]")) x.tabIndex = -1;
+  }
+  return c;
+}
+
+// A press in the pane doesn't take focus from Leave (links still open, and
+// text can still be selected).
+pane.addEventListener("mousedown", (e) => {
+  if (e.target.closest("a[href], button, input, select, textarea, summary, [tabindex]")) e.preventDefault();
+});
 
 // ---- sounds
 // A short tone on each change of state, so the state is known without
