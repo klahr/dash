@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -107,6 +108,53 @@ func TestGitToolsRead(t *testing.T) {
 		if err != nil || strings.Contains(out.(string), c.not) {
 			t.Errorf("git_log %v = %q %v, want no %q", c.args, out, err, c.not)
 		}
+	}
+}
+
+// Output past maxGitOutput stops git and is cut, not a failure.
+func TestGitToolsCutOutput(t *testing.T) {
+	t.Parallel()
+
+	dir := gitRepo(t)
+	big := strings.Repeat("a line of a big file\n", 4*maxGitOutput/21)
+	if err := os.WriteFile(filepath.Join(dir, "big.txt"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "big", "--", "big.txt")
+	cmd.Dir = dir
+	if err := exec.Command("git", "-C", dir, "add", "big.txt").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("commit: %v\n%s", err, out)
+	}
+	out, err := gitTool(t, dir, "git_show").Run(mcptools.Args{"revision": "HEAD:big.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := out.(string)
+	if !strings.HasPrefix(s, "a line of a big file\n") || !strings.Contains(s, "output cut at 256 KB") || len(s) > maxGitOutput+200 {
+		t.Errorf("got %d bytes, ending %q: want the first 256 KB and a note", len(s), s[max(0, len(s)-100):])
+	}
+}
+
+// limited with stop fails the write that goes past it; without, it drops
+// the rest quietly.
+func TestLimited(t *testing.T) {
+	t.Parallel()
+
+	var b bytes.Buffer
+	l := &limited{b: &b, n: 5, stop: true}
+	if n, err := l.Write([]byte("abc")); n != 3 || err != nil || l.cut {
+		t.Fatalf("first write: %d %v cut=%v", n, err, l.cut)
+	}
+	if n, err := l.Write([]byte("defg")); n != 2 || err != errOutputCut || !l.cut || b.String() != "abcde" {
+		t.Fatalf("second write: %d %v cut=%v %q", n, err, l.cut, b.String())
+	}
+	var e bytes.Buffer
+	q := &limited{b: &e, n: 2}
+	if n, err := q.Write([]byte("xyz")); n != 3 || err != nil || e.String() != "xy" {
+		t.Fatalf("quiet: %d %v %q", n, err, e.String())
 	}
 }
 

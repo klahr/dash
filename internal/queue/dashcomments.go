@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/klahr/dash/internal/agent"
@@ -37,9 +37,13 @@ func PostsComments(t model.Todo) bool { return t.WaitsOnGitHub() && !t.OnRunner(
 
 // commentLock serializes the posts, edits and deletes of task id's comments,
 // so an edit or a delete made while its comment is being posted waits for it.
+// The mutex is one of a fixed set, picked by the id's hash, so there is no
+// map of them to grow: two tasks may share one, and then wait for each
+// other, which is rare and harmless (none is held while taking another).
 func (m *MergeQueue) commentLock(id string) func() {
-	v, _ := m.commentMu.LoadOrStore(id, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(id))
+	mu := &m.commentMu[h.Sum32()%uint32(len(m.commentMu))]
 	mu.Lock()
 	return mu.Unlock
 }

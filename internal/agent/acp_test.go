@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -575,6 +576,26 @@ func TestACPTranslate(t *testing.T) {
 	}
 	if out[2].Text != "package x" || tr.Last != "Bye" || tr.HasCost {
 		t.Errorf("result %q, last %q, cost %v (only USD counts)", out[2].Text, tr.Last, tr.HasCost)
+	}
+}
+
+// A finished call is forgotten (its input with it), only its id is kept,
+// and of those the last maxFinished: a long run doesn't hold every call.
+func TestACPTranslateForgetsFinishedCalls(t *testing.T) {
+	str := func(s string) *string { return &s }
+	tr := acpTranslator{Profile: Gemini}
+	for i := range maxFinished + 10 {
+		id := fmt.Sprintf("c%d", i)
+		tr.Translate(acpUpdate{SessionUpdate: "tool_call", ToolCallID: id, Kind: str("edit"), RawInput: json.RawMessage(`{"content":"a whole file"}`)})
+		tr.Translate(acpUpdate{SessionUpdate: "tool_call_update", ToolCallID: id, Status: str("completed")})
+	}
+	tr.Translate(acpUpdate{SessionUpdate: "tool_call", ToolCallID: "open", Kind: str("read")})
+	if len(tr.calls) != 1 || len(tr.shown) != 1 || len(tr.finished) != maxFinished || len(tr.finishedOrder) != maxFinished {
+		t.Errorf("kept %d calls, %d shown, %d finished (%d in order): want 1, 1, %d", len(tr.calls), len(tr.shown), len(tr.finished), len(tr.finishedOrder), maxFinished)
+	}
+	// A late update to a finished call sends nothing again.
+	if out := tr.Translate(acpUpdate{SessionUpdate: "tool_call_update", ToolCallID: fmt.Sprintf("c%d", maxFinished), Status: str("completed")}); len(out) != 0 {
+		t.Errorf("late update sent %+v", out)
 	}
 }
 

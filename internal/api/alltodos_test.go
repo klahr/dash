@@ -126,6 +126,44 @@ func TestAllTodosMergedCap(t *testing.T) {
 	}
 }
 
+// A project's drafts and failed tasks past allLaneMax are left out, the
+// newest kept and the rest counted; another project's aren't touched.
+func TestAllTodosLaneCap(t *testing.T) {
+	s, _, web := boardServer(t)
+	api, err := raw(s).CreateProject(model.Project{Name: "api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range allLaneMax + 2 {
+		setTodo(t, s, web, func(x *model.Todo) { x.Title = "draft" })
+	}
+	for i := range allLaneMax + 3 {
+		setTodo(t, s, web, func(x *model.Todo) {
+			x.Title, x.Status, x.FinishedAt = "failed", model.StatusFailed, at(-time.Duration(i+1)*time.Minute)
+		})
+	}
+	setTodo(t, s, web, func(x *model.Todo) { x.Title, x.Status = "review", model.StatusReview })
+	setTodo(t, s, api, func(x *model.Todo) { x.Title = "api draft" })
+	got := s.allTodos(s.as(ownerCaller(t, s)), false, time.Now())
+	if got.MoreDrafts != 2 || got.MoreFailed != 3 {
+		t.Errorf("left out %d drafts and %d failed, want 2 and 3", got.MoreDrafts, got.MoreFailed)
+	}
+	n := map[string]int{}
+	var oldest time.Time
+	for _, td := range got.Todos {
+		n[td.Title]++
+		if td.Status == model.StatusFailed && (oldest.IsZero() || td.FinishedAt.Before(oldest)) {
+			oldest = *td.FinishedAt
+		}
+	}
+	if n["draft"] != allLaneMax || n["failed"] != allLaneMax || n["review"] != 1 || n["api draft"] != 1 {
+		t.Errorf("board has %v", n)
+	}
+	if want := time.Now().Add(-time.Duration(allLaneMax+1) * time.Minute); oldest.Before(want) {
+		t.Errorf("oldest failed kept finished %v: not the newest kept", oldest)
+	}
+}
+
 // Only members see the board: no one signed out, and not a planner, who
 // sees Planning only.
 func TestAllTodosAccess(t *testing.T) {

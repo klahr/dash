@@ -164,4 +164,18 @@ func TestNamesAndCookies(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("cookies %v, want %v", got, want)
 	}
+
+	// The setup command's stdout keeps its Set-Cookie lines only, written
+	// in any pieces, the last one without a newline too.
+	var c cookieLines
+	for _, s := range []string{"seeding… ", strings.Repeat("x", 2*maxCookieLine) + "\nSet-Co", "okie: session=abc123; Path=/\n",
+		strings.Repeat("noise\n", 1000), "set-cookie: theme=dark"} {
+		_, _ = c.Write([]byte(s))
+	}
+	if got := parseCookies(c.bytes()); !reflect.DeepEqual(got, want) {
+		t.Fatalf("cookies from stdout %v, want %v", got, want)
+	}
+	if c.kept.Len() > 64 {
+		t.Fatalf("kept %d bytes: more than the cookie lines", c.kept.Len())
+	}
 }

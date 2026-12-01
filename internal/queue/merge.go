@@ -88,9 +88,10 @@ type MergeQueue struct {
 	// the files again (default 5 seconds; shortened in tests).
 	dirtyPoll time.Duration
 
-	// commentMu holds a *sync.Mutex per task: its comments' posts, edits
-	// and deletes on GitHub, one at a time (dashcomments.go).
-	commentMu sync.Map
+	// commentMu keeps a task's comments' posts, edits and deletes on
+	// GitHub one at a time: the task's is picked by hashing its id
+	// (commentLock in dashcomments.go).
+	commentMu [64]sync.Mutex
 	// postedNow: comment id → the model.PostedComment it was just posted
 	// as, for a delete made in Dash while it was being posted.
 	postedNow sync.Map

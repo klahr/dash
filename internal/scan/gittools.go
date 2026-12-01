@@ -3,6 +3,7 @@ package scan
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -365,8 +366,11 @@ func gitOutput(dir string, env, args []string) (string, error) {
 	cmd.Env = append(append(gitEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "GIT_OPTIONAL_LOCKS=0"), env...)
 	cmd.WaitDelay = 5 * time.Second
 	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &limited{b: &out, n: maxGitOutput + 1}, &limited{b: &errb, n: 8 << 10}
-	if err := cmd.Run(); err != nil {
+	// Past the cap stdout fails the copy, so the pipe closes and git stops
+	// (SIGPIPE) instead of running to the end or the timeout.
+	stdout := &limited{b: &out, n: maxGitOutput + 1, stop: true}
+	cmd.Stdout, cmd.Stderr = stdout, &limited{b: &errb, n: 8 << 10}
+	if err := cmd.Run(); err != nil && !stdout.cut {
 		msg := strings.TrimSpace(errb.String())
 		if msg == "" {
 			msg = err.Error()
@@ -397,15 +401,24 @@ func gitEnv() []string {
 	return out
 }
 
-// limited keeps the first n bytes written and drops the rest.
+// limited keeps the first n bytes written and drops the rest. With stop,
+// a write past n fails (errOutputCut) and sets cut, so whoever copies into
+// it stops.
 type limited struct {
-	b *bytes.Buffer
-	n int
+	b    *bytes.Buffer
+	n    int
+	stop bool
+	cut  bool
 }
 
+var errOutputCut = errors.New("output cut")
+
 func (l *limited) Write(p []byte) (int, error) {
-	if room := l.n - l.b.Len(); room > 0 {
-		l.b.Write(p[:min(len(p), room)])
+	room := max(l.n-l.b.Len(), 0)
+	l.b.Write(p[:min(len(p), room)])
+	if l.stop && len(p) > room {
+		l.cut = true
+		return room, errOutputCut
 	}
 	return len(p), nil
 }

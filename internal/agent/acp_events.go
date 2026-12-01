@@ -185,11 +185,13 @@ type acpTranslator struct {
 	OnCost   func(usd float64)
 	text     strings.Builder // the message coming in
 	thought  strings.Builder
-	calls    map[string]*acpToolCall
-	shown    map[string]bool // tool_use sent
-	finished map[string]bool // tool_result sent
-	plans    int
-	unknown  map[string]bool
+	calls    map[string]*acpToolCall // the open calls
+	shown    map[string]bool         // open calls whose tool_use was sent
+	finished map[string]bool         // tool_result sent: the last maxFinished
+	// finishedOrder is finished's ids, oldest first.
+	finishedOrder []string
+	plans         int
+	unknown       map[string]bool
 }
 
 // call is the tool call called id, made if new.
@@ -253,16 +255,16 @@ func (t *acpTranslator) Translate(u acpUpdate) []ChatDelta {
 		if u.ToolCallID == "" {
 			return out
 		}
+		if t.finished[u.ToolCallID] {
+			return out // its tool_result was sent: a late update changes nothing
+		}
 		tc := t.call(u.ToolCallID)
 		tc.merge(u)
 		out = append(out, t.use(tc)...)
-		if tc.Status != "completed" && tc.Status != "failed" || t.finished[tc.ID] {
+		if tc.Status != "completed" && tc.Status != "failed" {
 			return out
 		}
-		if t.finished == nil {
-			t.finished = map[string]bool{}
-		}
-		t.finished[tc.ID] = true
+		t.finish(tc.ID)
 		text := callText(u.Content)
 		if text == "" && len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 			text = rawOutputText(u.RawOutput)
@@ -300,6 +302,28 @@ func (t *acpTranslator) Translate(u acpUpdate) []ChatDelta {
 		return out
 	}
 	return append(out, t.warnUnknown(u.SessionUpdate)...)
+}
+
+// maxFinished is how many finished calls' ids an acpTranslator remembers,
+// to drop updates that come after a call's tool_result.
+const maxFinished = 1024
+
+// finish marks call id finished (its tool_result is being sent) and forgets
+// the call: only open calls are kept, so a long run doesn't hold every
+// call's input (a Write's whole file). Of finished ids it keeps the last
+// maxFinished.
+func (t *acpTranslator) finish(id string) {
+	delete(t.calls, id)
+	delete(t.shown, id)
+	if t.finished == nil {
+		t.finished = map[string]bool{}
+	}
+	if len(t.finishedOrder) >= maxFinished {
+		delete(t.finished, t.finishedOrder[0])
+		t.finishedOrder = t.finishedOrder[1:]
+	}
+	t.finished[id] = true
+	t.finishedOrder = append(t.finishedOrder, id)
 }
 
 // use is the tool_use delta of a call, unless it was sent already.

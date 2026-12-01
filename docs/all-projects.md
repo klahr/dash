@@ -89,6 +89,8 @@ that may start, of any project. So:
   never on it.
 - Merged tasks of the last 7 days, at most the newest 100; those older than a day show under
   **Show older merged tasks**. Older ones are on each project's own board.
+- Of each project, the newest 50 drafts and the newest 50 failed tasks. A note under the board
+  counts the rest, which are on each project's own board.
 - Drafts' **Select**, **Group** and **Delete merged…** are on each project's own board.
 
 The board is read in one request per computer (this Dash, and each runner with projects of its

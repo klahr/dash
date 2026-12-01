@@ -19,8 +19,9 @@ import { desktop } from "./viewport.js";
 // /all; routes.js): projects.js's selectAll opens it, selectProject leaves
 // it. GET /api/todos reads every project's tasks in one request per computer
 // (this Dash's, and on a hub each runner with projects of its own: never one
-// per project), the merged ones of the last week only: older ones are on
-// each project's board. The event streams keep them current (events.js).
+// per project), the merged ones of the last week only, and of a project's
+// drafts and failed tasks the newest 50 of each: the rest are on each
+// project's board. The event streams keep them current (events.js).
 //
 // While a task's pane is open, state.project is that task's project, so the
 // pane, its actions and the chat act in it, with its settings; with none
@@ -38,6 +39,7 @@ const HIDDEN = "dash.allHidden", GROUP = "dash.allGroup", FOLDED = "dash.allFold
 
 export const all = {
   older: 0, // merged tasks GET /api/todos left out (older than a week)
+  drafts: 0, failed: 0, // drafts and failed tasks it left out (past the newest 50 of a project)
   hidden: new Set(arrayOf(store.getJSON(HIDDEN))), // project ids hidden by the Projects filter
   group: store.flag(GROUP), // Group by project
   folded: new Set(arrayOf(store.getJSON(FOLDED))), // project ids whose row (Group by project) is collapsed
@@ -77,13 +79,15 @@ export async function loadAllTodos() {
   if (!state.all) return; // a project opened meanwhile
   const todos = new Map();
   let perms = [];
-  all.older = 0;
+  all.older = all.drafts = all.failed = 0;
   for (const { m, d, e } of answers) {
     if (e) { toast(`Couldn't read ${m.name}'s tasks: ${e.message}`, { tone: "error" }); continue; }
     const ours = (t) => allProject(t.project_id)?.machine === m.name;
     for (const t of d.todos || []) if (ours(t)) todos.set(t.id, t);
     perms = perms.concat((d.perms || []).filter(ours));
     all.older += d.older_merged || 0;
+    all.drafts += d.more_drafts || 0;
+    all.failed += d.more_failed || 0;
   }
   for (const { ev, m } of seen) {
     if (!onAllBoard(ev, m)) continue;
@@ -338,9 +342,17 @@ export function allEmpty(newTask) {
     h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: () => newTask() }, "plus", "New task"))];
 }
 
-// olderNote says where merged tasks older than a week are: on each
-// project's own board (GET /api/todos leaves them out).
+// olderNote says where the tasks GET /api/todos leaves out are: merged
+// tasks older than a week, and a project's drafts and failed tasks past its
+// newest 50 of each. They are on each project's own board.
 export function olderNote() {
-  if (!state.all || !all.older) return null;
-  return h("p", { class: "hint all-older" }, `${plural(all.older, "older merged task")} ${all.older === 1 ? "is" : "are"} on ${all.older === 1 ? "its project's" : "each project's"} own board.`);
+  if (!state.all) return null;
+  const parts = [];
+  if (all.older) parts.push(plural(all.older, "older merged task"));
+  if (all.drafts) parts.push(plural(all.drafts, "older draft"));
+  if (all.failed) parts.push(plural(all.failed, "older failed task"));
+  if (!parts.length) return null;
+  const n = all.older + all.drafts + all.failed;
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  return h("p", { class: "hint all-older" }, `${list} ${n === 1 ? "is" : "are"} on ${n === 1 ? "its project's" : "each project's"} own board.`);
 }

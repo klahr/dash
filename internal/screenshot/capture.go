@@ -409,8 +409,8 @@ func runSetup(ctx context.Context, j Job, dir string, port int, base string) ([]
 	cmd.Dir = dir
 	cmd.Env = append(environ(j.Env), fmt.Sprintf("PORT=%d", port), "DASH_APP_URL="+base)
 	localrun.Group(cmd, syscall.SIGKILL, 2*time.Second)
-	var out bytes.Buffer
-	cmd.Stdout = &out
+	out := &cookieLines{}
+	cmd.Stdout = out
 	cmd.Stderr = &tail{max: 4 << 10}
 	err := cmd.Run()
 	localrun.Reap(cmd)
@@ -419,7 +419,59 @@ func runSetup(ctx context.Context, j Job, dir string, port int, base string) ([]
 			err = fmt.Errorf("exited %d: %s", code, firstLine(cmd.Stderr.(*tail).last()))
 		}
 	}
-	return parseCookies(out.Bytes()), err
+	return parseCookies(out.bytes()), err
+}
+
+// cookieLines keeps the Set-Cookie lines written to it and drops the rest,
+// so a chatty setup command's output isn't held whole. A line longer than
+// maxCookieLine, and lines past maxCookieOut, are dropped.
+type cookieLines struct {
+	kept     bytes.Buffer // the Set-Cookie lines, each with its newline
+	line     []byte       // the line being written, up to maxCookieLine
+	overlong bool         // the line being written went past maxCookieLine
+}
+
+const (
+	maxCookieLine = 8 << 10
+	maxCookieOut  = 64 << 10
+)
+
+func (c *cookieLines) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		part := p
+		if i >= 0 {
+			part = p[:i]
+		}
+		if !c.overlong && len(c.line)+len(part) <= maxCookieLine {
+			c.line = append(c.line, part...)
+		} else {
+			c.overlong, c.line = true, c.line[:0]
+		}
+		if i < 0 {
+			break
+		}
+		c.endLine()
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+func (c *cookieLines) endLine() {
+	if !c.overlong && cookieRE.Match(c.line) && c.kept.Len()+len(c.line)+1 <= maxCookieOut {
+		c.kept.Write(c.line)
+		c.kept.WriteByte('\n')
+	}
+	c.line, c.overlong = c.line[:0], false
+}
+
+// bytes is the Set-Cookie lines written, the last one even without a newline.
+func (c *cookieLines) bytes() []byte {
+	if len(c.line) > 0 || c.overlong {
+		c.endLine()
+	}
+	return c.kept.Bytes()
 }
 
 func environ(env []string) []string {

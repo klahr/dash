@@ -131,8 +131,9 @@ type Notifier struct {
 	diskTold map[string]time.Time
 	// deploys: the deploys not done yet, by id, with their status.
 	deploys map[string]model.DeployStatus
-	// digests: the digest scan runs whose headline was recorded.
-	digests map[string]bool
+	// digests: by project and scan, the last digest run whose headline was
+	// recorded (one each, so it doesn't grow with every run).
+	digests map[[2]string]string
 
 	wg sync.WaitGroup
 }
@@ -146,7 +147,7 @@ func (n *Notifier) init() {
 		n.stuck, n.told = map[[2]string]bool{}, map[[2]string]time.Time{}
 		n.diskLow, n.diskTold = map[string]bool{}, map[string]time.Time{}
 		n.deploys = map[string]model.DeployStatus{}
-		n.digests = map[string]bool{}
+		n.digests = map[[2]string]string{}
 		n.client = newClient(n.timeout(), n.AllowPrivate)
 	})
 }
@@ -463,10 +464,11 @@ func (n *Notifier) issue(ctx context.Context, t model.Todo) {
 // A digest notifies nothing by itself.
 func (n *Notifier) digest(ev model.Event) {
 	r, ok := ev.Data.(model.ScanRun)
-	if !ok || r.Digest == nil || n.digests[r.ID] {
+	key := [2]string{r.ProjectID, r.Scan}
+	if !ok || r.Digest == nil || n.digests[key] == r.ID {
 		return
 	}
-	n.digests[r.ID] = true
+	n.digests[key] = r.ID
 	rec, ok := n.Store.(activityRecorder)
 	if !ok {
 		return
