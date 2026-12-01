@@ -1320,9 +1320,14 @@ export function openDeleteProject() {
   if (p.local_only) f.files.value = "delete";
   $("#delete-github-row").hidden = $("#delete-github-hint").hidden = !p.remote_url || onHub;
   $("#delete-github-hint").textContent = `Deletes ${p.remote_url} for good, with its issues and pull requests. gh needs the delete_repo scope.`;
+  // A Google-only account has no password: a recent Google sign-in
+  // confirms instead, and the server takes "".
+  const noPassword = state.me?.has_password === false;
+  $("#delete-password-row").hidden = noPassword;
+  f.password.required = !noPassword;
   syncDeleteProject();
   $("#delete-project-sheet").showModal();
-  f.password.focus();
+  (noPassword ? $("#delete-project-ok") : f.password).focus();
 }
 function syncDeleteProject() {
   const f = $("#delete-project");
@@ -1342,9 +1347,10 @@ $("#delete-project").addEventListener("submit", attempt(async (e) => {
   }
   await busy($("#delete-project-ok"), async () => {
     try {
-      await api("DELETE", `/api/projects/${p.id}`, { password: f.password.value, delete_files: f.files.value === "delete", delete_github: !$("#delete-github-row").hidden && f.github.checked }, p.prefix);
+      const password = $("#delete-password-row").hidden ? "" : f.password.value;
+      await api("DELETE", `/api/projects/${p.id}`, { password, delete_files: f.files.value === "delete", delete_github: !$("#delete-github-row").hidden && f.github.checked }, p.prefix);
     } catch (err) {
-      f.password.select();
+      if (!$("#delete-password-row").hidden) f.password.select();
       throw err;
     }
   });
