@@ -24,12 +24,45 @@ func (g *Git) Snapshot(ctx context.Context, projectID, dir, parent, msg string) 
 	if parent == "" {
 		parent = "HEAD"
 	}
-	f, err := os.CreateTemp("", "dash-live-index-*")
+	var commit string
+	err := g.staged(ctx, projectID, dir, parent, func(env []string) error {
+		tree, err := g.runEnv(ctx, false, env, projectID, dir, "git", "write-tree")
+		if err != nil {
+			return err
+		}
+		commit, err = g.commitTree(ctx, projectID, dir, strings.TrimSpace(tree), parent, msg)
+		return err
+	})
+	return commit, err
+}
+
+// ChangedSince lists the files of the worktree dir (tracked and untracked
+// files git doesn't ignore) that differ from commit base, a snapshot. It is
+// ChangedBetween(base, Snapshot(…)) without making a commit: what a status
+// poll needs.
+func (g *Git) ChangedSince(ctx context.Context, projectID, dir, base string) ([]string, error) {
+	var files []string
+	err := g.staged(ctx, projectID, dir, "HEAD", func(env []string) error {
+		out, err := g.runEnv(ctx, false, env, projectID, dir, "git", "diff", "--cached", "--no-renames", "--name-only", "-z", base, "--")
+		if err != nil {
+			return err
+		}
+		files = nameList(out)
+		return nil
+	})
+	return files, err
+}
+
+// staged calls f with the environment of a throwaway index that holds the
+// worktree dir as it is now (git add -A), made from the worktree's own index
+// (or from tree when it has none), which is left as it is.
+func (g *Git) staged(ctx context.Context, projectID, dir, tree string, f func(env []string) error) error {
+	tmp, err := os.CreateTemp("", "dash-live-index-*")
 	if err != nil {
-		return "", err
+		return err
 	}
-	idx := f.Name()
-	f.Close()
+	idx := tmp.Name()
+	tmp.Close()
 	defer os.Remove(idx)
 	// Start from the worktree's index: git add then only hashes what changed.
 	if real, err := g.gitQuiet(ctx, projectID, dir, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
@@ -41,18 +74,25 @@ func (g *Git) Snapshot(ctx context.Context, projectID, dir, parent, msg string) 
 	}
 	env := []string{"GIT_INDEX_FILE=" + idx}
 	if _, err := os.Stat(idx); err != nil {
-		if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "read-tree", parent); err != nil {
-			return "", err
+		if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "read-tree", tree); err != nil {
+			return err
 		}
 	}
 	if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "add", "-A"); err != nil {
-		return "", err
+		return err
 	}
-	tree, err := g.runEnv(ctx, false, env, projectID, dir, "git", "write-tree")
-	if err != nil {
-		return "", err
+	return f(env)
+}
+
+// nameList splits git's -z list of paths.
+func nameList(out string) []string {
+	var files []string
+	for _, f := range strings.Split(out, "\x00") {
+		if f = strings.TrimSpace(f); f != "" {
+			files = append(files, f)
+		}
 	}
-	return g.commitTree(ctx, projectID, dir, strings.TrimSpace(tree), parent, msg)
+	return files
 }
 
 // commitTree makes a commit of tree with parent, as Dash commits (see committing).
@@ -115,13 +155,7 @@ func (g *Git) ChangedBetween(ctx context.Context, projectID, dir, a, b string) (
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f = strings.TrimSpace(f); f != "" {
-			files = append(files, f)
-		}
-	}
-	return files, nil
+	return nameList(out), nil
 }
 
 // DiffBetween is the patch from commit a to commit b (cut at MaxPatch).

@@ -72,13 +72,43 @@ func (c *acpChecker) caps() ACPCaps {
 	return out
 }
 
-// Run checks now and then every `every`, and the sign-in every five
-// minutes between: both start the agent.
+// Run checks now and then every `every` (this starts the agent), and the
+// sign-in every five minutes between (see checkSignIn).
 func (c *acpChecker) Run(ctx context.Context, every time.Duration) {
 	if c == nil {
 		return
 	}
-	clicheck.Loop(ctx, every, 5*time.Minute, func(ctx context.Context) { c.Check(ctx) }, func(ctx context.Context) { c.Check(ctx) })
+	clicheck.Loop(ctx, every, 5*time.Minute, func(ctx context.Context) { c.Check(ctx) }, c.checkSignIn)
+}
+
+// checkSignIn is the light check between full ones. Starting the agent and
+// opening a session costs seconds of CPU and hundreds of MB, so it is done
+// again only while the agent isn't known to be signed in (to notice the
+// user signing in). An agent that is signed in is left alone: a run that
+// finds it signed out says so (signedOut). The profile's own sign-in check,
+// when it has one, is cheap and runs every time.
+func (c *acpChecker) checkSignIn(ctx context.Context) {
+	var installed, good bool
+	c.cli.Read(func(version string, _ []string) {
+		installed, good = version != "", !c.loggedOut && !c.unknown
+	})
+	if !installed {
+		return // the full check says when it is
+	}
+	if c.Profile.SignIn != nil {
+		out, _ := c.Profile.SignIn(ctx)
+		if out {
+			c.cli.Update(func() bool {
+				changed := !c.loggedOut || c.unknown
+				c.loggedOut, c.unknown = true, false
+				return changed
+			})
+			return
+		}
+	}
+	if !good {
+		c.Check(ctx)
+	}
 }
 
 // Check starts the agent now and records what it found.

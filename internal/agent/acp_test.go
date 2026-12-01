@@ -486,6 +486,61 @@ func TestACPChecker(t *testing.T) {
 	}
 }
 
+// The check between full ones starts the agent only while it isn't known
+// to be signed in; the profile's own sign-in check runs every time.
+func TestACPCheckSignIn(t *testing.T) {
+	ctx := context.Background()
+	probes, signIns := 0, 0
+	sessErr, signedOut := error(nil), false
+	p := &ACPProfile{Name: "light-" + t.Name(), Title: "Light"}
+	c := &acpChecker{Profile: p, check: func(context.Context) (acpInit, error, error) {
+		probes++
+		var i acpInit
+		i.AgentInfo = &struct {
+			Name    string `json:"name"`
+			Title   string `json:"title"`
+			Version string `json:"version"`
+		}{Name: "light", Version: "1.0.0"}
+		return i, nil, sessErr
+	}}
+	c.checkSignIn(ctx)
+	if probes != 0 {
+		t.Fatalf("not checked yet: %d probes", probes)
+	}
+	c.Check(ctx)
+	c.checkSignIn(ctx)
+	if probes != 1 {
+		t.Errorf("signed in: %d probes, want 1", probes)
+	}
+	// A run finds it signed out: the light check starts it until it is in.
+	c.signedOut()
+	c.checkSignIn(ctx)
+	if probes != 2 || c.CLIStatus().LoggedOut {
+		t.Errorf("after signing in: %d probes, %+v", probes, c.CLIStatus())
+	}
+	c.checkSignIn(ctx)
+	if probes != 2 {
+		t.Errorf("signed in again: %d probes", probes)
+	}
+
+	// With a sign-in check of its own, that one tells.
+	p.SignIn = func(context.Context) (bool, string) { signIns++; return signedOut, "" }
+	signedOut = true
+	c.checkSignIn(ctx)
+	if probes != 2 || signIns != 1 || !c.CLIStatus().LoggedOut {
+		t.Errorf("signed out: %d probes, %d sign-ins, %+v", probes, signIns, c.CLIStatus())
+	}
+	c.checkSignIn(ctx)
+	if probes != 2 || signIns != 2 {
+		t.Errorf("still signed out: %d probes, %d sign-ins", probes, signIns)
+	}
+	signedOut = false
+	c.checkSignIn(ctx) // signed in now: the full check confirms it
+	if probes != 3 || c.CLIStatus().LoggedOut {
+		t.Errorf("signed in again: %d probes, %+v", probes, c.CLIStatus())
+	}
+}
+
 func TestACPChat(t *testing.T) {
 	a, log := fakeGemini(t, "gemini-chat")
 	var mu sync.Mutex

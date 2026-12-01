@@ -81,7 +81,19 @@ type session struct {
 	started        time.Time
 	cancel         context.CancelFunc
 	last           *Turn
+	// gen counts the changes Dash made to the worktree (a run starting or
+	// ending, Undo, Discard, a commit); files is the list of changed files
+	// read at filesGen, filesAt (see changed).
+	gen      int
+	files    []string
+	filesGen int
+	filesAt  time.Time
 }
+
+// filesFresh is how long the changed files read while no run goes on are
+// used again: the pane and the idle sweep poll them, and Dash itself
+// changes the worktree only in a run or a restore, which read them anew.
+const filesFresh = time.Minute
 
 // Manager keeps the live-edit sessions of this computer's previews.
 type Manager struct {
@@ -159,6 +171,7 @@ func (m *Manager) Ask(ctx context.Context, key, projectID, dir, instruction stri
 		s.base = cp
 	}
 	s.seq++
+	s.gen++
 	_ = m.Git.KeepRef(ctx, projectID, dir, fmt.Sprintf("%s%d", refPrefix(key), s.seq), cp)
 	turn := Turn{Instruction: instruction, Attachments: attachments, At: time.Now()}
 	s.running, s.progress, s.started, s.cancel = &turn, nil, time.Now(), cancel
@@ -189,6 +202,7 @@ func (m *Manager) Ask(ctx context.Context, key, projectID, dir, instruction stri
 		s.checkpoints = append(s.checkpoints, cp)
 		s.turns = append(s.turns, turn)
 		s.running, s.cancel, s.progress = nil, nil, nil
+		s.gen++
 		last := turn
 		s.last = &last
 		s.mu.Unlock()
@@ -234,12 +248,11 @@ func (m *Manager) Status(ctx context.Context, key, dir string) (Status, error) {
 		l := *s.last
 		st.Last = &l
 	}
-	projectID := s.projectID
 	s.mu.Unlock()
 	if base == "" {
 		return st, nil
 	}
-	files, err := m.changed(ctx, projectID, dir, base)
+	files, err := m.changed(ctx, s)
 	if err != nil {
 		return st, err
 	}
@@ -247,16 +260,35 @@ func (m *Manager) Status(ctx context.Context, key, dir string) (Status, error) {
 	return st, nil
 }
 
-func (m *Manager) changed(ctx context.Context, projectID, dir, base string) ([]string, error) {
-	now, err := m.Git.Snapshot(ctx, projectID, dir, "", "dash: live edit status")
-	if err != nil {
-		return nil, err
+// changed lists the files of s's worktree that differ from its first
+// snapshot, without making a snapshot. While no run goes on, a list read
+// less than filesFresh ago with no change by Dash since is used again.
+func (m *Manager) changed(ctx context.Context, s *session) ([]string, error) {
+	s.mu.Lock()
+	base, projectID, dir, gen, running := s.base, s.projectID, s.dir, s.gen, s.running != nil
+	if base == "" {
+		s.mu.Unlock()
+		return []string{}, nil
 	}
-	files, err := m.Git.ChangedBetween(ctx, projectID, dir, base, now)
+	if !running && s.files != nil && s.filesGen == gen && time.Since(s.filesAt) < filesFresh {
+		files := append([]string{}, s.files...)
+		s.mu.Unlock()
+		return files, nil
+	}
+	s.mu.Unlock()
+	files, err := m.Git.ChangedSince(ctx, projectID, dir, base)
+	if err != nil {
+		return []string{}, err
+	}
 	if files == nil {
 		files = []string{}
 	}
-	return files, err
+	s.mu.Lock()
+	if s.gen == gen && s.running == nil {
+		s.files, s.filesGen, s.filesAt = append([]string{}, files...), gen, time.Now()
+	}
+	s.mu.Unlock()
+	return files, nil
 }
 
 // Edited reports whether key's worktree has live edits not committed or
@@ -268,7 +300,7 @@ func (m *Manager) Edited(ctx context.Context, key string) bool {
 		return false
 	}
 	s.mu.Lock()
-	base, running, dir, projectID := s.base, s.running != nil, s.dir, s.projectID
+	base, running := s.base, s.running != nil
 	s.mu.Unlock()
 	if running {
 		return true
@@ -276,7 +308,7 @@ func (m *Manager) Edited(ctx context.Context, key string) bool {
 	if base == "" {
 		return false
 	}
-	files, err := m.changed(ctx, projectID, dir, base)
+	files, err := m.changed(ctx, s)
 	return err != nil || len(files) > 0 // when in doubt, keep it
 }
 
@@ -336,6 +368,7 @@ func (m *Manager) restore(ctx context.Context, key, dir string, all bool) error 
 	}
 	s.mu.Lock()
 	s.last = nil
+	s.gen++
 	if all || n == 1 {
 		drop := m.clearLocked(key, s)
 		s.mu.Unlock()
@@ -352,6 +385,8 @@ func (m *Manager) restore(ctx context.Context, key, dir string, all bool) error 
 // and Edited don't wait for git.
 func (m *Manager) clearLocked(key string, s *session) (drop func(ctx context.Context)) {
 	s.base, s.checkpoints, s.turns = "", nil, nil
+	s.gen++
+	s.files = nil
 	projectID, dir := s.projectID, s.dir
 	return func(ctx context.Context) {
 		if err := m.Git.DropRefs(ctx, projectID, dir, refPrefix(key)); err != nil {

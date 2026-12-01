@@ -77,6 +77,15 @@ func TestSnapshotRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// ChangedSince lists the same without a snapshot (build.out, untracked
+	// before, isn't one).
+	since, err := g.ChangedSince(ctx, "p", wt, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(since, files) {
+		t.Errorf("ChangedSince = %q, want %q", since, files)
+	}
 	if want := []string{"a.css", "app.js", "new/b.css"}; !slices.Equal(files, want) {
 		t.Fatalf("changed = %v, want %v", files, want)
 	}

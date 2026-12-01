@@ -89,8 +89,15 @@ func (sv *service) setReviewFileList(id string, files []model.DiffFile) (model.T
 	return t, err
 }
 
+// errStaleReview tells setViewed that the task's review files went out of
+// date: its diff is to be read again.
+var errStaleReview = errors.New("review files out of date")
+
 // setViewed marks file of task id viewed (or not) by the caller, at the
-// file's part of the task's diff as it is now.
+// file's part of the task's diff as it is now. The task's review files are
+// that diff while its review key is current (GET /diff and syncReview keep
+// them so): only when they aren't, or don't have file, is the diff read
+// again. The task is written once.
 func (sv *service) setViewed(ctx context.Context, id, file string, viewed bool) (model.Todo, error) {
 	t, err := sv.data.GetTodo(id)
 	if err != nil {
@@ -99,34 +106,80 @@ func (sv *service) setViewed(ctx context.Context, id, file string, viewed bool) 
 	if !reviewed(t) {
 		return t, fmt.Errorf("%w: files are marked viewed on a task in review", errBadRequest)
 	}
+	user := sv.c.author()
+	// files: the diff read here (nil: the stored review files are used).
+	var files []model.DiffFile
+	if t.ReviewKey != model.ReviewKeyOf(t) || reviewHash(t.ReviewFiles, file) == "" {
+		if files, err = sv.reviewFiles(ctx, id); err != nil {
+			return t, err
+		}
+		if len(files) > model.MaxReviewFiles {
+			return sv.tooManyFiles(id, files)
+		}
+	}
+	for try := 0; ; try++ {
+		t, err = sv.data.UpdateTodo(id, func(t *model.Todo) error {
+			switch {
+			case files != nil:
+				t.SetReviewFiles(files, model.ReviewKeyOf(*t))
+			case t.ReviewKey != model.ReviewKeyOf(*t):
+				return errStaleReview
+			}
+			hash := reviewHash(t.ReviewFiles, file)
+			if hash == "" {
+				return fmt.Errorf("%w: %s isn't in the task's changes", errBadRequest, file)
+			}
+			if viewed && len(t.Viewed) >= model.MaxViewed {
+				return fmt.Errorf("%w: too many files marked viewed", errBadRequest)
+			}
+			t.SetViewed(user, file, hash, viewed)
+			return nil
+		})
+		if !errors.Is(err, errStaleReview) || try > 0 {
+			return t, err
+		}
+		// The task moved on since it was read: read its diff now.
+		if files, err = sv.reviewFiles(ctx, id); err != nil {
+			return t, err
+		}
+		if len(files) > model.MaxReviewFiles {
+			return sv.tooManyFiles(id, files)
+		}
+	}
+}
+
+// reviewFiles reads task id's diff, split into its files.
+func (sv *service) reviewFiles(ctx context.Context, id string) ([]model.DiffFile, error) {
 	patch, err := sv.diff(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	files := patchFiles(patch)
+	if files == nil {
+		files = []model.DiffFile{} // read, and empty
+	}
+	return files, nil
+}
+
+// tooManyFiles records files, more than model.MaxReviewFiles, as task id's
+// diff (which keeps none of them and drops its marks), and says why none can
+// be marked viewed.
+func (sv *service) tooManyFiles(id string, files []model.DiffFile) (model.Todo, error) {
+	t, err := sv.setReviewFileList(id, files)
 	if err != nil {
 		return t, err
 	}
-	files := patchFiles(patch)
-	if t, err = sv.setReviewFileList(id, files); err != nil {
-		return t, err
+	return t, fmt.Errorf("%w: the task changes %d files, too many to mark viewed (at most %d)", errBadRequest, len(files), model.MaxReviewFiles)
+}
+
+// reviewHash is file's hash in files ("": it isn't there).
+func reviewHash(files []model.DiffFile, file string) string {
+	for _, f := range files {
+		if f.Path == file {
+			return f.Hash
+		}
 	}
-	if len(files) > model.MaxReviewFiles {
-		return t, fmt.Errorf("%w: the task changes %d files, too many to mark viewed (at most %d)", errBadRequest, len(files), model.MaxReviewFiles)
-	}
-	user := sv.c.author()
-	return sv.data.UpdateTodo(id, func(t *model.Todo) error {
-		hash := ""
-		for _, f := range t.ReviewFiles {
-			if f.Path == file {
-				hash = f.Hash
-			}
-		}
-		if hash == "" {
-			return fmt.Errorf("%w: %s isn't in the task's changes", errBadRequest, file)
-		}
-		if viewed && len(t.Viewed) >= model.MaxViewed {
-			return fmt.Errorf("%w: too many files marked viewed", errBadRequest)
-		}
-		t.SetViewed(user, file, hash, viewed)
-		return nil
-	})
+	return ""
 }
 
 // PUT /api/todos/{tid}/viewed, body {"file": …, "viewed": true|false}:
