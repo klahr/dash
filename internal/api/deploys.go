@@ -304,7 +304,11 @@ func (s *Server) listDeploys(w http.ResponseWriter, r *http.Request) {
 // environment, it deploys what is live there (its commit and artifact)
 // with no build. The caller needs the environment's deploy role, the
 // deploy must not be blocked (deployBlocks), and an environment that
-// deploys release tags only needs a tagged commit (tagsOnlyCheck).
+// deploys release tags only needs a tagged commit (tagsOnlyCheck). A
+// release tag whose build still runs or failed is refused (409, code
+// "release_build", with the tag and its build) unless "build" says what to
+// do: "wait" for a running build (the deploy waits, as a release trigger's
+// does), or deploy "anyway" (releaseBuildCheck).
 func (s *Server) createDeploy(w http.ResponseWriter, r *http.Request) {
 	sv, p, ok := s.project(w, r)
 	if !ok {
@@ -314,12 +318,18 @@ func (s *Server) createDeploy(w http.ResponseWriter, r *http.Request) {
 		Environment string `json:"environment"`
 		Commit      string `json:"commit"`
 		PromoteFrom string `json:"promote_from"`
+		Build       string `json:"build"`
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, err)
 		return
 	}
-	d, err := sv.requestDeploy(p, deployAsk{Environment: req.Environment, Commit: req.Commit, PromoteFrom: req.PromoteFrom, Trigger: model.DeployByUser})
+	d, err := sv.requestDeploy(p, deployAsk{Environment: req.Environment, Commit: req.Commit, PromoteFrom: req.PromoteFrom, Trigger: model.DeployByUser,
+		CheckBuild: true, Build: req.Build})
+	if be, ok := isReleaseBuildErr(err); ok {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "release_build", "tag": be.Tag, "build": be.Build})
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -330,11 +340,15 @@ func (s *Server) createDeploy(w http.ResponseWriter, r *http.Request) {
 // deployAsk is a deploy someone (or something) asks for: of Commit ("" for
 // the tip of the default branch) to Environment, or of what is live on
 // PromoteFrom; Trigger and TriggerRef say what asked. Tag is the release
-// tag Commit is known to have (one Dash just pushed), if any.
+// tag Commit is known to have (one Dash just pushed), if any. CheckBuild
+// (a deploy started by hand) looks at its release build first
+// (releaseBuildCheck); Build says what to do when it still runs or failed.
 type deployAsk struct {
 	Environment, Commit, PromoteFrom string
 	Trigger, TriggerRef              string
 	Tag                              string
+	CheckBuild                       bool
+	Build                            string
 }
 
 // requestDeploy checks and queues the deploy a asks of p for sv's caller:
@@ -342,11 +356,22 @@ type deployAsk struct {
 // agentMayDeploy), the deploy must not be blocked (deployBlocks), and an
 // environment that deploys release tags only takes only a tagged commit
 // (but always a release tag's own deploy). It waits for an approval when
-// the environment needs one.
+// the environment needs one. With a.CheckBuild, a release build that still
+// runs or failed refuses it, or makes it wait, as a.Build says
+// (releaseBuildCheck).
 func (sv *service) requestDeploy(p model.Project, a deployAsk) (model.Deploy, error) {
 	d, err := sv.prepareDeploy(p, a)
 	if err != nil {
 		return d, err
+	}
+	if a.CheckBuild {
+		wait, err := sv.s.releaseBuildCheck(p, &d, a.Build)
+		if err != nil {
+			return model.Deploy{}, err
+		}
+		if wait {
+			return sv.s.queueWaiting(sv.c, d)
+		}
 	}
 	return sv.s.queueDeploy(sv.c, d)
 }

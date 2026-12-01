@@ -52,9 +52,24 @@ Each tag also shows its release build: the GitHub Actions runs pushing the tag s
 Click the state to open the runs on GitHub. This works on a hub and on a single machine: Dash
 follows each release tag's build (see [Tag a release](github.md#tag-a-release)).
 
-If you pick a tag whose build failed or is still running, Dash asks you to confirm first
-("The release build of 1.4.0 failed; deploy it to production anyway?"). It doesn't refuse it.
-**Deploy to…** on a commit in **History → Commits** asks the same for a tagged commit.
+If you pick a tag whose build failed or is still running, Dash asks first. See
+[A release whose build isn't done or failed](#a-release-whose-build-isnt-done-or-failed).
+
+### A release whose build isn't done or failed
+
+Every deploy you start yourself checks the release build of what it deploys: **Deploy…**,
+**Deploy to…** in **History**, **Promote**, **Deploy again** and **Deploy…** in **Builds**. It is
+the same rule as [Wait for the release build](#wait-for-the-release-build), whatever that setting
+says:
+
+- **Build still running**: Dash asks. Press **Wait, then deploy** to record the deploy as
+  **Waiting for build**. It shows on the environment's card, in the list and in its pane, with the
+  build's state. It goes on once the build passes, and fails with why if the build fails. Press
+  **Deploy now** to deploy without waiting.
+- **Build failed**: Dash says so, names the workflows that failed, and links to the build on GitHub
+  Actions. Nothing deploys unless you press **Deploy anyway**.
+- **Build passed**, or no build known (an untagged commit, a project not on GitHub): the deploy
+  goes as usual.
 
 ### Tag a new release from the picker
 
@@ -249,8 +264,10 @@ works:
   after a newer one.
 
 A waiting deploy survives a restart of Dash. **Cancel** in its pane takes it off. Turning the
-setting off lets the waiting deploys go at once. Only deploys a release tag triggers wait: a deploy
-you start yourself doesn't (the picker asks you instead, see [Deploy](#deploy)).
+setting off lets the waiting release-tag deploys go at once. A deploy you start yourself waits only
+when you choose **Wait, then deploy** (see
+[A release whose build isn't done or failed](#a-release-whose-build-isnt-done-or-failed)), and the
+setting doesn't change that.
 
 ### Final releases only
 
@@ -493,7 +510,10 @@ The hub never sees the values. A runner only tells it which environments it has 
   that needs an approval has the status `awaiting_approval`; a release tag's deploy waiting for
   its release build, `waiting_build`. A blocked one, or an untagged commit
   for an environment that only deploys release tags, gets `409` with the reason. A deploy's `tag`
-  is the release tag on its commit, if any.
+  is the release tag on its commit, if any. When that release's build is still running or failed,
+  it gets `409` with `"code": "release_build"`, the `tag` and its `build` (`{"state", "url",
+  "runs"}`), until you add `"build": "wait"` (a running build: the deploy is `waiting_build` until
+  it passes) or `"build": "anyway"` (deploy now). A failed build takes only `"anyway"`.
 - `POST /api/projects/{id}/tags` with `{"bump": "patch", "deploy": "staging"}`: tag the tip of the
   default branch (or `"sha"`; `"version"` instead of `"bump"`), push the tag, then deploy it to
   `staging`. You need to be an owner or admin, and allowed to deploy there; a freeze refuses it.

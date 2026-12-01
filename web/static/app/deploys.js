@@ -1,4 +1,4 @@
-import { $, $$, dateTimeText, debounce, fill, followTail, h, ib, plural, setLabel } from "./dom.js";
+import { $, $$, dateTimeText, debounce, fill, followTail, h, ib, ico, plural, setLabel } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, openSheet, toast } from "./dialogs.js";
 import { detailPane } from "./detailpane.js";
@@ -331,11 +331,38 @@ async function rollBack(env, of, to) {
 
 // deployTo queues a deploy of commit (named tag, if it has one); one whose
 // environment needs an approval waits for it.
-export async function deployTo(env, commit, { project = dp.project || state.project, tag = "" } = {}) {
-  const d = await api("POST", `/api/projects/${project.id}/deploys`, { environment: env, commit }, project.prefix || "");
+export async function deployTo(env, commit, { project = dp.project || state.project, tag = "", build = null } = {}) {
+  const d = await postDeploy(project, { environment: env, commit }, { tag, build });
+  if (!d) return null;
   if (dp.project?.id === project.id) queued(d, `Deploy of ${tag ? `${tag} (${short(commit)})` : short(commit)} to ${env}`);
-  else toast("", { tone: "ok", head: `Deploy of ${tag || short(commit)} to ${env} ${d.status === "awaiting_approval" ? "awaits approval" : "queued"}` });
+  else toast("", { tone: "ok", head: `Deploy of ${d.tag || tag || short(commit)} to ${env} ${QUEUED_WORD[d.status] || "queued"}` });
   return d;
+}
+
+// postDeploy is every deploy started by hand (Deploy…, Deploy to…, Promote,
+// Deploy again, the Builds sheet's Deploy…): POST …/deploys with body. The
+// server looks at the release build of what it deploys, as a release
+// trigger does: one that still runs or failed is refused (code
+// "release_build") until the body says what to do, so this asks (askBuild)
+// and sends it again with their answer. build is the build the caller
+// knows of already (Deploy's picker), asked about before sending. It
+// returns the deploy, or null when they chose not to deploy.
+async function postDeploy(project, body, { tag = "", build = null } = {}) {
+  let choice = "";
+  if (BUILD_ASKS.includes(build?.state)) {
+    choice = await askBuild(tag, build, body.environment);
+    if (!choice) return null;
+  }
+  for (;;) {
+    try {
+      return await api("POST", `/api/projects/${project.id}/deploys`, choice ? { ...body, build: choice } : body, project.prefix || "");
+    } catch (err) {
+      // Asked again only when the build is news: it failed while they chose to wait.
+      if (err.status !== 409 || err.data?.code !== "release_build" || choice === "anyway") throw err;
+      choice = await askBuild(err.data.tag, err.data.build, body.environment);
+      if (!choice) return null;
+    }
+  }
 }
 
 // tagDistance says how far release tag t is from what env runs (live: its
@@ -381,18 +408,35 @@ export function buildBadge(build) {
     : h("span", props, BUILD_LABEL[state] || state);
 }
 
-// sureOfBuild asks before deploying tag, whose build failed or still runs,
-// to env; it is true when there is nothing to ask, or they said go.
-async function sureOfBuild(tag, build, env) {
-  if (build?.state === "failed") {
-    return ask({ title: `The release build of ${tag} failed; deploy it to ${env} anyway?`,
-      body: "Its release workflows failed on GitHub Actions, so what it publishes (an image, a package) may be missing or broken.", ok: "Deploy anyway", danger: true });
-  }
-  if (build?.state === "building") {
-    return ask({ title: `The release build of ${tag} is still running; deploy it to ${env} now?`,
-      body: "Its release workflows haven't finished on GitHub Actions, so what it publishes (an image, a package) may not be there yet.", ok: "Deploy now" });
-  }
-  return true;
+// askBuild asks what to do about deploying tag to env when its release
+// build (state, url) still runs or failed, with a link to its runs. A
+// running one: wait for it and deploy once it passes ("wait"), or deploy
+// now ("anyway"); a failed one: only "Deploy anyway". It resolves to the
+// choice, or "" when they don't deploy.
+const BUILD_ASKS = ["building", "failed"];
+async function askBuild(tag, build, env) {
+  const failed = build?.state === "failed";
+  const what = tag || "this release";
+  const runs = build?.url
+    ? h("p", {}, h("a", { href: build.url, target: "_blank", rel: "noopener", class: "build-ask-runs" }, ico("external"), " Open the build on GitHub Actions"))
+    : null;
+  const failedRuns = (build?.runs || []).filter((r) => ["failure", "timed_out", "startup_failure"].includes(r.conclusion)).map((r) => r.workflow);
+  const body = h("div", { class: "build-ask" },
+    h("p", {}, "Release build ", buildBadge(build)),
+    failed
+      ? h("p", {}, `The release workflows of ${what}${failedRuns.length ? ` (${failedRuns.join(", ")})` : ""} failed on GitHub Actions, so what it publishes (an image, a package) may be missing or broken. Deploy it only if you mean to.`)
+      : h("p", {}, `The release workflows of ${what} haven't finished on GitHub Actions, so what it publishes (an image, a package) may not be there yet. Wait, and it deploys to ${env} once the build passes (and not if it fails); the deploy shows as waiting on History → Deploys meanwhile.`),
+    runs);
+  const footer = failed
+    ? [h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Don't deploy"),
+      ib({ class: "btn danger", value: "anyway" }, "alert", "Deploy anyway")]
+    : [h("button", { class: "btn", value: "anyway" }, "Deploy now"),
+      ib({ class: "btn primary", value: "wait" }, "clock", "Wait, then deploy")];
+  const { dialog, closed } = openSheet({ title: failed ? `The release build of ${what} failed` : `The release build of ${what} is still running`,
+    cls: "build-ask-sheet", body: [body], footer });
+  $(failed ? "footer button[value=cancel]" : "footer button[value=wait]", dialog)?.focus();
+  const v = await closed;
+  return v === "wait" || v === "anyway" ? v : "";
 }
 
 // deployCommit is History's "Deploy to…" on commit c ({ sha, short,
@@ -454,14 +498,15 @@ export async function deployCommit(c, { env: chosen = "", tags: known = null } =
 async function confirmCommit(p, c, env, tags) {
   const tag = tags.commit_tags?.[0] || "";
   const sha = tags.commit || c.sha;
-  const risky = ["failed", "building"].includes(tags.commit_build?.state);
-  const sure = tag && risky
-    ? await sureOfBuild(tag, tags.commit_build, env)
+  const build = tag ? tags.commit_build : null;
+  // A build that runs or failed: deployTo asks about it instead.
+  const sure = BUILD_ASKS.includes(build?.state)
+    ? true
     : tag
     ? await ask({ title: `Deploy ${tag} (${short(sha)}) to ${env}?`, body: c.subject || "", ok: "Deploy" })
     : await ask({ title: `${short(sha)} isn't tagged; deploy it to ${env} anyway?`, body: `${c.subject ? `“${c.subject}”. ` : ""}It has no release tag, so it isn't a release.`, ok: "Deploy anyway" });
   if (!sure) return;
-  await deployTo(env, sha, { project: p, tag });
+  await deployTo(env, sha, { project: p, tag, build });
 }
 
 // pickTag is Deploy on an environment's card: a picker of what to deploy
@@ -643,15 +688,15 @@ async function pushRelease(p, e, info, fields, ok, dialog) {
 }
 
 // submitPick deploys what the closed picker had picked (v): a promotion, or
-// a release tag (asking first when its build didn't pass).
+// a release tag (asking first when its build didn't pass: postDeploy).
 async function submitPick(p, e, res, offer, v) {
   if (v === "@promote") {
-    const d = await api("POST", `/api/projects/${p.id}/deploys`, { environment: e.name, promote_from: offer.from }, prefix());
-    queued(d, `Promotion of ${offer.deploy.tag || short(offer.deploy.commit)} to ${e.name}`);
+    const d = await postDeploy(p, { environment: e.name, promote_from: offer.from }, { tag: offer.deploy.tag || "" });
+    if (d) queued(d, `Promotion of ${offer.deploy.tag || short(offer.deploy.commit)} to ${e.name}`);
     return;
   }
   const t = res.tags?.find((x) => x.tag === v);
-  if (t && await sureOfBuild(t.tag, t.build, e.name)) await deployTo(e.name, t.commit, { project: p, tag: t.tag });
+  if (t) await deployTo(e.name, t.commit, { project: p, tag: t.tag, build: t.build });
 }
 
 // deployFromBuilds is Deploy… in the Builds sheet: on the release whose
@@ -732,11 +777,13 @@ function released(env, out) {
     { tone: "ok", icon: "tag", head: `Tagged ${out.tag}; deploy to ${env} ${waits ? "awaits approval" : "queued"}`, action: open });
 }
 
+// QUEUED_WORD says where a deploy just started stands, by its status.
+const QUEUED_WORD = { queued: "queued", awaiting_approval: "awaits approval", waiting_build: "waits for its release build" };
 function queued(d, what) {
   mergeDeploy(d);
-  const waits = d.status === "awaiting_approval";
-  toast(waits ? `It needs an approval from ${ROLE_WORD[d.needs_approval] ? `one of the ${ROLE_WORD[d.needs_approval]}` : "someone"} before it runs.` : "",
-    { head: `${what} ${waits ? "awaits approval" : "queued"}`, action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
+  const text = d.status === "awaiting_approval" ? `It needs an approval from ${ROLE_WORD[d.needs_approval] ? `one of the ${ROLE_WORD[d.needs_approval]}` : "someone"} before it runs.`
+    : d.status === "waiting_build" ? `It deploys once the release build of ${d.tag || "its tag"} passes, and not if it fails.` : "";
+  toast(text, { head: `${what} ${QUEUED_WORD[d.status] || "queued"}`, action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
 }
 
 // promoteTo deploys what is live on from (its commit and artifact) to to,
@@ -746,8 +793,8 @@ async function promoteTo(from, to, live) {
     body: `What is live on ${from}${live.subject ? `, “${live.subject}”` : ""}, is deployed to ${to} as it is: ${live.artifact ? `its artifact ${live.artifact} goes in $DASH_ARTIFACT` : "no artifact was recorded, so the deploy command gets only the commit"}, and the build command doesn't run.`,
     ok: "Promote" })) return;
   const p = dp.project || state.project;
-  const d = await api("POST", `/api/projects/${p.id}/deploys`, { environment: to, promote_from: from }, prefix());
-  queued(d, `Promotion to ${to}`);
+  const d = await postDeploy(p, { environment: to, promote_from: from }, { tag: live.tag || "" });
+  if (d) queued(d, `Promotion to ${to}`);
 }
 
 // approveButtons are Approve and Reject for deploy d awaiting approval,

@@ -4299,6 +4299,9 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .tag-build.b-unknown { --c: var(--faint); }
 a.tag-build { text-decoration: none; }
 a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
+/* Deploying a release whose build still runs or failed (askBuild in deploys.js). */
+.build-ask-runs { display: inline-flex; align-items: center; gap: 4px; }
+.build-ask .tag-build { margin-left: 0; }
 @media (max-width: 600px) { .tag-pick-details, .tag-pick-cant { margin-left: 0; } }
 .env-awaiting li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .env-awaiting .env-subject { flex: 1 1 8em; }

@@ -176,7 +176,8 @@ func TestBrowserDeploys(t *testing.T) {
 
 	// Deploy's picker shows each tag's release build, kept up to date while
 	// one builds, with a link to its runs; deploying a tag whose build
-	// failed asks first, and nothing deploys when you don't confirm.
+	// failed says so, with the link, and nothing deploys unless you choose
+	// Deploy anyway. One whose build still runs can wait for it.
 	h.putReleaseBuild(t, pid, "1.1.0", next, "building")
 	build := func(tag string) string {
 		return `document.querySelector('dialog.sheet[open] .tag-pick-row[data-tag="` + tag + `"] .tag-build')`
@@ -190,11 +191,36 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("it turns failed while the picker is open, linked to its run", build("1.1.0")+`?.dataset.build === "failed" && `+build("1.1.0")+`.href === "https://example.com/runs/9"`)
 	b.do("pick 1.1.0", chromedp.Click(chromedp.CSS(`dialog.sheet[open] .tag-pick-row[data-tag="1.1.0"] input`)))
 	b.do("deploy it", chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
-	b.waitJS("it asks first", `document.querySelector("#ask-sheet").open && document.querySelector("#ask-title").textContent.includes("release build of 1.1.0 failed")`)
+	buildAsk := `document.querySelector("dialog.build-ask-sheet[open]")`
+	b.waitJS("it asks first, with the link to the build", buildAsk+`?.textContent.includes("release build of 1.1.0 failed") && `+
+		buildAsk+`.querySelector("a.build-ask-runs").href === "https://example.com/runs/9" && `+buildAsk+`.querySelector("footer button[value=anyway]")`)
 	shot("deploy-build-failed-ask-wide")
-	b.until("don't deploy", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.CSS(`#ask-sheet header button[value=cancel]`)))
+	b.until("don't deploy", `!`+buildAsk, chromedp.Click(chromedp.CSS(`dialog.build-ask-sheet[open] footer button[value=cancel]`)))
 	time.Sleep(500 * time.Millisecond)
 	b.waitJS("nothing deployed", stagingDeploys+` === 3`)
+
+	// Still building: wait for it, and the deploy shows waiting for its
+	// build (on the list and its pane) until it passes; cancelled, it never goes.
+	h.putReleaseBuild(t, pid, "1.1.0", next, "building", model.CIRun{ID: 9, Workflow: "Release", Status: "in_progress",
+		SHA: next, Branch: "1.1.0", URL: "https://example.com/runs/9"})
+	b.until("open staging's Deploy again", build("1.1.0"),
+		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
+	b.waitJS("1.1.0 building", build("1.1.0")+`.dataset.build === "building"`)
+	b.do("pick 1.1.0 again", chromedp.Click(chromedp.CSS(`dialog.sheet[open] .tag-pick-row[data-tag="1.1.0"] input`)))
+	b.do("deploy it again", chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
+	b.waitJS("it offers to wait", buildAsk+`?.textContent.includes("still running") && `+buildAsk+`.querySelector("footer button[value=wait]")`)
+	shot("deploy-build-running-ask-wide")
+	b.until("wait for the build", `!`+buildAsk, chromedp.Click(chromedp.CSS(`dialog.build-ask-sheet[open] footer button[value=wait]`)))
+	b.waitJS("it waits", stagingDeploys+` === 4 && document.querySelector("#deploy-list li .status.d-waiting_build")`)
+	b.until("open it", `!document.querySelector("#deploy-detail").hidden && document.querySelector("#dd-meta .status.d-waiting_build")`,
+		chromedp.Click(chromedp.CSS(`#deploy-list li .deploy-open`)))
+	b.waitJS("its build on the pane", `document.querySelector("#dd-facts .tag-build")?.dataset.build === "building"`)
+	b.until("ask to cancel it", `document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.CSS(`#dd-actions [data-act=cancel]`)))
+	b.until("cancel it", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
+	b.waitJS("it no longer waits", `!document.querySelector("#deploy-list li .status.d-waiting_build")`)
+	b.until("close its pane", `document.querySelector("#deploy-detail").hidden`, chromedp.Click(chromedp.ID("dd-close")))
+	// The toasts this left (under the pointer, so held) would cover the list on the phone below.
+	b.until("dismiss the toasts", `!document.querySelector(".toast")`, chromedp.Click(chromedp.CSS(`.toast .toast-close`)))
 
 	// A commit after the newest tag: the picker offers a new release from
 	// origin/main first, tags it and deploys it in one go.
@@ -208,7 +234,7 @@ func TestBrowserDeploys(t *testing.T) {
 	shot("deploy-new-release-wide")
 	b.until("tag and deploy", `!document.querySelector("dialog.sheet[open] .tag-pick")`,
 		chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
-	b.waitJS("staging deploys the new tag", stagingDeploys+` === 4`)
+	b.waitJS("staging deploys the new tag", stagingDeploys+` === 5`)
 	if got := strings.TrimSpace(run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "rev-parse", "1.1.1^{commit}")); got != third {
 		t.Fatalf("origin's 1.1.1 is %s, want %s", got, third)
 	}

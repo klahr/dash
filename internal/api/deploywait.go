@@ -17,13 +17,18 @@ package api
 // supersedes it: it is cancelled, so an older release never goes out after
 // a newer one. The record is the wait: a restart picks it up again.
 //
-// The Deploy… picker shows each release tag's build too (tagBuild), and a
-// person deploying a tag whose build failed or still runs is asked first,
-// not refused.
+// A deploy someone starts by hand (Deploy…, Deploy to…, Promote, Deploy
+// again) follows the same rule, whatever the environment's setting
+// (releaseBuildCheck): one of a tag whose build still runs is refused until
+// they choose to wait for it (then it is recorded waiting, as above, and
+// goes once the build passed) or to deploy it anyway; one whose build
+// failed is refused until they choose to deploy it anyway. The Deploy…
+// picker shows each release tag's build too (tagBuild).
 
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -70,14 +75,142 @@ func (s *Server) buildWaitEvery(projectID string) time.Duration {
 // waitForBuild records the deploy of release tag (on commit) to e of p,
 // triggered for c, waiting for the tag's release build.
 func (s *Server) waitForBuild(p model.Project, e model.Environment, commit, tag string, c Caller) (model.Deploy, bool) {
-	d, err := s.Store.CreateDeploy(model.Deploy{ProjectID: p.ID, Environment: e.Name, Ref: commit, Tag: tag,
-		Trigger: model.DeployByRelease, TriggerRef: tag, By: c.User, ByName: s.username(c.User), Status: model.DeployWaitingBuild})
+	d, err := s.queueWaiting(c, model.Deploy{ProjectID: p.ID, Environment: e.Name, Ref: commit, Tag: tag,
+		Trigger: model.DeployByRelease, TriggerRef: tag})
 	if err != nil {
 		slog.Warn("deploy: trigger", "project", p.Name, "environment", e.Name, "trigger", model.DeployByRelease, "ref", tag, "err", err)
 		return model.Deploy{}, false
 	}
-	slog.Info("deploy: triggered, waiting for the release build", "project", p.Name, "environment", e.Name, "tag", tag, "id", d.ID)
 	return d, true
+}
+
+// queueWaiting records d, started by c, waiting for its release build: the
+// queue doesn't run it until the build passed (checkWaits). Whether it
+// needs an approval is decided then.
+func (s *Server) queueWaiting(c Caller, d model.Deploy) (model.Deploy, error) {
+	d.By, d.ByName = c.User, s.username(c.User)
+	d.Status, d.NeedsApproval = model.DeployWaitingBuild, ""
+	d, err := s.Store.CreateDeploy(d)
+	if err != nil {
+		return d, err
+	}
+	slog.Info("deploy: waiting for the release build", "project", d.ProjectID, "environment", d.Environment, "tag", d.Tag, "trigger", d.Trigger, "id", d.ID)
+	return d, nil
+}
+
+// What a deploy started by hand does about its tag's release build
+// (deployAsk.Build) when the build still runs or failed.
+const (
+	// BuildAsk refuses it (releaseBuildError), so the UI can ask.
+	BuildAsk = ""
+	// BuildWait records it waiting for a running build (queueWaiting).
+	// A failed build is refused all the same.
+	BuildWait = "wait"
+	// BuildAnyway deploys it now, however the build went.
+	BuildAnyway = "anyway"
+)
+
+// releaseBuildError refuses a deploy by hand of a release tag whose build
+// still runs or failed, until the one deploying chooses (BuildWait,
+// BuildAnyway). It is a conflict (errConflict); the deploy route answers
+// with the tag and its build, so the UI can link to the runs.
+type releaseBuildError struct {
+	Tag   string
+	Build *tagBuild
+	msg   string
+}
+
+func (e *releaseBuildError) Error() string { return errConflict.Error() + ": " + e.msg }
+func (e *releaseBuildError) Unwrap() error { return errConflict }
+
+// releaseBuildCheck is the one look at a release build that every deploy
+// started by hand shares (requestDeploy with deployAsk.CheckBuild): it
+// finds d's release build (of d.Tag, else of a tag on d.Ref) and says
+// whether d waits for it, or refuses it (releaseBuildError) until choice
+// says what to do. A build that passed, or none Dash knows of, lets d go.
+// d.Tag is filled in when the build names d's tag and d had none.
+func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, choice string) (bool, error) {
+	switch choice {
+	case BuildAsk, BuildWait, BuildAnyway:
+	default:
+		return false, fmt.Errorf("%w: build must be %q or %q, not %q", errBadRequest, BuildWait, BuildAnyway, choice)
+	}
+	b, ok := s.deployBuildOf(p, *d)
+	if !ok {
+		return false, nil
+	}
+	if d.Tag == "" {
+		d.Tag = b.Tag
+	}
+	tb := tagBuildOf(p, b, true, "")
+	switch tb.State {
+	case TagBuilding:
+		switch choice {
+		case BuildWait:
+			return true, nil
+		case BuildAnyway:
+			return false, nil
+		}
+		return false, &releaseBuildError{Tag: b.Tag, Build: tb, msg: fmt.Sprintf(
+			"the release build of %s is still running on GitHub Actions: wait for it to pass, or deploy it anyway", b.Tag)}
+	case TagFailed:
+		if choice == BuildAnyway {
+			return false, nil
+		}
+		return false, &releaseBuildError{Tag: b.Tag, Build: tb, msg: fmt.Sprintf(
+			"the release build of %s failed%s on GitHub Actions, so what it publishes may be missing or broken: deploy it anyway only if you mean to", b.Tag, failedWorkflows(b))}
+	}
+	return false, nil
+}
+
+// deployBuildOf is the release build of d's tag, or (with no tag) of a
+// release tag on d's commit, when Dash knows of one of that commit.
+func (s *Server) deployBuildOf(p model.Project, d model.Deploy) (model.ReleaseBuild, bool) {
+	if d.Tag != "" {
+		b, err := s.releaseBuildOf(p.ID, d.Tag)
+		return b, err == nil && mayBeCommit(b.SHA, d.Ref)
+	}
+	if d.Ref == "" {
+		return model.ReleaseBuild{}, false // the tip: not known until it starts
+	}
+	bs, err := s.releaseBuildsOf(p.ID)
+	if err != nil {
+		return model.ReleaseBuild{}, false
+	}
+	for _, b := range bs {
+		if b.SHA != "" && mayBeCommit(b.SHA, d.Ref) {
+			return b, true
+		}
+	}
+	return model.ReleaseBuild{}, false
+}
+
+// mayBeCommit reports whether commit ids a and b, either of them perhaps
+// short, may be the same commit ("" is any).
+func mayBeCommit(a, b string) bool {
+	return a == "" || b == "" || strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// failedWorkflows names the workflows of b that failed: " (Release, Tests)",
+// "" when none is known.
+func failedWorkflows(b model.ReleaseBuild) string {
+	var failed []string
+	for _, r := range b.Runs {
+		if r.Failed() {
+			failed = append(failed, r.Workflow)
+		}
+	}
+	if len(failed) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(failed, ", ") + ")"
+}
+
+// isReleaseBuildErr returns err as a releaseBuildError, if it is one.
+func isReleaseBuildErr(err error) (*releaseBuildError, bool) {
+	var be *releaseBuildError
+	ok := errors.As(err, &be)
+	return be, ok
 }
 
 // watchBuildWaits looks at the waiting deploys until ctx ends: those of
@@ -208,7 +341,7 @@ func (s *Server) buildVerdict(p model.Project, d model.Deploy, now time.Time) (b
 	if !ok {
 		return false, "the environment was removed while it waited"
 	}
-	if !e.WaitsForBuild() {
+	if d.Trigger == model.DeployByRelease && !e.WaitsForBuild() {
 		return true, "" // the setting was turned off: it waits no more
 	}
 	tag := cmp.Or(d.Tag, d.TriggerRef)
@@ -220,24 +353,14 @@ func (s *Server) buildVerdict(p model.Project, d model.Deploy, now time.Time) (b
 		}
 		return false, ""
 	}
-	if b.SHA != "" && d.Ref != "" && !strings.HasPrefix(b.SHA, d.Ref) && !strings.HasPrefix(d.Ref, b.SHA) {
+	if !mayBeCommit(b.SHA, d.Ref) {
 		return false, fmt.Sprintf("%s was moved to %s while its deploy waited for the release build, so it didn't deploy", tag, gitops.ShortSHA(b.SHA))
 	}
 	switch b.State {
 	case ci.ReleasePublished:
 		return true, ""
 	case ci.ReleaseFailed:
-		var failed []string
-		for _, r := range b.Runs {
-			if r.Failed() {
-				failed = append(failed, r.Workflow)
-			}
-		}
-		which := ""
-		if len(failed) > 0 {
-			which = " (" + strings.Join(failed, ", ") + ")"
-		}
-		return false, fmt.Sprintf("the release build of %s failed%s, so it didn't deploy", tag, which)
+		return false, fmt.Sprintf("the release build of %s failed%s, so it didn't deploy", tag, failedWorkflows(b))
 	case ci.ReleaseNoBuild:
 		return false, fmt.Sprintf("no GitHub Actions workflow ran for %s, so there was no release build to wait for and it didn't deploy", tag)
 	}
@@ -256,11 +379,13 @@ func waitText(d time.Duration) string {
 }
 
 // releaseWaiting moves d on once its release build passed: checked as a
-// new deploy is (the requirements, the freezes) for whoever tagged, then
-// queued, or awaiting an approval. One that is blocked now fails, with why.
+// new deploy is (the role, the requirements, the freezes) for whoever
+// tagged or started it, then queued, or awaiting an approval. One that is
+// blocked now fails, with why. A promotion keeps the artifact it was
+// recorded with.
 func (s *Server) releaseWaiting(p model.Project, d model.Deploy) {
 	c := Caller{Org: p.OrgID, User: d.By}
-	next, err := s.as(c).prepareDeploy(p, deployAsk{Environment: d.Environment, Commit: d.Ref, Trigger: model.DeployByRelease, TriggerRef: d.TriggerRef})
+	next, err := s.as(c).prepareDeploy(p, deployAsk{Environment: d.Environment, Commit: d.Ref, Trigger: d.Trigger, TriggerRef: d.TriggerRef, Tag: d.Tag})
 	if err != nil {
 		s.failWaiting(p, d, plainErr(err))
 		return
