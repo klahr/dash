@@ -1533,8 +1533,7 @@ func (s *Server) hubDeployStart(w http.ResponseWriter, r *http.Request) {
 	// For another member than this runner's owner: only on a shared
 	// runner, without its owner's login (hubshared.go).
 	shared, err := s.requestShared(r, "runs a deploy")
-	if err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, err) {
 		return
 	}
 	out, err := s.startDeployHere(r.Context(), p, req, shared)

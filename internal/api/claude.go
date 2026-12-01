@@ -437,8 +437,7 @@ func hubUser(r *http.Request) int64 {
 // split). A plan's interview round is one
 // too: the hub keeps the plan and reads the reply.
 func (s *Server) hubClaude(w http.ResponseWriter, r *http.Request) {
-	if err := s.forOwner(r); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.forOwner(r)) {
 		return
 	}
 	var req struct {

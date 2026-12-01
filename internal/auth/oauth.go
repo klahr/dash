@@ -431,10 +431,37 @@ func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY") // no clickjacking the Allow button
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	q, ok := o.parseAuthRequest(w, r)
+	if !ok {
+		return
+	}
+	if r.Method == http.MethodGet {
+		o.consent(w, http.StatusOK, q)
+		return
+	}
+	if r.PostForm.Get("action") != "allow" {
+		o.takeTicket(r.PostForm.Get("ticket"), q) // spent either way
+		o.redirectError(w, r, q, "access_denied", "the user declined")
+		return
+	}
+	uid, ok := o.authenticateConsent(w, r, q)
+	if !ok {
+		return
+	}
+	org, ok := o.consentOrg(w, r, q, uid)
+	if !ok {
+		return
+	}
+	o.issueCode(w, r, q, uid, org)
+}
+
+// parseAuthRequest reads and checks the authorization request of r. When it
+// isn't one to grant, it has answered and returns false.
+func (o *OAuth) parseAuthRequest(w http.ResponseWriter, r *http.Request) (authRequest, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
-		return
+		return authRequest{}, false
 	}
 	f := r.Form
 	q := authRequest{ClientID: f.Get("client_id"), RedirectURI: f.Get("redirect_uri"), State: f.Get("state"),
@@ -442,116 +469,107 @@ func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	c := o.client(q.ClientID)
 	if c == nil {
 		http.Error(w, "Unknown client. Remove the connector and add it again.", http.StatusBadRequest)
-		return
+		return q, false
 	}
 	// Never redirect anywhere that isn't registered: it would leak the code.
 	if !slices.Contains(c.RedirectURIs, q.RedirectURI) {
 		http.Error(w, "redirect_uri is not registered for this client.", http.StatusBadRequest)
-		return
+		return q, false
 	}
-	reply := func(params url.Values) {
-		u, _ := url.Parse(q.RedirectURI)
-		v := u.Query()
-		for k, vs := range params {
-			v[k] = vs
-		}
-		if q.State != "" {
-			v.Set("state", q.State)
-		}
-		v.Set("iss", o.issuer(r)) // RFC 9207
-		u.RawQuery = v.Encode()
-		http.Redirect(w, r, u.String(), http.StatusFound)
-	}
-	fail := func(kind, desc string) { reply(url.Values{"error": {kind}, "error_description": {desc}}) }
 	scopes, scopeOK := parseScope(q.Scope)
 	switch {
 	case f.Get("response_type") != "code":
-		fail("unsupported_response_type", "only response_type=code is supported")
-		return
+		o.redirectError(w, r, q, "unsupported_response_type", "only response_type=code is supported")
+		return q, false
 	case f.Get("code_challenge_method") != "S256" || len(q.Challenge) != 43:
-		fail("invalid_request", "PKCE with code_challenge_method=S256 is required")
-		return
+		o.redirectError(w, r, q, "invalid_request", "PKCE with code_challenge_method=S256 is required")
+		return q, false
 	case q.Resource != "" && strings.TrimRight(q.Resource, "/") != o.ResourceFor(r):
-		fail("invalid_target", "unknown resource "+q.Resource)
-		return
+		o.redirectError(w, r, q, "invalid_target", "unknown resource "+q.Resource)
+		return q, false
 	case !scopeOK:
-		fail("invalid_scope", "scope must be read and/or write")
-		return
+		o.redirectError(w, r, q, "invalid_scope", "scope must be read and/or write")
+		return q, false
 	}
 	q.Scopes = scopes
 	q.ClientName = c.Name
 	if u, err := url.Parse(q.RedirectURI); err == nil {
 		q.RedirectHost = u.Host
 	}
-	if r.Method == http.MethodGet {
-		o.consent(w, http.StatusOK, q)
-		return
-	}
-	ticket := r.PostForm.Get("ticket")
-	if r.PostForm.Get("action") != "allow" {
-		o.takeTicket(ticket, q) // spent either way
-		fail("access_denied", "the user declined")
-		return
-	}
+	return q, true
+}
 
-	// Who: a password (and second factor), or the ticket of the first step.
-	var uid int64
-	if ticket != "" {
+// redirect sends the browser back to q's registered redirect URI with params.
+func (o *OAuth) redirect(w http.ResponseWriter, r *http.Request, q authRequest, params url.Values) {
+	u, _ := url.Parse(q.RedirectURI)
+	v := u.Query()
+	for k, vs := range params {
+		v[k] = vs
+	}
+	if q.State != "" {
+		v.Set("state", q.State)
+	}
+	v.Set("iss", o.issuer(r)) // RFC 9207
+	u.RawQuery = v.Encode()
+	http.Redirect(w, r, u.String(), http.StatusFound)
+}
+
+// redirectError answers q with an OAuth error at its redirect URI.
+func (o *OAuth) redirectError(w http.ResponseWriter, r *http.Request, q authRequest, kind, desc string) {
+	o.redirect(w, r, q, url.Values{"error": {kind}, "error_description": {desc}})
+}
+
+// refuse shows the consent page for q again with msg.
+func (o *OAuth) refuse(w http.ResponseWriter, q authRequest, status int, msg string) {
+	q.Error = msg
+	o.consent(w, status, q)
+}
+
+// authenticateConsent tells who allowed q: a password (and second factor),
+// or the ticket of the first step. When no one, it has answered and returns
+// false.
+func (o *OAuth) authenticateConsent(w http.ResponseWriter, r *http.Request, q authRequest) (int64, bool) {
+	if ticket := r.PostForm.Get("ticket"); ticket != "" {
 		t, ok := o.takeTicket(ticket, q)
 		if !ok {
-			q.Error = "this page has expired; sign in again"
-			o.consent(w, http.StatusBadRequest, q)
-			return
+			o.refuse(w, q, http.StatusBadRequest, "this page has expired; sign in again")
+			return 0, false
 		}
-		uid = t.user
-	} else {
-		ip := o.a.clientIP(r)
-		u, err := o.a.attempt(ip, strings.TrimSpace(r.PostForm.Get("username")), r.PostForm.Get("password"))
-		if err == nil && u.TOTP {
-			if strings.TrimSpace(r.PostForm.Get("code")) == "" {
-				q.Error = "Enter the code from your authenticator app, or a recovery code."
-				o.consent(w, http.StatusUnauthorized, q)
-				return
-			}
-			_, err = o.a.secondFactor(ip, u.ID, r.PostForm.Get("code"))
-		}
-		switch {
-		case errors.Is(err, errLockedOut):
-			q.Error = err.Error()
-			o.consent(w, http.StatusTooManyRequests, q)
-			return
-		case errors.Is(err, errBadLogin), errors.Is(err, errBadCode):
-			q.Error = err.Error()
-			o.consent(w, http.StatusUnauthorized, q)
-			return
-		case errors.Is(err, errUnverified):
-			q.Error = err.Error()
-			o.consent(w, http.StatusForbidden, q)
-			return
-		case errors.Is(err, errPasswordReset):
-			q.Error = o.a.passwordResetMessage()
-			o.consent(w, http.StatusForbidden, q)
-			return
-		case err != nil:
-			q.Error = "sign-in failed"
-			o.consent(w, http.StatusInternalServerError, q)
-			return
-		}
-		o.a.signedInFrom(ip)
-		if required, _ := o.a.acc.Requires2FA(u.ID); required && !u.TOTP {
-			q.Error = "Your organization requires two-factor sign-in. Sign in to Dash and set it up first."
-			o.consent(w, http.StatusForbidden, q)
-			return
-		}
-		uid = u.ID
+		return t.user, true
 	}
+	ip := o.a.clientIP(r)
+	u, err := o.a.attempt(ip, strings.TrimSpace(r.PostForm.Get("username")), r.PostForm.Get("password"))
+	if err == nil && u.TOTP {
+		if strings.TrimSpace(r.PostForm.Get("code")) == "" {
+			o.refuse(w, q, http.StatusUnauthorized, "Enter the code from your authenticator app, or a recovery code.")
+			return 0, false
+		}
+		_, err = o.a.secondFactor(ip, u.ID, r.PostForm.Get("code"))
+	}
+	if err != nil {
+		status, msg, _ := o.a.signInRefusal(err)
+		if status == http.StatusInternalServerError {
+			slog.Error("OAuth sign-in", "err", err)
+		}
+		o.refuse(w, q, status, msg)
+		return 0, false
+	}
+	o.a.signedInFrom(ip)
+	if required, _ := o.a.acc.Requires2FA(u.ID); required && !u.TOTP {
+		o.refuse(w, q, http.StatusForbidden, "Your organization requires two-factor sign-in. Sign in to Dash and set it up first.")
+		return 0, false
+	}
+	return u.ID, true
+}
 
-	// Which org the client will act in.
+// consentOrg picks the org the client will act in for uid. When there is
+// none to grant yet (none, or one to choose), it has answered and returns
+// false.
+func (o *OAuth) consentOrg(w http.ResponseWriter, r *http.Request, q authRequest, uid int64) (store.Membership, bool) {
 	orgs, err := o.a.acc.Memberships(uid)
 	if err != nil {
-		q.Error = "sign-in failed"
-		o.consent(w, http.StatusInternalServerError, q)
-		return
+		o.refuse(w, q, http.StatusInternalServerError, "sign-in failed")
+		return store.Membership{}, false
 	}
 	if _, onOrg := HostSlug(r.Context()); onOrg {
 		// An org's subdomain: that org, and no other to pick. Whether it
@@ -564,9 +582,8 @@ func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(only) == 0 {
-			q.Error = "There is no organization here, or your account isn't a member of it."
-			o.consent(w, http.StatusForbidden, q)
-			return
+			o.refuse(w, q, http.StatusForbidden, "There is no organization here, or your account isn't a member of it.")
+			return store.Membership{}, false
 		}
 		orgs = only
 	}
@@ -574,32 +591,34 @@ func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	org, err := pickOrg(orgs, orgID)
 	switch {
 	case errors.Is(err, errNoOrgs):
-		q.Error = err.Error()
-		o.consent(w, http.StatusForbidden, q)
-		return
-	case err != nil: // choose, or choose again
+		o.refuse(w, q, http.StatusForbidden, err.Error())
+		return store.Membership{}, false
+	case errors.Is(err, errNotInOrgID): // choose again
 		q.Orgs, q.Ticket = orgs, o.newTicket(uid, q)
-		code := http.StatusOK
-		if errors.Is(err, errNotInOrgID) {
-			q.Error, code = err.Error(), http.StatusForbidden
-		}
-		o.consent(w, code, q)
-		return
+		o.refuse(w, q, http.StatusForbidden, err.Error())
+		return store.Membership{}, false
+	case err != nil: // choose
+		q.Orgs, q.Ticket = orgs, o.newTicket(uid, q)
+		o.consent(w, http.StatusOK, q)
+		return store.Membership{}, false
 	}
 	// This sign-in is a password: an org that takes only Google sign-ins
 	// from them gets no grant from it.
 	user, err := o.a.acc.User(uid)
 	if err != nil {
-		q.Error = "sign-in failed"
-		o.consent(w, http.StatusInternalServerError, q)
-		return
+		o.refuse(w, q, http.StatusInternalServerError, "sign-in failed")
+		return store.Membership{}, false
 	}
 	if o.a.googleRequiredIn(user.Email, org) {
-		q.Error = org.Name + " requires signing in with Google, so it can't be connected with a password."
-		o.consent(w, http.StatusForbidden, q)
-		return
+		o.refuse(w, q, http.StatusForbidden, org.Name+" requires signing in with Google, so it can't be connected with a password.")
+		return store.Membership{}, false
 	}
+	return org, true
+}
 
+// issueCode grants q for uid in org: it stores a one-time code and sends it
+// to the client's redirect URI.
+func (o *OAuth) issueCode(w http.ResponseWriter, r *http.Request, q authRequest, uid int64, org store.Membership) {
 	code := rand.Text()
 	o.mu.Lock()
 	now := o.a.now()
@@ -609,9 +628,9 @@ func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	o.codes[store.TokenHash(code)] = authCode{client: q.ClientID, redirectURI: q.RedirectURI, challenge: q.Challenge,
-		user: uid, org: org.ID, scopes: scopes, expires: now.Add(codeTTL)}
+		user: uid, org: org.ID, scopes: q.Scopes, expires: now.Add(codeTTL)}
 	o.mu.Unlock()
-	reply(url.Values{"code": {code}})
+	o.redirect(w, r, q, url.Values{"code": {code}})
 }
 
 // newTicket makes the ticket for uid's second step of q.

@@ -243,8 +243,7 @@ func (s *Server) previewOnRunner(w http.ResponseWriter, r *http.Request, rest st
 	}
 	if r.Method == http.MethodPost {
 		if p, err := sv.data.GetProject(t.ProjectID); err == nil && p.TerminalPreview() {
-			if err := ownsRunner(sv.c, run); err != nil { // a terminal preview is a shell
-				writeError(w, http.StatusForbidden, err.Error())
+			if forbid(w, ownsRunner(sv.c, run)) { // a terminal preview is a shell
 				return
 			}
 		}
@@ -318,8 +317,7 @@ func (s *Server) previewTerminalOnRunner(w http.ResponseWriter, r *http.Request)
 		writeErr(w, err)
 		return
 	}
-	if err := ownsRunner(sv.c, run); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, ownsRunner(sv.c, run)) {
 		return
 	}
 	if !hub.Upgrader.CheckOrigin(r) {

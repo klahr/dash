@@ -1228,13 +1228,8 @@ func (s *Server) planningProjects(w http.ResponseWriter, r *http.Request) {
 // planningProjectIcon handles GET /api/planning/projects/{pid}/icon: the
 // project's icon image, for Planning's project picker.
 func (s *Server) planningProjectIcon(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	sv, p, ok := s.project(w, r)
 	if !ok {
-		return
-	}
-	p, err := sv.data.GetProject(r.PathValue("pid"))
-	if err != nil {
-		writeErr(w, err)
 		return
 	}
 	id, name, _ := strings.Cut(p.Icon, "/")

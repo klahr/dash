@@ -347,8 +347,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("GET /api/projects/{pid}/run-on", s.runOnPicker)
 	mux.HandleFunc("PATCH /api/todos/{tid}", s.updateTodo)
 	mux.HandleFunc("DELETE /api/todos/{tid}", s.deleteTodo)
-	mux.HandleFunc("POST /api/todos/{tid}/enqueue", s.enqueueTodo)
-	mux.HandleFunc("POST /api/todos/{tid}/start-now", s.startNowTodo)
+	mux.HandleFunc("POST /api/todos/{tid}/enqueue", s.todoAction((*service).enqueue, http.StatusOK))
+	mux.HandleFunc("POST /api/todos/{tid}/start-now", s.todoAction((*service).startNow, http.StatusOK)) // start while the queue waits for the weekly pace
 	mux.HandleFunc("POST /api/todos/{tid}/cancel", s.cancelTodo)
 	mux.HandleFunc("POST /api/todos/{tid}/pause", s.pauseTodo)
 	mux.HandleFunc("POST /api/todos/{tid}/resume", s.resumeTodo)
@@ -360,8 +360,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("GET /api/todos/{tid}/events", s.todoEvents)
 	mux.HandleFunc("GET /api/todos/{tid}/file", s.todoFile)
 	mux.HandleFunc("PUT /api/todos/{tid}/file", s.saveTodoFile)
-	mux.HandleFunc("POST /api/todos/{tid}/approve", s.approveTodo)
-	mux.HandleFunc("POST /api/todos/{tid}/close", s.closeTodo)
+	mux.HandleFunc("POST /api/todos/{tid}/approve", s.todoAction((*service).approve, http.StatusAccepted))
+	mux.HandleFunc("POST /api/todos/{tid}/close", s.todoAction((*service).closeTodo, http.StatusOK)) // in review with no changes: merged with no commit
 	mux.HandleFunc("POST /api/todos/{tid}/rework", s.reworkTodo)
 	mux.HandleFunc("POST /api/todos/{tid}/comments", s.addComment)
 	mux.HandleFunc("PATCH /api/todos/{tid}/comments/{cid}", s.editComment)
@@ -372,8 +372,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/todos/{tid}/test", s.retestTodo)
 	mux.HandleFunc("POST /api/todos/{tid}/duplicate", s.duplicateTodo)
 	mux.HandleFunc("POST /api/todos/{tid}/open", s.openTodo)
-	mux.HandleFunc("POST /api/todos/{tid}/revert", s.revertTodo)
-	mux.HandleFunc("POST /api/todos/{tid}/merge-pr", s.mergePRTodo)
+	mux.HandleFunc("POST /api/todos/{tid}/revert", s.revertTodo(s.todo))
+	mux.HandleFunc("POST /api/todos/{tid}/merge-pr", s.mergePRTodo(s.todo))
 	mux.HandleFunc("POST /api/refine", s.refinePrompt)
 	mux.HandleFunc("POST /api/split", s.splitPrompt)
 	mux.HandleFunc("POST /api/speech/summary", s.speechSummary)
@@ -772,6 +772,17 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 var errBadRequest = errors.New("bad request")
+
+// forbid answers 403 with err's message, as it is, when a check of who may
+// do something (onlyForOwner, forOwner, requestShared, refuseOthers,
+// ownsRunner) refused, and reports whether it did.
+func forbid(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	writeError(w, http.StatusForbidden, err.Error())
+	return true
+}
 
 // forwardToPeer handles /peer/{name}/…. A runner can't check this
 // dashboard's password and skips its own check for requests over its tunnel,

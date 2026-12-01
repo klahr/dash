@@ -1315,32 +1315,22 @@ func (s *Server) deleteTodo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) enqueueTodo(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
-	if !ok {
-		return
+// todoAction handles a POST /api/todos/{tid}/… that does one thing to the
+// task (sv.enqueue, sv.startNow, sv.approve, sv.closeTodo) and answers the
+// task with code.
+func (s *Server) todoAction(do func(*service, string) (model.Todo, error), code int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, ok := s.service(w, r)
+		if !ok {
+			return
+		}
+		t, err := do(sv, r.PathValue("tid"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, code, t)
 	}
-	t, err := sv.enqueue(r.PathValue("tid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
-// startNowTodo lets a queued task start while the queue waits for the
-// weekly pace (POST /api/todos/{tid}/start-now).
-func (s *Server) startNowTodo(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
-	if !ok {
-		return
-	}
-	t, err := sv.startNow(r.PathValue("tid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
 }
 
 func (s *Server) cancelTodo(w http.ResponseWriter, r *http.Request) {
@@ -1503,34 +1493,6 @@ func (s *Server) todoEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, evs)
 }
 
-func (s *Server) approveTodo(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
-	if !ok {
-		return
-	}
-	t, err := sv.approve(r.PathValue("tid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, t)
-}
-
-// closeTodo closes a task in review that changed no files: it is merged
-// with no commit (no_changes set), without the merge queue.
-func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
-	if !ok {
-		return
-	}
-	t, err := sv.closeTodo(r.PathValue("tid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
 // reworkTodo sends a reviewed (or failed) todo back to the queue with
 // feedback; the next run reuses its worktree so Claude builds on its changes.
 func (s *Server) reworkTodo(w http.ResponseWriter, r *http.Request) {
@@ -1561,41 +1523,53 @@ func (s *Server) reworkTodo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
-// revertTodo undoes a merged todo on its project's merge worker; the todo updates
-// when it's done (or an "Undo:" todo appears if Claude has to do it by hand).
+// taskLookup finds the task a request is about and its service: s.todo for
+// a task of this Dash, s.hubTaskFor for a hub's task run here. When it can't,
+// it has answered and returns false.
+type taskLookup func(http.ResponseWriter, *http.Request) (*service, model.Todo, bool)
+
 // mergePRTodo merges a task's pull request on GitHub (POST
-// /api/todos/{tid}/merge-pr, body {"method": "squash"|"merge"|"rebase"}
-// or none for the project's method): see service.mergePR.
-func (s *Server) mergePRTodo(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
+// /api/todos/{tid}/merge-pr, and the hub's POST
+// /api/hub/tasks/{htid}/merge-pr), body {"method": "squash"|"merge"|"rebase"}
+// or none for the project's method: see service.mergePR. For a hub's task
+// the hub checked who may merge; the merge runs with this runner's gh, in its
+// clone.
+func (s *Server) mergePRTodo(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
+			return
+		}
+		var req dispatch.MergePR
+		if err := decodeOptional(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		res, err := sv.mergePR(r.Context(), t, req.Method)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
 	}
-	var req struct {
-		Method string `json:"method"`
-	}
-	if err := decodeOptional(r, &req); err != nil {
-		writeErr(w, err)
-		return
-	}
-	res, err := sv.mergePR(r.Context(), t, req.Method)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
-func (s *Server) revertTodo(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
+// revertTodo undoes a merged todo on its project's merge worker (POST
+// /api/todos/{tid}/revert, and the hub's POST /api/hub/tasks/{htid}/revert);
+// the todo updates when it's done (or an "Undo:" todo appears if Claude has
+// to do it by hand).
+func (s *Server) revertTodo(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
+			return
+		}
+		if err := sv.revert(r.Context(), t); err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
 	}
-	if err := sv.revert(r.Context(), t); err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusAccepted)
 }
 
 // errNotRunYet is why the hub can't do something to a task's work: it has
@@ -1800,8 +1774,7 @@ func (s *Server) startProcess(w http.ResponseWriter, r *http.Request) {
 	// From the hub for another member than this runner's owner: only on a
 	// shared runner, with its API key alone (hubshared.go). Terminals and
 	// commands the hub names are the owner's alone (hubCheck).
-	if shared, err := s.requestShared(r, "runs a project command"); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if shared, err := s.requestShared(r, "runs a project command"); forbid(w, err) {
 		return
 	} else if shared {
 		o.Env = s.sharedEnv()
@@ -1913,12 +1886,7 @@ func (s *Server) pendingPerms(sv *service, project string) []perm.Request {
 }
 
 func (s *Server) decidePermission(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Decision string `json:"decision"` // allow | always | deny
-		Message  string `json:"message"`
-		// Answers answer a question (perm.AskTool): question text → answer.
-		Answers map[string]string `json:"answers"`
-	}
+	var req dispatch.PermissionAnswer // Decision: allow | always | deny
 	sv, ok := s.service(w, r)
 	if !ok {
 		return
@@ -1928,7 +1896,7 @@ func (s *Server) decidePermission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if _, ok := s.Perms.Get(id); !ok && s.Dispatch != nil {
+	if !s.pendingHere(id) && s.Dispatch != nil {
 		// A request of a hub's task, waiting on its runner.
 		pr, ok := s.Dispatch.Permission(id)
 		if !ok || !sv.data.OwnsProject(pr.ProjectID) {
@@ -1947,13 +1915,33 @@ func (s *Server) decidePermission(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if pr, ok := s.Perms.Get(id); !ok || !sv.data.OwnsProject(pr.ProjectID) {
-		writeErr(w, store.ErrNotFound)
+	s.decideHere(w, id, req, func(pr perm.Request) bool { return sv.data.OwnsProject(pr.ProjectID) })
+}
+
+// pendingHere reports whether permission request id waits on this Dash.
+func (s *Server) pendingHere(id string) bool {
+	if s.Perms == nil {
+		return false
+	}
+	_, ok := s.Perms.Get(id)
+	return ok
+}
+
+// decideHere answers permission request id, waiting on this Dash, with a,
+// when mayAnswer says the caller may answer it.
+func (s *Server) decideHere(w http.ResponseWriter, id string, a dispatch.PermissionAnswer, mayAnswer func(perm.Request) bool) {
+	gone := fmt.Errorf("%w: that permission request was answered or has ended", store.ErrNotFound)
+	if s.Perms == nil {
+		writeErr(w, gone)
 		return
 	}
-	if err := s.Perms.DecideAnswers(id, req.Decision, req.Message, req.Answers); err != nil {
+	if pr, ok := s.Perms.Get(id); !ok || !mayAnswer(pr) {
+		writeErr(w, gone)
+		return
+	}
+	if err := s.Perms.DecideAnswers(id, a.Decision, a.Message, a.Answers); err != nil {
 		if errors.Is(err, perm.ErrNotFound) {
-			writeErr(w, store.ErrNotFound)
+			writeErr(w, gone)
 			return
 		}
 		writeErr(w, fmt.Errorf("%w: %v", errBadRequest, err))

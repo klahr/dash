@@ -59,8 +59,7 @@ type newGitHubRepo struct {
 // owner's GitHub repositories (and their organisations'), one gh call per
 // owner.
 func (s *Server) hubGitHubRepos(w http.ResponseWriter, r *http.Request) {
-	if err := s.onlyForOwner(r, ownerGitHub); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.onlyForOwner(r, ownerGitHub)) {
 		return
 	}
 	if !s.Git.HasGh() {
@@ -82,8 +81,7 @@ func (s *Server) hubGitHubRepos(w http.ResponseWriter, r *http.Request) {
 // hubGitHubOwners handles GET /api/hub/github-owners on a runner: where its
 // owner's gh can create a repository.
 func (s *Server) hubGitHubOwners(w http.ResponseWriter, r *http.Request) {
-	if err := s.onlyForOwner(r, ownerGitHub); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.onlyForOwner(r, ownerGitHub)) {
 		return
 	}
 	if !s.Git.HasGh() {
@@ -101,8 +99,7 @@ func (s *Server) hubGitHubOwners(w http.ResponseWriter, r *http.Request) {
 // hubCreateGitHubRepo handles POST /api/hub/github-repos on a runner: a new,
 // empty repository on GitHub with its owner's gh. Nothing is cloned here.
 func (s *Server) hubCreateGitHubRepo(w http.ResponseWriter, r *http.Request) {
-	if err := s.onlyForOwner(r, ownerGitHub); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.onlyForOwner(r, ownerGitHub)) {
 		return
 	}
 	var req newGitHubRepo

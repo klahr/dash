@@ -242,8 +242,7 @@ const ownerRepos = "lists and adds its repositories"
 // hubRepos handles GET /api/hub/repos on a runner: the repositories in its
 // projects directory that could become its projects, for its owner.
 func (s *Server) hubRepos(w http.ResponseWriter, r *http.Request) {
-	if err := s.onlyForOwner(r, ownerRepos); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.onlyForOwner(r, ownerRepos)) {
 		return
 	}
 	sv, ok := s.service(w, r)
@@ -287,8 +286,7 @@ type RepoFailure struct {
 // are taken, so nothing outside the projects directory (or already a
 // project, or among the hub's clones) can be added this way.
 func (s *Server) hubAddRepos(w http.ResponseWriter, r *http.Request) {
-	if err := s.onlyForOwner(r, ownerRepos); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.onlyForOwner(r, ownerRepos)) {
 		return
 	}
 	sv, ok := s.service(w, r)

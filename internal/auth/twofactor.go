@@ -210,18 +210,14 @@ func (a *Auth) loginTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recovery, err := a.secondFactor(ip, t.user, req.Code)
-	switch {
-	case errors.Is(err, errLockedOut):
-		a.dropTicket(req.Ticket)
-		writeError(w, http.StatusTooManyRequests, err.Error())
-		return
-	case errors.Is(err, errBadCode):
-		a.failedTicket(req.Ticket, t)
-		writeError(w, http.StatusUnauthorized, err.Error())
-		return
-	case err != nil:
-		slog.Error("login second factor", "err", err)
-		writeError(w, http.StatusInternalServerError, "sign-in failed")
+	if err != nil {
+		switch {
+		case errors.Is(err, errLockedOut):
+			a.dropTicket(req.Ticket)
+		case errors.Is(err, errBadCode):
+			a.failedTicket(req.Ticket, t)
+		}
+		a.refuseSignIn(w, "login second factor", err)
 		return
 	}
 	a.dropTicket(req.Ticket)
@@ -231,12 +227,8 @@ func (a *Auth) loginTOTP(w http.ResponseWriter, r *http.Request) {
 		method = store.MethodPassword
 	}
 	if err := a.startSessionVia(w, r, t.user, t.org, newFamily(), method); err != nil {
-		if errors.Is(err, store.ErrAccountDisabled) { // disabled since the password
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error(), "code": "disabled"})
-			return
-		}
-		slog.Error("create session", "err", err)
-		writeError(w, http.StatusInternalServerError, "sign-in failed")
+		// Disabled since the password is a 403, anything else a 500.
+		a.refuseSignIn(w, "create session", err)
 		return
 	}
 	resp := map[string]any{"ok": true, "change_password": a.needsPassword(t.user)}

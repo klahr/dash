@@ -684,8 +684,7 @@ func (s *Server) startProcessOnRunner(w http.ResponseWriter, r *http.Request, sv
 		return
 	}
 	if pty {
-		if err := ownsRunner(sv.c, run); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
+		if forbid(w, ownsRunner(sv.c, run)) {
 			return
 		}
 	}

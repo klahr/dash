@@ -337,6 +337,27 @@ func TestOAuthSharesLockout(t *testing.T) {
 	}
 }
 
+// A disabled account is refused on the consent page, not answered with a 500.
+func TestOAuthDisabledAccount(t *testing.T) {
+	t.Parallel()
+
+	a, _, h := newOAuthServer(t)
+	org, _ := a.acc.DefaultOrg()
+	bea := addUser(t, a, org.ID, "bea", store.RoleMember)
+	if _, err := a.acc.SetDisabled(bea, true, a.now()); err != nil {
+		t.Fatal(err)
+	}
+	id := register(t, h, `{"redirect_uris":["`+callback+`"]}`)["client_id"].(string)
+	v := authParams(id)
+	v.Set("username", "bea")
+	v.Set("password", "pw-bea-long")
+	v.Set("action", "allow")
+	w := form(h, "/authorize", v)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "disabled") {
+		t.Errorf("disabled account: %d %s", w.Code, w.Body)
+	}
+}
+
 // fullFlow registers a client and returns its id and first token response.
 func fullFlow(t *testing.T, h http.Handler, registration string) (string, map[string]any) {
 	t.Helper()

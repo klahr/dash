@@ -58,8 +58,8 @@ func (s *Server) hubTaskRoutes(mux routeMux) {
 	mux.HandleFunc("DELETE /api/hub/tasks/{htid}", s.hubForget)
 	mux.HandleFunc("POST /api/hub/tasks/{htid}/approve", s.hubApprove)
 	mux.HandleFunc("POST /api/hub/tasks/{htid}/cancel", s.hubCancel)
-	mux.HandleFunc("POST /api/hub/tasks/{htid}/revert", s.hubRevert)
-	mux.HandleFunc("POST /api/hub/tasks/{htid}/merge-pr", s.hubMergePR)
+	mux.HandleFunc("POST /api/hub/tasks/{htid}/revert", s.revertTodo(s.hubTaskFor))
+	mux.HandleFunc("POST /api/hub/tasks/{htid}/merge-pr", s.mergePRTodo(s.hubTaskFor))
 	mux.HandleFunc("POST /api/hub/tasks/{htid}/test", s.hubRunTests)
 	mux.HandleFunc("POST /api/hub/tasks/{htid}/open", s.hubOpenWorktree)
 	mux.HandleFunc("GET /api/hub/tasks/{htid}/diff", s.hubDiff)
@@ -735,24 +735,7 @@ func (s *Server) hubPermission(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if s.Perms == nil {
-		writeErr(w, fmt.Errorf("%w: no such task from the hub", store.ErrNotFound))
-		return
-	}
-	id := r.PathValue("id")
-	if pr, ok := s.Perms.Get(id); !ok || pr.TodoID != t.ID {
-		writeErr(w, fmt.Errorf("%w: that permission request was answered or has ended", store.ErrNotFound))
-		return
-	}
-	if err := s.Perms.DecideAnswers(id, req.Decision, req.Message, req.Answers); err != nil {
-		if errors.Is(err, perm.ErrNotFound) {
-			writeErr(w, fmt.Errorf("%w: that permission request was answered or has ended", store.ErrNotFound))
-			return
-		}
-		writeErr(w, fmt.Errorf("%w: %v", errBadRequest, err))
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	s.decideHere(w, r.PathValue("id"), req, func(pr perm.Request) bool { return pr.TodoID == t.ID })
 }
 
 // hubTask handles POST /api/hub/tasks: run the hub's task, or continue it.
@@ -784,8 +767,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 	runWith = cmp.Or(runWith, p.AgentName())
 	// Whose work: another member's only on a shared runner (hubshared.go).
 	shared, err := s.refuseOthers(req.For, "task "+req.HubTodoID)
-	if err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, err) {
 		return
 	}
 	// Too full to build: the task waits on the hub, its log saying why,
@@ -935,39 +917,6 @@ func (s *Server) hubApprove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, dispatch.StateOf(t))
 }
 
-// hubMergePR handles POST /api/hub/tasks/{htid}/merge-pr. The hub checked
-// who may merge; the merge runs with this runner's gh, in its clone.
-func (s *Server) hubMergePR(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	var req dispatch.MergePR
-	if err := decodeOptional(r, &req); err != nil {
-		writeErr(w, err)
-		return
-	}
-	res, err := sv.mergePR(r.Context(), t, req.Method)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-// hubRevert handles POST /api/hub/tasks/{htid}/revert.
-func (s *Server) hubRevert(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	if err := sv.revert(r.Context(), t); err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusAccepted)
-}
-
 // hubRunTests handles POST /api/hub/tasks/{htid}/test. Its tests are a
 // project command: someone else's run here only on a shared runner, with
 // its API key alone.
@@ -977,8 +926,7 @@ func (s *Server) hubRunTests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shared, err := s.requestShared(r, "runs a task's tests")
-	if err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, err) {
 		return
 	}
 	if err := sv.runTests(r.Context(), t, shared); err != nil {

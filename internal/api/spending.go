@@ -87,13 +87,8 @@ type mergedCost struct {
 const trendDays = 30
 
 func (s *Server) getSpending(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	sv, p, ok := s.project(w, r)
 	if !ok {
-		return
-	}
-	p, err := sv.data.GetProject(r.PathValue("pid"))
-	if err != nil {
-		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, spendingOf(p, sv.data.ListTodos(p.ID), sv.data.ListScanRuns(p.ID, ""), time.Now()))

@@ -124,8 +124,7 @@ func (s *Server) hubChatFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.forOwner(r); err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+	if forbid(w, s.forOwner(r)) {
 		return
 	}
 	var req dispatch.ChatFiles

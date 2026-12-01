@@ -770,6 +770,40 @@ var (
 	writeError = httpjson.Error
 )
 
+// signInRefusal maps an error of attempt, secondFactor or starting the
+// session to what the sign-in answers: the status, the message, and a code
+// the page acts on ("" for none). An error it doesn't know is a 500.
+func (a *Auth) signInRefusal(err error) (status int, msg, code string) {
+	switch {
+	case errors.Is(err, errLockedOut):
+		return http.StatusTooManyRequests, err.Error(), ""
+	case errors.Is(err, errBadLogin), errors.Is(err, errBadCode):
+		return http.StatusUnauthorized, err.Error(), ""
+	case errors.Is(err, errUnverified):
+		return http.StatusForbidden, err.Error(), "unverified"
+	case errors.Is(err, store.ErrAccountDisabled):
+		return http.StatusForbidden, err.Error(), "disabled"
+	case errors.Is(err, errPasswordReset):
+		return http.StatusForbidden, a.passwordResetMessage(), codePasswordReset
+	}
+	return http.StatusInternalServerError, "sign-in failed", ""
+}
+
+// refuseSignIn answers a sign-in that failed with err, as signInRefusal
+// maps it, and logs an unexpected error under what.
+func (a *Auth) refuseSignIn(w http.ResponseWriter, what string, err error) {
+	status, msg, code := a.signInRefusal(err)
+	switch {
+	case status == http.StatusInternalServerError:
+		slog.Error(what, "err", err)
+		writeError(w, status, msg)
+	case code != "":
+		writeJSON(w, status, map[string]string{"error": msg, "code": code})
+	default:
+		writeError(w, status, msg)
+	}
+}
+
 // Login handles POST /api/login {"username","password"}; username may also
 // be the account's email. Without two-factor sign-in it starts a session and
 // answers {"ok":true}, with "enrol_2fa":true when an org of theirs requires
@@ -792,25 +826,8 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := a.attempt(ip, strings.TrimSpace(req.Username), req.Password)
-	switch {
-	case errors.Is(err, errLockedOut):
-		writeError(w, http.StatusTooManyRequests, err.Error())
-		return
-	case errors.Is(err, errBadLogin):
-		writeError(w, http.StatusUnauthorized, err.Error())
-		return
-	case errors.Is(err, errUnverified):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error(), "code": "unverified"})
-		return
-	case errors.Is(err, store.ErrAccountDisabled):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error(), "code": "disabled"})
-		return
-	case errors.Is(err, errPasswordReset):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": a.passwordResetMessage(), "code": codePasswordReset})
-		return
-	case err != nil:
-		slog.Error("login", "err", err)
-		writeError(w, http.StatusInternalServerError, "sign-in failed")
+	if err != nil {
+		a.refuseSignIn(w, "login", err)
 		return
 	}
 	if u.TOTP {
