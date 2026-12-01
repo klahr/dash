@@ -96,14 +96,23 @@ func (s *Server) needs(sv *service) []need {
 		out = append(out, n)
 	}
 	now := time.Now()
+	projects := map[string]model.Project{}
+	ids := map[string]bool{}
 	for _, p := range sv.data.ListProjects() {
-		if len(p.Environments) == 0 {
-			continue
+		if len(p.Environments) > 0 {
+			projects[p.ID], ids[p.ID] = p, true
 		}
-		for _, d := range sv.data.ListDeploys(p.ID, "") {
-			if n, ok := s.deployNeed(sv, p, d, now); ok {
-				out = append(out, n)
-			}
+	}
+	// One walk of the store for the deploys awaiting approval; a project's
+	// other deploys load only if a requirement needs them, once.
+	all := map[string]func() []model.Deploy{}
+	for _, d := range sv.data.DeploysWithStatus(ids, model.DeployAwaiting) {
+		p := projects[d.ProjectID]
+		if all[p.ID] == nil {
+			all[p.ID] = s.projectDeploys(p)
+		}
+		if n, ok := s.deployNeedIn(sv, p, d, now, all[p.ID]); ok {
+			out = append(out, n)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b need) int { return a.Since.Compare(b.Since) })
@@ -117,6 +126,11 @@ func (s *Server) needs(sv *service) []need {
 // blocks for now is listed with why: it waits on them all the same, and
 // may be rejected.
 func (s *Server) deployNeed(sv *service, p model.Project, d model.Deploy, now time.Time) (need, bool) {
+	return s.deployNeedIn(sv, p, d, now, s.projectDeploys(p))
+}
+
+// deployNeedIn is deployNeed with p's deploys from all (projectDeploys).
+func (s *Server) deployNeedIn(sv *service, p model.Project, d model.Deploy, now time.Time, all func() []model.Deploy) (need, bool) {
 	if d.Status != model.DeployAwaiting {
 		return need{}, false
 	}
@@ -124,7 +138,7 @@ func (s *Server) deployNeed(sv *service, p model.Project, d model.Deploy, now ti
 	if err != nil {
 		return need{}, false
 	}
-	return need{Kind: "deploy", ProjectID: p.ID, Since: awaitingSince(d), Deploy: &d, Blocked: s.deployBlocks(p, e, d.Ref, now)}, true
+	return need{Kind: "deploy", ProjectID: p.ID, Since: awaitingSince(d), Deploy: &d, Blocked: s.deployBlocksIn(p, e, d.Ref, now, all)}, true
 }
 
 // awaitingSince is since when deploy d has waited for an approval: when it

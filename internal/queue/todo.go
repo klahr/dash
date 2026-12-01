@@ -257,9 +257,9 @@ func (e *TodoEngine) capacity() (local, forced bool) {
 // here now, or nil. On the way it notes why skipped tasks wait and, on the
 // hub, sends tasks to runners (marking them in sent).
 func (e *TodoEngine) nextQueued(ctx context.Context, sent map[string]bool, local, forced bool) *model.Todo {
-	var all []model.Todo               // loaded only when a queued todo has dependencies or builds on a task
-	busy := map[string]int{}           // project id → its tasks in progress or being sent, counted when needed
-	tasks := map[string][]model.Todo{} // project id → its tasks, loaded when a queued task may wait for an overlap
+	var all []model.Todo                // loaded only when a queued todo has dependencies or builds on a task
+	busy := map[string]int{}            // project id → its tasks in progress or being sent, counted when needed
+	tasks := map[string]*overlapIndex{} // project id → its tasks for overlapWait, loaded when a queued task may wait for an overlap
 	for _, q := range e.Store.ListTodos("", model.StatusQueued) {
 		if q.Paused || sent[q.ID] || e.isSending(q.ID) {
 			continue
@@ -276,12 +276,12 @@ func (e *TodoEngine) nextQueued(ctx context.Context, sent map[string]bool, local
 			}
 		}
 		if waitsForOverlap(q) {
-			ts, ok := tasks[q.ProjectID]
+			ov, ok := tasks[q.ProjectID]
 			if !ok {
-				ts = e.Store.ListTodos(q.ProjectID)
-				tasks[q.ProjectID] = ts
+				ov = newOverlapIndex(e.Store.ListTodos(q.ProjectID))
+				tasks[q.ProjectID] = ov
 			}
-			if why := overlapWait(q, ts); why != "" {
+			if why := ov.wait(q); why != "" {
 				e.wait(q, why)
 				continue // waits for a task naming the same files to go first
 			}

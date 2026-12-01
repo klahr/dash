@@ -162,7 +162,7 @@ func (d *Dispatcher) scanRunnerOn(p model.Project, users []int64, account string
 		}
 		return nil, waitReason(append(reasons, notFor...)), linked
 	}
-	load := d.loads()
+	load := d.Loads()
 	best := cands[0]
 	for _, c := range cands[1:] {
 		if load[c.ID] < load[best.ID] {

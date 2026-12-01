@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 )
 
@@ -47,15 +48,26 @@ func (s *Spending) Clone() *Spending {
 	return &c
 }
 
-// Location is where s's days and months start.
+// Location is where s's days and months start. The same zone gives the same
+// *time.Location each time, so callers may compare them.
 func (s *Spending) Location() *time.Location {
 	if s != nil && s.Zone != "" {
+		if loc, ok := zones.Load(s.Zone); ok {
+			return loc.(*time.Location)
+		}
 		if loc, err := time.LoadLocation(s.Zone); err == nil {
-			return loc
+			loc, _ := zones.LoadOrStore(s.Zone, loc)
+			return loc.(*time.Location)
 		}
 	}
 	return time.Local
 }
+
+// zones caches the time zones loaded by Location (zone name →
+// *time.Location): time.LoadLocation reads the zone file and returns a new
+// one each call. Only zones that load are kept, and Check lets only those
+// in, so it stays small.
+var zones sync.Map
 
 // Check reports what is wrong with s's caps, or nil.
 func (s Spending) Check() error {

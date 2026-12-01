@@ -88,7 +88,8 @@ func (g *Git) KeepRef(ctx context.Context, projectID, dir, ref, commit string) e
 	return err
 }
 
-// DropRefs deletes the scratch refs under prefix (refs/dash/…/).
+// DropRefs deletes the scratch refs under prefix (refs/dash/…/): one git
+// process to list them and one to delete them all, however many there are.
 func (g *Git) DropRefs(ctx context.Context, projectID, dir, prefix string) error {
 	if !strings.HasPrefix(prefix, "refs/dash/") || !strings.HasSuffix(prefix, "/") {
 		return fmt.Errorf("not a scratch ref prefix: %s", prefix)
@@ -97,12 +98,15 @@ func (g *Git) DropRefs(ctx context.Context, projectID, dir, prefix string) error
 	if err != nil {
 		return err
 	}
+	var del strings.Builder
 	for _, ref := range strings.Fields(out) {
-		if _, err := g.gitQuiet(ctx, projectID, dir, "update-ref", "-d", ref); err != nil {
-			return err
-		}
+		del.WriteString("delete " + ref + "\n")
 	}
-	return nil
+	if del.Len() == 0 {
+		return nil
+	}
+	_, err = g.runIn(ctx, false, nil, []byte(del.String()), projectID, dir, "git", "update-ref", "--stdin")
+	return err
 }
 
 // ChangedBetween lists the files that differ between commits a and b.

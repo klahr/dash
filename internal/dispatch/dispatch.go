@@ -196,7 +196,7 @@ func (d *Dispatcher) unclaim(todoID string) {
 // claimedLoads is loads with, for each runner, the tasks it was picked for
 // that aren't marked in progress yet.
 func (d *Dispatcher) claimedLoads() map[string]int {
-	load := d.loads()
+	load := d.Loads()
 	d.claimMu.Lock()
 	defer d.claimMu.Unlock()
 	for tid, c := range d.claims {
@@ -688,12 +688,12 @@ func (d *Dispatcher) Reply(id string) any {
 
 // Busy is how many tasks runner id is working on for the hub.
 func (d *Dispatcher) Busy(id string) int {
-	return d.loads()[id]
+	return d.Loads()[id]
 }
 
-// loads is Busy for every runner at once (runner id → tasks in progress):
+// Loads is Busy for every runner at once (runner id → tasks in progress):
 // one walk of the store, for code that weighs several runners.
-func (d *Dispatcher) loads() map[string]int {
+func (d *Dispatcher) Loads() map[string]int {
 	return d.Store.RunnerLoad(model.StatusInProgress)
 }
 

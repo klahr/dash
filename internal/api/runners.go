@@ -125,6 +125,19 @@ func (s *Server) view(c Caller, r tunnel.Runner) runnerView {
 	if s.Dispatch != nil {
 		r.Running = s.Dispatch.Busy(r.ID)
 	}
+	return s.viewOf(c, r)
+}
+
+// viewLoad is view with the runners' loads (Dispatcher.Loads) worked out
+// once by the caller, for a list of runners.
+func (s *Server) viewLoad(c Caller, r tunnel.Runner, load map[string]int) runnerView {
+	if s.Dispatch != nil {
+		r.Running = load[r.ID]
+	}
+	return s.viewOf(c, r)
+}
+
+func (s *Server) viewOf(c Caller, r tunnel.Runner) runnerView {
 	v := runnerView{Runner: r, Mine: ownedBy(r, c), CanManage: s.canManageRunner(c, r),
 		SignIn: r.Auth().Plan(), CantShare: r.Auth().NotShared(), ClaudeOnly: r.ClaudeOnly()}
 	v.TakesOthers, _ = r.TakesOthers()
@@ -161,9 +174,13 @@ func (s *Server) runnerRoutes(mux routeMux, rh *tunnel.Hub) {
 			return
 		}
 		out := []runnerView{}
+		var load map[string]int // one walk of the store for every runner
+		if s.Dispatch != nil {
+			load = s.Dispatch.Loads()
+		}
 		for _, x := range rh.List() {
 			if sees(c, x) {
-				out = append(out, s.view(c, x))
+				out = append(out, s.viewLoad(c, x, load))
 			}
 		}
 		// hub and version: for the command that updates an outdated runner.

@@ -30,21 +30,57 @@ const GoFirstNote = "to go first"
 
 // overlapWait says why queued task q waits for another task to go first,
 // or "" if it doesn't. project lists q's project's tasks (store order:
-// queue order), loaded once per dispatch walk.
+// queue order).
 func overlapWait(q model.Todo, project []model.Todo) string {
+	return newOverlapIndex(project).wait(q)
+}
+
+// overlapIndex is what overlapWait needs of one project's tasks, worked out once
+// per dispatch walk and shared by all its queued tasks: the tasks that may go
+// first, every task by id (for needs), and the files each task names.
+type overlapIndex struct {
+	active []model.Todo           // queued, in progress, in review or merging, in store order
+	byID   map[string]*model.Todo // every task of the project
+	files  map[string][]string    // task id → namedFiles of its title and prompt
+}
+
+func newOverlapIndex(project []model.Todo) *overlapIndex {
+	o := &overlapIndex{byID: make(map[string]*model.Todo, len(project)), files: map[string][]string{}}
+	for i := range project {
+		x := &project[i]
+		o.byID[x.ID] = x
+		switch x.Status {
+		case model.StatusQueued, model.StatusInProgress, model.StatusReview, model.StatusMerging:
+			o.active = append(o.active, *x)
+		}
+	}
+	return o
+}
+
+// named is namedFiles of t's title and prompt, cached by t's id.
+func (o *overlapIndex) named(t model.Todo) []string {
+	f, ok := o.files[t.ID]
+	if !ok {
+		f = namedFiles(t.Title + "\n" + t.Prompt)
+		o.files[t.ID] = f
+	}
+	return f
+}
+
+// wait is overlapWait for queued task q of this project.
+func (o *overlapIndex) wait(q model.Todo) string {
 	if !waitsForOverlap(q) {
 		return ""
 	}
-	mine := namedFiles(q.Title + "\n" + q.Prompt)
+	mine := o.named(q)
 	if len(mine) == 0 {
 		return ""
 	}
-	byID := model.TodosByID(project)
-	for _, x := range project {
-		if x.ID == q.ID || x.ProjectID != q.ProjectID || !goesFirst(x, q) || needs(x, q.ID, byID) {
+	for _, x := range o.active {
+		if x.ID == q.ID || x.ProjectID != q.ProjectID || !goesFirst(x, q) || needs(x, q.ID, o.byID) {
 			continue
 		}
-		if shared := sharedFiles(mine, namedFiles(x.Title+"\n"+x.Prompt)); len(shared) > 0 {
+		if shared := sharedFiles(mine, o.named(x)); len(shared) > 0 {
 			return overlapNote(x, shared)
 		}
 	}
@@ -75,7 +111,7 @@ func goesFirst(x, q model.Todo) bool {
 
 // needs reports whether task x waits, through its dependencies or the
 // task it builds on, for task id: then id must not wait for x.
-func needs(x model.Todo, id string, byID map[string]model.Todo) bool {
+func needs(x model.Todo, id string, byID map[string]*model.Todo) bool {
 	seen := map[string]bool{}
 	var walk func(t model.Todo) bool
 	walk = func(t model.Todo) bool {
@@ -91,7 +127,7 @@ func needs(x model.Todo, id string, byID map[string]model.Todo) bool {
 				continue
 			}
 			seen[d] = true
-			if dt, ok := byID[d]; ok && walk(dt) {
+			if dt, ok := byID[d]; ok && walk(*dt) {
 				return true
 			}
 		}

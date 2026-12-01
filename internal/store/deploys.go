@@ -130,6 +130,27 @@ func (s *Store) ListDeploys(projectID, env string) []model.Deploy {
 	return out
 }
 
+// DeploysWithStatus returns the deploys with status of the projects in
+// projects (project id → true), newest first, without their logs: one walk
+// of the store for them all.
+func (s *Store) DeploysWithStatus(projects map[string]bool, status model.DeployStatus) []model.Deploy {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []model.Deploy{}
+	for _, d := range s.data.Deploys {
+		if d.Status == status && projects[d.ProjectID] {
+			out = append(out, cloneDeploy(*d))
+		}
+	}
+	slices.SortFunc(out, func(a, b model.Deploy) int {
+		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	return out
+}
+
 // LiveDeploy is the deploy live in a project's environment, if any.
 func (s *Store) LiveDeploy(projectID, env string) (model.Deploy, bool) {
 	for _, d := range s.ListDeploys(projectID, env) {
@@ -284,6 +305,21 @@ func (o *OrgStore) ListDeploys(projectID, env string) []model.Deploy {
 		return []model.Deploy{}
 	}
 	return o.s.ListDeploys(projectID, env)
+}
+
+// DeploysWithStatus is the deploys with status of the org's projects in
+// projects (Store.DeploysWithStatus).
+func (o *OrgStore) DeploysWithStatus(projects map[string]bool, status model.DeployStatus) []model.Deploy {
+	mine := map[string]bool{}
+	for id := range projects {
+		if o.ownsProject(id) {
+			mine[id] = true
+		}
+	}
+	if len(mine) == 0 {
+		return []model.Deploy{}
+	}
+	return o.s.DeploysWithStatus(mine, status)
 }
 
 func (o *OrgStore) GetDeploy(id string) (model.Deploy, error) {

@@ -155,10 +155,15 @@ func sameCommit(full, ref string) bool {
 // on commit ref: a deploy of it ran them (or knew), or the project's CI
 // passed on it.
 func (s *Server) testsKnown(p model.Project, ref string) bool {
+	return s.testsKnownIn(p, ref, s.projectDeploys(p))
+}
+
+// testsKnownIn is testsKnown with p's deploys from all (projectDeploys).
+func (s *Server) testsKnownIn(p model.Project, ref string, all func() []model.Deploy) bool {
 	if ref == "" {
 		return false
 	}
-	for _, d := range s.Store.ListDeploys(p.ID, "") {
+	for _, d := range all() {
 		if d.TestsPassed && sameCommit(d.Commit, ref) {
 			return true
 		}
@@ -166,9 +171,27 @@ func (s *Server) testsKnown(p model.Project, ref string) bool {
 	return s.CI != nil && s.CI.Status(p.ID).PassedOn(ref)
 }
 
+// projectDeploys loads p's deploys (all environments) when first called,
+// and gives the same list after: for checks that may each need them.
+func (s *Server) projectDeploys(p model.Project) func() []model.Deploy {
+	var all []model.Deploy
+	return func() []model.Deploy {
+		if all == nil {
+			all = s.Store.ListDeploys(p.ID, "")
+		}
+		return all
+	}
+}
+
 // deployBlocks say why a deploy of ref ("": the branch's tip) to e of p
 // may not run at now (none: it may). Rollbacks skip them.
 func (s *Server) deployBlocks(p model.Project, e model.Environment, ref string, now time.Time) []string {
+	return s.deployBlocksIn(p, e, ref, now, s.projectDeploys(p))
+}
+
+// deployBlocksIn is deployBlocks with p's deploys from all (projectDeploys),
+// for a caller that checks several deploys of p.
+func (s *Server) deployBlocksIn(p model.Project, e model.Environment, ref string, now time.Time, all func() []model.Deploy) []string {
 	var out []string
 	if why := e.FreezeReason(now); why != "" {
 		out = append(out, why)
@@ -177,19 +200,22 @@ func (s *Server) deployBlocks(p model.Project, e model.Environment, ref string, 
 		switch {
 		case ref == "":
 			out = append(out, fmt.Sprintf("%s takes only commits that were live on %s: promote %s's, or pick one", e.Name, src, src))
-		case !s.wentLiveOn(p, src, ref):
+		case !wentLiveOn(all(), src, ref):
 			out = append(out, fmt.Sprintf("%s has not been live on %s, which %s needs first", gitops.ShortSHA(ref), src, e.Name))
 		}
 	}
-	if e.RequireTests && strings.TrimSpace(p.TestCommand) == "" && !s.testsKnown(p, ref) {
+	if e.RequireTests && strings.TrimSpace(p.TestCommand) == "" && !s.testsKnownIn(p, ref, all) {
 		out = append(out, fmt.Sprintf("%s needs passing tests, and the project has no test command (Project settings → Tests) and no passing CI run of the commit", e.Name))
 	}
 	return out
 }
 
-// wentLiveOn reports whether commit ref was ever live on p's environment env.
-func (s *Server) wentLiveOn(p model.Project, env, ref string) bool {
-	return slices.ContainsFunc(s.Store.ListDeploys(p.ID, env), func(d model.Deploy) bool { return d.WentLive() && sameCommit(d.Commit, ref) })
+// wentLiveOn reports whether commit ref was ever live on environment env,
+// by deploys (a project's).
+func wentLiveOn(deploys []model.Deploy, env, ref string) bool {
+	return slices.ContainsFunc(deploys, func(d model.Deploy) bool {
+		return d.Environment == env && d.WentLive() && sameCommit(d.Commit, ref)
+	})
 }
 
 // blockedErr is the error for a deploy blocked for whys.

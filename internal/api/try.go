@@ -317,9 +317,17 @@ func (s *Server) getTry(w http.ResponseWriter, r *http.Request) {
 		st.Runners = []tryRunner{}
 	}
 	if s.hub() && s.Dispatch != nil {
-		fleet := s.fleet().List()
-		for i := range fleet {
-			fleet[i].Running = s.Dispatch.Busy(fleet[i].ID)
+		var fleet []tunnel.Runner
+		for _, x := range s.fleet().List() {
+			if x.Serves(p) {
+				fleet = append(fleet, x)
+			}
+		}
+		if len(fleet) > 0 {
+			load := s.Dispatch.Loads() // one walk of the store for every runner
+			for i := range fleet {
+				fleet[i].Running = load[fleet[i].ID]
+			}
 		}
 		st.Candidates = tryCandidates(fleet, p, sv.c)
 	}

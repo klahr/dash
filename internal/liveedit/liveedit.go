@@ -335,21 +335,28 @@ func (m *Manager) restore(ctx context.Context, key, dir string, all bool) error 
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.last = nil
 	if all || n == 1 {
-		m.clearLocked(ctx, key, s)
+		drop := m.clearLocked(key, s)
+		s.mu.Unlock()
+		drop(ctx)
 		return nil
 	}
 	s.checkpoints, s.turns = s.checkpoints[:n-1], s.turns[:n-1]
+	s.mu.Unlock()
 	return nil
 }
 
-// clearLocked forgets s's runs and their snapshots (s.mu held).
-func (m *Manager) clearLocked(ctx context.Context, key string, s *session) {
+// clearLocked forgets s's runs (s.mu held). It returns drop, which deletes
+// their snapshots' refs: call it once s.mu is released, so Status, progress
+// and Edited don't wait for git.
+func (m *Manager) clearLocked(key string, s *session) (drop func(ctx context.Context)) {
 	s.base, s.checkpoints, s.turns = "", nil, nil
-	if err := m.Git.DropRefs(ctx, s.projectID, s.dir, refPrefix(key)); err != nil {
-		slog.Debug("live edit: drop snapshots", "key", key, "err", err)
+	projectID, dir := s.projectID, s.dir
+	return func(ctx context.Context) {
+		if err := m.Git.DropRefs(ctx, projectID, dir, refPrefix(key)); err != nil {
+			slog.Debug("live edit: drop snapshots", "key", key, "err", err)
+		}
 	}
 }
 
@@ -395,9 +402,10 @@ func (m *Manager) Committed(ctx context.Context, key string) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.last = nil
-	m.clearLocked(ctx, key, s)
+	drop := m.clearLocked(key, s)
+	s.mu.Unlock()
+	drop(ctx)
 }
 
 // Forget drops key's session, its worktree about to go: a running edit is
@@ -414,6 +422,7 @@ func (m *Manager) Forget(key string) {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	m.clearLocked(context.Background(), key, s) // while the worktree is still there
+	drop := m.clearLocked(key, s)
 	s.mu.Unlock()
+	drop(context.Background()) // while the worktree is still there
 }
