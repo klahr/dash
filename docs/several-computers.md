@@ -978,7 +978,8 @@ Where each kind of Claude work runs:
   [A planner's runner](#a-planners-runner)), in a scratch folder (`<-data>/chat` on that
   computer), not in any project. The chat's header says which runner it runs on; with several
   online you pick one there, and with none online it says so. The hub keeps the conversation, as
-  before. Files can't be attached to it yet.
+  before. Files attached to a chat on a runner are sent to it with the message (see
+  [Chat](chat.md#attached-files-on-a-hub)).
 - **Titles and summaries**: a task created without a title is named by Claude on one of your
   runners; with none online it is named after the first line of its instructions. A task's
   summary is written by the runner that ran it.

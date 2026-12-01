@@ -547,6 +547,12 @@ type runnerChat struct {
 
 func (c runnerChat) Stream(ctx context.Context, _ string, history []agent.ChatMessage, emit func(agent.ChatDelta)) error {
 	emit(agent.ChatDelta{Kind: "runner", Text: c.runner.Name})
+	// The conversation's files, which the runner reads its own copies of
+	// (chatfiles.go): those of earlier questions too, in case it has
+	// cleaned them up since.
+	if err := c.sendFiles(ctx, history); err != nil {
+		return err
+	}
 	conn, err := c.fleet.DialWS(tunnel.WithUser(ctx, c.user), c.runner.ID, "/ws/chat")
 	if err != nil {
 		return err
@@ -587,6 +593,12 @@ func (c runnerChat) Stream(ctx context.Context, _ string, history []agent.ChatMe
 			return nil
 		}
 	}
+}
+
+// sendFiles makes sure c's runner has the files of history's questions
+// (see sendChatFiles).
+func (c runnerChat) sendFiles(ctx context.Context, history []agent.ChatMessage) error {
+	return sendChatFiles(ctx, c.fleet, c.runner, c.user, chatFilesOf(history))
 }
 
 // chatScratch is the directory the general chat runs in on a runner, for

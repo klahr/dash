@@ -54,6 +54,7 @@ func (s *Server) hubTaskRoutes(mux routeMux) {
 	mux.HandleFunc("POST "+dispatch.OriginMovedPath, s.hubOriginMoved)
 	mux.HandleFunc("POST /api/hub/tasks", s.hubTask)
 	mux.HandleFunc("PUT "+dispatch.UploadPath, s.hubUpload)
+	mux.HandleFunc("POST "+dispatch.ChatFilesPath, s.hubChatFiles)
 	mux.HandleFunc("DELETE /api/hub/tasks/{htid}", s.hubForget)
 	mux.HandleFunc("POST /api/hub/tasks/{htid}/approve", s.hubApprove)
 	mux.HandleFunc("POST /api/hub/tasks/{htid}/cancel", s.hubCancel)

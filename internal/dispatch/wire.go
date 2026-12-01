@@ -212,6 +212,32 @@ func UploadPathFor(id, name string) string {
 	return strings.Replace(UploadPath, "{id}", url.PathEscape(id), 1) + "?name=" + url.QueryEscape(name)
 }
 
+// ChatFilesPath is POST on a runner: before a chat turn that runs there
+// with attached files, the hub names them (ChatFiles) and the runner
+// answers which it hasn't got yet (ChatFilesMissing), which the hub then
+// sends to UploadPath. The chat's messages name the files by the hub's ids
+// and paths; the runner reads its own copies. A runner too old for this
+// answers 403 ("doesn't offer this"): it can't take files for its chat.
+const ChatFilesPath = "/api/hub/chat-files"
+
+// ChatFile is one file attached to a chat turn, by the hub's id.
+type ChatFile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// ChatFiles is the body of ChatFilesPath.
+type ChatFiles struct {
+	Files []ChatFile `json:"files"`
+}
+
+// ChatFilesMissing is the runner's answer to ChatFiles: the ids of the
+// files it wants sent.
+type ChatFilesMissing struct {
+	Missing []string `json:"missing"`
+}
+
 // Accepted is the runner's answer to Task.
 type Accepted struct {
 	ID      string `json:"id"`      // the runner's todo id

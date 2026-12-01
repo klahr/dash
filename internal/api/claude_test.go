@@ -10,12 +10,14 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/klahr/dash/internal/agent"
+	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/peer"
 	"github.com/klahr/dash/internal/store"
@@ -89,6 +91,8 @@ type claudeFleet struct {
 	owner, other     http.Handler // the hub's routes, signed in as each
 	ownerWS, otherWS string       // ws:// URLs of their /ws/chat
 	stop             func()
+	// oldRunner makes the runner answer as one from before chat files.
+	oldRunner atomic.Bool
 }
 
 func newClaudeFleet(t *testing.T) *claudeFleet {
@@ -134,7 +138,14 @@ func newClaudeFleet(t *testing.T) *claudeFleet {
 	f.runner = runner
 	rctx, stop := context.WithCancel(ctx)
 	stopped := make(chan struct{})
-	client := &tunnel.Client{Creds: f.creds, Handler: h, MinBackoff: 20 * time.Millisecond, MaxBackoff: 50 * time.Millisecond}
+	runnerH := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.oldRunner.Load() && r.URL.Path == dispatch.ChatFilesPath {
+			writeError(w, http.StatusForbidden, "a runner doesn't offer this to the hub")
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+	client := &tunnel.Client{Creds: f.creds, Handler: runnerH, MinBackoff: 20 * time.Millisecond, MaxBackoff: 50 * time.Millisecond}
 	go func() { _ = client.Run(rctx); close(stopped) }()
 	f.stop = func() {
 		stop()

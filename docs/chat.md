@@ -87,6 +87,22 @@ what its coordinator remembers.
 The paperclip beside the box attaches files; you can also paste or drop them. When you've scrolled
 up, **↓** over the end of the conversation takes you back to the latest message.
 
+### Attached files on a hub
+
+On a hub, where the chat runs on your runner, the hub sends the attached files to that runner
+with the message, through its tunnel. The runner keeps them in its uploads folder (`<-data>/uploads`
+on that computer), never in a project's checkout, and Claude reads them from there. Some things
+to know:
+
+- A file can be at most 20 MB, as anywhere in Dash. A bigger one is refused, and the message goes
+  back in the box.
+- A runner older than this feature can't take files: the message goes back in the box, saying to
+  update the runner. Update it, or send the message without the files.
+- The runner removes its copies like any upload nothing uses: a day after the chat last used
+  them, when its clean-up runs. If the chat goes on after that, the hub sends them again.
+
+This works the same in General, project and task chats, and a goal's chat.
+
 ## New chat and past chats
 
 **New chat** (the pencil in the chat pane's header) starts an empty conversation in General or a

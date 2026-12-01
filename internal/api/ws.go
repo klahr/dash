@@ -430,15 +430,22 @@ func (t *chatAsk) setPrompt(ct *chatSetup) {
 }
 
 // chatOnRunner is the chat on x, the caller's runner, unless finding it
-// failed (err) or the question has files, which a runner can't read.
+// failed (err) or the question's files can't be sent there (too big, or a
+// runner too old to take them).
 func (s *Server) chatOnRunner(t *chatAsk, x tunnel.Runner, err error, project, todo, mode string) (agent.Chatter, error) {
-	if err == nil {
-		err = noAttachments(t.msg.Messages)
-	}
 	if err != nil {
 		return nil, err
 	}
-	return runnerChat{fleet: s.fleet(), runner: x, user: t.sv.c.User, relay: t.relay, project: project, todo: todo, mode: mode}, nil
+	c := runnerChat{fleet: s.fleet(), runner: x, user: t.sv.c.User, relay: t.relay, project: project, todo: todo, mode: mode}
+	if err := c.sendFiles(t.ctx, t.sv.chatAttachments(lastMessage(t.msg.Messages))); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// lastMessage is history's last message, if any, as a history of its own.
+func lastMessage(history []agent.ChatMessage) []agent.ChatMessage {
+	return history[max(len(history)-1, 0):]
 }
 
 // chatOnRunnerOrHere is chatOnRunner, except that where it fails on a Dash
@@ -567,7 +574,10 @@ func (s *Server) resolveHubChat(t *chatAsk, ct chatSetup) (chatSetup, error) {
 		}
 	}
 	ct.save = func([]agent.ChatMessage) error { return nil }
-	t.setPrompt(&ct)
+	// The hub sent the files first and named them to Claude already: by
+	// its paths, which become this runner's copies'.
+	ct.history = sv.hubChatAttachments(msg.Messages)
+	ct.prompt = agent.WithShellText(ct.history)
 	if msg.Todo != "" {
 		ct.prompt = withRunnerChanges(runnerBranch, runnerDiff, ct.prompt)
 	}
@@ -839,8 +849,8 @@ func (s *Server) resolveGoalChat(ctx context.Context, sv *service, msg chatReque
 	}
 	chatter, dir, err := s.coordinatorChatter(ctx, sv, p, g, msg.Runner, relay)
 	if err == nil {
-		if _, remote := chatter.(runnerChat); remote {
-			err = noAttachments(msg.Messages[len(msg.Messages)-1:])
+		if rc, remote := chatter.(runnerChat); remote {
+			err = rc.sendFiles(ctx, sv.chatAttachments(lastMessage(msg.Messages)))
 		}
 	}
 	if err != nil {
@@ -1294,15 +1304,6 @@ func withAttachments(history []agent.ChatMessage) []agent.ChatMessage {
 		}
 	}
 	return out
-}
-
-// noAttachments refuses a question with files for a chat that runs on a
-// runner, which can't read the hub's uploads.
-func noAttachments(history []agent.ChatMessage) error {
-	if len(history) > 0 && len(history[len(history)-1].Attachments) > 0 {
-		return errors.New("files can't be sent to the chat on your runner; paste or describe them instead")
-	}
-	return nil
 }
 
 // withRunnerChanges adds, on a runner, the changes its copy of a hub's task
