@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -186,23 +185,9 @@ func (c ClaudeCodeChat) args(dir string, servers map[string]any, coordinator boo
 		// shell mode asks for create_todo and queue_todo like for any other tool.
 		// AskTools (create_release, the deploy tools) publish to origin or
 		// deploy: shell mode asks for them, read-only mode never gets them.
-		allow := mcptools.ReadTools
-		if !c.shell() {
-			allow = mcptools.BoardTools
-		}
-		// shell mode asks for AskTools; read-only mode has no one to ask, so it can't.
-		allow = slices.DeleteFunc(slices.Clone(allow), func(t string) bool { return slices.Contains(mcptools.AskTools, t) })
-		if !coordinator {
-			// SelfAskTools ask the user themselves, every time, whatever
-			// Claude Code allows: it isn't asked first, so the user isn't asked twice.
-			for _, t := range mcptools.SelfAskTools {
-				if !slices.Contains(allow, t) {
-					allow = append(allow, t)
-				}
-			}
-		}
-		if coordinator {
-			allow = append(allow, mcptools.GoalToolNames...) // the goal's server has no others
+		allow := readOnlyBoardAllow(coordinator)
+		if c.shell() {
+			allow = boardAllow(mcptools.ReadTools, coordinator)
 		}
 		args = append(args, mcptools.AllowedToolArgs(mcptools.ServerName, allow...)...)
 	}

@@ -11,13 +11,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/spend"
-	"github.com/klahr/dash/internal/textutil"
 )
 
 // CodexProvider is the registered name of the Codex CLI provider.
@@ -426,28 +424,11 @@ func (c Codex) Prompt(ctx context.Context, req PromptRequest) (string, error) {
 	if err := c.ready(); err != nil {
 		return "", err
 	}
-	if req.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
-	}
 	o := codexOpts{readOnly: true, ephemeral: true, bare: true, model: req.Model, system: req.System,
 		extra: codexNoTools}
 	if !req.Large {
 		o.effort = "low"
 	}
 	args, _ := o.args()
-	cmd := exec.CommandContext(ctx, c.bin(), args...)
-	cmd.Dir = os.TempDir()
-	cmd.Env = localrun.Environ()
-	cmd.Stdin = strings.NewReader(req.Input)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
-	out, err := cmd.Output()
-	localrun.Reap(cmd)
-	if err != nil && ctx.Err() == nil {
-		return string(out), fmt.Errorf("codex exec: %w: %s", err, textutil.LastLine(stderr.String()))
-	}
-	return strings.TrimSpace(string(out)), err
+	return runBrief(ctx, c.bin(), args, req.Input, req.Timeout)
 }

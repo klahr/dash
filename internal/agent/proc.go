@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // sandboxed is the command that runs bin with args: bin itself, or, with
@@ -141,42 +143,99 @@ func startAgent(ctx context.Context, s agentStart, req ExecRequest, emit func(mo
 	name, args := sandboxed(s.Sandbox, s.Bin, s.Args)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = req.Dir
-	cmd.Env = s.Env
-	if len(s.Sandbox) > 0 {
-		cmd.Env = append(slices.Clip(cmd.Env), "DASH_WORKTREE="+req.Dir)
-	}
-	p := &agentProc{cmd: cmd, stderrDone: make(chan struct{}), git: guardGit(len(s.Sandbox) > 0, req.Dir)}
+	cmd.Env = agentEnv(s.Env, s.Sandbox, req.Dir)
 	cmd.Stdin = strings.NewReader(req.Prompt)
-	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
-	stdout, err := cmd.StdoutPipe()
+	p := &agentProc{cmd: cmd, stderrDone: make(chan struct{}), git: guardGit(len(s.Sandbox) > 0, req.Dir)}
+	stdout, stderr, err := startGroup(cmd)
 	if err != nil {
 		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start %s: %w", name, err)
 	}
 	p.Stdout = stdout
+	sink := stderrSink(&p.tail, emit, s.OnStderr)
 	go func() {
 		defer close(p.stderrDone)
-		n := pumpLines(stderr, func(l string) {
+		sink(stderr)
+	}()
+	return p, nil
+}
+
+// agentEnv is env, the whole environment of an agent run in dir, with
+// DASH_WORKTREE=dir added when it runs in a sandbox.
+func agentEnv(env []string, sandbox []string, dir string) []string {
+	if len(sandbox) == 0 {
+		return env
+	}
+	return append(slices.Clip(env), "DASH_WORKTREE="+dir)
+}
+
+// startGroup starts an agent's cmd in its own process group (SIGTERM, then
+// a kill 10s later) and returns pipes for its stdout and stderr. Set
+// cmd.Stdin, or take its pipe, first.
+func startGroup(cmd *exec.Cmd) (stdout, stderr io.ReadCloser, err error) {
+	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
+	if stdout, err = cmd.StdoutPipe(); err != nil {
+		return nil, nil, err
+	}
+	if stderr, err = cmd.StderrPipe(); err != nil {
+		return nil, nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, fmt.Errorf("start %s: %w", cmd.Args[0], err)
+	}
+	return stdout, stderr, nil
+}
+
+// stderrSink is what reads an agent's stderr in a task run: each non-blank
+// line goes to tail, to onLine, if set, and to emit as a "stderr: " status;
+// at the end, emit gets how many overlong lines were skipped, if any.
+func stderrSink(tail *stderrTail, emit func(model.RunEvent), onLine func(string)) func(io.Reader) {
+	return func(r io.Reader) {
+		n := pumpLines(r, func(l string) {
 			if strings.TrimSpace(l) == "" {
 				return
 			}
-			p.tail.add(l)
-			if s.OnStderr != nil {
-				s.OnStderr(l)
+			tail.add(l)
+			if onLine != nil {
+				onLine(l)
 			}
 			emit(model.RunEvent{Kind: "status", Text: "stderr: " + l})
 		})
 		if n > 0 {
 			emit(model.RunEvent{Kind: "status", Text: skippedLines(n, "stderr")})
 		}
-	}()
-	return p, nil
+	}
+}
+
+// runBrief runs bin with args briefly, for a one-shot prompt: in a
+// temporary directory, with stdin as its input, for at most timeout (0: as
+// long as ctx), in its own process group so that it doesn't wait on a
+// grandchild holding its output. It returns the output, trimmed; a failure
+// says the last line the CLI wrote to stderr.
+func runBrief(ctx context.Context, bin string, args []string, stdin string, timeout time.Duration) (string, error) {
+	if err := checkLocal(); err != nil {
+		return "", err
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = os.TempDir()
+	cmd.Env = localrun.Environ()
+	cmd.Stdin = strings.NewReader(stdin)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
+	out, err := cmd.Output()
+	localrun.Reap(cmd)
+	if err != nil && ctx.Err() == nil {
+		if last := textutil.LastLine(stderr.String()); last != "" {
+			err = fmt.Errorf("%w: %s", err, last)
+		}
+		return string(out), fmt.Errorf("%s: %w", filepath.Base(bin), err)
+	}
+	return strings.TrimSpace(string(out)), err
 }
 
 // wait waits for the agent to exit, after its stderr is read, and reaps

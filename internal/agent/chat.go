@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -173,9 +174,8 @@ func (c *Chat) Stream(ctx context.Context, _ string, history []ChatMessage, emit
 		}
 		return err
 	}
-	usage.ThinkingMS, usage.DurationMS = think.ms(), time.Since(started).Milliseconds()
-	emit(usageDelta(usage))
-	emit(ChatDelta{Kind: "done"})
+	usage.ThinkingMS = think.ms()
+	chatDone(usage, started, emit)
 	return nil
 }
 
@@ -186,16 +186,11 @@ func (c *Chat) Stream(ctx context.Context, _ string, history []ChatMessage, emit
 // the process's output and what it printed to stderr so far, a builder
 // read after the output ends.
 func startChat(cmd *exec.Cmd, dir, fallback string, history []ChatMessage, emit func(ChatDelta)) (io.ReadCloser, *strings.Builder, error) {
-	cmd.Dir = dir
-	if cmd.Dir == "" {
-		cmd.Dir = fallback
-	}
-	if cmd.Dir == "" {
-		cmd.Dir = os.TempDir()
-	} else if err := os.MkdirAll(cmd.Dir, 0o755); err != nil {
+	cwd, err := chatCwd(dir, fallback, emit)
+	if err != nil {
 		return nil, nil, err
 	}
-	emit(ChatDelta{Kind: "cwd", Text: cmd.Dir})
+	cmd.Dir = cwd
 	cmd.Stdin = strings.NewReader(transcript(history))
 	localrun.Group(cmd, syscall.SIGTERM, 5*time.Second)
 	stderr := new(strings.Builder)
@@ -208,4 +203,52 @@ func startChat(cmd *exec.Cmd, dir, fallback string, history []ChatMessage, emit 
 		return nil, nil, fmt.Errorf("start %s: %w", cmd.Args[0], err)
 	}
 	return stdout, stderr, nil
+}
+
+// chatCwd is a chat's working folder: dir, else fallback, else a temporary
+// directory. It makes the folder when it is dir or fallback and missing,
+// and emits it as a "cwd" delta.
+func chatCwd(dir, fallback string, emit func(ChatDelta)) (string, error) {
+	cwd := dir
+	if cwd == "" {
+		cwd = fallback
+	}
+	if cwd == "" {
+		cwd = os.TempDir()
+	} else if err := os.MkdirAll(cwd, 0o755); err != nil {
+		return "", err
+	}
+	emit(ChatDelta{Kind: "cwd", Text: cwd})
+	return cwd, nil
+}
+
+// readOnlyBoardAllow is the board tools a read-only chat may call without
+// asking: nobody can approve a call there. See boardAllow.
+func readOnlyBoardAllow(coordinator bool) []string {
+	return boardAllow(mcptools.BoardTools, coordinator)
+}
+
+// boardAllow is the board tools of base that a chat allows outright:
+// without AskTools (they publish or deploy, and must be asked for); with
+// SelfAskTools, which ask the user themselves every time, so the user
+// isn't asked twice; and for a coordinator, the goal's tools as well.
+func boardAllow(base []string, coordinator bool) []string {
+	allow := slices.DeleteFunc(slices.Clone(base), func(t string) bool { return slices.Contains(mcptools.AskTools, t) })
+	if coordinator {
+		return append(allow, mcptools.GoalToolNames...) // the goal's server has no others
+	}
+	for _, t := range mcptools.SelfAskTools {
+		if !slices.Contains(allow, t) {
+			allow = append(allow, t)
+		}
+	}
+	return allow
+}
+
+// chatDone ends a chat's turn that began at started: it emits usage, with
+// the turn's duration, then "done".
+func chatDone(usage model.ChatUsage, started time.Time, emit func(ChatDelta)) {
+	usage.DurationMS = time.Since(started).Milliseconds()
+	emit(usageDelta(usage))
+	emit(ChatDelta{Kind: "done"})
 }

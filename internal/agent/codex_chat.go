@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -57,12 +56,7 @@ func (c CodexChat) Stream(ctx context.Context, dir string, history []ChatMessage
 	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
 		defer release()
 		o.servers = map[string]any{mcptools.ServerName: cfg}
-		// Nobody can approve a call here, as in Claude Code's read-only chat.
-		allow := slices.DeleteFunc(slices.Clone(mcptools.BoardTools), func(t string) bool { return slices.Contains(mcptools.AskTools, t) })
-		if coordinator {
-			allow = append(allow, mcptools.GoalToolNames...)
-		}
-		o.allow = map[string][]string{mcptools.ServerName: allow}
+		o.allow = map[string][]string{mcptools.ServerName: readOnlyBoardAllow(coordinator)}
 	}
 	args, env := o.args()
 	cmd := exec.CommandContext(ctx, prov.bin(), args...)
@@ -111,9 +105,6 @@ func (c CodexChat) Stream(ctx context.Context, dir string, history []ChatMessage
 		}
 		return fmt.Errorf("codex exited: %w: %s", waitErr, why)
 	}
-	usage := tr.Usage
-	usage.DurationMS = time.Since(started).Milliseconds()
-	emit(usageDelta(usage))
-	emit(ChatDelta{Kind: "done"})
+	chatDone(tr.Usage, started, emit)
 	return nil
 }

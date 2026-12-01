@@ -4,13 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/klahr/dash/internal/claudecli"
 	"github.com/klahr/dash/internal/localrun"
@@ -186,20 +182,7 @@ func (c ClaudeCode) Prompt(ctx context.Context, req PromptRequest) (string, erro
 			model = claudeLargeModel
 		}
 	}
-	if req.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
-	}
-	cmd := exec.CommandContext(ctx, c.bin(), "-p", "--output-format", "text", "--model", model,
+	return runBrief(ctx, c.bin(), []string{"-p", "--output-format", "text", "--model", model,
 		"--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
-		"--system-prompt", req.System)
-	cmd.Dir = os.TempDir()
-	cmd.Env = localrun.Environ()
-	cmd.Stdin = strings.NewReader(req.Input)
-	// Don't wait on a grandchild that keeps stdout open past the timeout.
-	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
-	out, err := cmd.Output()
-	localrun.Reap(cmd)
-	return string(out), err
+		"--system-prompt", req.System}, req.Input, req.Timeout)
 }

@@ -339,10 +339,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 			mu.Unlock()
 			return a.decide(ctx, req, tc, send)
 		},
-		OnStderr: func(l string) {
-			stderr.add(l)
-			send(model.RunEvent{Kind: "status", Text: "stderr: " + l})
-		},
+		Stderr:  stderrSink(&stderr, send, nil),
 		OnOther: func(l string) { send(model.RunEvent{Kind: "status", Text: l}) },
 	})
 	if err != nil {
@@ -400,7 +397,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	return finishRun(res, p.Title, why, tr.Last, send)
 }
 
-// taskEnv is a task run's environment, before the sandbox's DASH_WORKTREE,
+// taskEnv is a task run's environment, with the sandbox's DASH_WORKTREE,
 // and the API key to sign in with ("" for none): req.Env, and for work for
 // another member the runner's key, without the owner's login.
 func (a ACP) taskEnv(req ExecRequest) (env []string, key string, err error) {
@@ -429,10 +426,7 @@ func (a ACP) taskEnv(req ExecRequest) (env []string, key string, err error) {
 			return slices.Contains(p.LoginEnv, k) && kv != home
 		})
 	}
-	if len(a.Sandbox) > 0 {
-		env = append(env, "DASH_WORKTREE="+req.Dir)
-	}
-	return env, key, nil
+	return agentEnv(env, a.Sandbox, req.Dir), key, nil
 }
 
 // openSession opens the run's session on proc: a new one, or req.Resume

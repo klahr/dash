@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/klahr/dash/internal/buildinfo"
@@ -229,9 +228,11 @@ type acpStart struct {
 	OnUpdate func(u acpUpdate)
 	// OnPermission decides each session/request_permission (nil: reject).
 	OnPermission func(r acpPermRequest) bool
-	// OnStderr gets each line the agent writes to stderr; OnOther each
-	// line of its output that isn't JSON-RPC.
-	OnStderr, OnOther func(string)
+	// Stderr reads the agent's stderr to its end, on a goroutine of its
+	// own (nil: it is discarded); see stderrSink.
+	Stderr func(io.Reader)
+	// OnOther gets each line of its output that isn't JSON-RPC.
+	OnOther func(string)
 }
 
 // startACP starts the agent in its own process group and initializes it,
@@ -245,25 +246,15 @@ func startACP(ctx context.Context, s acpStart) (*acpProc, error) {
 	procCtx, kill := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(procCtx, s.Name, s.Args...)
 	cmd.Dir, cmd.Env = s.Dir, s.Env
-	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		kill()
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	stdout, stderr, err := startGroup(cmd)
 	if err != nil {
 		kill()
 		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		kill()
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		kill()
-		return nil, fmt.Errorf("start %s: %w", s.Name, err)
 	}
 	p := &acpProc{cmd: cmd, stdin: stdin, kill: kill, conn: newACPConn(stdin), stderr: make(chan struct{})}
 	p.conn.onOther = s.OnOther
@@ -293,11 +284,11 @@ func startACP(ctx context.Context, s acpStart) (*acpProc, error) {
 	go p.conn.serve(stdout)
 	go func() {
 		defer close(p.stderr)
-		pumpLines(stderr, func(l string) {
-			if s.OnStderr != nil && strings.TrimSpace(l) != "" {
-				s.OnStderr(l)
-			}
-		})
+		if s.Stderr == nil {
+			_, _ = io.Copy(io.Discard, stderr)
+			return
+		}
+		s.Stderr(stderr)
 	}()
 	err = p.conn.call(ctx, "initialize", map[string]any{
 		"protocolVersion": acpProtocolVersion,

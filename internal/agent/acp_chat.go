@@ -46,27 +46,17 @@ func (c ACPChat) Stream(ctx context.Context, dir string, history []ChatMessage, 
 	if err := a.ready(); err != nil {
 		return err
 	}
-	cwd := dir
-	if cwd == "" {
-		cwd = c.Dir
-	}
-	if cwd == "" {
-		cwd = os.TempDir()
-	} else if err := os.MkdirAll(cwd, 0o755); err != nil {
+	cwd, err := chatCwd(dir, c.Dir, emit)
+	if err != nil {
 		return err
 	}
-	emit(ChatDelta{Kind: "cwd", Text: cwd})
 	coordinator := coordinatorFrom(ctx)
 	servers := map[string]any{}
 	var allow []string
 	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
 		defer release()
 		servers[mcptools.ServerName] = cfg
-		// Nobody can approve a call here, as in Claude Code's read-only chat.
-		allow = slices.DeleteFunc(slices.Clone(mcptools.BoardTools), func(t string) bool { return slices.Contains(mcptools.AskTools, t) })
-		if coordinator {
-			allow = append(allow, mcptools.GoalToolNames...)
-		}
+		allow = readOnlyBoardAllow(coordinator)
 	}
 	var mu sync.Mutex
 	tr := acpTranslator{Profile: p, Stream: true}
@@ -133,9 +123,6 @@ func (c ACPChat) Stream(ctx context.Context, dir string, history []ChatMessage, 
 	if stop == "refusal" {
 		emit(ChatDelta{Kind: "error", Text: p.Title + " declined this request."})
 	}
-	u := usageOf(usage)
-	u.DurationMS = time.Since(started).Milliseconds()
-	emit(usageDelta(u))
-	emit(ChatDelta{Kind: "done"})
+	chatDone(usageOf(usage), started, emit)
 	return nil
 }

@@ -160,7 +160,7 @@ func TestClaudePromptModels(t *testing.T) {
 	} {
 		req.System = "sys"
 		out, err := c.Prompt(context.Background(), req)
-		if err != nil || !strings.Contains(out, want) || !strings.Contains(out, "--system-prompt\nsys\n") {
+		if err != nil || !strings.Contains(out, want) || !strings.HasSuffix(out, "--system-prompt\nsys") { // the output is trimmed
 			t.Errorf("Prompt(%+v) = %q, %v; want %q", req, out, err, want)
 		}
 		if strings.Contains(out, "--task-flag") {
