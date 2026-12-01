@@ -606,7 +606,8 @@ func (s *Store) listTodos(keep func(projectID string) bool, statuses ...model.To
 }
 
 // UpdateTodo applies fn to a copy of the todo. If fn changes Status the
-// transition is validated. The todo is persisted and broadcast.
+// transition is validated. A run it starts of a task with an EditedBy is
+// theirs (model.Todo.EditedBy). The todo is persisted and broadcast.
 func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -634,6 +635,13 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 	}
 	if cp.Status != model.StatusQueued {
 		cp.Rejoin = false // only a queued todo waits to rejoin its runner
+	}
+	if cp.EditedBy != 0 && runStarts(*t, cp) {
+		// Dash starts a run of a task a member who isn't its owner changed
+		// (a person starting it clears EditedBy first, see OrgStore): the
+		// run is theirs too, so it doesn't run their text on the owner's
+		// own runner.
+		cp.RunBy, cp.EditedBy = cp.EditedBy, 0
 	}
 	s.recheckRunOnLocked(t, &cp) // its owners may have changed
 	if r, ok := model.EndReview(*t, cp, time.Now()); ok {

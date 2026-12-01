@@ -686,9 +686,13 @@ the org sees it and adds tasks to it, and each member's tasks run on their own r
   Before you save such a change to another member's queued task, or queue their draft, Dash asks
   you to confirm.
 - Editing a task that isn't queued (a draft, a failed task, one in review) doesn't change whose
-  it is: it runs again only when someone queues, retries or reworks it, and the run is for them.
-  So fixing a typo in a teammate's draft leaves it theirs. The task then waits: "needs a runner with the labels Linux that takes both
-  alice's and bob's tasks (a shared runner)".
+  it is: it runs again when someone queues, retries or reworks it, and the run is for them.
+  So fixing a typo in a teammate's draft leaves it theirs.
+- If Dash itself queues such a task again (its card moved to a queued column in the tracker, or
+  changes asked for on its pull request), the run is also for whoever edited it, as if they had
+  queued it. Your text never runs on a teammate's own runner unless that teammate starts the run.
+  The task then waits: "needs a runner with the labels Linux that takes both alice's and bob's
+  tasks (a shared runner)".
 - A task Dash makes itself (a failing build's fix, a card from the project's tracker) is a
   member's, so their runners take it. The hub gives it, when it first looks for a runner for it,
   to the first of these who is still a member of the org (and not only a planner):

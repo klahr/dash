@@ -502,9 +502,18 @@ type Todo struct {
 	// the hub sets it to the member the task's work is for (store.Store.DashWorkFor), so one of
 	// their runners takes it; CreatedBy stays 0, and the task still reads as
 	// made by Dash. A run is for its creator and for them (WorkFor).
-	RunBy  int64  `json:"run_by,omitempty"`
-	Title  string `json:"title"`
-	Prompt string `json:"prompt"`
+	RunBy int64 `json:"run_by,omitempty"`
+	// EditedBy is, on a hub, the member who changed what the task gives
+	// Claude (store.startsRun) while it wasn't queued, when they aren't one
+	// of its owners (WorkFor), and nobody started a run of it since
+	// (DeletedUser: more than one member did). It doesn't change whose the
+	// task is; when Dash itself starts a run of it (a tracker card moved to
+	// queued, changes asked for on its PR), they become its RunBy, so their
+	// text never runs on the owner's own runner without the owner starting
+	// it (store.Store.UpdateTodo). A run a person starts clears it.
+	EditedBy int64  `json:"edited_by,omitempty"`
+	Title    string `json:"title"`
+	Prompt   string `json:"prompt"`
 	// Tags are short labels on the task ("backend", "bug", "scan:security"),
 	// in the order they were added (see CleanTags). A draft made from a
 	// reported issue gets its type, severity and source.

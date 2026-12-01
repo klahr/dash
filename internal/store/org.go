@@ -142,8 +142,21 @@ func (o *OrgStore) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo
 		if err := fn(x); err != nil {
 			return err
 		}
-		if o.user != 0 && startsRun(before, *x) {
-			x.RunBy = o.user
+		if o.user == 0 {
+			return nil
+		}
+		switch {
+		case startsRun(before, *x):
+			// They start this run, and see what it gives Claude.
+			x.RunBy, x.EditedBy = o.user, 0
+		case changesContent(before, *x) && !slices.Contains(before.WorkFor(), o.user):
+			// Not theirs: it stays its owners', but a run Dash starts
+			// itself is theirs too (Store.UpdateTodo).
+			if x.EditedBy != 0 && x.EditedBy != o.user {
+				x.EditedBy = model.DeletedUser // several members': no one's
+			} else {
+				x.EditedBy = o.user
+			}
 		}
 		return nil
 	})
@@ -151,27 +164,38 @@ func (o *OrgStore) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo
 
 // startsRun reports whether a change of a todo from before to after starts
 // a run of it, for its RunBy: it is queued (or resumed while queued), sent
-// feedback, or what it gives Claude changes while it is queued: its title or
-// prompt (both in Claude's prompt), its attachments, its web-editor edits,
-// or the task it builds on (whose Claude session it forks). Who does that
-// is who the run is for, so a member can't put their instructions in
-// another member's task and have it run on that member's own runner.
+// feedback, or what it gives Claude changes while it is queued
+// (changesContent). Who does that is who the run is for, so a member can't
+// put their instructions in another member's task and have it run on that
+// member's own runner.
 //
 // Editing a task that isn't queued doesn't: a draft or a failed task runs
-// only once someone queues or retries it, and a running or reviewed one
-// again only once someone sends it feedback, and whoever does that is who
-// the run is for. So a teammate fixing a typo in a draft doesn't take it
-// over.
+// once someone queues or retries it, and a running or reviewed one again
+// once someone sends it feedback, and whoever does that is who the run is
+// for. So a teammate fixing a typo in a draft doesn't take it over. Dash
+// can also queue such a task itself, with no one starting it; the editor
+// is its EditedBy for that (see model.Todo.EditedBy).
 func startsRun(before, after model.Todo) bool {
+	if runStarts(before, after) {
+		return true
+	}
+	return before.Status == model.StatusQueued && changesContent(before, after)
+}
+
+// runStarts reports whether a change of a todo from before to after queues
+// it, resumes it while queued, or sends it feedback.
+func runStarts(before, after model.Todo) bool {
 	if after.Status == model.StatusQueued && (before.Status != model.StatusQueued || (before.Paused && !after.Paused)) {
 		return true
 	}
-	if len(after.Feedback) > len(before.Feedback) {
-		return true
-	}
-	if before.Status != model.StatusQueued {
-		return false
-	}
+	return len(after.Feedback) > len(before.Feedback)
+}
+
+// changesContent reports whether a change of a todo from before to after
+// changes what it gives Claude: its title or prompt (both in Claude's
+// prompt), its attachments, its web-editor edits, or the task it builds on
+// (whose Claude session it forks).
+func changesContent(before, after model.Todo) bool {
 	return after.Prompt != before.Prompt ||
 		after.Title != before.Title ||
 		after.BuildsOn != before.BuildsOn ||
