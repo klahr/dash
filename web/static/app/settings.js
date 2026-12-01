@@ -627,7 +627,7 @@ const FIELDS = {
   live_edit_model: { read: (f) => f.live_edit_model.value.trim() },
   live_edit_restart: { read: (f) => f.live_edit_restart.checked },
   screenshots: { read: readShots, el: () => $("#settings-shots") },
-  spending: { read: readSpending, el: () => $("#settings-spending") },
+  spending: { read: (f) => readSpending(f, sheetProject()), el: () => $("#settings-spending") },
   auto_push: { read: (f) => f.auto_push.checked },
   auto_approve: { read: (f) => f.auto_approve.checked },
   auto_approve_rules: {

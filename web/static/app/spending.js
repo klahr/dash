@@ -24,13 +24,14 @@ export function showSpending(f, p) {
   spendingHint(p);
 }
 
-// readSpending is the caps as the API takes them; days start where they
-// did, else in this browser's time zone.
-export function readSpending(f) {
+// readSpending is the caps of project p (the one the settings sheet shows,
+// which may no longer be the open one) as the API takes them; days start
+// where they did, else in this browser's time zone.
+export function readSpending(f, p) {
   const n = (el) => Math.max(0, Math.round((Number(el.value) || 0) * 100) / 100);
   const s = { task_usd: n(f.spend_task), day_usd: n(f.spend_day), month_usd: n(f.spend_month) };
   if (!s.task_usd && !s.day_usd && !s.month_usd) return {};
-  s.zone = state.project?.spending?.zone || browserZone();
+  s.zone = p?.spending?.zone || browserZone();
   return s;
 }
 
