@@ -16,6 +16,7 @@ import { popMenu } from "./popmenu.js";
 import { addTag, quickTags } from "../tagtext.js";
 import { drafts } from "./sheetdraft.js";
 import { allProject, allProjects, allShows, newTaskProject, projectOptions, usedForNewTask } from "./allboard.js";
+import { viewedChatProject } from "./chatpane.js";
 
 // ------------------------------------------------------------------ new / edit todo
 // A task's title, instructions and options can be edited while it is a draft,
@@ -93,7 +94,7 @@ export function openTodoForm(t = null, { pick = false, project = null } = {}) {
   if (pickProject) {
     f.project.replaceChildren(...state.projects.map((p) =>
       h("option", { value: projectKey(p) }, grouped() ? `${p.name} · ${projectWhere(p)}` : p.name)));
-    f.project.value = projectKey(project || (state.all ? newTaskProject() : state.project));
+    f.project.value = projectKey(project || (state.all ? newTaskProject(viewedChatProject()) : state.project));
   }
   // A form that picks the project shows it in its Project field instead.
   sheetTitle($("#todo-sheet-title"), t ? "Edit task" : "New task", pickProject ? null : state.project);
@@ -195,14 +196,15 @@ const quickDraft = drafts({
 // openQuickAdd opens the quick sheet with its saved draft, if any, and texts
 // (what a failed save gives back) after it.
 // On the all-projects board the sheet has a Project field: project, else
-// the one allboard.js's newTaskProject picks.
+// the one allboard.js's newTaskProject picks (the chat pane's project comes
+// right after the open task's).
 export function openQuickAdd(texts = [], project = null) {
   if (!state.project && !(state.all && allProjects().length)) return toast(projectFirst(), true);
   if (!quick.sheet.open) quickClosed(true); // a close whose event hasn't come yet
   quickPending = true;
   quick.rows.replaceChildren();
   $("#quick-project-field").hidden = !state.all;
-  if (state.all) projectOptions($("#quick-project"), project || newTaskProject());
+  if (state.all) projectOptions($("#quick-project"), project || newTaskProject(viewedChatProject()));
   const p = quickProject();
   showRunnerNeeded($("#quick-runner-note"), p);
   sheetTitle($("#quick-title"), "New task", state.all ? null : p);

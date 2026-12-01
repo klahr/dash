@@ -63,7 +63,8 @@ on the board, hidden ones included.
 
 1. the only project shown, when **Projects** hides all the others;
 2. else the project of the open task;
-3. else the project you last added a task to from this board.
+3. else the project the open chat pane shows (not **General** or a goal's chat);
+4. else the project you last added a task to from this board.
 
 **+** in a project's row (Group by project) picks that project.
 

@@ -298,11 +298,15 @@ export function crossDrop(t, pid) {
 
 // newTaskProject is the project New task files into on the all-projects
 // board: the only one shown, when the Projects filter leaves one; else the open task's;
-// else the last one a task was added to from here; else the first.
-export function newTaskProject() {
+// else chat's, the project the open chat pane shows (todos.js passes it in from
+// chatpane.js's viewedChatProject, which imports this file); else the last one a
+// task was added to from here; else the first.
+export function newTaskProject(chat = null) {
   const shown = shownProjects();
   if (shown.length === 1) return shown[0];
   if (state.project && allProject(state.project.id)) return state.project;
+  const viewed = chat && allProject(chat.id);
+  if (viewed) return viewed;
   const last = allProject(store.get(NEW));
   return last || shown[0] || allProjects()[0] || null;
 }

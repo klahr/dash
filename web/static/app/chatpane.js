@@ -359,6 +359,9 @@ function paneTab() {
   return chatProject() ? "project" : "general";
 }
 const tabProject = (tab) => (tab === "general" || isGoalTab(tab) ? null : tab === "project" ? chatProject() : projectByKey(tab));
+// viewedChatProject is the project the chat pane shows: null when the pane
+// is closed or shows General or a goal's chat.
+export const viewedChatProject = () => (pane.open ? tabProject(paneTab()) : null);
 // The controller of the visible tab, if it has one.
 export function activeChat() {
   const tab = paneTab();
