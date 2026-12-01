@@ -1,6 +1,6 @@
 import { $, dateTimeText, docsLink, fill, h, ico, plural } from "./dom.js";
 import { api } from "./api.js";
-import { ask, attempt, busy, toast } from "./dialogs.js";
+import { ask, attempt, busy, copy, toast } from "./dialogs.js";
 import { copyBlock } from "./prefs.js";
 import { state } from "./state.js";
 
@@ -195,7 +195,7 @@ function renderResult(res) {
       h("h4", {}, "Still to do outside Dash"),
       h("p", { class: "hint" }, "New secrets show only now: copy them before you leave this page."),
       h("ol", { class: "lockdown-checklist" }, list.map((c) => h("li", {}, h("span", {}, c.text), c.secret ? secretBlock(c.secret) : null))),
-      h("button", { class: "btn small", type: "button", onclick: () => navigator.clipboard?.writeText(all).then(() => { uncopied = false; toast("Checklist copied", { tone: "ok" }); }) }, ico("copy"), "Copy the checklist"),
+      h("button", { class: "btn small", type: "button", onclick: attempt(async () => { await copy(all, "Checklist copied"); uncopied = false; }) }, ico("copy"), "Copy the checklist"),
     ] : h("p", {}, "Nothing is left to do outside Dash."),
     h("p", {}, h("button", { class: "btn", type: "button", onclick: attempt(back) }, "Back to incident response")));
   root().querySelector("h3").focus();
