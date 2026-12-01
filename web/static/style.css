@@ -3782,10 +3782,11 @@ a.claude-incident-name:hover { text-decoration: underline; }
   .commit-detail.previewing .commit-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .commit-detail.previewing > .detail-body { display: none; }
   .commit-detail.previewing > .preview { grid-column: 1; grid-row: 2; border-left: 0; }
-  /* The header Run's preview (app/commitpreview.js): a window over everything below the top
-     bar, beside an open chat; its head names the commit, its X closes it. It is the preview
-     alone already, so it has no Maximize, and the bar's own X makes way for the head's. */
-  .detail.run-preview { inset: var(--top-h) 0 0 0; width: auto; border-left: 0; box-shadow: none; }
+  /* The header Run's preview (app/commitpreview.js): a window over the main area below the
+     top bar, beside the sidebar and an open chat; its head names the commit, its X closes it.
+     It is the preview alone already, so it has no Maximize, and the bar's own X makes way for
+     the head's. */
+  .detail.run-preview { inset: var(--top-h) 0 0 var(--side-w); width: auto; box-shadow: none; }
   .app.chat-open .detail.run-preview { right: var(--chat-pane-w); }
   .run-preview > .detail-head { align-items: center; padding: 6px 8px 6px 16px; }
   .run-preview .detail-titles { display: flex; align-items: baseline; gap: 12px; padding-top: 0; }
