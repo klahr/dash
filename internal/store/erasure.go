@@ -87,8 +87,8 @@ func (a *Accounts) DeleteUser(uid int64) (DeletedAccount, error) {
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	err = inTx(a.db, func(tx *sql.Tx) error {
-		var env, admin bool
-		if err := tx.QueryRow("SELECT env_managed, is_platform_admin FROM users WHERE id = ?", uid).Scan(&env, &admin); err != nil {
+		var env bool
+		if err := tx.QueryRow("SELECT env_managed FROM users WHERE id = ?", uid).Scan(&env); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -97,14 +97,10 @@ func (a *Accounts) DeleteUser(uid int64) (DeletedAccount, error) {
 		if env {
 			return ErrEnvAccount
 		}
-		if admin {
-			var others int
-			if err := tx.QueryRow("SELECT COUNT(*) FROM users WHERE is_platform_admin = 1 AND id != ?", uid).Scan(&others); err != nil {
-				return err
-			}
-			if others == 0 {
-				return ErrLastAdmin
-			}
+		if last, err := lastAdmin(tx, uid); err != nil {
+			return err
+		} else if last {
+			return ErrLastAdmin
 		}
 		fates, err := orgFates(tx, uid)
 		if err != nil {

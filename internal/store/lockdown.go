@@ -9,13 +9,13 @@ package store
 // docs/breach.md.
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/randid"
 )
 
 // LockdownSteps are the steps of a lockdown to take.
@@ -335,7 +335,7 @@ func (s *Store) lockdownSecrets(tx *sql.Tx, vapid string, newNotifyKey func() (s
 		return err
 	}
 	for _, h := range gh {
-		sealed, err := s.seal(randomHex(32), githubHookContext(h.OrgID, h.Repo))
+		sealed, err := s.seal(NewHookSecret(), githubHookContext(h.OrgID, h.Repo))
 		if err != nil {
 			return err
 		}
@@ -439,11 +439,8 @@ func (s *Store) projectName(id string) string {
 	return id
 }
 
-func randomHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
+// NewHookSecret makes a GitHub webhook secret.
+func NewHookSecret() string { return randid.Hex(32) }
 
 // LockdownUsers are the active accounts (not disabled, address confirmed)
 // with an email address, for the notice: by username.

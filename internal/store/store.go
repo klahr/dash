@@ -8,9 +8,7 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +22,7 @@ import (
 
 	"github.com/klahr/dash/internal/metrics"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/randid"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -116,11 +115,8 @@ type Store struct {
 	runOnCheck RunOnCheck
 }
 
-func NewID() string {
-	b := make([]byte, 6)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
+// NewID returns a short random ID.
+func NewID() string { return randid.ID() }
 
 // Open opens (or creates) the SQLite database at path and loads it. On
 // first start, a state.json beside it is imported once. Todos that were in

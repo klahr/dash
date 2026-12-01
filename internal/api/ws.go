@@ -3,8 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1178,9 +1176,7 @@ func (a *chatApprovals) forTurn(turn context.Context) perm.AskFunc {
 }
 
 func (a *chatApprovals) ask(ctx context.Context, tool string, input json.RawMessage) perm.Answer {
-	buf := make([]byte, 6)
-	_, _ = rand.Read(buf)
-	id := hex.EncodeToString(buf)
+	id := store.NewID()
 	ch := make(chan perm.Answer, 1)
 	a.mu.Lock()
 	if a.pending == nil {

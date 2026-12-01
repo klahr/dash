@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -335,20 +334,13 @@ func (h *Hooks) checkRepo(ctx context.Context, k hookKey, ps []model.Project) {
 	h.register(ctx, rec, ps)
 }
 
-// newHookSecret makes a webhook secret.
-func newHookSecret() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 // register registers (or updates) rec's webhook with the gh of the first
 // of ps, rec's org's projects, that can, and saves the outcome. Each
 // registration has a new secret: the one before it never goes to a runner.
 // Deliveries GitHub signs with the new secret before it is saved are
 // refused, so register pings the webhook once it is.
 func (h *Hooks) register(ctx context.Context, rec model.GitHubHook, ps []model.Project) {
-	rec.Secret = newHookSecret()
+	rec.Secret = store.NewHookSecret()
 	prevID := rec.HookID
 	rec.URL, rec.Checked = h.URL(rec.OrgID), h.now()
 	cfg := gitops.HookConfig{URL: rec.URL, Secret: rec.Secret, Events: HookEvents}

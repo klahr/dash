@@ -236,6 +236,26 @@ func TestDeleteUserLastPlatformAdmin(t *testing.T) {
 	}
 }
 
+// A disabled admin doesn't count: the last enabled one stays.
+func TestDeleteUserLastEnabledPlatformAdmin(t *testing.T) {
+	t.Parallel()
+
+	s, acc := openAccounts(t)
+	admin, _ := acc.EnvUser()
+	def, _ := acc.DefaultOrg()
+	dan := addMember(t, acc, admin.ID, def.ID, "dan", RoleMember)
+	erin := addMember(t, acc, admin.ID, def.ID, "erin", RoleMember)
+	if _, err := s.db.Exec("UPDATE users SET is_platform_admin = CASE WHEN id IN (?, ?) THEN 1 ELSE 0 END", dan, erin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acc.SetDisabled(erin, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acc.DeleteUser(dan); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("last enabled admin: %v", err)
+	}
+}
+
 func TestPruneAuthEvents(t *testing.T) {
 	t.Parallel()
 

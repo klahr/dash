@@ -6,8 +6,6 @@ package perm
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/randid"
 	"github.com/klahr/dash/internal/runtoken"
 )
 
@@ -309,10 +308,8 @@ func (b *Broker) ask(ctx context.Context, rn run, tool string, input json.RawMes
 		b.mu.Unlock()
 		return Request{Tool: tool, Input: input, Decision: "allow"}
 	}
-	idb := make([]byte, 6)
-	_, _ = rand.Read(idb)
 	p := &pending{req: Request{
-		ID: hex.EncodeToString(idb), TodoID: rn.todoID, ProjectID: rn.projectID, OrgID: rn.owner.Org,
+		ID: randid.ID(), TodoID: rn.todoID, ProjectID: rn.projectID, OrgID: rn.owner.Org,
 		Tool: tool, Input: input, Created: time.Now(),
 	}, done: make(chan struct{})}
 	b.pending[p.req.ID] = p
