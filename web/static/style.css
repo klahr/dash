@@ -1148,6 +1148,19 @@ button.shot-img { cursor: crosshair; }
 .release-warnings { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .release-warnings:empty { display: none; }
 .release-warnings a { margin-left: 4px; }
+/* Where a new release tag deploys (releaseDeploysTo in app/releaseform.js):
+   each environment by name, production-like ones called out. */
+.release-deploys-to { margin-top: 8px; font-size: var(--fs-m); }
+.release-deploys-to p { margin: 4px 0 0; }
+.release-targets { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.release-targets li { padding-left: 1.25em; text-indent: -1.25em; overflow-wrap: anywhere; }
+.release-targets li::before { content: "→"; display: inline-block; width: 1.25em; text-indent: 0; color: var(--faint); }
+.release-targets li.prod::before { content: "!"; font-weight: 700; color: var(--running); }
+.release-targets em { margin-left: 4px; }
+.release-targets li.prod strong { color: var(--running); }
+.release-targets em { font-style: normal; color: var(--muted); }
+/* Its button names them too, so it may take two lines on a phone. */
+.btn.release-push { text-align: center; padding-block: 6px; }
 .radio input.release-custom { display: inline-block; width: 12em; max-width: 60%; height: auto; min-height: 32px; margin: -4px 0 0 10px; padding: 4px 8px; font: var(--fs-m) var(--mono); vertical-align: middle; }
 .release-version code, .ci-release code { font-family: var(--mono); }
 .ci-release { margin: 8px 0 12px; }

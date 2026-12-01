@@ -69,3 +69,44 @@ export function envChains(envs) {
   }
   return out;
 }
+
+// needsApproval reports whether a deploy to e waits for an approval.
+export const needsApproval = (e) => !!e?.policy?.needs?.some((n) => n.startsWith("approval"));
+
+// productionLike reports whether e is worth calling out before a release
+// lands there: a deploy to it needs an approval, or it is named like
+// production ("production", "prod", "prod-eu"). Dash has no "protected" flag.
+export const productionLike = (e) => needsApproval(e) || /^prod(uction)?\b/i.test(e?.name || "");
+
+// releaseTargets says where pushing a new release tag deploys, as
+// releaseDeploys on the server does it: each environment that deploys each
+// release tag on its own (trigger "release"; with final_releases_only, not
+// a pre-release, pre), and picked, the environment Deploy's picker deploys
+// it to ("" for Tag release…), which gets a deploy of its own when its
+// trigger doesn't. envs as GET …/environments has them, in their order.
+// targets are { name, picked, prod, approval }; skipped names the
+// environments that deploy final releases only, which a pre-release skips.
+export function releaseTargets(envs, { pre = false, picked = "" } = {}) {
+  const onTag = (e) => e.trigger === "release" && !(pre && e.final_releases_only);
+  const targets = [], skipped = [];
+  for (const e of envs || []) {
+    if (onTag(e) || e.name === picked) {
+      targets.push({ name: e.name, picked: e.name === picked && !onTag(e), prod: productionLike(e), approval: needsApproval(e) });
+    } else if (e.trigger === "release") {
+      skipped.push(e.name);
+    }
+  }
+  return { targets, skipped };
+}
+
+// releaseButtonText is the label of the button that pushes release tag
+// (tag "" while none is picked) to targets (releaseTargets'): "Tag 1.4.1 ·
+// deploys to staging, production", or "Tag 1.4.1 · nothing deploys". More
+// than three are counted past the second.
+export function releaseButtonText(tag, targets) {
+  const head = tag ? `Tag ${tag}` : "Tag";
+  if (!targets?.length) return `${head} · nothing deploys`;
+  const names = targets.map((t) => t.name);
+  const list = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
+  return `${head} · deploys to ${list}`;
+}

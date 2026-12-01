@@ -293,6 +293,11 @@ build isn't green or tasks are still running. Confirming creates an annotated ta
 The project's environments that deploy on each release tag then deploy the tagged commit (see
 [Triggers](deploys.md#triggers)). The graph also marks the commit each environment runs.
 
+Before you push, the dialog lists those environments by name, with production-like ones (deploys
+need an approval, or named `production`) called out. The button names them too, such as **Tag
+1.4.1 · deploys to staging, production**. With none, it says **Tag 1.4.1 · nothing deploys**: the
+tag is only pushed.
+
 To tag the tip of the default branch and deploy it in one step, use **Deploy…** on **History → Deploys** instead
 (see [Tag a new release from the picker](deploys.md#tag-a-new-release-from-the-picker)). Use
 **Tag release…** in History to tag an older commit.

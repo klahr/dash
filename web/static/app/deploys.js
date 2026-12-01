@@ -10,7 +10,7 @@ import { detailBackground, openDetail } from "./detail.js";
 import { openSettings } from "./settings.js";
 import { changed, linkTo } from "./routes.js";
 import { openRelease } from "./releases.js";
-import { releaseFields, releaseWarnings } from "./releaseform.js";
+import { releaseDeploysTo, releaseFields, releaseWarnings } from "./releaseform.js";
 import { refreshGraph } from "./history.js";
 import { estimate, etaText } from "../deployeta.js";
 import { ROLE_WORD, acceptsUntagged, envBlocked, envChains } from "../deploypick.js";
@@ -517,15 +517,17 @@ async function confirmCommit(p, c, env, tags) {
 // does, and the new release is still there, lower down, as a direct
 // release. Then the release tags, newest first, each with how far it is
 // from what the environment runs. A new release is tagged, pushed and
-// deployed in one go (Tag 1.4.1 and deploy); where the environment deploys
-// each release tag on its own, pushing the tag is the deploy (Tag 1.4.1).
+// deployed in one go; where the environment deploys each release tag on
+// its own, pushing the tag is the deploy. Either way every environment the
+// tag deploys to is listed, and the button names them (Tag 1.4.1 · deploys
+// to staging, production): tagging is project-wide.
 // Only those who may tag (owners, admins) can make one; the others are
 // told so, and pick a tag or promote. tag (the Builds sheet's Deploy…) is
 // the release tag chosen to begin with, when the picker lists it.
 async function pickTag(e, { tag: want = "" } = {}) {
   const p = dp.project || state.project;
   const body = h("div", { class: "tag-pick" }, h("p", { class: "hint" }, "Fetching release tags…"));
-  const ok = ib({ class: "btn primary", value: "ok", disabled: true }, "rocket", "Deploy");
+  const ok = ib({ class: "btn primary release-push", value: "ok", disabled: true }, "rocket", "Deploy");
   const { dialog, form, closed } = openSheet({ title: `Deploy to ${e.name}`, body: [body], footer: ok });
   let res, info = null;
   try {
@@ -562,7 +564,7 @@ async function pickTag(e, { tag: want = "" } = {}) {
   const radios = $$('input[name="tag"]', body);
   (radios.find((r) => want && r.value === want && !r.disabled) || radios.find((r) => !r.disabled) || {}).checked = true;
 
-  function sync() { syncDeployButton(body, ok, note, { e, fields, offer }); }
+  function sync() { syncDeployButton(body, ok, note, { e, info, envs: dp.envs.some((x) => x.name === e.name) ? dp.envs : [e], fields, offer }); }
   body.addEventListener("change", (ev) => { if (ev.target.name === "tag") sync(); });
   sync();
   $('input[name="tag"]:checked', body)?.focus();
@@ -607,7 +609,6 @@ function noTagsYet(p, res, dialog) {
 function newReleaseRow(p, e, info, { later, offer, onChange }) {
   const pol = e.policy || {};
   const branch = p.default_branch || "main";
-  const others = dp.envs.filter((x) => x.name !== e.name && x.trigger === "release").map((x) => x.name);
   const since = !info.previous ? "no release tag yet" : info.since == null ? `new commits since ${info.previous}` : `${plural(info.since, "commit")} since ${info.previous}`;
   const title = later ? `Direct release from origin/${branch}` : `New release from origin/${branch}`;
   const sub = [later ? `hotfix: straight to ${e.name}, skipping ${pol.promote_from}` : "", since, short(info.sha)].filter(Boolean).join(" · ");
@@ -620,8 +621,7 @@ function newReleaseRow(p, e, info, { later, offer, onChange }) {
       ? h("div", { class: "tag-pick-details", hidden: true },
         warnings.length ? h("ul", { class: "release-warnings" }, ...warnings) : null,
         fields.version, fields.notes,
-        h("p", { class: "hint tag-pick-trigger" }),
-        others.length ? h("p", { class: "hint" }, `${others.join(", ")} also ${others.length === 1 ? "deploys" : "deploy"} each release tag.`) : null)
+        h("div", { class: "release-deploys-to", "aria-live": "polite" }))
       : h("p", { class: "hint tag-pick-cant" }, `${info.cant_tag || "You can't tag releases"}. Deploy a release tag${offer ? " or promote" : ""} instead.`));
   return { el, fields };
 }
@@ -651,19 +651,15 @@ function tagRows(res, e, later, fresh) {
 // syncDeployButton fits Deploy's picker to its choice: the new release's
 // details show while it's picked, and the button (ok) and note say what
 // pressing it does.
-function syncDeployButton(body, ok, note, { e, fields, offer }) {
+function syncDeployButton(body, ok, note, { e, info, envs, fields, offer }) {
   const v = pickedTag(body);
-  const triggered = e.trigger === "release";
   const details = $(".tag-pick-details", body);
   if (details) details.hidden = v !== "@new";
   note.hidden = true;
   if (v === "@new" && fields) {
     const r = fields.read();
-    setLabel(ok, "tag", r.tag ? (triggered ? `Tag ${r.tag}` : `Tag ${r.tag} and deploy`) : "Tag and deploy");
+    setLabel(ok, "tag", releaseDeploysTo($(".release-deploys-to", body), info, r, envs, { picked: e.name }));
     ok.disabled = !!r.error;
-    const t = $(".tag-pick-trigger", body);
-    t.hidden = !triggered;
-    t.textContent = triggered ? `${e.name} deploys each release tag on its own: pushing ${r.tag || "the tag"} deploys it there, once.` : "";
   } else if (v === "@promote") {
     setLabel(ok, "push", `Promote to ${e.name}`);
     ok.disabled = false;

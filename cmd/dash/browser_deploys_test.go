@@ -229,7 +229,9 @@ func TestBrowserDeploys(t *testing.T) {
 	b.until("open staging's Deploy", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag][value="@new"]')`,
 		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
 	b.waitJS("a new release, first and chosen", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag]:checked')?.value === "@new" && document.querySelector("dialog.sheet[open] .tag-pick-release").textContent.includes("1 commit since 1.1.0")`)
-	b.waitJS("one button: tag and deploy", `document.querySelector("dialog.sheet[open] footer button[value=ok]").textContent === "Tag 1.1.1 and deploy"`)
+	// Production deploys nothing on its own: only staging, picked, gets the tag.
+	b.waitJS("one button, naming where it deploys", `document.querySelector("dialog.sheet[open] footer button[value=ok]").textContent === "Tag 1.1.1 · deploys to staging"`)
+	b.waitJS("the picker lists it", `[...document.querySelectorAll("dialog.sheet[open] .release-targets li")].map((li) => li.textContent).join("|") === "staging the one you're deploying to"`)
 	b.waitJS("the existing tags below it", `document.querySelectorAll("dialog.sheet[open] .tag-pick-list input[name=tag]").length === 2`)
 	shot("deploy-new-release-wide")
 	b.until("tag and deploy", `!document.querySelector("dialog.sheet[open] .tag-pick")`,

@@ -81,12 +81,17 @@ offers **New release from origin/main**, such as "3 commits since 1.4.0". Choose
    candidate such as `1.4.1-rc.1` (see [Pre-releases](github.md#pre-releases)).
 2. Edit the notes. They start from the tasks merged since the last release, as in **Tag
    release…**. The same warnings show: a failed or running build, tasks still running.
-3. Press **Tag 1.4.1 and deploy**. Dash tags the commit, pushes the tag, and deploys that commit.
-   The environment's build command builds it.
+3. Check where the tag deploys. A release tag is project-wide: the picker lists every environment
+   it deploys to, by name. That is this environment, plus each one set to **Deploys on its own →
+   On each release tag**. Production-like environments are called out: those whose deploys need
+   an approval, and those named `production` or `prod…`.
+4. Press the button. It names the same environments, such as **Tag 1.4.1 · deploys to staging,
+   production**. Dash tags the commit, pushes the tag, and deploys it to each of them. The
+   environment's build command builds it.
 
-If the environment is set to **Deploys on its own → On each release tag**, the button says **Tag
-1.4.1**: pushing the tag deploys it, and Dash doesn't queue a second deploy. The picker also names
-the other environments that deploy each release tag ("staging also deploys each release tag").
+An environment that deploys each release tag on its own gets one deploy of the tag, never two. One
+set to deploy final releases only is left out for a pre-release such as `1.4.1-rc.1`, and the
+picker says so.
 
 When the tip of the default branch is tagged already, there is no new release to make, and the
 picker only lists the tags.
@@ -280,7 +285,7 @@ releases to `production`:
 3. Tick **Final releases only**. It is off by default.
 
 Then a pre-release tag doesn't deploy there on its own. You can still deploy one yourself with
-**Deploy…**, or with **Tag 1.4.1-rc.1 and deploy** in the picker. A pre-release tag counts as a
+**Deploy…**, or by tagging it in that environment's **Deploy…** picker. A pre-release tag counts as a
 release tag for [Release tags only](#release-tags-only).
 
 ## Release tags only

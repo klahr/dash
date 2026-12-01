@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptsUntagged, commitBuilds, deployableCommit, envBlocked, envChains } from "./static/deploypick.js";
+import { acceptsUntagged, commitBuilds, deployableCommit, envBlocked, envChains, productionLike, releaseButtonText, releaseTargets } from "./static/deploypick.js";
 
 let id = 0;
 const run = (sha, workflow, conclusion = "success", status = "completed") => ({ id: ++id, sha, workflow, status, conclusion });
@@ -61,4 +61,43 @@ test("the promote chain follows promote_to from where nothing promotes", () => {
   assert.deepEqual(names([env("staging", "production"), env("production", "", "staging"), env("preview")]), [["staging", "production"]]);
   // A loop has no start and is not shown.
   assert.deepEqual(names([env("a", "b", "b"), env("b", "a", "a")]), []);
+});
+
+test("a new release tag deploys where each release tag does, and to the picked environment", () => {
+  const approve = { needs: ["approval from an admin"] };
+  const envs = [
+    { name: "dev", trigger: "merge" },
+    { name: "staging", trigger: "release" },
+    { name: "live", trigger: "release", final_releases_only: true, policy: approve },
+  ];
+  const names = (r) => r.targets.map((t) => [t.name, t.picked, t.prod]);
+  // Tag release…: no picked environment.
+  assert.deepEqual(names(releaseTargets(envs)), [["staging", false, false], ["live", false, true]]);
+  // A pre-release skips the final-releases-only one.
+  const pre = releaseTargets(envs, { pre: true });
+  assert.deepEqual(names(pre), [["staging", false, false]]);
+  assert.deepEqual(pre.skipped, ["live"]);
+  // Deploy's picker on dev: dev gets a deploy of its own, the others still deploy.
+  assert.deepEqual(names(releaseTargets(envs, { picked: "dev" })), [["dev", true, false], ["staging", false, false], ["live", false, true]]);
+  // On staging, its own trigger is the deploy.
+  assert.deepEqual(names(releaseTargets(envs, { picked: "staging" })), [["staging", false, false], ["live", false, true]]);
+  // On live with a pre-release: live deploys it because it was picked.
+  assert.deepEqual(names(releaseTargets(envs, { pre: true, picked: "live" })), [["staging", false, false], ["live", true, true]]);
+  assert.deepEqual(releaseTargets(undefined), { targets: [], skipped: [] });
+});
+
+test("production-like environments", () => {
+  assert.equal(productionLike({ name: "production" }), true);
+  assert.equal(productionLike({ name: "prod-eu" }), true);
+  assert.equal(productionLike({ name: "products" }), false);
+  assert.equal(productionLike({ name: "staging", policy: { needs: ["approval from an owner"] } }), true);
+  assert.equal(productionLike({ name: "staging", policy: { needs: ["tests passed"] } }), false);
+});
+
+test("the push button names where the tag deploys", () => {
+  const t = (...names) => names.map((name) => ({ name }));
+  assert.equal(releaseButtonText("1.4.1", t("staging", "production")), "Tag 1.4.1 · deploys to staging, production");
+  assert.equal(releaseButtonText("1.4.1", []), "Tag 1.4.1 · nothing deploys");
+  assert.equal(releaseButtonText("", t("staging")), "Tag · deploys to staging");
+  assert.equal(releaseButtonText("2.0.0", t("a", "b", "c", "d")), "Tag 2.0.0 · deploys to a, b and 2 more");
 });

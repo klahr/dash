@@ -1,7 +1,8 @@
-import { extLink, h } from "./dom.js";
+import { extLink, fill, h } from "./dom.js";
 import { state } from "./state.js";
 import { runState } from "./actions.js";
 import { githubURL } from "./history.js";
+import { releaseButtonText, releaseTargets } from "../deploypick.js";
 
 // ------------------------------------------------------------------ release form
 // The parts of making a release that History's Tag release… sheet and
@@ -176,4 +177,29 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
   // Enter would press the form's first button, its Close: keep what was typed.
   custom.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ev.preventDefault(); });
   return { version, notes, read, sync };
+}
+
+// releaseDeploysTo fills el with where pushing tag (r: releaseFields'
+// read()) deploys, of envs (GET …/environments): each environment by name,
+// production-like ones called out, or that nothing does. picked is the
+// environment Deploy's picker deploys it to ("" for Tag release…). It
+// returns the push button's label, which says the same in short.
+export function releaseDeploysTo(el, info, r, envs, { picked = "" } = {}) {
+  const tag = r.error ? "" : r.tag || "";
+  const pre = !!(tag && tagFormat(info.format).parse(tag)?.[3]);
+  const { targets, skipped } = releaseTargets(envs, { pre, picked });
+  const what = tag || "the tag";
+  const prods = targets.filter((t) => t.prod).map((t) => t.name);
+  const why = (t) => [t.picked ? "the one you're deploying to" : "deploys each release tag", t.approval ? "after an approval" : ""].filter(Boolean).join(", ");
+  fill(el,
+    targets.length
+      ? h("p", { class: "release-targets-head" }, `Pushing ${what} deploys to:`)
+      : h("p", { class: "release-targets-head" }, h("strong", {}, "Tags only; nothing deploys."), " No environment deploys on each release tag."),
+    targets.length ? h("ul", { class: "release-targets" }, ...targets.map((t) => h("li", { class: t.prod ? "prod" : null },
+      t.prod ? h("strong", {}, t.name) : t.name, " ",
+      h("em", {}, why(t))))) : null,
+    prods.length ? h("p", { class: "hint warn" }, h("strong", {}, `Production-like: ${prods.join(", ")}.`), " The tag goes live there too.") : null,
+    skipped.length ? h("p", { class: "hint" }, `${skipped.join(", ")} ${skipped.length === 1 ? "deploys" : "deploy"} final releases only, so ${what}, a pre-release, doesn't go there.`) : null);
+  el.hidden = false;
+  return releaseButtonText(tag, targets);
 }

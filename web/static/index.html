@@ -1235,10 +1235,11 @@
         <ul class="release-warnings" id="release-warnings"></ul>
         <!-- Version and notes: app/releaseform.js, shared with Deploy's picker -->
         <div id="release-fields"></div>
+        <div class="release-deploys-to" id="release-deploys-to" aria-live="polite" hidden></div>
         <p class="hint">Pushing the tag starts the repository's release workflow.</p>
       </div>
       <footer class="sheet-actions">
-        <button class="btn primary" value="ok" data-icon="tag" id="release-ok" disabled>Tag and push</button>
+        <button class="btn primary release-push" value="ok" data-icon="tag" id="release-ok" disabled>Tag and push</button>
       </footer>
     </form>
   </dialog>

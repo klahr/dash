@@ -4,15 +4,16 @@ import { attempt, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { openCI } from "./actions.js";
 import { githubURL, refreshGraph } from "./history.js";
-import { releaseFields, releaseWarnings } from "./releaseform.js";
+import { releaseDeploysTo, releaseFields, releaseWarnings } from "./releaseform.js";
 import { sheetDraft } from "./sheetdraft.js";
 
 // ------------------------------------------------------------------ releases
 // "Tag release…" on a pushed commit: pick the next version in the project's
 // tag format, edit the notes, and Dash tags the commit and pushes the tag;
-// the builds sheet then follows the release workflow. The version, notes and
+// the builds sheet then follows the release workflow. The sheet lists the
+// environments that deploy the tag on their own, and the button names them. The version, notes and
 // warnings are releaseform.js's, as in Deploy's picker.
-let release = null; // { commit, info, fields, seq } while the sheet is open
+let release = null; // { commit, info, envs, fields, seq } while the sheet is open
 let releaseSeq = 0;
 // Edited notes (and an Other version) are kept in this browser until the tag
 // is pushed, per project and commit.
@@ -33,11 +34,18 @@ export async function openRelease(c) {
   $("#release-body").hidden = true;
   $("#release-ok").disabled = true;
   $("#release-fields").replaceChildren();
+  $("#release-deploys-to").replaceChildren();
+  $("#release-deploys-to").hidden = true;
   $("#release-sheet").returnValue = "";
   $("#release-sheet").showModal();
-  let info;
+  let info, envs;
   try {
-    info = await api("GET", `/api/projects/${p.id}/release?sha=${encodeURIComponent(c.sha)}`);
+    // The environments say where the tag deploys; without them (an older
+    // runner, an error) the sheet doesn't say.
+    [info, envs] = await Promise.all([
+      api("GET", `/api/projects/${p.id}/release?sha=${encodeURIComponent(c.sha)}`),
+      p.environments?.length ? api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || "").catch(() => null) : [],
+    ]);
   } catch (e) {
     if (release?.seq === seq) $("#release-loading").replaceChildren(h("span", { class: "err-text" }, e.message));
     return;
@@ -49,6 +57,7 @@ export async function openRelease(c) {
     $("#release-commit").replaceChildren(gh ? h("a", { href: `${gh}/commit/${c.sha}`, target: "_blank", rel: "noopener" }, h("code", {}, c.short)) : h("code", {}, c.short), ` ${c.subject}`);
   }
   release.info = info;
+  release.envs = envs;
   renderRelease();
 }
 
@@ -68,7 +77,8 @@ function renderRelease() {
 function syncRelease(r) {
   if (!release?.info) return;
   $("#release-ok").disabled = !release.info.can_tag || !!r.error;
-  setLabel($("#release-ok"), "tag", r.tag ? `Tag ${r.tag} and push` : "Tag and push");
+  const label = release.envs ? releaseDeploysTo($("#release-deploys-to"), release.info, r, release.envs) : "";
+  setLabel($("#release-ok"), "tag", label || (r.tag ? `Tag ${r.tag} and push` : "Tag and push"));
 }
 
 $("#release-form").addEventListener("submit", attempt(async (e) => {
