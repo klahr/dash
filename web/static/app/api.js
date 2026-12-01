@@ -73,3 +73,18 @@ export async function request(method, path, { body, raw = false, prefix = here(p
 export async function api(method, path, body, prefix = here(path), { signal } = {}) {
   return (await request(method, path, { body, prefix, signal })).data;
 }
+
+// coalesce wraps load (an async function without arguments) so that calls
+// while one runs share a single run after it, instead of one each: many
+// callers at once (every computer's socket reconnecting) cost two loads.
+export function coalesce(load) {
+  let running = null, next = null;
+  const run = () => {
+    running = Promise.resolve().then(load).finally(() => { running = null; });
+    return running;
+  };
+  return () => {
+    if (!running) return run();
+    return (next ||= running.catch(() => {}).then(() => { next = null; return run(); }));
+  };
+}

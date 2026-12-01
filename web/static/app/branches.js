@@ -196,12 +196,22 @@ export function laneItems(all = false) {
 
 export function renderBoard() {
   if (drag.active) return; // don't rebuild under the user's finger; we re-render on drop
+  cancelAnimationFrame(boardFrame);
+  boardFrame = 0;
   const before = flipFirst();
   renderBoardNow();
   syncBoardEdges();
   syncRunClocks();
   flipPlay(before);
   hoverCard.sync();
+}
+
+// scheduleBoard is renderBoard for live events: the board is drawn once in
+// the next frame, however many tasks changed before it (on the all-projects
+// board, saves from every project arrive one after another).
+let boardFrame = 0;
+export function scheduleBoard() {
+  if (!boardFrame) boardFrame = requestAnimationFrame(() => { boardFrame = 0; renderBoard(); });
 }
 
 // On a desktop the columns scroll sideways when they don't fit: the board's
@@ -217,20 +227,33 @@ new ResizeObserver(syncBoardEdges).observe($("#board"));
 
 // FLIP: cards glide from where they were to where they are now, so a live
 // status change reads as movement instead of a jump. New cards fade in.
+// Only cards on screen move; on a board of more than FLIP_MAX cards none
+// do, as measuring them all would cost more than the motion is worth.
+const FLIP_MAX = 150;
+const onScreen = (r) => r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+// flipFirst is where each card is now: its rect, or null when off screen
+// (nothing, when there is nothing to animate).
 function flipFirst() {
+  const els = $$(".todo[data-id]");
+  if (!boardRendered || reduceMotion.matches || els.length > FLIP_MAX) return null;
   const m = new Map();
-  for (const el of $$(".todo[data-id]")) m.set(el.dataset.id, el.getBoundingClientRect());
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    m.set(el.dataset.id, !r.width || onScreen(r) ? r : null); // width 0: in a hidden lane (mobile)
+  }
   return m;
 }
 let boardRendered = false;
 function flipPlay(before) {
-  const first = !boardRendered;
   boardRendered = true;
-  if (reduceMotion.matches || first) return;
-  for (const el of $$(".todo[data-id]")) {
+  if (!before) return;
+  const els = $$(".todo[data-id]");
+  if (els.length > FLIP_MAX) return;
+  for (const el of els) {
     const was = before.get(el.dataset.id);
+    if (was === null) continue; // off screen before
     const now = el.getBoundingClientRect();
-    if (!now.width) continue; // in a hidden lane (mobile)
+    if (!onScreen(now)) continue; // off screen, or in a hidden lane (mobile)
     if (!was || !was.width) {
       el.animate([{ opacity: 0, transform: "scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: EASE });
       continue;

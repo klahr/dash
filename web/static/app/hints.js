@@ -41,8 +41,8 @@ function available(t) {
     body: [b("Changes"), ` shows the diff: what Claude changed on the task's branch, compared to ${base}. Check `, b("Viewed"), " on a file to fold it once you've read it."],
     open: state.pane !== "diff",
   });
-  // Commenting needs lines to click.
-  if (state.pane === "diff" && $("#d-diff .diff-lines > div[data-ln]")) {
+  // Commenting needs lines to click (a folded file's are built when it opens).
+  if (state.pane === "diff" && $("#d-diff .diff-file .diff-lines")) {
     out.set("comment", {
       slot: "#d-diff",
       body: ["Click a line to comment on it (tap it on a phone); shift-click another for a range. Your comments go to Claude together, with ", b("Rework…"), "."],

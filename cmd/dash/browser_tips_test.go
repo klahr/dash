@@ -32,7 +32,7 @@ func TestBrowserReviewTips(t *testing.T) {
 	b.until("dismiss the Changes tip", `!document.querySelector("#detail .tip-diff")`, chromedp.Click(chromedp.CSS(`#d-tip-tabs .tip-diff .tip-actions button`)))
 	b.waitJS("the action bar's tip", `!!document.querySelector("#d-tip-actions .tip-actions") && document.querySelector("#d-tip-actions").textContent.includes("Approve")`)
 	// On Changes the comment tip comes first, above the files.
-	b.until("show the changes", `!!document.querySelector("#d-diff .diff-lines > div[data-ln]")`,
+	b.until("show the changes", `!!document.querySelector("#d-diff .diff-file .diff-lines")`,
 		chromedp.Click(chromedp.CSS(`.pane-tabs button[data-pane=diff]`)))
 	b.waitJS("the comment tip above the first file", `(() => {
 		const tip = document.querySelector("#d-diff .tip-comment"), file = document.querySelector("#d-diff .diff-file");
@@ -52,7 +52,7 @@ func TestBrowserReviewTips(t *testing.T) {
 	b.do("reload", chromedp.Reload())
 	b.waitCard(td.ID, "review")
 	b.openTask(td.ID)
-	b.until("show the changes again", `!!document.querySelector("#d-diff .diff-lines > div[data-ln]")`,
+	b.until("show the changes again", `!!document.querySelector("#d-diff .diff-file .diff-lines")`,
 		chromedp.Click(chromedp.CSS(`.pane-tabs button[data-pane=diff]`)))
 	b.waitJS("no tips", tips+` === 0`)
 

@@ -7,7 +7,7 @@ import { baseBranch } from "./events.js";
 import { renderBoard, title } from "./branches.js";
 import { describePerm, duration, isQuestion, isSettingsChange, questionGroups, settingChanges } from "./chatparts.js";
 import { openDetail, renderActions } from "./detail.js";
-import { renderPane, reworkTodo } from "./drawmode.js";
+import { renderPane, renderViewed, reworkTodo } from "./drawmode.js";
 import { myID } from "./people.js";
 import { allShows } from "./allboard.js";
 
@@ -20,12 +20,14 @@ export function commentsFor(id) { return state.todos.get(id)?.comments || []; }
 export const canComment = (t) => !!t && ["review", "failed"].includes(t.status);
 
 // applyTodo shows the task as the server answered a change to its comments
-// at once; its todo.updated event follows.
-function applyTodo(t) {
+// at once; its todo.updated event follows. With viewed, only the files
+// marked viewed changed: the diff as drawn shows that (renderViewed).
+function applyTodo(t, { viewed = false } = {}) {
   if (!t?.id) return;
   state.todos.set(t.id, t);
   if (state.detail !== t.id) return;
-  renderPane();
+  if (viewed) renderViewed();
+  else renderPane();
   renderActions(t);
 }
 
@@ -241,21 +243,34 @@ export function keepCommentBoxes(rebuild) {
   const t = state.todos.get(state.detail);
   if (!canComment(t)) return;
   moveLegacy(t);
-  const last = lastDraft;
-  for (const [key, d] of [...drafts]) {
-    const [id, file, side, ln] = JSON.parse(key);
-    if (id !== t.id) continue;
-    const end = diffLine(file, side, ln);
-    if (!end) continue; // kept, in case the line comes back
-    commentBox(diffLine(file, d.from.side, d.from.ln) || end, end, t, d.text);
-  }
-  lastDraft = last;
+  placeDrafts(t);
   const box = focused && [...$("#d-diff").querySelectorAll(".comment-box")].find((b) => b.dataset.key === focused);
   const ta = box?.querySelector("textarea");
   if (ta) {
     ta.focus();
     if (sel) ta.setSelectionRange(...sel);
   }
+}
+
+// placeDrafts puts the comment boxes being typed in task t's diff (in file
+// only, if given) back under their lines, those that are drawn.
+function placeDrafts(t, only) {
+  const last = lastDraft;
+  for (const [key, d] of [...drafts]) {
+    const [id, file, side, ln] = JSON.parse(key);
+    if (id !== t.id || (only !== undefined && file !== only)) continue;
+    const end = diffLine(file, side, ln);
+    if (!end) continue; // kept, in case the line comes back (or its file opens)
+    commentBox(diffLine(file, d.from.side, d.from.ln) || end, end, t, d.text);
+  }
+  lastDraft = last;
+}
+
+// restoreDrafts puts back the comment boxes being typed in file of the open
+// task's diff, when the file's rows are built after the rest (it was folded).
+export function restoreDrafts(file) {
+  const t = state.todos.get(state.detail);
+  if (canComment(t)) placeDrafts(t, file);
 }
 
 // Shift-click would select the code's text: the range is the comment's.
@@ -299,8 +314,6 @@ export function viewedFiles(t) {
   return new Set((t?.viewed || []).filter((v) => (v.user || 0) === me && hash.get(v.file) === v.hash).map((v) => v.file));
 }
 
-// viewedKey changes when what the pane shows of t's viewed files does.
-export const viewedKey = (t) => JSON.stringify([t?.viewed || [], (t?.review_files || []).map((f) => f.hash)]);
 
 // reviewProgress is how far a review of files ([{ path, lines }]) has got
 // with the paths in viewed: how many files, and the share of the lines
@@ -348,12 +361,12 @@ const setViewed = attempt(async (t, file, viewed) => {
   if (f) {
     const me = myID();
     const others = (t.viewed || []).filter((v) => (v.user || 0) !== me || v.file !== file);
-    applyTodo({ ...t, viewed: viewed ? [...others, { user: me, file, hash: f.hash }] : others });
+    applyTodo({ ...t, viewed: viewed ? [...others, { user: me, file, hash: f.hash }] : others }, { viewed: true });
   }
   try {
-    applyTodo(await api("PUT", `/api/todos/${t.id}/viewed`, { file, viewed }));
+    applyTodo(await api("PUT", `/api/todos/${t.id}/viewed`, { file, viewed }), { viewed: true });
   } catch (e) {
-    applyTodo(t);
+    applyTodo(t, { viewed: true });
     throw e;
   }
 });

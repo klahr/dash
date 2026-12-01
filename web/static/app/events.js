@@ -7,7 +7,7 @@ import { fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { grouped, loadProjects, projectWhere, refreshProject, renderSideProjects, selectProject } from "./projects.js";
 import { loadUnpushed } from "./board.js";
-import { closedNoChanges, renderBoard, title, updateLiveLine } from "./branches.js";
+import { closedNoChanges, renderBoard, scheduleBoard, title, updateLiveLine } from "./branches.js";
 import { trackActivity } from "./activity.js";
 import { activityAfterStatus } from "../activityclear.js";
 import { closeDetail, forgetLive, loadDiff, openDetail, openTodo, renderActions, renderDetail } from "./detail.js";
@@ -15,7 +15,7 @@ import { connectLog, connectTerm, loadPreviews, previewEvent, previewOf, pv } fr
 import { loadRunners, refreshRunnerLinks, renderRunners } from "./runners.js";
 import { syncSettingsRunners } from "./settings.js";
 import { notify, notifyGoal } from "./notifications.js";
-import { renderPerms, viewedKey } from "./review.js";
+import { renderPerms } from "./review.js";
 import { describePerm, isQuestion, permHead } from "./chatparts.js";
 import { speakApproval, speakStatus } from "./speech.js";
 
@@ -29,8 +29,6 @@ import { loadCheckouts, renderCheckouts, renderRemote } from "./origin.js";
 import { chatRunner, chatTaskEvent, loadChat, loadChatRunners, todoChat } from "./chat.js";
 import { loadTodoChat } from "./chatpane.js";
 import { addWorkerEvent } from "./timeline.js";
-import { renderPane } from "./drawmode.js";
-import { shotsKey } from "./screenshots.js";
 import { attach, attached, termWS } from "./terminal.js";
 import { loadProcs, procsChanged } from "./try.js";
 import { refreshGraph } from "./history.js";
@@ -42,7 +40,7 @@ import { goalTaskChanged, onAllEvent, onGoalDeleted, onGoalEvent, showGoal, show
 import { onDeployEvent } from "./deploys.js";
 import { goalChatEvent, goalChatGone, projectChatEvent, reloadProjectChats } from "./chatpane.js";
 import { loadNeeds, onNeedsEvent, renderNeeds } from "./needs.js";
-import { allProject, onAllBoard } from "./allboard.js";
+import { allProject, loadAllTodos, onAllBoard } from "./allboard.js";
 
 // ------------------------------------------------------------------ live events
 // One live connection per computer, so notifications arrive from all of them.
@@ -91,7 +89,8 @@ function opened(m) {
   const before = projectKey(state.project);
   loadProjects().then(() => Promise.all([
     loadProcs(), m.local && loadNeeds(),
-    again && (state.all || (state.project?.machine === m.name && projectKey(state.project) === before)) && refreshProject(),
+    // On the all-projects board, only this computer's tasks: the others' sockets stayed up.
+    again && (state.all ? loadAllTodos({ machine: m.name }) : state.project?.machine === m.name && projectKey(state.project) === before && refreshProject()),
   ])).catch(fail);
   loadPreviews(m).catch(() => {});
   reloadProjectChats(m); // one loaded before this opened may have missed a turn begun or ended
@@ -204,13 +203,12 @@ function onEvent(ev, m = { name: "" }) {
           const cur = state.activity.get(ev.todo_id), keep = activityAfterStatus(cur, ev.data.status, prev?.status);
           if (cur && !keep) state.activity.delete(ev.todo_id);
         }
-        renderBoard();
+        scheduleBoard(); // once a frame, however many tasks change at once
         if (prev?.status !== ev.data.status) scanTasksChanged(ev.todo_id); // a run's draft merged, queued, …
         if (ev.data.goal_id && prev?.status !== ev.data.status) goalTaskChanged(ev.data);
         if (state.detail === ev.todo_id) {
-          renderDetail();
+          renderDetail(); // its diff too, when something it shows changed (refreshPane)
           if (prev?.status !== ev.data.status && ev.data.worktree) loadDiff();
-          else if (prev?.goal_note?.at !== ev.data.goal_note?.at || shotsKey(prev) !== shotsKey(ev.data) || viewedKey(prev) !== viewedKey(ev.data)) renderPane(); // the coordinator's review note, the screenshots, files marked viewed
           // Dash explains the failure in the chat.
           if (prev && prev.status !== ev.data.status && ev.data.status === "failed" && !todoChat.busy) loadTodoChat().catch(fail);
         } else if (prev?.status !== ev.data.status && waitsFor(state.todos.get(state.detail), ev.todo_id)) {
@@ -259,7 +257,7 @@ function onEvent(ev, m = { name: "" }) {
       state.todos.delete(ev.todo_id);
       state.lastLine.delete(ev.todo_id);
       if (state.detail === ev.todo_id) closeDetail();
-      renderBoard();
+      scheduleBoard();
       scanTasksChanged(ev.todo_id);
       break;
     case "todo.output":

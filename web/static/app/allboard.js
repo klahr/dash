@@ -1,6 +1,6 @@
 import { $, h, ib, ico, plural } from "./dom.js";
 import * as store from "./store.js";
-import { api } from "./api.js";
+import { api, coalesce } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
 import { LANES, state } from "./state.js";
 import { latest } from "./events.js";
@@ -40,6 +40,7 @@ const HIDDEN = "dash.allHidden", GROUP = "dash.allGroup", FOLDED = "dash.allFold
 export const all = {
   older: 0, // merged tasks GET /api/todos left out (older than a week)
   drafts: 0, failed: 0, // drafts and failed tasks it left out (past the newest 50 of a project)
+  leftOut: new Map(), // the three counts above, by computer name: { older, drafts, failed }
   hidden: new Set(arrayOf(store.getJSON(HIDDEN))), // project ids hidden by the Projects filter
   group: store.flag(GROUP), // Group by project
   folded: new Set(arrayOf(store.getJSON(FOLDED))), // project ids whose row (Group by project) is collapsed
@@ -70,27 +71,45 @@ export const grouping = () => state.all && all.group;
 // loadAllTodos reads every project's tasks and requests (GET /api/todos, on
 // each computer with projects), replaying the events that came while it was
 // on its way (latest). A computer that can't answer (offline, or an older
-// Dash without it) is left out, and said so.
-export async function loadAllTodos() {
+// Dash without it) is left out, and said so. Calls while it runs share one
+// more read after it. With machine, only that computer's tasks are read
+// again (its socket reconnected), in place of the ones the board has.
+let loadEvery = null;
+export function loadAllTodos({ machine = "" } = {}) {
+  return machine && state.todosOf === ALL_KEY ? readAll(machine) : (loadEvery ||= coalesce(() => readAll()))();
+}
+async function readAll(machine = "") {
   if (!state.all) return;
-  const machines = (state.machines || []).filter((m) => m.ok && allProjects().some((p) => p.machine === m.name));
+  const machines = (state.machines || []).filter((m) => m.ok && (!machine || m.name === machine) && allProjects().some((p) => p.machine === m.name));
+  if (machine && !machines.length) return;
   const { data: answers, seen } = await latest(() => Promise.all(machines.map((m) =>
     api("GET", "/api/todos", null, m.prefix || "").then((d) => ({ m, d }), (e) => ({ m, e })))));
   if (!state.all) return; // a project opened meanwhile
-  const todos = new Map();
-  let perms = [];
-  all.older = all.drafts = all.failed = 0;
+  const on = (x, name) => allProject(x.project_id)?.machine === name;
+  // One computer read again: the others' tasks stay as the board has them
+  // (their events kept them current); if it couldn't answer, its own do too.
+  if (machine && (state.todosOf !== ALL_KEY || answers[0].e)) {
+    if (answers[0].e) toast(`Couldn't read ${machine}'s tasks: ${answers[0].e.message}`, { tone: "error" });
+    return;
+  }
+  const todos = machine ? new Map([...state.todos].filter(([, t]) => !on(t, machine))) : new Map();
+  let perms = machine ? state.perms.filter((x) => !on(x, machine)) : [];
+  if (!machine) all.leftOut.clear();
   for (const { m, d, e } of answers) {
     if (e) { toast(`Couldn't read ${m.name}'s tasks: ${e.message}`, { tone: "error" }); continue; }
-    const ours = (t) => allProject(t.project_id)?.machine === m.name;
+    const ours = (t) => on(t, m.name);
     for (const t of d.todos || []) if (ours(t)) todos.set(t.id, t);
     perms = perms.concat((d.perms || []).filter(ours));
-    all.older += d.older_merged || 0;
-    all.drafts += d.more_drafts || 0;
-    all.failed += d.more_failed || 0;
+    all.leftOut.set(m.name, { older: d.older_merged || 0, drafts: d.more_drafts || 0, failed: d.more_failed || 0 });
+  }
+  all.older = all.drafts = all.failed = 0;
+  for (const n of all.leftOut.values()) {
+    all.older += n.older;
+    all.drafts += n.drafts;
+    all.failed += n.failed;
   }
   for (const { ev, m } of seen) {
-    if (!onAllBoard(ev, m)) continue;
+    if (!onAllBoard(ev, m) || (machine && m.name !== machine)) continue;
     if (ev.type === "todo.updated") todos.set(ev.todo_id, ev.data);
     else if (ev.type === "todo.deleted") todos.delete(ev.todo_id);
     else if (ev.type === "permission.updated") {

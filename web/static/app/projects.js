@@ -4,7 +4,7 @@ import { $, $$, h, ib, ico, plural, resizeHandle, setLabel, sizeText } from "./d
 import * as store from "./store.js";
 import { desktop } from "./viewport.js";
 import { setStatus } from "./status.js";
-import { api, on } from "./api.js";
+import { api, coalesce, on } from "./api.js";
 import { changed, findProject, initial } from "./routes.js";
 import { start as startRouter } from "./router.js";
 import { attempt, busy, fail, railOf, reduceMotion, toast } from "./dialogs.js";
@@ -47,7 +47,11 @@ import { isStarred, loadStars, othersOpen, setOthersOpen, setStar, starsOn } fro
 // ------------------------------------------------------------------ projects
 let allKeys = ""; // the projects the all-projects board was read for (loadProjects)
 let starsLoading = null; // the first loadStars, shared by the page's first loads
-export async function loadProjects() {
+// loadProjects reads every computer's projects. Calls while it runs share
+// one more read after it (all sockets reopen together when Dash restarts).
+let loadOnce = null;
+export function loadProjects() { return (loadOnce ||= coalesce(readProjects))(); }
+async function readProjects() {
   if (!state.machines) state.machines = await api("GET", "/api/machines");
   // The stars come with the first list, so it doesn't jump once drawn
   // (fetched once: the page's first loads overlap).

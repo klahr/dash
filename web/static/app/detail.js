@@ -11,7 +11,7 @@ import { goalChip } from "./goals.js";
 import { editable, openTodoForm } from "./todos.js";
 import { editPrompt, endInline, inlineEdits, renderInline } from "./inlineedit.js";
 import { canPreview, hidePreview, previewButton, previewOf, pv, renderPreview, stopPreview } from "./preview.js";
-import { canRework, popMenu, renderPane, renderReworkBox, revertTodo, reviewTodo, reworkTodo } from "./drawmode.js";
+import { canRework, popMenu, refreshPane, renderPane, renderReworkBox, revertTodo, reviewTodo, reworkTodo } from "./drawmode.js";
 import { runnerName } from "./runners.js";
 import { fetchChanges, renderChecks, renderPerms } from "./review.js";
 import { renderTodoChatMode, todoChat } from "./chat.js";
@@ -268,7 +268,7 @@ export function renderDetail() {
   $("#d-runon-note").textContent = t.run_on_note || "";
   renderActions(t);
   renderTodoChatMode(t);
-  renderPane();
+  refreshPane();
   renderPreview();
   renderReworkBox();
   renderInline(t);

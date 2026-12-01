@@ -15,9 +15,6 @@ import { canRework, drawScreenshot, renderPane } from "./drawmode.js";
 
 const shotURL = (t, name) => { const path = `/api/todos/${encodeURIComponent(t.id)}/screenshots/${encodeURIComponent(name)}`; return on(here(path), path); };
 
-// shotsKey changes whenever what the pane shows of t's screenshots does.
-export const shotsKey = (t) => { const s = t?.screenshots; return s ? `${s.state}/${s.run}/${s.at}` : ""; };
-
 // The views picked last, kept in this browser: which size, and how to compare.
 const view = {
   get size() { return store.get("dash.shotSize", "wide"); },

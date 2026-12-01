@@ -11,7 +11,7 @@ import { title } from "./branches.js";
 import { describePerm, isQuestion } from "./chatparts.js";
 import { detailBackground, fillActions } from "./detail.js";
 import { forgetQuestionCards, permCard } from "./review.js";
-import { diffImages, diffLines, isDiffImage, parseDiff } from "./drawmode.js";
+import { cappedLines, diffImages, isDiffImage, lazyFile, parseDiff } from "./drawmode.js";
 import { detailPane } from "./detailpane.js";
 import { changed, href } from "./routes.js";
 import { go } from "./router.js";
@@ -276,6 +276,8 @@ document.addEventListener("dash:busy", (e) => { if (openedNeed()?.todo?.id === e
 // The changes of the task open, as of its last update: { id, at, text }
 // (text null while they load).
 let diff = null;
+// The changes #nd-diff shows: { id, text } (text null while they load).
+let drawnDiff = null;
 
 // diffOf is task t's changes, read again once t was updated since.
 function diffOf(t) {
@@ -327,13 +329,14 @@ export function renderNeed() {
   $("#nd-prompt-wrap").hidden = !t;
   if (t) $("#nd-prompt").innerHTML = renderMarkdown(t.prompt || "");
   // The changes of a task to review or retry (a running one's say little
-  // yet), drawn again only when they change: files opened stay open.
+  // yet), drawn again only when they change: files opened stay open. While
+  // an update's changes load, the ones before stay.
   const changes = t?.worktree && !n.perm;
   $("#nd-diff-wrap").hidden = !changes;
   if (!changes) return;
-  const text = diffOf(t), at = `${t.id}@${t.updated_at}@${text != null}`;
-  if ($("#nd-diff").dataset.at === at) return;
-  $("#nd-diff").dataset.at = at;
+  const text = diffOf(t);
+  if (drawnDiff?.id === t.id && (text == null || text === drawnDiff.text)) return;
+  drawnDiff = { id: t.id, text };
   $("#nd-diffstat").replaceChildren();
   fill($("#nd-diff"), diffView(t, text));
 }
@@ -381,20 +384,26 @@ function renderDeployNeed(n) {
   $("#nd-deploy").hidden = false;
 }
 
-// diffView is task t's changes: a fold per file, as in the task pane.
+// diffView is task t's changes: a fold per file, as in the task pane, each
+// file's rows built when it is first opened.
 function diffView(t, text) {
   if (text == null) return h("p", { class: "pane-empty" }, "Loading…");
   const files = parseDiff(text);
   if (!files.length) return h("p", { class: "pane-empty" }, text.startsWith("error:") ? text : "No changes compared to the default branch.");
   const add = files.reduce((s, f) => s + f.add, 0), del = files.reduce((s, f) => s + f.del, 0);
   $("#nd-diffstat").replaceChildren(h("span", { class: "plus" }, `+${add}`), " ", h("span", { class: "minus" }, `−${del}`));
-  return files.map((f) => h("details", { class: "diff-file" },
-    h("summary", {}, h("span", { class: "path" }, f.path),
-      h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
-    f.binary && (isDiffImage(f.path) || isDiffImage(f.to))
+  return files.map((f) => {
+    const images = f.binary && (isDiffImage(f.path) || isDiffImage(f.to));
+    const body = images
       ? diffImages(f.added ? null : f.path, f.deleted ? null : f.to,
         (side, path) => `/api/todos/${t.id}/image?side=${side}&path=${encodeURIComponent(path)}&v=${f.blobs?.[side === "old" ? 0 : 1] || ""}`)
-      : h("div", { class: "diff-lines" }, diffLines(f))));
+      : h("div", { class: "diff-lines" });
+    const d = h("details", { class: "diff-file" },
+      h("summary", {}, h("span", { class: "path" }, f.path),
+        h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
+      body);
+    return images ? d : lazyFile(d, () => body.replaceChildren(...cappedLines(f)));
+  });
 }
 
 // needsScroller is what Ctrl-d/u scroll on the page: the open item's pane.

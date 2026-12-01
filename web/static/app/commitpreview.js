@@ -243,9 +243,10 @@ async function start(p, runner, ref = cpv.sha, run = false) {
 
 // poll looks at the session and its log: often while it starts, now and
 // then while it runs (it may crash, or stop as idle), not once it's gone.
+// Not while the page is hidden: it looks again when the page shows.
 function poll() {
   clearTimeout(cpv.timer);
-  if (!pv.commit) return;
+  if (!pv.commit || document.hidden) return;
   const n = ++cpv.seq, pid = cpv.pid;
   const again = () => {
     if (n !== cpv.seq || !pv.commit) return;
@@ -337,3 +338,6 @@ export function commitPreviewState(sha) {
   const s = webSession();
   return s && s.commit === sha ? s.state : "";
 }
+
+// Back on a page that was hidden: poll stopped meanwhile, so it looks again.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && pv.commit) poll(); });

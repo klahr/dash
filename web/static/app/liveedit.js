@@ -4,7 +4,7 @@ import { ask, attempt, busy, fail, openSheet, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { desktop } from "./viewport.js";
 import { pv, previewOf, shownPreview } from "./preview.js";
-import { diffLines, parseDiff } from "./drawmode.js";
+import { cappedLines, lazyFile, parseDiff } from "./drawmode.js";
 import { attachThumb } from "./attachments.js";
 import { openDetail } from "./detail.js";
 
@@ -42,11 +42,12 @@ const files = () => lv.st?.files || [];
 const running = () => !!lv.st?.running;
 
 // load reads the shown preview's live edits, then looks again: often while
-// an edit runs, now and then otherwise (another tab may edit too).
+// an edit runs, now and then otherwise (another tab may edit too). Not
+// while the page is hidden: it reads again when it shows (visibilitychange).
 async function load() {
   clearTimeout(lv.timer);
   const src = source();
-  if (!src) return;
+  if (!src || document.hidden) return;
   const n = ++lv.seq;
   try {
     const st = await api("GET", src.base);
@@ -284,20 +285,32 @@ async function toggleDiff() {
   $("#pv-diff-close").focus();
 }
 
+// The diff text the pane last drew.
+let shownDiff = null;
 async function loadDiff() {
   const src = source();
   if (!src || !lv.diffOpen) return;
   const text = await api("GET", `${src.base}/diff`).catch((e) => `error: ${e.message}`);
   if (!lv.diffOpen) return;
+  // The same diff as drawn is left as it is (files folded stay folded).
+  const body = $("#pv-diff-body");
+  if (shownDiff === String(text) && body.querySelector(".diff-file")) return;
+  shownDiff = String(text);
   const fs = parseDiff(String(text || ""));
   $("#pv-diff-title").textContent = `Live edits · ${fs.length} file${fs.length === 1 ? "" : "s"}`;
   if (!fs.length) {
-    $("#pv-diff-body").replaceChildren(h("p", { class: "hint" }, String(text).startsWith("error:") ? text : "No changes."));
+    body.replaceChildren(h("p", { class: "hint" }, String(text).startsWith("error:") ? text : "No changes."));
     return;
   }
-  $("#pv-diff-body").replaceChildren(...fs.map((f) => h("details", { class: "diff-file", open: true },
-    h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
-    f.binary ? h("p", { class: "hint" }, "A binary file.") : h("div", { class: "diff-lines" }, diffLines(f)))));
+  // Files open as before (all, the first time); each one's rows are built when it is opened.
+  const was = new Map([...body.querySelectorAll(".diff-file")].map((d) => [d.dataset.path, d.open]));
+  body.replaceChildren(...fs.map((f) => {
+    const lines = f.binary ? null : h("div", { class: "diff-lines" });
+    const d = h("details", { class: "diff-file", "data-path": f.path, open: was.get(f.path) ?? true },
+      h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
+      lines || h("p", { class: "hint" }, "A binary file."));
+    return lines ? lazyFile(d, () => lines.replaceChildren(...cappedLines(f))) : d;
+  }));
 }
 
 export function closeDiff() {

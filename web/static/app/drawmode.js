@@ -15,7 +15,7 @@ import { agoText, byTime } from "../time.js";
 import { loadDiff, renderActions } from "./detail.js";
 import { PV_LABEL, commitShown, hidePreview, isTermPreview, paneIn, previewOf, previewTodo, pv, renderPreview, shownPreview } from "./preview.js";
 import { canEditDiff, openDiffEdit } from "./diffedit.js";
-import { canComment, commentRow, commentsBar, commentsFor, keepCommentBoxes, progressBar, reviewProgress, sentComments, sentRow, sinceBar, viewedBox, viewedFiles } from "./review.js";
+import { canComment, commentRow, commentsBar, commentsFor, keepCommentBoxes, progressBar, restoreDrafts, reviewProgress, sentComments, sentRow, sinceBar, viewedBox, viewedFiles } from "./review.js";
 import { setTodoChatMode, todoChat } from "./chat.js";
 import { isTyping, openDialog } from "./vim.js";
 import { popMenu } from "./popmenu.js";
@@ -644,6 +644,15 @@ export async function revertTodo(t) {
 
 $$(".pane-tabs .segmented button").forEach((b) => b.addEventListener("click", () => { state.pane = b.dataset.pane; renderPane(); }));
 
+// refreshPane is renderPane for an update of the open task: the diff is
+// built again only when something it shows changed (the task updates often
+// while in review, a 5,000-line diff is tens of thousands of nodes).
+export function refreshPane() {
+  if (drawn.text !== state.diff || drawn.key !== diffKey(state.todos.get(state.detail))) return renderPane();
+  renderViewed();
+  renderHints();
+}
+
 export function renderPane() {
   $$(".pane-tabs .segmented button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.pane === state.pane)));
   $("#d-diff").hidden = state.pane !== "diff";
@@ -704,60 +713,165 @@ function autoNote(t) {
     : h("p", { class: "auto-note" }, h("strong", {}, "Not approved automatically: "), `${a.failed}.`);
 }
 
+// The diff text last parsed for the pane, and its files: the pane is drawn
+// again often (the task updates while in review) with the same diff.
+let parsed = { text: null, files: [] };
+function parsedDiff(text) {
+  if (parsed.text !== text) parsed = { text, files: parseDiff(text) };
+  return parsed.files;
+}
+
+// What the pane's diff was last drawn for: renderViewed changes it in place
+// only while it still shows that, and refreshPane leaves it alone while key
+// (diffKey) is the same.
+let drawn = { todo: null, text: null, key: null };
+// diffKey is what the diff pane draws from, but the diff text itself: the
+// tab, the open task but its files marked viewed (renderViewed shows those)
+// and the time it changed, and its goal's name (goalNote).
+const diffKey = (t) => JSON.stringify([state.diffSince, state.pane, state.goals.get(t?.goal_note?.goal)?.title,
+  t ? { ...t, viewed: undefined, updated_at: undefined } : null]);
+
+// lazyFile calls fill the first time details d (a file of a diff) opens, to
+// build its rows: a folded file costs nothing until someone opens it. On the
+// summary's click it fills before the browser opens it, so it never opens empty.
+const fillers = new WeakMap();
+export function lazyFile(d, fill) {
+  let done = false;
+  const once = () => { if (!done) { done = true; fill(); } };
+  fillers.set(d, once);
+  if (d.open) once();
+  d.addEventListener("toggle", () => { if (d.open) once(); });
+  d.addEventListener("click", (e) => { if (!d.open && e.target.closest("summary")?.parentElement === d) once(); });
+  return d;
+}
+// setFileOpen opens (or folds) a file lazyFile set up, filled first.
+function setFileOpen(d, open) {
+  if (open) fillers.get(d)?.();
+  if (d.open !== open) d.open = open;
+}
+
+// Above this many lines a file's diff shows its first part, and a button for the rest.
+export const DIFF_LINES_SHOWN = 1500;
+// cappedLines is diffLines(f, opts) for a file that may be very large: its
+// first DIFF_LINES_SHOWN lines, then a button that shows them all.
+export function cappedLines(f, opts) {
+  if (f.lines.length <= DIFF_LINES_SHOWN) return diffLines(f, opts);
+  const more = h("div", { class: "meta" }, ib({
+    type: "button", class: "link", onclick: () => more.parentElement?.replaceChildren(...diffLines(f, opts)),
+  }, "down", `Show ${plural(f.lines.length - DIFF_LINES_SHOWN, "more line")}`));
+  return [...diffLines({ ...f, lines: f.lines.slice(0, DIFF_LINES_SHOWN) }, opts), more];
+}
+
+// The paths of files with comments in the open task's diff, saved or sent.
+const commentedFiles = (t, sent) => new Set([...commentsFor(t?.id), ...sent].map((c) => c.file));
+
+// paneProgress is the review progress bar above the diff of files: counted
+// by lines changed over the task's whole diff (review_files) even when
+// Changes shows only what changed since the last review.
+function paneProgress(t, files, viewed) {
+  const counted = t?.review_files?.length ? t.review_files : files.map((f) => ({ path: f.path, lines: f.add + f.del }));
+  return canComment(t) && counted.length ? progressBar(reviewProgress(counted, viewed), "pane") : null;
+}
+
+// fileOpen: whether file path starts open: the user opened it, or it has
+// comments and isn't viewed.
+const fileOpen = (path, viewed, commented) => state.diffOpen.has(path) || (commented.has(path) && !viewed.has(path));
+
 function renderDiff(text) {
-  const files = parseDiff(text);
+  const files = parsedDiff(text);
   const add = files.reduce((n, f) => n + f.add, 0);
   const del = files.reduce((n, f) => n + f.del, 0);
   $("#d-diffstat").replaceChildren(...(files.length ? [h("span", { class: "plus" }, `+${add}`), " ", h("span", { class: "minus" }, `−${del}`)] : []));
 
   const t = state.todos.get(state.detail);
+  drawn = { todo: t?.id ?? null, text, key: diffKey(t) };
   const reload = () => loadDiff().catch(fail);
   const sent = sentComments(t);
-  // Files marked viewed fold, and say so; the bar above counts them by lines
-  // changed, over the task's whole diff (review_files) even when Changes
-  // shows only what changed since the last review.
+  // Files marked viewed fold, and say so; the bar above counts them.
   const viewed = viewedFiles(t);
-  const counted = t?.review_files?.length ? t.review_files : files.map((f) => ({ path: f.path, lines: f.add + f.del }));
-  const progress = canComment(t) && counted.length ? progressBar(reviewProgress(counted, viewed), "pane") : null;
+  const progress = paneProgress(t, files, viewed);
   if (!files.length) {
     const since = state.diffSince?.todo === t?.id && !state.diffSince.full;
     const msg = text.startsWith("error:") ? text : since ? "No changes since your last review." : t?.worktree ? "No changes compared to the default branch." : "Changes appear here once Claude has worked on this task.";
     $("#d-diff").replaceChildren(...[autoNote(t), goalNote(t), sinceBar(t, sent, reload), progress, h("p", { class: "pane-empty" }, msg)].filter(Boolean));
     return;
   }
-  const commented = new Set([...commentsFor(state.detail), ...sent].map((c) => c.file));
+  const commented = commentedFiles(t, sent);
   const editable = canEditDiff(t);
+  const commentable = canComment(t);
+  const comments = commentsFor(state.detail);
   // Which files are open is kept as the user opens and closes them: on the
   // header's click (or Enter), at once, since toggle comes later, maybe after
   // the diff was drawn again (Viewed folds a file the moment it is checked).
   const keep = (path, open) => state.diffOpen[open ? "add" : "delete"](path);
-  const fileEls = files.map((f) => h("details", {
-    class: `diff-file${viewed.has(f.path) ? " viewed" : ""}`, "data-path": f.path,
-    open: state.diffOpen.has(f.path) || (commented.has(f.path) && !viewed.has(f.path)),
-    onclick: (e) => {
-      const d = e.currentTarget;
-      if (e.target.closest("summary")?.parentElement === d && !e.target.closest("label, button")) keep(f.path, !d.open);
-    },
-    ontoggle: (e) => { if (e.target.isConnected) keep(f.path, e.target.open); },
-  },
-    h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]),
-      viewedBox(t, f.path, viewed.has(f.path)),
-      editable && !f.deleted && !f.binary ? ib({
-        type: "button", class: "btn small diff-edit", title: `Edit ${f.to} before approving`, "aria-label": `Edit ${f.to}`,
-        onclick: (e) => { e.preventDefault(); e.stopPropagation(); openDiffEdit(t.id, f.to).catch(fail); },
-      }, "edit", "Edit") : null),
-    f.binary && (isDiffImage(f.path) || isDiffImage(f.to))
+  const fileEls = files.map((f) => {
+    const images = f.binary && (isDiffImage(f.path) || isDiffImage(f.to));
+    const body = images
       ? diffImages(f.added ? null : f.path, f.deleted ? null : f.to,
         (side, path) => `/api/todos/${t.id}/image?side=${side}&path=${encodeURIComponent(path)}&v=${f.blobs?.[side === "old" ? 0 : 1] || ""}`)
-      : h("div", { class: "diff-lines" }, diffLines(f, {
-        comments: commentsFor(state.detail).filter((c) => c.file === f.path),
-        commentable: ["review", "failed"].includes(state.todos.get(state.detail)?.status),
+      : h("div", { class: "diff-lines" });
+    const d = h("details", {
+      class: `diff-file${viewed.has(f.path) ? " viewed" : ""}`, "data-path": f.path,
+      open: fileOpen(f.path, viewed, commented),
+      onclick: (e) => {
+        const d = e.currentTarget;
+        if (e.target.closest("summary")?.parentElement === d && !e.target.closest("label, button")) keep(f.path, !d.open);
+      },
+      ontoggle: (e) => { if (e.target.isConnected) keep(f.path, e.target.open); },
+    },
+      h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]),
+        viewedBox(t, f.path, viewed.has(f.path)),
+        editable && !f.deleted && !f.binary ? ib({
+          type: "button", class: "btn small diff-edit", title: `Edit ${f.to} before approving`, "aria-label": `Edit ${f.to}`,
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); openDiffEdit(t.id, f.to).catch(fail); },
+        }, "edit", "Edit") : null),
+      body);
+    if (images) return d;
+    // A file opened later gets its rows then, and the comments being typed on them back.
+    let later = false;
+    lazyFile(d, () => {
+      body.replaceChildren(...diffLines(f, {
+        comments: comments.filter((c) => c.file === f.path),
+        commentable,
         sent: sent.filter((c) => c.file === f.path),
-      }))));
+      }));
+      if (later) restoreDrafts(f.path);
+    });
+    later = true;
+    return d;
+  });
   // Sent comments whose lines aren't in this diff are listed above it.
-  const placed = new Set(fileEls.flatMap((el) => [...el.querySelectorAll(".comment.sent")].map((c) => c.dataset.id)));
-  const rest = sent.filter((c) => !placed.has(c.id));
+  const rest = sent.filter((c) => {
+    const f = files.find((f) => f.path === c.file);
+    if (!f) return true;
+    const end = c.end_line || c.line;
+    for (const l of numberedLines(f)) if (l.ln === end && l.side === c.side) return false;
+    return true;
+  });
   keepCommentBoxes(() => $("#d-diff").replaceChildren(...[autoNote(t), goalNote(t), sinceBar(t, rest, reload), shotsView(t), commentsBar(t), progress].filter(Boolean), ...fileEls));
+}
+
+// renderViewed shows a change to the open task's viewed files in its diff
+// as drawn: each file's fold and Viewed box, and the progress bar, without
+// building the diff again. It draws the pane again if it shows something else.
+export function renderViewed() {
+  const t = state.todos.get(state.detail);
+  const pane = $("#d-diff");
+  const els = [...pane.querySelectorAll(":scope > .diff-file")];
+  if (!t || drawn.todo !== t.id || drawn.text !== state.diff || !els.length) return renderPane();
+  const viewed = viewedFiles(t);
+  const commented = commentedFiles(t, sentComments(t));
+  for (const d of els) {
+    const path = d.dataset.path;
+    d.classList.toggle("viewed", viewed.has(path));
+    const box = d.querySelector(":scope > summary .diff-viewed input");
+    if (box) box.checked = viewed.has(path);
+    setFileOpen(d, fileOpen(path, viewed, commented));
+  }
+  const progress = paneProgress(t, parsedDiff(state.diff), viewed);
+  const old = pane.querySelector(":scope > .review-progress");
+  if (old && progress) old.replaceWith(progress);
+  else if (old || progress) renderPane();
 }
 
 // Images a diff shows instead of "Binary files … differ" (the server's
@@ -788,27 +902,51 @@ export function diffImages(before, after, url) {
 // those lines marked; and those sent with its last rework (sent) likewise,
 // marked as sent.
 export function diffLines(f, { comments = [], commentable = false, sent = [] } = {}) {
+  // The comments by the line they sit under, and the lines they cover.
+  const key = (side, ln) => `${side}:${ln}`;
+  const covered = new Set(), under = new Map();
+  const put = (c, row) => {
+    const end = c.end_line || c.line, k = key(c.side, end);
+    if (!under.has(k)) under.set(k, []);
+    under.get(k).push(row);
+    return end;
+  };
+  for (const c of comments) {
+    const end = put(c, () => commentRow(c));
+    for (let i = c.line; i <= end; i++) covered.add(key(c.side, i));
+  }
+  for (const c of sent) put(c, () => sentRow(c));
   const rows = [];
+  for (const { l, side, ln } of numberedLines(f)) {
+    if (side === "hunk") { rows.push(h("div", { class: "hunk" }, l)); continue; }
+    if (side === "meta") { rows.push(h("div", { class: "meta" }, l)); continue; }
+    const kind = l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
+    const k = key(side, ln);
+    // The button gives keyboard and screen reader users a way to open the comment box.
+    rows.push(h("div", { class: `${kind}${covered.has(k) ? " commented" : ""}`.trim(), "data-ln": ln, "data-side": side, "data-file": f.path, title: commentable ? "Click to comment, shift-click for a range" : null },
+      commentable ? h("button", { type: "button", class: "ln-comment", "aria-label": `Comment on ${f.path} ${side === "old" ? "removed line" : "line"} ${ln}` }, "+") : null,
+      h("span", { class: "code" }, l || " ")));
+    for (const row of under.get(k) || []) rows.push(row());
+  }
+  return rows;
+}
+
+// numberedLines is file f's diff lines, each with its side ("old" for a
+// removed line, "new" for the rest, "hunk" or "meta" for headers and notes)
+// and its number on that side.
+export function* numberedLines(f) {
   let oldLn = 0, newLn = 0;
   for (const l of f.lines) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
     if (hunk) {
       oldLn = Number(hunk[1]); newLn = Number(hunk[2]);
-      rows.push(h("div", { class: "hunk" }, l));
+      yield { l, side: "hunk" };
       continue;
     }
-    if (l.startsWith("\\")) { rows.push(h("div", { class: "meta" }, l)); continue; }
+    if (l.startsWith("\\")) { yield { l, side: "meta" }; continue; }
     const side = l.startsWith("-") ? "old" : "new";
     const ln = side === "old" ? oldLn++ : newLn++;
     if (l.startsWith(" ") || l === "") oldLn++;
-    const covered = comments.some((c) => c.side === side && ln >= c.line && ln <= (c.end_line || c.line));
-    const kind = l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
-    // The button gives keyboard and screen reader users a way to open the comment box.
-    rows.push(h("div", { class: `${kind}${covered ? " commented" : ""}`.trim(), "data-ln": ln, "data-side": side, "data-file": f.path, title: commentable ? "Click to comment, shift-click for a range" : null },
-      commentable ? h("button", { type: "button", class: "ln-comment", "aria-label": `Comment on ${f.path} ${side === "old" ? "removed line" : "line"} ${ln}` }, "+") : null,
-      h("span", { class: "code" }, l || " ")));
-    for (const c of comments.filter((c) => (c.end_line || c.line) === ln && c.side === side)) rows.push(commentRow(c));
-    for (const c of sent.filter((c) => (c.end_line || c.line) === ln && c.side === side)) rows.push(sentRow(c));
+    yield { l, side, ln };
   }
-  return rows;
 }
