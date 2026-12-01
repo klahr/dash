@@ -60,7 +60,7 @@ type AdminUser struct {
 	LastLogin   time.Time    `json:"last_login,omitzero"`
 }
 
-const adminUserCols = `SELECT ` + userFields + `, has_password,
+var adminUserCols = `SELECT ` + userFields + `, has_password,
 	EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = users.id),
 	EXISTS (SELECT 1 FROM user_status ds WHERE ds.user_id = users.id AND ds.disabled_at IS NOT NULL), unverified, env_managed, created_at,
 	COALESCE((SELECT st.last_login_at FROM user_status st WHERE st.user_id = users.id), 0) FROM users`

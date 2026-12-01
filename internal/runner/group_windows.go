@@ -1,20 +1,6 @@
 package runner
 
-import (
-	"os/exec"
-	"syscall"
-
-	"github.com/klahr/dash/internal/localrun"
-)
-
-// createNewProcessGroup is CREATE_NEW_PROCESS_GROUP.
-const createNewProcessGroup = 0x00000200
-
-// ownGroup starts cmd in its own process group, so the runner's Ctrl+C
-// doesn't reach it; Stop ends it with its process tree.
-func ownGroup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
-}
+import "github.com/klahr/dash/internal/localrun"
 
 // terminateGroup ends the process tree under pid. Windows has no SIGTERM
 // for console programs without a console of their own, so it is killed.

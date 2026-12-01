@@ -4,13 +4,8 @@ package runner
 
 import (
 	"errors"
-	"os/exec"
 	"syscall"
 )
-
-// ownGroup makes cmd the leader of its own process group, so Stop reaches
-// everything it starts.
-func ownGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 // terminateGroup sends SIGTERM to the process group pgid leads.
 func terminateGroup(pgid int) error {

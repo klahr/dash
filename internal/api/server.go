@@ -840,8 +840,7 @@ func (s *Server) confirmThenForward(w http.ResponseWriter, r *http.Request) {
 const maxBody = 1 << 20
 
 func decode(r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(nil, r.Body, maxBody)
-	if err := decodeJSON(r.Body, v); err != nil {
+	if err := httpjson.DecodeRequest(nil, r, maxBody, v); err != nil {
 		return fmt.Errorf("%w: %w", errBadRequest, err)
 	}
 	return nil
@@ -854,7 +853,7 @@ func decodeStrict(r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(nil, r.Body, maxBody)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := decodeWith(dec, v); err != nil {
+	if err := httpjson.DecodeOne(dec, v); err != nil {
 		if f, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
 			return fmt.Errorf("%w: this call doesn't take the field %s", errBadRequest, f)
 		}
@@ -882,21 +881,7 @@ func decodeOptional(r *http.Request, v any) error {
 // after it but white space. decode and peekJSON both use it, so a body the
 // runner's guard checks is the body the handler acts on.
 func decodeJSON(rd io.Reader, v any) error {
-	return decodeWith(json.NewDecoder(rd), v)
-}
-
-// decodeWith decodes the one JSON value dec reads into v, as decodeJSON.
-func decodeWith(dec *json.Decoder, v any) error {
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		if err == nil {
-			err = errors.New("unexpected data after the JSON value")
-		}
-		return err
-	}
-	return nil
+	return httpjson.DecodeOne(json.NewDecoder(rd), v)
 }
 
 type statusRecorder struct {

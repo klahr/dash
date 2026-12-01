@@ -183,6 +183,12 @@ type Session struct {
 	AuthAt time.Time
 }
 
+// setNeeds2FA sets Needs2FA from required (the requires2FA column): an org
+// requires two-factor sign-in and the user has none set up.
+func (s *Session) setNeeds2FA(required bool) {
+	s.Needs2FA = !s.User.TOTP && required
+}
+
 // needsPassword is an SQL expression: whether the user u must choose a new
 // password before doing anything else (an incident response asked;
 // accounts without a password, and the DASH_PASSWORD one, aren't asked).
@@ -410,17 +416,33 @@ func scanOrg(sc scanner, extra ...any) (Org, error) {
 
 // ---- users and passwords ----
 
+// userFieldsAs are the users columns userDest scans into, in its order,
+// each taken from the table named alias in the query ("" for unqualified).
+func userFieldsAs(alias string) string {
+	p := ""
+	if alias != "" {
+		p = alias + "."
+	}
+	return p + "id, " + p + "username, COALESCE(" + p + "email, ''), " + p + "is_platform_admin, " +
+		p + "totp_secret IS NOT NULL, " + p + "avatar_at"
+}
+
+// userDest are the scan targets in u for the columns of userFieldsAs.
+func userDest(u *User) []any {
+	return []any{&u.ID, &u.Username, &u.Email, &u.PlatformAdmin, &u.TOTP, &u.Avatar}
+}
+
 // userFields are the users columns scanUser reads, in its order.
-const userFields = "id, username, COALESCE(email, ''), is_platform_admin, totp_secret IS NOT NULL, avatar_at"
+var userFields = userFieldsAs("")
 
 // userCols selects userFields; append a WHERE clause.
-const userCols = "SELECT " + userFields + " FROM users"
+var userCols = "SELECT " + userFields + " FROM users"
 
 // scanUser reads a row selected by userCols (or userFields followed by
 // columns scanned into extra). No row is ErrNotFound.
 func scanUser(sc scanner, extra ...any) (User, error) {
 	var u User
-	err := sc.Scan(append([]any{&u.ID, &u.Username, &u.Email, &u.PlatformAdmin, &u.TOTP, &u.Avatar}, extra...)...)
+	err := sc.Scan(append(userDest(&u), extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -514,13 +536,13 @@ func (a *Accounts) Session(key string, now time.Time) (Session, error) {
 	var orgID sql.NullInt64
 	var name, slug, folder, role, family sql.NullString
 	var require2FA, personal, required sql.NullBool
-	err := a.db.QueryRow(`SELECT u.id, u.username, COALESCE(u.email, ''), u.is_platform_admin, u.totp_secret IS NOT NULL, u.avatar_at,
+	err := a.db.QueryRow(`SELECT `+userFieldsAs("u")+`,
 			s.expires_at, s.active_org_id, o.id, o.name, o.slug, COALESCE(o.folder, o.slug), o.require_2fa, o.personal_user_id IS NOT NULL, m.role, s.family, s.method, s.auth_at, `+requires2FA+`, `+needsPassword+`
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		LEFT JOIN org_memberships m ON m.user_id = s.user_id AND m.org_id = s.active_org_id
 		LEFT JOIN organizations o ON o.id = m.org_id
-		WHERE s.key = ? AND `+enabled("u.id"), key).Scan(&s.User.ID, &s.User.Username, &s.User.Email, &s.User.PlatformAdmin, &s.User.TOTP, &s.User.Avatar,
-		&expires, &active, &orgID, &name, &slug, &folder, &require2FA, &personal, &role, &family, &s.Method, &authAt, &required, &s.NeedsPassword)
+		WHERE s.key = ? AND `+enabled("u.id"), key).Scan(append(userDest(&s.User),
+		&expires, &active, &orgID, &name, &slug, &folder, &require2FA, &personal, &role, &family, &s.Method, &authAt, &required, &s.NeedsPassword)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -531,7 +553,7 @@ func (a *Accounts) Session(key string, now time.Time) (Session, error) {
 		_, _ = a.db.Exec("DELETE FROM sessions WHERE key = ?", key)
 		return s, ErrNotFound
 	}
-	s.Needs2FA = !s.User.TOTP && required.Bool
+	s.setNeeds2FA(required.Bool)
 	s.Family = family.String
 	s.AuthAt = unixOrZero(authAt)
 	if role.Valid {
@@ -660,10 +682,10 @@ func (a *Accounts) createOrg(tx *sql.Tx, uid int64, name string, now time.Time) 
 func (a *Accounts) Members(orgID int64) ([]Member, error) {
 	return queryAll(a.db, func(sc scanner) (m Member, err error) {
 		var joined int64
-		err = sc.Scan(&m.ID, &m.Username, &m.Email, &m.PlatformAdmin, &m.TOTP, &m.Avatar, &m.Role, &joined)
+		err = sc.Scan(append(userDest(&m.User), &m.Role, &joined)...)
 		m.Joined = time.Unix(joined, 0).UTC()
 		return m, err
-	}, `SELECT u.id, u.username, COALESCE(u.email, ''), u.is_platform_admin, u.totp_secret IS NOT NULL, u.avatar_at, m.role, m.created_at
+	}, `SELECT `+userFieldsAs("u")+`, m.role, m.created_at
 		FROM org_memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ?
 		ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.username`, orgID)
 }

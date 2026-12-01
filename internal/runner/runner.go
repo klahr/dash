@@ -246,7 +246,9 @@ func shell(dir, command string) *exec.Cmd {
 	cmd := exec.Command(localrun.Bash(), "-lc", command)
 	cmd.Dir = dir
 	cmd.Env = localrun.Environ()
-	ownGroup(cmd)
+	// A process group of its own: Stop reaches everything it starts, and the
+	// runner's Ctrl+C doesn't.
+	localrun.Detach(cmd)
 	return cmd
 }
 

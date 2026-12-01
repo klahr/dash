@@ -820,9 +820,8 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Link     string `json:"link"` // a Google identity waiting for this password (google.go)
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "bad request")
+	if err := decodeBody(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	u, err := a.attempt(ip, strings.TrimSpace(req.Username), req.Password)

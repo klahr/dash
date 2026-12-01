@@ -231,13 +231,13 @@ func (a *Accounts) AuthenticateHash(hash string, now time.Time, kinds ...TokenKi
 	var expires sql.NullInt64
 	var changed int64
 	var required, orgRequires bool
-	t, err := scanToken(&prefixScanner{a.db.QueryRow(`SELECT u.username, COALESCE(u.email, ''), u.is_platform_admin,
-			u.totp_secret IS NOT NULL, u.avatar_at, `+requires2FA+`, `+needsPassword+`, o.require_2fa, u.password_changed_at,
+	t, err := scanToken(&prefixScanner{a.db.QueryRow(`SELECT `+userFieldsAs("u")+`,
+			`+requires2FA+`, `+needsPassword+`, o.require_2fa, u.password_changed_at,
 			m.role, t.expires_at, `+strings.TrimPrefix(tokenCols, "SELECT ")+`
 			JOIN users u ON u.id = t.user_id
 			JOIN org_memberships m ON m.user_id = t.user_id AND m.org_id = t.org_id
 			WHERE t.token_hash = ? AND `+enabled("u.id"), hash),
-		[]any{&s.User.Username, &s.User.Email, &s.User.PlatformAdmin, &s.User.TOTP, &s.User.Avatar, &required, &s.NeedsPassword, &orgRequires, &changed, &role, &expires}})
+		append(userDest(&s.User), &required, &s.NeedsPassword, &orgRequires, &changed, &role, &expires)})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			err = ErrTokenInvalid
@@ -250,12 +250,11 @@ func (a *Accounts) AuthenticateHash(hash string, now time.Time, kinds ...TokenKi
 		t.Kind != TokenRunner && changed > t.Created.UnixNano():
 		return Token{}, s, ErrTokenInvalid
 	}
-	s.User.ID = t.UserID
 	t.Org.Require2FA = orgRequires
 	s.Org = &Membership{Org: t.Org, Role: Role(role)}
 	// An org of theirs requires two-factor sign-in they haven't set up; the
 	// caller decides what that blocks (see auth.tokenIdentity).
-	s.Needs2FA = !s.User.TOTP && required
+	s.setNeeds2FA(required)
 	// Best effort, and at most once a minute per token, so requests don't
 	// each take the write lock.
 	if now.Sub(t.LastUsed) >= time.Minute {

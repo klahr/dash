@@ -36,6 +36,22 @@ func (g *Git) Snapshot(ctx context.Context, projectID, dir, parent, msg string) 
 	return commit, err
 }
 
+// WorkTree is the tree object of the files checked out in dir as they are
+// now: what committing every change (as CommitAll does: tracked and
+// untracked files, not ignored ones) would commit. dir's own index and
+// files stay as they are; a copy of the index is used, so the files git
+// already knows aren't read again. Two equal trees are the same code, on
+// whatever commit.
+func (g *Git) WorkTree(ctx context.Context, projectID, dir string) (string, error) {
+	var tree string
+	err := g.staged(ctx, projectID, dir, "", func(env []string) error {
+		out, err := g.runEnv(ctx, false, env, projectID, dir, "git", "write-tree")
+		tree = strings.TrimSpace(out)
+		return err
+	})
+	return tree, err
+}
+
 // ChangedSince lists the files of the worktree dir (tracked and untracked
 // files git doesn't ignore) that differ from commit base, a snapshot. It is
 // ChangedBetween(base, Snapshot(…)) without making a commit: what a status
@@ -55,7 +71,7 @@ func (g *Git) ChangedSince(ctx context.Context, projectID, dir, base string) ([]
 
 // staged calls f with the environment of a throwaway index that holds the
 // worktree dir as it is now (git add -A), made from the worktree's own index
-// (or from tree when it has none), which is left as it is.
+// (or from tree when it has none; empty for tree ""), which is left as it is.
 func (g *Git) staged(ctx context.Context, projectID, dir, tree string, f func(env []string) error) error {
 	tmp, err := os.CreateTemp("", "dash-live-index-*")
 	if err != nil {
@@ -73,7 +89,7 @@ func (g *Git) staged(ctx context.Context, projectID, dir, tree string, f func(en
 		_ = os.Remove(idx)
 	}
 	env := []string{"GIT_INDEX_FILE=" + idx}
-	if _, err := os.Stat(idx); err != nil {
+	if _, err := os.Stat(idx); err != nil && tree != "" {
 		if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "read-tree", tree); err != nil {
 			return err
 		}

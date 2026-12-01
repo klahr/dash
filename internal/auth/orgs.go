@@ -1,13 +1,13 @@
 package auth
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/store"
 )
 
@@ -159,9 +159,14 @@ func accountError(w http.ResponseWriter, err error) {
 
 var errBadBody = errors.New("bad request")
 
+// maxBody is the largest JSON request body decodeBody reads: the account
+// calls take a few short fields.
+const maxBody = 16 << 10
+
+// decodeBody decodes r's JSON body into v, as httpjson.DecodeRequest; a body
+// it refuses is errBadBody.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+	if err := httpjson.DecodeRequest(w, r, maxBody, v); err != nil {
 		return errBadBody
 	}
 	return nil

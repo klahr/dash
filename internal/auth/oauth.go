@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/branding"
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
@@ -278,8 +279,7 @@ func (o *OAuth) register(w http.ResponseWriter, r *http.Request) {
 		ResponseTypes []string `json:"response_types"`
 		AuthMethod    string   `json:"token_endpoint_auth_method"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := httpjson.DecodeRequest(w, r, maxBody, &req); err != nil {
 		oauthErr(w, http.StatusBadRequest, "invalid_client_metadata", "bad JSON")
 		return
 	}
