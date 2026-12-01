@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/klahr/dash/internal/gitops"
@@ -150,6 +151,32 @@ func TestRunningAndDisabled(t *testing.T) {
 	fix, err := w.Investigate(ctx, p.ID)
 	if err != nil || fix.CIRun != 20 {
 		t.Fatalf("manual investigate: %v %+v", err, fix)
+	}
+}
+
+// Two clicks on Investigate at once both pass its early open-fix check
+// (it comes before the slow run list): only one fix is queued.
+func TestConcurrentInvestigateQueuesOneFix(t *testing.T) {
+	w, p, setRuns := newWatcher(t, false)
+	setRuns(runs(run(20, "CI", "aaa", "completed", "failure")))
+	const n = 4
+	var wg sync.WaitGroup
+	ids := make([]string, n)
+	errs := make([]error, n)
+	for i := range n {
+		wg.Go(func() {
+			fix, err := w.Investigate(context.Background(), p.ID)
+			ids[i], errs[i] = fix.ID, err
+		})
+	}
+	wg.Wait()
+	for i := range n {
+		if errs[i] != nil || ids[i] != ids[0] {
+			t.Fatalf("want every click to get the same fix, got %v %v", ids, errs)
+		}
+	}
+	if got := len(w.Store.ListTodos(p.ID)); got != 1 {
+		t.Fatalf("want exactly one fix todo, got %d", got)
 	}
 }
 

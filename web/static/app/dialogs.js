@@ -35,7 +35,7 @@ export function toast(msg, opts = {}) {
   const t = h("div", { class: `toast ${tone}`, role: tone === "error" ? "alert" : "status", style: `--ms: ${ms}ms` },
     h("span", { class: "toast-icon" }, ico(icon)),
     h("div", { class: "toast-body" }, where ? h("small", { class: "toast-where" }, where) : null, head ? h("strong", {}, head) : null, msg ? h("span", {}, msg) : null),
-    ...actions.map((a) => h("button", { class: "toast-action", type: "button", onclick: () => { close(true); attempt(a.run)(); } }, a.label)),
+    ...actions.map((a) => h("button", { class: "toast-action", type: "button", onclick: () => { if (gone) return; close(true); attempt(a.run)(); } }, a.label)),
     ib({ class: "toast-close", type: "button", "aria-label": "Dismiss", title: "Dismiss", onclick: () => close() }, "x"),
     h("span", { class: "toast-bar" }));
   const run = () => { start = Date.now(); timer = setTimeout(close, left); };

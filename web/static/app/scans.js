@@ -1,6 +1,6 @@
 import { $, dateTimeText, h, ib, ico, money, plural, setModelField } from "./dom.js";
 import { api, here, on } from "./api.js";
-import { ask, attempt, copy, guardDiscard, toast } from "./dialogs.js";
+import { ask, attempt, busy, copy, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { eventFor, latest, projectKey, projectName } from "./events.js";
 import { showView } from "./nav.js";
@@ -324,8 +324,8 @@ function scanCard(s) {
               if (!await ask({ title: `Stop ${s.title}?`, body: "The run is canceled before it finishes.",ok: "Stop scan", danger: true })) return;
               await api("POST", `/api/scan-runs/${running.id}/cancel`);
             }) }, "stop", "Stop")
-          : ib({ type: "button", class: "btn small primary", onclick: attempt(async () => {
-              const run = await api("POST", `/api/projects/${state.project.id}/scans/${encodeURIComponent(s.name)}/run`);
+          : ib({ type: "button", class: "btn small primary", onclick: attempt(async (e) => {
+              const run = await busy(e.currentTarget, () => api("POST", `/api/projects/${state.project.id}/scans/${encodeURIComponent(s.name)}/run`));
               s.running = run.id;
               s.last_run = run;
               renderScans();
@@ -421,15 +421,15 @@ function scanActions(s) {
     if (v !== null) await copy(s.markdown, `Copied ${file}`);
   });
   // A scan of the changes since its last run can be asked to look at everything once.
-  const full = attempt(async () => {
-    const run = await api("POST", `${url}/run`, { full: true });
+  const full = attempt(async (e) => {
+    const run = await busy(e.currentTarget, () => api("POST", `${url}/run`, { full: true }));
     s.running = run.id;
     s.last_run = run;
     renderScans();
   });
-  const busy = s.last_run?.status === "running" && s.running;
+  const running = s.last_run?.status === "running" && s.running;
   return h("div", { class: "scan-actions" },
-    s.scope === "since_last_scan" && !s.shadowed_by ? h("button", { type: "button", class: "link", disabled: !!busy,
+    s.scope === "since_last_scan" && !s.shadowed_by ? h("button", { type: "button", class: "link", disabled: !!running,
       title: "Scan the whole repository once, not only what changed since the last run", onclick: full }, "Full scan") : null,
     dash ? h("button", { type: "button", class: "link", onclick: () => openScanEditor(s, true) }, "Edit") : null,
     h("button", { type: "button", class: "link", onclick: () => openScanEditor(s, false) }, "Duplicate"),

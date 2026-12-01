@@ -240,4 +240,4 @@ async function investigateCI() {
   if ($("#ci-sheet").open) $("#ci-sheet").close();
   toast(`Queued: ${title(t)}`);
 }
-$("#ci-investigate").addEventListener("click", attempt(investigateCI));
+$("#ci-investigate").addEventListener("click", attempt((e) => busy(e.currentTarget, investigateCI)));

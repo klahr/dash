@@ -93,7 +93,8 @@ type Watcher struct {
 	kicked   map[string]bool // projects with a refresh a delivery asked for, soon
 	status   map[string]Status
 	busy     map[string]bool
-	releases map[string]Release // project ID → the release being followed (saved in Store too)
+	fixMu    map[string]*sync.Mutex // project ID → held while deciding on and queueing a fix
+	releases map[string]Release     // project ID → the release being followed (saved in Store too)
 	polls    map[string]*pollTimes
 	stopped  chan struct{}  // closed by stop (tests)
 	bg       sync.WaitGroup // the release polls follow started
@@ -325,7 +326,7 @@ func (w *Watcher) Investigate(ctx context.Context, projectID string) (model.Todo
 		return model.Todo{}, err
 	}
 	if t := w.openFix(p.ID); t != nil {
-		return *t, nil
+		return *t, nil // cheap answer before the slow branchRuns; investigate checks again
 	}
 	runs, err := w.branchRuns(ctx, p)
 	if err != nil {
@@ -519,8 +520,18 @@ func (w *Watcher) investigate(ctx context.Context, p model.Project, runs []gitop
 			failed = append(failed, r)
 		}
 	}
-	if !force && len(failed) > 0 && w.openFix(p.ID) != nil {
-		return nil, nil // they wait for the open fix to end
+	// One decision per project at a time: two clicks on Investigate (or one
+	// and a poll) must not both see no open fix and both queue one.
+	mu := w.fixLock(p.ID)
+	mu.Lock()
+	defer mu.Unlock()
+	if open := w.openFix(p.ID); open != nil {
+		if force {
+			return open, nil // asked for while one was being queued: that one
+		}
+		if len(failed) > 0 {
+			return nil, nil // they wait for the open fix to end
+		}
 	}
 	defer w.markHandled(p, runs)
 	if len(failed) == 0 {
@@ -557,6 +568,21 @@ func (w *Watcher) markHandled(p model.Project, runs []gitops.Run) {
 			return nil
 		})
 	}
+}
+
+// fixLock is the project's lock around queueing a fix (investigate).
+func (w *Watcher) fixLock(projectID string) *sync.Mutex {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.fixMu == nil {
+		w.fixMu = map[string]*sync.Mutex{}
+	}
+	m := w.fixMu[projectID]
+	if m == nil {
+		m = &sync.Mutex{}
+		w.fixMu[projectID] = m
+	}
+	return m
 }
 
 // openFix is a build-fix todo that hasn't finished yet.
