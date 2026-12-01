@@ -10,12 +10,17 @@ import { renderTryButton } from "./try.js";
 import { loadAllTodos } from "./allboard.js";
 
 // ------------------------------------------------------------------ board
+// todosSeq counts loadTodos's calls: only the latest one replaces the list.
+let todosSeq = 0;
 export async function loadTodos() {
+  const seq = ++todosSeq;
   if (state.all) return loadAllTodos();
   const p = state.project;
   if (!p) return;
   const { data: list, seen } = await latest(() => api("GET", `/api/projects/${p.id}/todos`));
-  if (projectKey(state.project) !== projectKey(p)) return; // another project's by now
+  // A newer load, another project's by now, or All projects (which opening a
+  // task there doesn't leave, though it sets state.project).
+  if (seq !== todosSeq || state.all || projectKey(state.project) !== projectKey(p)) return;
   const todos = new Map(list.map((t) => [t.id, t]));
   for (const { ev, m } of seen) {
     if (!eventFor(p, ev, m)) continue;
@@ -41,7 +46,7 @@ export async function loadUnpushed() {
   if (!p?.remote_url || landsOnGitHub(p)) { state.unpushed = 0; renderTryButton(); return; }
   const { count, todos = [] } = await api("GET", `/api/projects/${p.id}/unpushed`);
   const same = (a, b) => a && a.size === b.length && b.every((id) => a.has(id));
-  if (projectKey(state.project) !== projectKey(p) || (count === state.unpushed && same(state.unpushedTodos, todos))) return;
+  if (state.all || projectKey(state.project) !== projectKey(p) || (count === state.unpushed && same(state.unpushedTodos, todos))) return;
   state.unpushed = count;
   state.unpushedTodos = new Set(todos);
   renderBoard();

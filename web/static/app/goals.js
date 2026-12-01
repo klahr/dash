@@ -112,7 +112,7 @@ export async function loadGoals() {
   if (projectKey(state.project) !== projectKey(p)) return; // another project's by now
   const goals = new Map((list || []).map((g) => [g.id, g]));
   for (const { ev, m } of seen) {
-    if (ev.type === "goal.updated" && eventFor(p, ev, m)) goals.set(ev.data.id, { ...goals.get(ev.data.id), ...ev.data });
+    if (ev.type === "goal.updated" && eventFor(p, ev, m)) goals.set(ev.data.id, { ...goals.get(ev.data.id), ...ev.data, blocked: ev.data.blocked || "" });
     if (ev.type === "goal.deleted" && eventFor(p, ev, m)) goals.delete(ev.data?.id);
   }
   gp.project = p;

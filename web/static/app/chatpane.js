@@ -794,13 +794,15 @@ export function keepTodoDraft(id, d) {
   const had = todoDrafts.get(id);
   todoDrafts.set(id, had ? { q: [d.q, had.q].filter((q) => q.trim()).join("\n\n"), files: [...d.files, ...had.files] } : d);
 }
+// todoChatSeq counts loadTodoChat's calls: only the latest one shows what it read.
+let todoChatSeq = 0;
 export async function loadTodoChat() {
-  const id = state.detail;
+  const id = state.detail, seq = ++todoChatSeq;
   // Reopening the todo whose reply is still streaming keeps it on screen.
   // The events file only grows, so the worker's events from while it was closed are those past ours.
   if (todoChatId === id && todoChat.busy) {
     const events = await api("GET", `/api/todos/${id}/events`);
-    if (state.detail === id && worker.id === id) events.slice(worker.events.length).forEach((e) => addWorkerEvent(id, e));
+    if (seq === todoChatSeq && state.detail === id && worker.id === id) events.slice(worker.events.length).forEach((e) => addWorkerEvent(id, e));
     return todoChat.toEnd();
   }
   const switched = todoChatId !== id;
@@ -817,7 +819,7 @@ export async function loadTodoChat() {
     todoDrafts.delete(id);
   }
   const [saved, events] = await Promise.all([api("GET", `/api/todos/${id}/chat`), api("GET", `/api/todos/${id}/events`)]);
-  if (state.detail !== id) return;
+  if (seq !== todoChatSeq || state.detail !== id) return; // a newer load is on its way
   // Events that streamed in while loading, unless the load has them already.
   const key = (e) => `${e.at}|${e.kind}|${e.id || ""}`;
   const seen = new Set(events.map(key));

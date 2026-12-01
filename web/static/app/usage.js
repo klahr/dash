@@ -8,8 +8,14 @@ import { aheadOfPace, paceMs, paceStateText, paceText, waitText } from "../usage
 import { HOUR, resetText } from "../time.js";
 
 // ------------------------------------------------------------------ usage & queue
+// usageSeq counts loadUsage's calls: /api/usage goes to the open project's
+// machine, so a slow answer from the one before mustn't land last.
+let usageSeq = 0;
 export async function loadUsage() {
-  state.usage = await api("GET", "/api/usage");
+  const seq = ++usageSeq;
+  const usage = await api("GET", "/api/usage");
+  if (seq !== usageSeq) return; // a newer load is on its way
+  state.usage = usage;
   renderUsage();
 }
 
