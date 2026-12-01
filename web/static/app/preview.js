@@ -73,6 +73,7 @@ function previewsChanged() {
   const t = state.todos.get(state.detail);
   if (t) { renderActions(t); renderPreview(); }
   previewsSheet?.render();
+  document.dispatchEvent(new Event("dash:previews")); // the Preview page lists the project's (commitpreview.js)
 }
 
 // The board card's dot: green while the preview is live.

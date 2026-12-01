@@ -117,7 +117,7 @@ function noRunWhy(p = state.project) {
   return "No run command set. Configure it in Project settings → Commands";
 }
 
-async function configureRun() {
+export async function configureRun() {
   const p = state.project;
   if (!p) throw new Error(projectFirst());
   const { goTo } = await import("./teamsetup.js");
@@ -132,6 +132,19 @@ function runRunner() {
   if (ok.includes(last)) return last;
   if (ok.includes(tryState.default)) return tryState.default;
   return ok.length === 1 ? ok[0] : "";
+}
+
+// runRunnerName names the runner ▶ Run would use ("" when it would ask).
+export const runRunnerName = () => tryState.runners.find((r) => r.id === runRunner())?.name || "";
+
+// runLatestPreview is the Preview page's Run preview (commitpreview.js): a
+// web project's ▶ Run, the runner picked from a menu at anchor when it must ask.
+export async function runLatestPreview(anchor) {
+  if (!state.project) throw new Error(projectFirst());
+  if (!tryState.loaded) await loadTry({ any: true });
+  if (!webProject()) return clickRun();
+  if (runPreviewWhy()) throw new Error(runPreviewWhy());
+  await chooseRunner(anchor, runOn);
 }
 
 function renderRun() {

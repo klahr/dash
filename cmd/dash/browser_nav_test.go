@@ -25,13 +25,13 @@ func TestBrowserNavigation(t *testing.T) {
 	key := func(what, k, expr string) { b.until(what, expr, chromedp.KeyEvent(k)) }
 
 	// The rail lists each page once, in order (the drawer's pages among the nav's own):
-	// Board, Goals, History, Code; Needs you and Planning come last, after the Organization divider.
+	// Board, Goals, History, Code, Preview; Needs you and Planning come last, after the Organization divider.
 	b.waitJS("the pages in order, Needs you and Planning below the divider", `(() => {
 		const els = [...document.querySelectorAll(".nav [data-view], .nav > .nav-sep")].filter((e) => e.offsetHeight > 0)
 			.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
 		const sep = els.find((e) => e.matches(".nav-sep"));
 		return sep?.textContent === "Organization"
-			&& els.map((e) => e.dataset.view || "|").join() === "board,goals,history,code,|,needs,planning";
+			&& els.map((e) => e.dataset.view || "|").join() === "board,goals,history,code,preview,|,needs,planning";
 	})()`)
 	// The sidebar has no Actions: Run tests, Push and Builds… are in Run's ▾ menu, Deploy on the Deploys page.
 	b.waitJS("no Actions in the sidebar", `document.querySelector("#run-split") && !document.querySelector("#quick-actions, #quick-test, #push-main, #pm-builds")`)
@@ -152,8 +152,8 @@ func TestBrowserNavigation(t *testing.T) {
 	b.until("open Goals", `document.querySelector('.nav > button[data-view=goals][aria-current=page].active') && document.querySelector("#view-goals.active")`,
 		chromedp.Click(chromedp.CSS(`.nav > button[data-view=goals]`)))
 	b.openDrawer("")
-	b.waitJS("History and Code in the drawer, nothing else", `[...document.querySelectorAll(".menu-views .menu-view")].filter((e) => e.offsetHeight > 0)
-		.map((e) => e.dataset.view).join() === "history,code"`)
+	b.waitJS("History, Code and Preview in the drawer, nothing else", `[...document.querySelectorAll(".menu-views .menu-view")].filter((e) => e.offsetHeight > 0)
+		.map((e) => e.dataset.view).join() === "history,code,preview"`)
 	b.until("open Code from the drawer", `document.querySelector("#view-run.active, #view-files.active") && document.querySelector('.menu-view[data-view=code][aria-current=page]') && !document.querySelector(".app").classList.contains("menu-open")`,
 		chromedp.Click(chromedp.CSS(`.menu-view[data-view=code]`)))
 	b.waitJS("its tabs fit", `[...document.querySelectorAll(".view.active .page-tabs button")].every((e) => e.offsetWidth > 0 && e.getBoundingClientRect().right <= innerWidth)`)

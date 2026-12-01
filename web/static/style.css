@@ -3728,6 +3728,12 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .pv-row-main { flex: 1; min-width: 0; min-height: 44px; text-align: left; }
 .pv-row-title { display: block; font-weight: 600; }
 .pv-row-sub { display: block; color: var(--muted); font-size: var(--fs-s); }
+/* The Preview page with nothing running (app/commitpreview.js: renderPreviewPage). */
+.pv-empty .pv-empty-commit { color: var(--text); overflow-wrap: anywhere; }
+.pv-empty .pv-empty-cmd code { display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: var(--r-xs); background: var(--raised); border: 1px solid var(--line); overflow-wrap: anywhere; text-align: left; }
+.pv-empty .pv-empty-head { margin-top: 24px; color: var(--text); font-weight: 600; text-align: left; }
+.pv-empty .pv-list { text-align: left; }
+.pv-empty .pv-empty-hint { margin-top: 18px; }
 .qr-sheet form { text-align: center; }
 .qr { display: block; margin: 8px auto; border-radius: var(--r-m); background: #fff; image-rendering: pixelated; }
 .qr-url { font: var(--fs-code) var(--mono); overflow-wrap: anywhere; }

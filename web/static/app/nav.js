@@ -134,7 +134,7 @@ function applyView(name, mode = "push") {
   // page, not commitpreview.js's state: this runs as the modules load.
   if (name === "preview") enterPreview(prev);
   else if (!$("#run-preview").hidden) closeCommitPreview();
-  if (prev === "preview" && name !== "preview") renderPreviewNav(); // gone with the page, if nothing runs
+  if (prev === "preview" && name !== "preview") renderPreviewNav();
   renderTryBack();
   changed(mode);
 }

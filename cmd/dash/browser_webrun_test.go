@@ -18,9 +18,9 @@ import (
 // (or gw, or the commit and runner beside Terminate) brings it back on the
 // same path, and a reload of its page opens it again. History's commit pane
 // shows the same session; leaving the commit leaves it running. Terminate
-// stops it and Preview goes away; its page then falls back to the board. ▾
-// has the runners, Pick a commit… and Run in checkout. With commit previews
-// off, Run is greyed and says why.
+// stops it; Preview stays in the nav, and its page says what can run, with
+// Run preview. ▾ has the runners, Pick a commit… and Run in checkout. With
+// commit previews off, Run is greyed and says why, and so does the Preview page.
 func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -52,7 +52,7 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	})()`)
 	b.until("close ▾", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
 
-	b.waitJS("no Preview in the nav before it runs", `document.querySelector("#nav-preview").hidden`)
+	b.waitJS("Preview in the nav before it runs, without a dot", `!document.querySelector("#nav-preview").hidden && document.querySelector("#nav-preview-dot").hidden`)
 
 	// ▶ Run: the preview in its window on the Preview page (the sidebar stays
 	// in view), starting; no History, no commit pane, no warning.
@@ -154,17 +154,34 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	b.run("Close the preview", `[...document.querySelectorAll(".pop-menu button")].find((e) => e.textContent.includes("Close the preview")).click(); true`)
 	b.waitJS("the board, the preview hidden", `document.querySelector("#d-preview").hidden && document.querySelector("#run-preview").hidden && document.querySelector("#view-board.active")`)
 
-	// ■ Terminate stops it: Preview goes away, and its page falls back to the board.
+	// ■ Terminate stops it: Preview stays in the nav, without its dot.
 	b.do("a wide screen", chromedp.EmulateViewport(1400, 900))
 	b.until("Terminate", `document.querySelector("#run-main").textContent === "Run"`, chromedp.Click(chromedp.ID("run-main")))
-	b.waitJS("no Preview in the nav", `document.querySelector("#nav-preview").hidden`)
+	b.waitJS("Preview in the nav, no dot", `!document.querySelector("#nav-preview").hidden && document.querySelector("#nav-preview-dot").hidden`)
 	st.Session = nil
 	api.must("GET", "/api/projects/"+pid+"/try", nil, http.StatusOK, &st)
 	if st.Session != nil {
 		t.Fatalf("session after Terminate: %+v", st.Session)
 	}
+	// The Preview page with nothing running stays, and says what can run:
+	// the latest commit, the runner, the start server command and Run preview.
+	emptyPage := `!!document.querySelector("#view-preview.active") && location.pathname.endsWith("/preview") && document.querySelector("#run-preview").hidden`
+	canRun := emptyPage + ` && (() => { const e = document.querySelector("#preview-empty");
+		return e.querySelector(".empty-title")?.textContent === "No preview running" && /^[0-9a-f]{7}$/.test(e.querySelector(".pv-empty-commit code")?.textContent || "")
+			&& e.textContent.includes("on laptop") && e.querySelector(".pv-empty-cmd code")?.textContent === "echo starting-the-app; sleep 120"
+			&& [...e.querySelectorAll(".btn.primary")].some((b) => b.textContent === "Run preview"); })()`
 	b.do("the Preview page, with nothing running", chromedp.Navigate(h.base+"/p/"+pid+"/preview"))
-	b.waitJS("the board instead", `!!document.querySelector("#view-board.active") && location.pathname.endsWith("/board") && document.querySelector("#nav-preview").hidden`)
+	b.waitJS("it stays, saying what can run", canRun)
+	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
+	b.waitJS("the same on a phone, Run preview in view", canRun+` && (() => { const r = [...document.querySelectorAll("#preview-empty .btn.primary")][0].getBoundingClientRect();
+		return r.width > 0 && r.right <= innerWidth; })()`)
+	b.do("a wide screen", chromedp.EmulateViewport(1400, 900))
+	// Run preview is the header's Run: the window over the page; Terminate
+	// from there leaves the page saying what can run again.
+	b.do("Run preview", chromedp.Click(chromedp.CSS(`#preview-empty .btn.primary`)))
+	b.waitJS("the preview's window, started on laptop", inPane+` && /^[0-9a-f]{7} on laptop$/.test(document.querySelector("#run-at").textContent)`)
+	b.do("Terminate", chromedp.Click(chromedp.ID("run-main")))
+	b.waitJS("the page again, saying what can run", canRun+` && document.querySelector("#run-main").textContent === "Run"`)
 
 	// Commit previews off: Run is greyed and says why; Run in checkout stays.
 	api.must("PATCH", "/api/projects/"+pid, map[string]any{"commit_previews": false}, http.StatusOK, nil)
@@ -180,4 +197,9 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 		return row("laptop")?.disabled && row("Pick a commit")?.disabled && row("Run in checkout") && !row("Run in checkout").disabled;
 	})()`)
 	b.until("close ▾", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
+	// The Preview page says why, with the way to the setting.
+	b.do("the Preview page", chromedp.Navigate(h.base+"/p/"+pid+"/preview"))
+	b.waitJS("why it can't run, and Project settings → Commands", emptyPage+` && (() => { const e = document.querySelector("#preview-empty");
+		return e.querySelector(".empty-title")?.textContent === "Can't run a preview" && e.textContent.includes("Commit previews are off")
+			&& [...e.querySelectorAll(".btn")].some((b) => b.textContent === "Open Project settings → Commands"); })()`)
 }

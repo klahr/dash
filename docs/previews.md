@@ -96,14 +96,22 @@ A web project with a start server command has the same button, with a
   page (full screen on a phone): it doesn't open **History** or a diff. Its head names the commit
   and the runner. The X at its top right (**Back** on a phone), or `Esc`, hides it and returns to
   the page you were on; the preview keeps running.
-- While the preview starts, runs or has crashed, the left nav has **Preview**, under **History**
-  and **Code** (in the menu on a phone). Its dot says how it is: amber while it starts, green while
-  it runs, red after a crash. Click it, or press `gw`, to get back to the preview. It opens as you
-  left it: the same path, on the same runner. **Run** starts a preview; **Preview** returns to one.
+- The left nav always has **Preview**, under **History** and **Code** (in the menu on a phone).
+  While a preview starts, runs or has crashed, a dot says how it is: amber while it starts, green
+  while it runs, red after a crash. Click it, or press `gw`, to get back to the preview. It opens
+  as you left it: the same path, on the same runner.
+- With nothing running, the **Preview** page says what you can do:
+  - It names the latest commit on the default branch, the runner it would run on and the start
+    server command. **Run preview** starts it, as **Run** in the header does.
+  - When the preview can't run, it says why. If the fix is a setting, a button opens
+    **Project settings → Commands**.
+  - A CLI project's previews run in a terminal: the page links to **Code → Shell**.
+  - The project's running task previews are listed below. Click one to open it, or press its stop
+    button to stop it.
 - Going to another page hides the preview. Hiding it never stops the server: only **Terminate**
-  (or **Stop** in the preview's bar) does, and then **Preview** goes away.
+  (or **Stop** in the preview's bar) does. A preview also stops after 30 minutes without traffic.
 - The **Preview** page has its own address, `/p/<project>/preview`. A reload or a link to it opens
-  the preview again while it runs. With nothing running, it opens the project's page instead.
+  the preview again while it runs.
 - When a newer commit lands on the default branch, the preview's bar shows **New commit abc1234 ·
   Update** (on a phone: in the preview's actions button, which gets a dot). Press it to preview
   that commit instead, on the same runner and at the same width. The preview doesn't update by

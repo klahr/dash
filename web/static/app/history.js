@@ -15,7 +15,7 @@ import { showView } from "./nav.js";
 import { changed } from "./routes.js";
 import { agoText } from "../time.js";
 import { loadRemote } from "./origin.js";
-import { closeCommitPreview, commitPreviewState, graphChanged, commitPreviewWhy, previewingCommit, runWindowOpen, showCommitPreview } from "./commitpreview.js";
+import { closeCommitPreview, commitPreviewState, graphChanged, commitPreviewWhy, previewingCommit, showCommitPreview } from "./commitpreview.js";
 import { loadTry, tryAtCommit } from "./try.js";
 import { PV_LABEL } from "./preview.js";
 
@@ -92,8 +92,8 @@ async function showDeploy(id) {
   await openDeploy(id);
 }
 
-// Off History too while the Run's window is open: its New commit · Update reads the graph.
-export const refreshGraph = debounce(() => (state.view === "history" || runWindowOpen()) && loadGraph().catch(() => {}), 800);
+// On Preview too: the Run's window's New commit · Update and the page's latest commit read the graph.
+export const refreshGraph = debounce(() => (state.view === "history" || state.view === "preview") && loadGraph().catch(() => {}), 800);
 
 // refreshHistory is History's Refresh (and r): with a remote it fetches
 // origin now and waits for it, then redraws the graph and says how many

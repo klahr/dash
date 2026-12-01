@@ -1,12 +1,14 @@
-import { $ } from "./dom.js";
+import { $, fill, h, ib } from "./dom.js";
 import { api } from "./api.js";
 import * as store from "./store.js";
-import { ask, fail, toast } from "./dialogs.js";
+import { ask, attempt, fail, toast } from "./dialogs.js";
 import { cp, hist, state, tryState } from "./state.js";
 import { hidePreview, paneClosed, paneIn, pv, renderLog, renderPreview, setCommitSource } from "./preview.js";
-import { chooseRunner, loadTry, rememberRunner, renderTryButton } from "./try.js";
+import { chooseRunner, configureRun, loadTry, rememberRunner, renderTryButton, runLatestPreview, runRunnerName } from "./try.js";
 import { latestCommit, loadGraph, selectCommit } from "./history.js";
-import { endDraw } from "./drawmode.js";
+import { endDraw, previewRow } from "./drawmode.js";
+import { href } from "./routes.js";
+import { byTime } from "../time.js";
 import { keepLiveEdits } from "./liveedit.js";
 import { projectView, showView } from "./nav.js";
 
@@ -29,9 +31,10 @@ import { projectView, showView } from "./nav.js";
 // /p/{project}/preview): History and its diff aren't opened. Another page
 // hides the window, and Preview brings it back as it was (the same path, on the
 // same runner): hiding never stops the server, only Terminate (this Stop)
-// does. The nav shows Preview while the project's preview starts, runs or
-// crashed, whether Run started it or History's commit pane did: it is one
-// session per project. When a newer
+// does. The nav always shows Preview for an open project, with a dot while
+// its preview starts, runs or crashed, whether Run started it or History's
+// commit pane did: it is one session per project. With none running, the
+// page says what can run (renderPreviewPage). When a newer
 // commit lands on that branch (History's graph redraws on merges and fetches),
 // its bar offers New commit abc1234 · Update: the same Run, on the same runner.
 // Only when pressed: a checkout and setup take a while, and would wipe the
@@ -46,6 +49,11 @@ const changed = () => { document.dispatchEvent(new Event("dash:commitpreview"));
 // kept: the page the preview showed when it was hidden ({ pid, sha, path }),
 // for when it shows again. before: the page Preview was opened from.
 const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, follows: "", alone: false, kept: null, before: "" };
+// pg is the Preview page's, with nothing running (renderPreviewPage). tried:
+// the project whose Try state the page asked for (once per visit: a failure
+// shows Try again). graph: the project History's graph was loaded for here,
+// for the latest commit's subject.
+const pg = { tried: null, error: "", graph: null };
 const shortSHA = (sha) => (sha || "").slice(0, 7);
 const warnKey = (pid) => `dash.commitPreview.warned.${pid}`;
 
@@ -107,6 +115,7 @@ export function newerCommit() {
 // bar's New commit · Update may come, or name a newer commit.
 export function graphChanged() {
   if (pv.commit) renderPreview();
+  else renderPreviewPage(); // the Preview page names the latest commit
 }
 
 // updateCommitPreview is that button: Run again, on the runner the preview
@@ -216,7 +225,7 @@ export async function previewOnRunner(ref, runner) {
   if (webSession() && await keepLiveEdits("Starting a new preview") === false) return;
   cpv.kept = null; // a new preview starts at its home page
   open(p, hash.length === 40 ? hash : "", !ref ? `the latest ${branch}` : hash ? shortSHA(hash) : ref, { alone: true });
-  showView("preview"); // after open: with the window open, Preview doesn't fall back
+  showView("preview"); // after open: the window shows over the page
   if (run) loadGraph().catch(() => {}); // the graph says when a newer commit lands: New commit · Update
   await start(p, runner, ref, run);
 }
@@ -324,8 +333,8 @@ export async function stopCommitPreview() {
   if (pv.commit) renderPreview();
   changed();
   toast("Preview stopped", { icon: "stop" });
-  // Stopped from its window: the page Preview was opened from (Preview goes away).
-  if (state.project?.id === p.id && runWindowOpen() && state.view === "preview") hideCommitPreview();
+  // Stopped from its window: the window closes, and the Preview page says what can run.
+  if (state.project?.id === p.id && runWindowOpen() && state.view === "preview") closeCommitPreview();
 }
 
 // showRunningPreview opens the running preview on the Preview page (the
@@ -358,17 +367,15 @@ function runState() {
   return ["starting", "live", "crashed"].includes(st) ? st : "";
 }
 
-// previewRunning says whether the nav's Preview has a preview to go back to.
-export const previewRunning = () => !!runState();
-
 const RUN_LABEL = { starting: "starting", live: "live", crashed: "crashed" };
 
-// renderPreviewNav shows the nav's Preview while a preview runs (and while
-// its page is open), its dot in the run's state, and keeps the page on what
-// runs (syncPreviewView). try.js's renderTryButton calls it on every change.
+// renderPreviewNav shows the nav's Preview whenever a project is open, its
+// dot in the run's state while a preview starts, runs or crashed, and keeps
+// the page on what runs (syncPreviewView). try.js's renderTryButton calls it
+// on every change.
 export function renderPreviewNav() {
   const b = $("#nav-preview"), st = runState();
-  b.hidden = !st && state.view !== "preview";
+  b.hidden = !state.project;
   const dot = $("#nav-preview-dot");
   dot.className = `pv-dot nav-pv-dot ${st}`;
   dot.hidden = !st;
@@ -378,37 +385,104 @@ export function renderPreviewNav() {
 }
 
 // syncPreviewView keeps the Preview page on what runs: the window while a
-// preview runs, else the project's page (once the app knows none runs).
-// That fallback waits a turn: the router writes the Preview page's address
-// first, and the fallback then replaces it, so Back doesn't land on it.
+// preview runs, else the page's own content (renderPreviewPage).
 function syncPreviewView() {
   if (state.view !== "preview" || runWindowOpen()) return;
   const p = state.project;
-  if (!p) return; // the projects aren't in yet: router.js opens it again then
-  if (runState()) return showWindow(p);
-  const none = () => state.view === "preview" && !runWindowOpen() && !runState() && state.project === p &&
-    (p.prefix || p.preview_kind === "terminal" || !p.run_command || (tryState.pid === p.id && tryState.loaded));
-  if (none()) setTimeout(() => { if (none()) leavePreview(true); });
+  if (p && runState()) return showWindow(p);
+  renderPreviewPage();
 }
 
 // enterPreview is the Preview page opened (nav.js), from page prev.
 export function enterPreview(prev) {
   if (prev && prev !== "preview") cpv.before = prev;
+  pg.tried = null; // a failed look at the runners is tried again
   renderPreviewNav();
-  const p = state.project;
-  if (state.view !== "preview" || runWindowOpen() || !p || (tryState.pid === p.id && tryState.loaded)) return;
-  loadTry({ any: true }).then(() => syncPreviewView(), () => leavePreview(true));
 }
 
 // leavePreview goes back to the page Preview was opened from (or the
-// project's page). fallback: nothing runs, so the address bar's entry
-// becomes that page rather than a new one. At once (no transition): the
-// page leaving hides the window (nav.js), and a caller may count on that.
-function leavePreview(fallback = false) {
+// project's page). At once (no transition): the page leaving hides the
+// window (nav.js), and a caller may count on that.
+function leavePreview() {
   if (state.view !== "preview") return;
   const to = cpv.before && cpv.before !== "preview" && cpv.before !== "try" ? cpv.before : projectView(state.project) || "board";
-  showView(to, { now: true, replace: fallback });
+  showView(to, { now: true });
 }
+
+// ---- the Preview page with nothing running
+// What the project can preview, and how: Run preview (the header's ▶ Run) with
+// the commit and runner it would use, why it can't, a CLI project's way to
+// Code → Shell, and the project's running task previews.
+// (pg, its state, is declared with cpv, at the top.)
+
+function ensureTry(p) {
+  if ((tryState.pid === p.id && tryState.loaded) || pg.tried === p.id) return;
+  pg.tried = p.id;
+  pg.error = "";
+  loadTry({ any: true }).catch((e) => { if (state.project?.id === p.id) pg.error = e?.message || "Couldn't load the project's runners."; })
+    .finally(() => { if (state.project?.id === p.id) renderPreviewPage(); });
+}
+
+// latestShown is the default branch's newest commit as History's graph has
+// it (null until the graph is in: it loads it once per project).
+function latestShown(p) {
+  const key = `${p.machine || ""}/${p.id}`;
+  if (pg.graph !== key) {
+    pg.graph = key;
+    loadGraph().catch(() => {}).finally(() => { if (state.project?.id === p.id) renderPreviewPage(); });
+    return null;
+  }
+  return hist.branch === (p.default_branch || "main") ? hist.byHash.get(latestCommit()) || null : null;
+}
+
+// settingsBtn opens Project settings → Commands, where the start server
+// command and commit previews are set.
+const settingsBtn = () => ib({ class: "btn", type: "button", onclick: attempt(configureRun) }, "settings", "Open Project settings → Commands");
+
+function renderPreviewPage() {
+  if (state.view !== "preview") return;
+  const box = $("#preview-empty"), p = state.project;
+  const title = (s) => h("p", { class: "empty-title" }, s);
+  if (!p) return box.replaceChildren(title("No project"), h("p", {}, "Pick a project to preview it."));
+  const web = p.preview_kind !== "terminal";
+  const tasks = [...state.previews.values()].filter((x) => x.project_id === p.id && x.machine === p.machine)
+    .sort((a, b) => byTime(b.started_at, a.started_at));
+  const list = tasks.length ? [h("p", { class: "pv-empty-head" }, "Task previews"), h("div", { class: "pv-list" }, ...tasks.map((x) => previewRow(x)))] : [];
+  const hint = h("p", { class: "hint pv-empty-hint" }, "Press ", h("kbd", {}, "gw"), " to come back here. ",
+    web ? "A preview stops after 30 minutes without traffic." : "A Try terminal stops after 30 minutes without typing.");
+  const show = (...kids) => fill(box, ...kids, ...list, hint);
+
+  if (p.prefix) return show(title("No preview running"), h("p", {}, "Previews of commits are for this Dash's projects. Run in the header starts the start server command in the project's checkout."));
+  if (!web) {
+    return show(title("Previews run in a terminal"),
+      h("p", {}, `${p.name || "This project"} is a CLI project: Run tries the latest ${p.default_branch || "main"} in a terminal on a runner, on Code → Shell.`),
+      h("a", { class: "btn", href: href({ view: "run" }, p), onclick: (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); showView("run"); } }, "Open Code → Shell"));
+  }
+  const why = runPreviewWhy(p);
+  if (why) {
+    const fix = !p.run_command || p.commit_previews === false;
+    return show(title("Can't run a preview"), h("p", {}, why), fix ? settingsBtn() : null);
+  }
+  ensureTry(p);
+  if (!(tryState.pid === p.id && tryState.loaded)) {
+    if (pg.error) {
+      return show(title("Can't tell whether a preview runs"), h("p", {}, pg.error),
+        ib({ class: "btn", type: "button", onclick: () => { pg.tried = null; renderPreviewPage(); } }, "reload", "Try again"));
+    }
+    return show(h("div", { class: "spinner big", "aria-hidden": "true" }), h("p", { class: "sr-only", role: "status" }, "Loading"));
+  }
+  const branch = p.default_branch || "main", c = latestShown(p), runner = runRunnerName();
+  const run = ib({ class: "btn primary", type: "button" }, "play", "Run preview");
+  run.addEventListener("click", attempt(() => runLatestPreview(run)));
+  return show(title("No preview running"),
+    h("p", {}, `Run preview starts the latest ${branch} on ${runner || "a runner you pick"}, in a throwaway worktree.`),
+    h("p", { class: "pv-empty-commit" }, h("code", {}, c ? c.short : branch), " ", c ? h("span", {}, c.subject) : h("span", { class: "hint" }, `latest ${branch}`), c?.when ? h("span", { class: "hint" }, ` · ${c.when}`) : null),
+    h("p", { class: "pv-empty-cmd", title: "Start server command (Project settings → Commands)" }, h("span", { class: "sr-only" }, "Start server command: "), h("code", {}, p.run_command)),
+    h("div", { class: "empty-actions" }, run));
+}
+
+document.addEventListener("dash:commitpreview", () => { if (!runWindowOpen()) renderPreviewPage(); });
+document.addEventListener("dash:previews", () => { if (!runWindowOpen()) renderPreviewPage(); });
 
 // hideCommitPreview is the pane's close (its X, Esc, the phone's Back): the
 // Run's window leaves the Preview page; History's commit pane shows the

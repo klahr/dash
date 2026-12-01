@@ -541,30 +541,37 @@ export function openPreviews() {
     footer: ib({ class: "btn danger", type: "button", onclick: attempt(stopAllPreviews) }, "stop", "Stop all"),
     onClose: () => { previewsSheet = null; },
   });
-  const projectFor = (p) => (state.projects || []).find((x) => x.id === p.project_id && x.machine === p.machine);
   const render = () => {
     const list = [...state.previews.values()].sort((a, b) => byTime(b.started_at, a.started_at));
     if (!list.length) return d.close();
-    body.replaceChildren(...list.map((p) => {
-      const proj = projectFor(p);
-      return h("div", { class: "pv-row" },
-        h("span", { class: `pv-dot ${p.state}`, "aria-hidden": "true" }),
-        h("button", { class: "pv-row-main", type: "button", onclick: attempt(async () => {
-          d.close();
-          if (proj && projectKey(proj) !== projectKey(state.project)) await selectProject(proj);
-          const t = state.todos.get(p.todo_id) || await api("GET", `/api/todos/${p.todo_id}`, null, p.prefix);
-          state.todos.set(t.id, t);
-          await previewTodo(t);
-        }) },
-          h("span", { class: "pv-row-title" }, p.title || p.todo_id),
-          h("span", { class: "pv-row-sub" }, [proj?.name, multi() ? p.machine : null, PV_LABEL[p.state] || p.state, p.kind === "terminal" ? "terminal" : `:${p.port}`].filter(Boolean).join(" · "))),
-        ib({ class: "icon-btn", type: "button", title: "Stop", "aria-label": `Stop the preview of ${p.title}`, onclick: attempt(async () => {
-          await api("DELETE", `/api/todos/${p.todo_id}/preview`, null, p.prefix);
-        }) }, "stop"));
-    }));
+    body.replaceChildren(...list.map((p) => previewRow(p, { before: () => d.close() })));
   };
   previewsSheet = { render };
   render();
+}
+
+// previewProject is the project task preview p (a state.previews entry) is of.
+export const previewProject = (p) => (state.projects || []).find((x) => x.id === p.project_id && x.machine === p.machine);
+
+// previewRow is a row for task preview p, as the Running previews sheet and
+// the Preview page (commitpreview.js) list it: its dot, its task (which opens
+// the task's preview, in its project), and Stop. before runs first on a click.
+export function previewRow(p, { before = () => {} } = {}) {
+  const proj = previewProject(p);
+  return h("div", { class: "pv-row" },
+    h("span", { class: `pv-dot ${p.state}`, "aria-hidden": "true" }),
+    h("button", { class: "pv-row-main", type: "button", onclick: attempt(async () => {
+      before();
+      if (proj && projectKey(proj) !== projectKey(state.project)) await selectProject(proj);
+      const t = state.todos.get(p.todo_id) || await api("GET", `/api/todos/${p.todo_id}`, null, p.prefix);
+      state.todos.set(t.id, t);
+      await previewTodo(t);
+    }) },
+      h("span", { class: "pv-row-title" }, p.title || p.todo_id),
+      h("span", { class: "pv-row-sub" }, [proj?.name, multi() ? p.machine : null, PV_LABEL[p.state] || p.state, p.kind === "terminal" ? "terminal" : `:${p.port}`].filter(Boolean).join(" · "))),
+    ib({ class: "icon-btn", type: "button", title: "Stop", "aria-label": `Stop the preview of ${p.title}`, onclick: attempt(async () => {
+      await api("DELETE", `/api/todos/${p.todo_id}/preview`, null, p.prefix);
+    }) }, "stop"));
 }
 
 async function stopAllPreviews() {
