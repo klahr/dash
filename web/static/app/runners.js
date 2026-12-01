@@ -1027,7 +1027,9 @@ export async function renderRunners({ background = false } = {}) {
   const list = await loadRunners();
   let added = null;
   if (runnerAdd && list) {
-    added = list.find((r) => !runnerAdd.known.has(r.id));
+    // Only a runner the caller registered: the code is theirs, and a
+    // teammate's runner registering meanwhile isn't the one being added.
+    added = list.find((r) => r.mine && !runnerAdd.known.has(r.id));
     const st = $("#runner-add-status");
     if (st && added && !added.online) st.replaceChildren(`${added.name} registered, connecting…`);
     if (added?.online) {
