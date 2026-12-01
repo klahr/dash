@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
 )
@@ -232,8 +231,8 @@ func (a ACP) ready() error {
 // command if there is one.
 func (a ACP) command(extra []string, sandbox bool) (string, []string) {
 	args := append(slices.Clone(a.Profile.Args), extra...)
-	if sandbox && len(a.Sandbox) > 0 {
-		return a.Sandbox[0], append(append(slices.Clone(a.Sandbox[1:]), a.bin()), args...)
+	if sandbox {
+		return sandboxed(a.Sandbox, a.bin(), args)
 	}
 	return a.bin(), args
 }
@@ -324,11 +323,10 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 			return slices.Contains(p.LoginEnv, k) && kv != home
 		})
 	}
-	var gitState string
 	if len(a.Sandbox) > 0 {
 		env = append(env, "DASH_WORKTREE="+req.Dir)
-		gitState = gitops.GitDirState(req.Dir)
 	}
+	git := guardGit(len(a.Sandbox) > 0, req.Dir)
 
 	// Updates arrive on the connection's reader, in order; a permission
 	// request on a goroutine of its own. emit is called from both.
@@ -340,7 +338,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	}
 	tr := acpTranslator{Profile: p, OnCost: req.OnCost}
 	replaying := true // updates before the session is open: a loaded session's history
-	var stderrTail []string
+	var stderr stderrTail
 	started := time.Now()
 	proc, err := startACP(ctx, acpStart{
 		Name: name, Args: args, Dir: req.Dir, Env: env,
@@ -366,12 +364,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 			return a.decide(ctx, req, tc, send)
 		},
 		OnStderr: func(l string) {
-			mu.Lock()
-			stderrTail = append(stderrTail, l)
-			if len(stderrTail) > 5 {
-				stderrTail = stderrTail[1:]
-			}
-			mu.Unlock()
+			stderr.add(l)
 			send(model.RunEvent{Kind: "status", Text: "stderr: " + l})
 		},
 		OnOther: func(l string) { send(model.RunEvent{Kind: "status", Text: l}) },
@@ -380,7 +373,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 		if proc == nil {
 			return res, err
 		}
-		return res, fmt.Errorf("%s: %w%s", p.Title, err, tail(stderrTail))
+		return res, fmt.Errorf("%s: %w%s", p.Title, err, tail(stderr.get()))
 	}
 	a.CLI.initialized(proc.init)
 	caps = proc.init.caps()
@@ -456,8 +449,8 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	mu.Unlock()
 	res.Usage = usageOf(usage)
 	res.Usage.DurationMS = time.Since(started).Milliseconds()
-	if len(a.Sandbox) > 0 && gitops.GitDirState(req.Dir) != gitState {
-		return res, fmt.Errorf("%s changed the worktree's git metadata (.git, commondir or config.worktree): Dash won't run git there", p.Title)
+	if git.changed() {
+		return res, gitChangedErr(p.Title)
 	}
 	if ctx.Err() != nil {
 		return res, ctx.Err()
@@ -465,7 +458,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	why := ""
 	switch {
 	case perr != nil:
-		why = perr.Error() + tail(stderrTail)
+		why = perr.Error() + tail(stderr.get())
 	case stop == "end_turn" || stop == "":
 	case stop == "max_tokens":
 		why = "the agent reached its output token limit"
@@ -486,12 +479,4 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	res.Stop = "success"
 	send(model.RunEvent{Kind: "result", Text: tr.Last})
 	return res, nil
-}
-
-// tail is the agent's last stderr lines, to add to an error.
-func tail(lines []string) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	return " (stderr: " + strings.Join(lines, "; ") + ")"
 }

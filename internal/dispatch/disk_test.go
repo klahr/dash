@@ -10,6 +10,7 @@ import (
 
 	"github.com/klahr/dash/internal/disk"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/scan"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -176,5 +177,23 @@ func TestRunnerRefusesWhenFull(t *testing.T) {
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "900 MB free") {
 		t.Errorf("task log: %q", notes)
+	}
+}
+
+// A scan waits, like a task, while its runner's disk is too full, and
+// doesn't reach the runner.
+func TestNoScanBelowMinimumFree(t *testing.T) {
+	fx := newFixture(t)
+	fx.d.Fleet = wsFakeFleet{fx.fleet}
+	fx.fleet.set(withDisk(runnerOf("box", fx.orgA, true), disk.GB+disk.GB/5, 500*disk.GB))
+	p := fx.project(t, fx.orgA, "box")
+
+	_, err := fx.d.Scan(context.Background(), p, scan.Job{For: 1}, scan.Hooks{})
+	var w *scan.WaitError
+	if !errors.As(err, &w) || !strings.Contains(w.Reason, "box has only 1.2 GB free") {
+		t.Fatalf("scan on a full disk: %v, want it to wait saying the disk is full", err)
+	}
+	if got := fx.fleet.callsTo("box"); len(got) != 0 {
+		t.Errorf("calls to box %q, want none", got)
 	}
 }

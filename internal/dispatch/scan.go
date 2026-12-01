@@ -150,16 +150,11 @@ func (d *Dispatcher) scanRunnerOn(p model.Project, users []int64, account string
 			reasons = append(reasons, x.Name+" is on another Claude account")
 			continue
 		}
-		switch {
-		case !x.Online:
-			reasons = append(reasons, x.Name+" is offline")
-		case x.Update != nil:
-			reasons = append(reasons, x.Name+" is updating")
-		case x.Paused:
-			reasons = append(reasons, x.Name+" is paused")
-		default:
-			cands = append(cands, x)
+		if why, _ := runnerDown(x, false); why != "" {
+			reasons = append(reasons, why)
+			continue
 		}
+		cands = append(cands, x)
 	}
 	if len(cands) == 0 {
 		if len(reasons) == 0 && len(notFor) > 0 {

@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/spend"
@@ -327,12 +326,7 @@ func (c Codex) Run(ctx context.Context, req ExecRequest, emit func(model.RunEven
 	if err := c.ready(); err != nil {
 		return ExecResult{}, err
 	}
-	bin := c.bin()
 	args, env := c.RunArgs(req)
-	name := bin
-	if len(c.Sandbox) > 0 {
-		name, args = c.Sandbox[0], append(append(c.Sandbox[1:len(c.Sandbox):len(c.Sandbox)], bin), args...)
-	}
 	env = append(slices.Clone(req.Env), env...)
 	if req.Shared != "" {
 		// Work for another member: Codex signs in with the runner's API key
@@ -340,32 +334,11 @@ func (c Codex) Run(ctx context.Context, req ExecRequest, emit func(model.RunEven
 		if strings.TrimSpace(os.Getenv(CodexKeyEnv)) == "" {
 			return ExecResult{}, fmt.Errorf("stopped: this run is for another member than the runner's owner, so it must use the runner's API key (%s), which isn't set", CodexKeyEnv)
 		}
-		if err := os.MkdirAll(req.Shared, 0o700); err != nil {
-			return ExecResult{}, err
-		}
 		env = append(env, "CODEX_HOME="+req.Shared)
 	}
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = req.Dir
-	cmd.Env = localrun.Environ(env...)
-	var gitState string
-	if len(c.Sandbox) > 0 {
-		cmd.Env = append(cmd.Env, "DASH_WORKTREE="+req.Dir)
-		gitState = gitops.GitDirState(req.Dir)
-	}
-	cmd.Stdin = strings.NewReader(req.Prompt)
-	// Own process group so cancel kills Codex and everything it spawned.
-	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
-	stdout, err := cmd.StdoutPipe()
+	proc, err := startAgent(ctx, agentStart{Bin: c.bin(), Args: args, Env: localrun.Environ(env...), Sandbox: c.Sandbox}, req, emit)
 	if err != nil {
 		return ExecResult{}, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return ExecResult{}, err
-	}
-	if err := cmd.Start(); err != nil {
-		return ExecResult{}, fmt.Errorf("start %s: %w", name, err)
 	}
 	for _, w := range c.CLI.CLIStatus().Warnings {
 		emit(model.RunEvent{Kind: "status", Text: codexWarnPrefix + w})
@@ -373,27 +346,9 @@ func (c Codex) Run(ctx context.Context, req ExecRequest, emit func(model.RunEven
 	if m := codexModel(req.Model); m == "" && req.Model != "" {
 		emit(model.RunEvent{Kind: "status", Text: "model " + req.Model + " is a Claude model: Codex runs on its default model"})
 	}
-	stderrDone := make(chan struct{})
-	var stderrTail []string
-	go func() {
-		defer close(stderrDone)
-		n := pumpLines(stderr, func(l string) {
-			if strings.TrimSpace(l) == "" {
-				return
-			}
-			stderrTail = append(stderrTail, l)
-			if len(stderrTail) > 5 {
-				stderrTail = stderrTail[1:]
-			}
-			emit(model.RunEvent{Kind: "status", Text: "stderr: " + l})
-		})
-		if n > 0 {
-			emit(model.RunEvent{Kind: "status", Text: skippedLines(n, "stderr")})
-		}
-	}()
 	var tr codexTranslator
 	started := time.Now()
-	skipped := pumpLines(stdout, func(l string) {
+	skipped := pumpLines(proc.Stdout, func(l string) {
 		ev, ok := parseCodexLine(l)
 		if !ok {
 			if strings.TrimSpace(l) != "" {
@@ -420,16 +375,14 @@ func (c Codex) Run(ctx context.Context, req ExecRequest, emit func(model.RunEven
 	if skipped > 0 {
 		emit(model.RunEvent{Kind: "status", Text: skippedLines(skipped, "output")})
 	}
-	<-stderrDone
-	waitErr := cmd.Wait()
-	localrun.Reap(cmd)
+	stderrTail, gitChanged, waitErr := proc.wait()
 	res := ExecResult{SessionID: tr.Thread, Turns: 0, Model: codexModel(req.Model), Usage: tr.Usage, Result: tr.Last}
 	// Codex reports tokens, never a cost: Dash estimates it from them
 	// (none reported: no cost, and nothing counts toward spending caps).
 	res.CostUSD, res.Estimated = spend.Estimate(res.Model, true, tr.Usage)
 	res.Usage.DurationMS = time.Since(started).Milliseconds()
-	if len(c.Sandbox) > 0 && gitops.GitDirState(req.Dir) != gitState {
-		return res, fmt.Errorf("codex changed the worktree's git metadata (.git, commondir or config.worktree): Dash won't run git there")
+	if gitChanged {
+		return res, gitChangedErr("codex")
 	}
 	if ctx.Err() != nil {
 		return res, ctx.Err()

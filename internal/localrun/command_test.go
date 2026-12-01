@@ -76,7 +76,7 @@ var execAllowed = map[string]string{
 	"internal/deploy/deploy.go":       "bash for environments' build and deploy commands (localrun.Check)",
 	"internal/screenshot/capture.go":  "bash for the start server and screenshot setup commands of a task's screenshots (localrun.Check)",
 	"internal/api/handlers.go":        "the -editor command (localrun.Check)",
-	"internal/agent/claude_exec.go":   "claude (agent's guard)",
+	"internal/agent/proc.go":          "claude, codex: task runs (agent's guard)",
 	"internal/agent/claude.go":        "claude (agent's guard)",
 	"internal/agent/chat_cli.go":      "claude (agent's guard)",
 	"internal/agent/codex.go":         "codex (agent's guard)",

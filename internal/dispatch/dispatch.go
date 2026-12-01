@@ -476,6 +476,29 @@ func (d *Dispatcher) eligible(runners []tunnel.Runner, t model.Todo, users []int
 // account's pace, the busy tasks it has and how many it may have at once.
 // full is set when the reason is that its disk is too full.
 func unavailable(r tunnel.Runner, pace GroupPace, busy, limit int, t model.Todo) (why string, full bool) {
+	if why, full := runnerDown(r, t.StartNow); why != "" {
+		return why, full
+	}
+	switch {
+	case pace.Stop != "":
+		// Its account's: every runner on it waits.
+		return r.Name + "'s Claude account is paused (" + pace.Stop + ")", false
+	case pace.Waiting() && !t.StartNow: // Start now: only the pace holds it back
+		return r.Name + " is " + lowerFirst(pace.Pace.Reason()), false
+	case busy >= limit:
+		return fmt.Sprintf("%s is busy (%d of %d tasks)", r.Name, busy, limit), false
+	}
+	return "", false
+}
+
+// runnerDown says why runner r, by its own state, takes no work now ("":
+// it may): offline, updating, paused, starting up, its queue paused or its
+// disk too full. startNow is set for work started with Start now, which a
+// queue paused only for the pace doesn't hold back. full is set when the
+// reason is that its disk is too full. Every kind of work checks this; a
+// task also checks its account's pace and the runner's busy limit
+// (unavailable).
+func runnerDown(r tunnel.Runner, startNow bool) (why string, full bool) {
 	switch {
 	case !r.Online:
 		return r.Name + " is offline", false
@@ -487,7 +510,7 @@ func unavailable(r tunnel.Runner, pace GroupPace, busy, limit int, t model.Todo)
 		// Its account, and so its pace, isn't known yet: it reports them
 		// in a moment.
 		return r.Name + " is starting up", false
-	case r.Reported != nil && r.Reported.Usage != nil && r.Reported.Usage.Paused && !(t.StartNow && r.Reported.Usage.PaceOnly()):
+	case r.Reported != nil && r.Reported.Usage != nil && r.Reported.Usage.Paused && !(startNow && r.Reported.Usage.PaceOnly()):
 		msg := r.Name + " has paused its queue"
 		if r.Reported.Usage.Reason != "" {
 			msg += " (" + r.Reported.Usage.Reason + ")"
@@ -495,13 +518,6 @@ func unavailable(r tunnel.Runner, pace GroupPace, busy, limit int, t model.Todo)
 		return msg, false
 	case r.DiskFull:
 		return tooFull(r), true
-	case pace.Stop != "":
-		// Its account's: every runner on it waits.
-		return r.Name + "'s Claude account is paused (" + pace.Stop + ")", false
-	case pace.Waiting() && !t.StartNow: // Start now: only the pace holds it back
-		return r.Name + " is " + lowerFirst(pace.Pace.Reason()), false
-	case busy >= limit:
-		return fmt.Sprintf("%s is busy (%d of %d tasks)", r.Name, busy, limit), false
 	}
 	return "", false
 }

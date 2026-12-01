@@ -5,14 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/klahr/dash/internal/claudecli"
-	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
 )
@@ -60,72 +55,36 @@ func (c ClaudeCode) Run(ctx context.Context, req ExecRequest, emit func(model.Ru
 	if err := checkLocal(); err != nil {
 		return ExecResult{}, err
 	}
-	bin := c.bin()
-	args := c.RunArgs(req)
-	name := bin
-	if len(c.Sandbox) > 0 {
-		name, args = c.Sandbox[0], append(append(c.Sandbox[1:len(c.Sandbox):len(c.Sandbox)], bin), args...)
-	}
-	if req.Shared != "" {
-		if !claudecli.HasKey() {
-			return ExecResult{}, errNotAPIKey{source: "no API key: " + claudecli.KeyEnv + " isn't set"}
-		}
-		if err := os.MkdirAll(req.Shared, 0o700); err != nil {
-			return ExecResult{}, err
-		}
+	if req.Shared != "" && !claudecli.HasKey() {
+		return ExecResult{}, errNotAPIKey{source: "no API key: " + claudecli.KeyEnv + " isn't set"}
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = req.Dir
-	cmd.Env = localrun.Environ(runEnv(req)...)
+	env := localrun.Environ(runEnv(req)...)
 	if req.Shared != "" {
-		cmd.Env = claudecli.SharedEnv(cmd.Env, req.Shared)
+		env = claudecli.SharedEnv(env, req.Shared)
 	}
-	var gitState string
-	if len(c.Sandbox) > 0 {
-		cmd.Env = append(cmd.Env, "DASH_WORKTREE="+req.Dir)
-		gitState = gitops.GitDirState(req.Dir)
-	}
-	cmd.Stdin = strings.NewReader(req.Prompt)
-	// Own process group so cancel kills Claude and everything it spawned.
-	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return ExecResult{}, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return ExecResult{}, err
-	}
-	if err := cmd.Start(); err != nil {
-		return ExecResult{}, fmt.Errorf("start %s: %w", name, err)
-	}
-
 	var res ExecResult
+	proc, err := startAgent(ctx, agentStart{
+		Bin: c.bin(), Args: c.RunArgs(req), Env: env, Sandbox: c.Sandbox,
+		OnStderr: func(l string) {
+			if strings.Contains(l, "No conversation found with session ID") {
+				res.ResumeFailed = true
+			}
+		},
+	}, req, emit)
+	if err != nil {
+		return ExecResult{}, err
+	}
 	check := c.CLI.Stream()
 	for _, w := range check.Start() {
 		emit(cliWarning(w))
 	}
-	stderrDone := make(chan struct{})
-	go func() {
-		defer close(stderrDone)
-		n := pumpLines(stderr, func(l string) {
-			if strings.Contains(l, "No conversation found with session ID") {
-				res.ResumeFailed = true
-			}
-			emit(model.RunEvent{Kind: "status", Text: "stderr: " + l})
-		})
-		if n > 0 {
-			emit(model.RunEvent{Kind: "status", Text: skippedLines(n, "stderr")})
-		}
-	}()
 
 	var resultErr error
 	var cost streamCost // the run's cost so far, estimated from its messages' tokens
 	sawInit := false    // Claude Code's system init message, which says how it signed in
-	skipped := pumpLines(stdout, func(l string) {
+	skipped := pumpLines(proc.Stdout, func(l string) {
 		for _, w := range check.Line(l) {
 			emit(cliWarning(w))
 		}
@@ -188,9 +147,7 @@ func (c ClaudeCode) Run(ctx context.Context, req ExecRequest, emit func(model.Ru
 	if skipped > 0 {
 		emit(model.RunEvent{Kind: "status", Text: skippedLines(skipped, "output")})
 	}
-	<-stderrDone
-	waitErr := cmd.Wait()
-	localrun.Reap(cmd)
+	stderrTail, gitChanged, waitErr := proc.wait()
 	if res.CostUSD == 0 && cost.total > 0 {
 		// Stopped before its result event (a cap, a time limit, a crash):
 		// what its messages' tokens cost, as an estimate.
@@ -199,23 +156,20 @@ func (c ClaudeCode) Run(ctx context.Context, req ExecRequest, emit func(model.Ru
 			res.Usage = cost.usage()
 		}
 	}
-	// Dash runs git in the worktree next, outside the sandbox: a run that
-	// pointed .git (or its commondir) elsewhere would choose the config,
-	// and so the commands, that git runs then.
-	if len(c.Sandbox) > 0 && gitops.GitDirState(req.Dir) != gitState {
-		return res, fmt.Errorf("claude changed the worktree's git metadata (.git, commondir or config.worktree): Dash won't run git there")
+	if gitChanged {
+		return res, gitChangedErr("claude")
 	}
 	if cause := context.Cause(ctx); errors.As(cause, new(errNotAPIKey)) {
 		return res, cause
 	}
-	if err := waitErr; err != nil {
-		if ctx.Err() != nil {
-			return res, ctx.Err()
-		}
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
+	if waitErr != nil {
 		if resultErr != nil {
 			return res, resultErr
 		}
-		return res, fmt.Errorf("claude exited: %w", err)
+		return res, fmt.Errorf("claude exited: %w%s", waitErr, tail(stderrTail))
 	}
 	for _, w := range check.End() {
 		emit(cliWarning(w))
