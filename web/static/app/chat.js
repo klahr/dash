@@ -275,7 +275,7 @@ function chatComposer(c, { form, mode, shell, clear }) {
     }
     c.busyButton();
   };
-  return { input, modeChanged: c.modeChanged, clear: commands.clear, takeDraft: draft.take, putDraft: draft.put, attach };
+  return { input, modeChanged: c.modeChanged, clear: commands.clear, takeDraft: draft.take, putDraft: draft.put, addToDraft: draft.add, attach };
 }
 
 // composerShellMode handles "!" commands: while its text starts with "!",
@@ -325,14 +325,22 @@ function composerDraft(c, input, att, recall, queue, autoGrow) {
     autoGrow();
     c.busyButton();
   };
-  const take = () => {
+  // Uploads still under way when it takes the draft finish on their own:
+  // late(files) gets the files they add, for the draft's owner.
+  const take = (late) => {
     c.endEdit(true);
     queue.restore();
     const d = { q: input.value, files: att.items() };
+    att.carry()?.then((files) => { if (files.length) late?.(files); });
     put();
     return d.q.trim() || d.files.length ? d : null;
   };
-  return { put, take };
+  // add adds uploaded files to the composer's, as a draft put back has.
+  const add = (files) => {
+    att.set([...att.items(), ...files]);
+    c.busyButton();
+  };
+  return { put, take, add };
 }
 
 // composerSubmit sends what the composer holds when form is submitted: to
@@ -647,13 +655,14 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
       if (ws !== c.ws || !c.current) return;
       const refused = chatCloseReason(e);
       if (refused) {
-        // The server refuses a conversation this long (see maxChatFrame).
+        // The server refuses a conversation this long (see maxChatFrame). As
+        // with a lost connection, the question goes back in the composer and
+        // out of the conversation, so Edit and Retry stay on the last turn.
         c.ws = null;
-        c.current.el.classList.remove("pending");
-        c.current.el.classList.add("error");
-        c.current.reply.textContent = refused;
-        c.history.pop();
+        takeBackQuestion(c);
+        c.current.el.remove();
         c.finish();
+        toast(`${refused} Your message is back in the box.`, { head: "Not sent", tone: "error" });
         return;
       }
       if (c.current.shell) {

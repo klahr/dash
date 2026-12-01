@@ -108,6 +108,16 @@ export function attachBox(el, textarea, onChange = () => {}, { zone = el.closest
       mine.kept = true;
       return async () => { await settle(mine); return mine.items.map((a) => a.id); };
     },
+    // carry keeps the uploads under way, for a reset that would drop them: it
+    // answers a promise of the files they add once done (null when none are
+    // under way), even when the box was reset meanwhile.
+    carry() {
+      const mine = g;
+      if (!mine.pending) return null;
+      mine.kept = true;
+      const done = mine.items.length;
+      return settle(mine).then(() => mine.items.slice(done));
+    },
     pick: () => input.click(),
   };
 }

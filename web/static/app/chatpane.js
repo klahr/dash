@@ -807,8 +807,11 @@ export async function loadTodoChat() {
   }
   const switched = todoChatId !== id;
   if (switched && todoChatId) {
-    const d = todoChat.takeDraft();
-    d ? todoDrafts.set(todoChatId, d) : todoDrafts.delete(todoChatId);
+    // A file still uploading joins the draft once it's done: in the composer
+    // if its task is shown again by then, kept with the draft if not.
+    const owner = todoChatId;
+    const d = todoChat.takeDraft((files) => owner === todoChatId ? todoChat.addToDraft(files) : keepTodoDraft(owner, { q: "", files }));
+    d ? todoDrafts.set(owner, d) : todoDrafts.delete(owner);
   }
   todoChatId = id;
   worker.id = null;
