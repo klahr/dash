@@ -1,7 +1,7 @@
 import { codeEditor, invisiblesOn, setInvisibles, setVim, vimOn } from "../editor.js";
 import { $ } from "./dom.js";
 import { api } from "./api.js";
-import { ask, fail, toast } from "./dialogs.js";
+import { fail, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { loadDiff } from "./detail.js";
 import { syncPrefs } from "./prefs.js";
@@ -56,21 +56,8 @@ async function saveDiffEdit() {
 }
 
 // Closing with unsaved changes asks first (the × and Cancel, or Escape).
-async function closeDiffEdit() {
-  if (diffEditDirty() && !(await ask({ title: `Discard your changes to ${diffEdit.path}?`, ok: "Discard", danger: true }))) return;
-  diffEdit.original = diffEditText.value; // nothing left to lose
-  $("#diff-edit-sheet").close();
-}
-$("#diff-edit-form").addEventListener("submit", (e) => {
-  if (e.submitter?.value !== "cancel" || !diffEditDirty()) return;
-  e.preventDefault();
-  closeDiffEdit().catch(fail);
-});
-$("#diff-edit-sheet").addEventListener("cancel", (e) => {
-  if (!diffEditDirty()) return;
-  e.preventDefault();
-  closeDiffEdit().catch(fail);
-});
+// Closing clears diffEdit.path, so diffEditDirty() is false afterwards.
+guardDiscard($("#diff-edit-sheet"), $("#diff-edit-form"), diffEditDirty, () => `Discard your changes to ${diffEdit.path}?`);
 $("#diff-edit-sheet").addEventListener("close", () => { diffEdit.path = null; });
 diffEditText.addEventListener("input", renderDiffEdit);
 diffEditor.el.addEventListener("keydown", (e) => {

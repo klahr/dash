@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { attempt, busy, fail, toast } from "./dialogs.js";
 import { projectFirst, state } from "./state.js";
 import { title } from "./branches.js";
-import { agoText } from "../time.js";
+import { agoText, durationText } from "../time.js";
 import { setStatus } from "./status.js";
 import { openDetail } from "./detail.js";
 import { buildEtaText, buildHistory, buildProgress } from "../buildeta.js";
@@ -75,7 +75,7 @@ function renderProgress(bar, r, list = ciHistory()) {
   bar.setAttribute("aria-valuemax", "100");
   bar.setAttribute("aria-valuenow", String(Math.round(p.frac * 100)));
   bar.setAttribute("aria-label", `${r.workflow}: ${buildEtaText(p)}`);
-  bar.title = `${r.workflow} usually takes ${Math.max(1, Math.round(p.typical / 60000))}m (median of the last ${plural(p.n, "successful run")})`;
+  bar.title = `${r.workflow} usually takes ${durationText(p.typical)} (median of the last ${plural(p.n, "successful run")})`;
   if (label) label.textContent = p.over ? "Running · longer than usual" : `Running · ${buildEtaText(p)}`;
 }
 

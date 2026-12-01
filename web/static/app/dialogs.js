@@ -91,6 +91,46 @@ if (toastBox.showPopover) {
 }
 export const fail = (e) => toast(e.message || String(e), true);
 export const attempt = (fn) => async (...a) => { try { await fn(...a); } catch (e) { fail(e); } };
+
+// ------------------------------------------------------------------ requests that wait on Undo
+// deferWithUndo holds a request that is hard to take back while toast msg
+// (with toastOpts) shows Undo. Once the toast has gone without Undo, commit()
+// sends it; at once, with a plain fetch to url (method), when the page is left.
+// settle() runs after commit, or after Undo, to redraw. Meanwhile
+// pendingUndo(key) returns it, with data, so the page can show it as done.
+// It returns the entry: entry.flush() sends it now and takes its toast away.
+export const UNDO_MS = 5000;
+const deferred = new Map(); // key → entry
+export const pendingUndo = (key) => deferred.get(key);
+export function deferWithUndo(key, { url, method = "POST", data = {}, msg, toastOpts = {}, commit, settle = () => {} }) {
+  const entry = {
+    data,
+    send: () => fetch(url, { method, keepalive: true }),
+    flush() {
+      if (deferred.get(key) === entry) deferred.delete(key);
+      entry.send();
+      entry.toast?.dismiss();
+    },
+  };
+  deferred.set(key, entry);
+  entry.toast = toast(msg, {
+    ...toastOpts, ms: UNDO_MS, action: { label: "Undo", run: () => {} },
+    onClose: attempt(async (undone) => {
+      if (deferred.get(key) !== entry) return; // sent already: flushed, or the page was left
+      try {
+        if (!undone) await commit();
+      } finally {
+        deferred.delete(key);
+        settle();
+      }
+    }),
+  });
+  return entry;
+}
+addEventListener("pagehide", () => {
+  for (const entry of deferred.values()) entry.send();
+  deferred.clear();
+});
 const lock = (b) => { b.disabled = true; b.setAttribute("aria-busy", "true"); };
 const unlock = (b) => { b.disabled = false; b.removeAttribute("aria-busy"); };
 

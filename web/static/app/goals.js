@@ -2,7 +2,7 @@ import { renderMarkdown } from "../editor.js";
 import { $, $$, dateTimeText, fill, h, ib, ico, money, nameHue, plural } from "./dom.js";
 import { chatBeside } from "./viewport.js";
 import { api, on } from "./api.js";
-import { attempt, busy, copy, fail, guardDiscard, toast } from "./dialogs.js";
+import { attempt, busy, copy, deferWithUndo, fail, guardDiscard, pendingUndo, toast } from "./dialogs.js";
 import { popMenu } from "./popmenu.js";
 import { detailPane } from "./detailpane.js";
 import { statusLabel, projectFirst, state } from "./state.js";
@@ -67,12 +67,13 @@ export const gp = {
   all: null,       // with scope "all": every project's goals, by id (GET /api/goals)
 };
 
-// Stop and Delete wait while their toast shows Undo (endWithUndo): the
-// goals they end, by id → { verb, send }.
-const ending = new Map();
+// Stop and Delete wait while their toast shows Undo (endWithUndo):
+// ending(g) is the one waiting for goal g, with data.verb.
+const goalKey = (id) => `goal:${id}`;
+const ending = (g) => pendingUndo(goalKey(g.id));
 
 // shown is goal g as the page shows it: stopped already while its Stop waits.
-const shown = (g) => (g && ending.get(g.id)?.verb === "stop"
+const shown = (g) => (g && ending(g)?.data.verb === "stop"
   ? { ...g, status: "done", stopped: true, waiting_for: "", plan: null, blocked: "", running: false } : g);
 
 const goalAPI = (id) => `/api/goals/${id}`;
@@ -236,7 +237,7 @@ const byNeed = (a, b) => (STATUS_ORDER.indexOf(shownStatus(a)) - STATUS_ORDER.in
 function listed(all) {
   const goals = new Map(all ? gp.all || [] : []);
   for (const g of state.goals.values()) goals.set(g.id, { ...goals.get(g.id), ...g });
-  return [...goals.values()].filter((g) => ending.get(g.id)?.verb !== "delete").map(shown);
+  return [...goals.values()].filter((g) => ending(g)?.data.verb !== "delete").map(shown);
 }
 
 export function renderGoals() {
@@ -810,51 +811,36 @@ async function goalAction(g, action) {
 // endWithUndo stops or deletes goal g once its toast has gone without Undo
 // (or at once when the page is left). Meanwhile the goal shows stopped, or
 // is gone from the list.
-export const GOAL_UNDO_MS = 6000;
 function endWithUndo(g, verb) {
   const p = prefix(), del = verb === "delete";
-  const was = ending.get(g.id);
+  const was = ending(g);
   if (was) {
     // Delete takes over a stop still waiting on its Undo (the goal shows
     // stopped, so its menu offers Delete): the stop is sent now, its toast
     // goes, and the delete gets its own Undo.
-    if (!(del && was.verb === "stop")) return;
-    ending.delete(g.id);
-    was.send();
-    was.toast?.dismiss();
+    if (!(del && was.data.verb === "stop")) return;
+    was.flush();
   }
   const path = del ? goalAPI(g.id) : `${goalAPI(g.id)}/stop`, method = del ? "DELETE" : "POST";
-  const m = { verb, send: () => fetch(on(p, path), { method, keepalive: true }) };
-  ending.set(g.id, m);
+  deferWithUndo(goalKey(g.id), {
+    url: on(p, path), method, data: { verb },
+    msg: g.title, toastOpts: { head: del ? "Goal deleted" : "Goal stopped", icon: del ? "trash" : "stop" },
+    commit: async () => {
+      if (del) {
+        await api(method, path, null, p);
+        onGoalDeleted(g.id);
+      } else {
+        const saved = await api(method, path, {}, p);
+        state.goals.set(g.id, { ...state.goals.get(g.id), ...saved, log: undefined });
+        if (gp.open === g.id) gp.detail = saved;
+      }
+    },
+    settle: () => { renderGoals(); renderGoal(); },
+  });
   if (del && gp.open === g.id) closeGoal();
   renderGoals();
   renderGoal();
-  m.toast = toast(g.title, {
-    head: del ? "Goal deleted" : "Goal stopped", icon: del ? "trash" : "stop", ms: GOAL_UNDO_MS, action: { label: "Undo", run: () => {} },
-    onClose: attempt(async (undone) => {
-      if (ending.get(g.id) !== m) return; // sent already: the page was left
-      try {
-        if (undone) return;
-        if (del) {
-          await api(method, path, null, p);
-          onGoalDeleted(g.id);
-        } else {
-          const saved = await api(method, path, {}, p);
-          state.goals.set(g.id, { ...state.goals.get(g.id), ...saved, log: undefined });
-          if (gp.open === g.id) gp.detail = saved;
-        }
-      } finally {
-        ending.delete(g.id);
-        renderGoals();
-        renderGoal();
-      }
-    }),
-  });
 }
-addEventListener("pagehide", () => {
-  for (const m of ending.values()) m.send();
-  ending.clear();
-});
 
 async function queueDrafts(g) {
   const drafts = goalTasks(g).filter((t) => t.status === "draft");

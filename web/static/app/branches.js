@@ -3,7 +3,7 @@ import { $, $$, avatar, dateTimeText, h, ib, ico, plural, rovingKey, searchBox }
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
 import { api, here, on } from "./api.js";
-import { EASE, art, ask, attempt, busy, reduceMotion, toast } from "./dialogs.js";
+import { EASE, art, ask, attempt, busy, deferWithUndo, pendingUndo, reduceMotion, toast } from "./dialogs.js";
 import { clip } from "./attachments.js";
 import { DAY, LANES, state, taskProject } from "./state.js";
 import { baseBranch, projectKey } from "./events.js";
@@ -1349,44 +1349,32 @@ export function approveWithUndo(t) {
 // to drafts: it closes the pull request) waits while its toast shows Undo.
 // Meanwhile the card shows where it goes; the request is sent once the toast
 // has gone without Undo, or at once when the page is left.
-export const UNDO_MS = 5000;
-const pendingMoves = new Map(); // task id → { status, send }
+const moveKey = (id) => `todo:${id}`;
 
 // shownTodo is task t as the board shows it: with a move waiting, in the status it moves to.
 export function shownTodo(t) {
-  const m = pendingMoves.get(t.id);
-  return m && m.status !== t.status ? { ...t, status: m.status } : t;
+  const status = pendingUndo(moveKey(t.id))?.data.status;
+  return status && status !== t.status ? { ...t, status } : t;
 }
 
 // moveWithUndo moves task t: POST /api/todos/<id>/<verb>, which puts it in
 // status, once the Undo in its toast (head) has passed. Not if the task has
 // moved on meanwhile (approved in its pane, say).
 export function moveWithUndo(t, { verb, status, head, icon }) {
-  if (pendingMoves.has(t.id) || busyTodos.has(t.id)) return;
+  if (pendingUndo(moveKey(t.id)) || busyTodos.has(t.id)) return;
   const path = `/api/todos/${t.id}/${verb}`, prefix = here(path);
-  const m = { status, send: () => fetch(on(prefix, path), { method: "POST", keepalive: true }) };
-  pendingMoves.set(t.id, m);
-  renderBoard();
-  toast(title(t), {
-    head, icon, ms: UNDO_MS, action: { label: "Undo", run: () => {} },
-    onClose: attempt(async (undone) => {
-      if (pendingMoves.get(t.id) !== m) return; // sent already: the page was left
+  deferWithUndo(moveKey(t.id), {
+    url: on(prefix, path), data: { status },
+    msg: title(t), toastOpts: { head, icon },
+    commit: async () => {
       const now = state.todos.get(t.id);
-      if (undone || (now && now.status !== t.status)) { pendingMoves.delete(t.id); renderBoard(); return; }
-      try {
-        await api("POST", path, null, prefix);
-      } finally {
-        pendingMoves.delete(t.id);
-        renderBoard();
-      }
-    }),
+      if (now && now.status !== t.status) return;
+      await api("POST", path, null, prefix);
+    },
+    settle: renderBoard,
   });
+  renderBoard();
 }
-
-addEventListener("pagehide", () => {
-  for (const m of pendingMoves.values()) m.send();
-  pendingMoves.clear();
-});
 
 function enqueueChip(t) {
   return cardChip("enqueue-chip", "Queue", "queue", "", () => todoKey(t, "s"));

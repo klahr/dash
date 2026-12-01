@@ -6,7 +6,7 @@ import { eventFor, latest, projectKey, projectName } from "./events.js";
 import { showView } from "./nav.js";
 import { changed } from "./routes.js";
 import { selectProject } from "./projects.js";
-import { agoText, untilText } from "../time.js";
+import { SECOND, agoText, durationText, untilText } from "../time.js";
 import { showRunnerNeeded } from "./runners.js";
 import { notifyOn } from "./notifications.js";
 import { openDetail } from "./detail.js";
@@ -623,7 +623,7 @@ function scanReport(r, compact = false, lead = false) {
     agoText(r.started_at),
     RUN_TRIGGER[r.trigger] || "by hand",
     r.commit ? (r.incremental && r.since ? `${r.since.slice(0, 7)}…${r.commit.slice(0, 7)}` : r.commit.slice(0, 7)) : null,
-    r.finished_at ? `${Math.max(1, Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 1000))}s` : null,
+    r.finished_at ? durationText(new Date(r.finished_at) - new Date(r.started_at), SECOND) : null,
     r.cost_usd ? `≈${money(r.cost_usd)}` : null,
     r.invalid ? `${r.invalid} dropped` : null,
   ].filter(Boolean);
