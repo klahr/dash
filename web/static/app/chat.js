@@ -232,40 +232,16 @@ function chatComposer(c, { form, mode, shell, clear }) {
   // "send" (voice.js) is Enter: it sends, or queues while a reply streams.
   dictation(input, { place: (b) => sendBtn.before(b), send: () => composing() && (form.requestSubmit(), true) });
 
-  // "!" commands: while its text starts with "!", the composer is in shell
-  // mode: a $ in place of the attach button and a field of another colour.
-  // A read-only chat (or a hub whose runners don't allow them) runs none: the
-  // text goes to Claude as it is, and the composer stays as it is.
-  const shellOn = c.shellOn = () => shell && chatRunner.info?.commands !== false;
-  const isShell = c.isShell = (q) => /^!\s*\S/.test(q || "");
-  const shellPrompt = h("span", { class: "shell-prompt", role: "img", "aria-label": "Shell mode" }, "$");
-  const shellMode = () => {
-    const on = shell && !mode()?.send && isShell(input.value.trimStart()) && shellOn();
-    form.classList.toggle("shell-mode", on);
-  };
   // Images and files dropped onto the chat or pasted into its text field.
   const attachRow = h("div", { class: "attach", hidden: true });
   form.prepend(attachRow);
   const att = c.att = attachBox(attachRow, input, () => { c.busyButton(); suggestion.show(); }, { zone: form.parentElement, compact: true, prefix: c.prefixOf });
   input.before(h("button", { type: "button", class: "icon-btn attach-icon", "aria-label": "Attach files", title: "Attach files", onclick: () => att.pick() }, clip()));
-  if (shell) input.before(shellPrompt);
+  const shellMode = composerShellMode(c, form, input, shell, mode);
   const suggestion = chatSuggestion(c, input, form, att, mode);
   const queue = c.queued = chatQueue(c);
   c.unqueue = queue.unqueue;
-
-  // Slash commands run here instead of going to Claude. Anything else starting
-  // with "/" (a path, say) is sent as a message.
-  const commands = {
-    // clear() returns false when the conversation stays (the user said no).
-    clear: async () => { if (await clear() !== false) c.reset(); },
-    help: () => toast(`/clear starts a new conversation. /help shows this.${shell ? " !command runs a shell command where the chat runs (no terminal); Claude sees it and its output next turn." : ""} Messages sent while Claude answers are queued and go once it's done; Up in an empty composer edits the last one; otherwise Up and Down step through the messages sent before. A suggested next message shows grayed out in the empty composer: Enter sends it, Tab puts it there to edit.`, { head: "Chat commands" }),
-  };
-  commands.new = commands.reset = commands.clear;
-  // c.command(m) is the slash command a message (queued: {q, files}) runs, if it is one.
-  c.command = (m) => {
-    const cmd = /^\/(\w+)$/.exec(m.q || "")?.[1].toLowerCase();
-    return !m.files?.length && Object.hasOwn(commands, cmd) ? commands[cmd] : null;
-  };
+  const commands = composerSlash(c, shell, clear);
 
   // While the composer is hidden (a task's page not open yet) the box measures
   // 0, and that 0 would stick as its height: it keeps its one row instead and
@@ -281,29 +257,88 @@ function chatComposer(c, { form, mode, shell, clear }) {
   new ResizeObserver(() => { if (!grown && input.getClientRects().length) autoGrow(); }).observe(input);
   const recall = c.recall = chatRecall(c, input, autoGrow);
   input.addEventListener("input", () => { recall.end(); autoGrow(); if (c.current) c.busyButton(); });
-  // putDraft fills the composer with draft ({q, files}; none empties it).
-  // takeDraft empties it and returns what it had, the queue folded in (null
-  // for nothing): a chat shown for one thing after another (the task chat)
-  // keeps each one's draft, and never sends one's queue to another.
-  const putDraft = ({ q = "", files = [] } = {}) => {
+  const draft = composerDraft(c, input, att, recall, queue, autoGrow);
+  c.modeChanged = () => {
+    // A message sent elsewhere (Rework) replaces nothing in the chat.
+    if (mode()?.send) c.endEdit();
+    c.busyButton(); suggestion.show(); shellMode();
+  };
+  composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue, commands, draft });
+  // attach adds files to the composer (uploaded to the chat's computer) and
+  // text after what is written there: the preview's Draw → Attach to chat.
+  const attach = (files, text = "") => {
+    att.add(files);
+    if (text) {
+      recall.end();
+      input.value = `${input.value.trimEnd()}${input.value.trim() ? "\n\n" : ""}${text}`;
+      autoGrow();
+    }
+    c.busyButton();
+  };
+  return { input, modeChanged: c.modeChanged, clear: commands.clear, takeDraft: draft.take, putDraft: draft.put, attach };
+}
+
+// composerShellMode handles "!" commands: while its text starts with "!",
+// the composer is in shell mode: a $ in place of the attach button and a
+// field of another colour. A read-only chat (or a hub whose runners don't
+// allow them) runs none: the text goes to Claude as it is, and the composer
+// stays as it is. It sets c.shellOn() and c.isShell(q), and returns
+// shellMode(), which shows the composer in shell mode or not.
+function composerShellMode(c, form, input, shell, mode) {
+  const shellOn = c.shellOn = () => shell && chatRunner.info?.commands !== false;
+  const isShell = c.isShell = (q) => /^!\s*\S/.test(q || "");
+  if (shell) input.before(h("span", { class: "shell-prompt", role: "img", "aria-label": "Shell mode" }, "$"));
+  return () => {
+    const on = shell && !mode()?.send && isShell(input.value.trimStart()) && shellOn();
+    form.classList.toggle("shell-mode", on);
+  };
+}
+
+// composerSlash sets up the slash commands, which run here instead of going
+// to Claude (/clear calls clear()). Anything else starting with "/" (a path,
+// say) is sent as a message. It sets c.command and returns the commands.
+function composerSlash(c, shell, clear) {
+  const commands = {
+    // clear() returns false when the conversation stays (the user said no).
+    clear: async () => { if (await clear() !== false) c.reset(); },
+    help: () => toast(`/clear starts a new conversation. /help shows this.${shell ? " !command runs a shell command where the chat runs (no terminal); Claude sees it and its output next turn." : ""} Messages sent while Claude answers are queued and go once it's done; Up in an empty composer edits the last one; otherwise Up and Down step through the messages sent before. A suggested next message shows grayed out in the empty composer: Enter sends it, Tab puts it there to edit.`, { head: "Chat commands" }),
+  };
+  commands.new = commands.reset = commands.clear;
+  // c.command(m) is the slash command a message (queued: {q, files}) runs, if it is one.
+  c.command = (m) => {
+    const cmd = /^\/(\w+)$/.exec(m.q || "")?.[1].toLowerCase();
+    return !m.files?.length && Object.hasOwn(commands, cmd) ? commands[cmd] : null;
+  };
+  return commands;
+}
+
+// composerDraft returns put and take. put fills the composer with a draft
+// ({q, files}; none empties it). take empties it and returns what it had,
+// the queue folded in (null for nothing): a chat shown for one thing after
+// another (the task chat) keeps each one's draft, and never sends one's
+// queue to another.
+function composerDraft(c, input, att, recall, queue, autoGrow) {
+  const put = ({ q = "", files = [] } = {}) => {
     recall.end();
     input.value = q;
     att.reset(files);
     autoGrow();
     c.busyButton();
   };
-  const takeDraft = () => {
+  const take = () => {
     c.endEdit(true);
     queue.restore();
     const d = { q: input.value, files: att.items() };
-    putDraft();
+    put();
     return d.q.trim() || d.files.length ? d : null;
   };
-  c.modeChanged = () => {
-    // A message sent elsewhere (Rework) replaces nothing in the chat.
-    if (mode()?.send) c.endEdit();
-    c.busyButton(); suggestion.show(); shellMode();
-  };
+  return { put, take };
+}
+
+// composerSubmit sends what the composer holds when form is submitted: to
+// Claude, queued while a reply streams, as a slash or shell command, or
+// through mode()'s own send (Rework).
+function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue, commands, draft }) {
   // modeSending is set while a mode's send (Rework) runs: a second Enter then
   // does nothing, where it would find the composer empty and send "" (which
   // opens the Rework sheet) on top of the rework already going.
@@ -321,7 +356,7 @@ function chatComposer(c, { form, mode, shell, clear }) {
     // With nothing written, only a press of the button stops a reply: Enter in the text field doesn't.
     // A press just after the button turned into Stop is the second click of a
     // double-click on Send: it doesn't stop the reply that click asked for.
-    if (c.current && !composing()) return e.submitter === sendBtn && performance.now() - (c.stopSince || 0) >= stopGrace ? c.stop() : undefined;
+    if (c.current && !c.composing()) return e.submitter === sendBtn && performance.now() - (c.stopSince || 0) >= stopGrace ? c.stop() : undefined;
     await att.settled();
     const files = att.items();
     // An empty composer sends the suggested message, if it shows.
@@ -329,14 +364,14 @@ function chatComposer(c, { form, mode, shell, clear }) {
     c.suggest();
     if (!q && !files.length) return;
     const command = c.command({ q, files });
-    recall.end();
+    c.recall.end();
     input.value = "";
-    autoGrow();
+    c.autoGrow();
     att.reset();
     // While Claude answers, the message (or /clear, which starts a new chat) waits its turn.
     if (command && (!c.current || command !== commands.clear)) { c.endEdit(); return command(); }
     if (c.current) return queue.push({ q, files });
-    if (!files.length && shellOn() && isShell(q)) { c.endEdit(); return c.shell.run(q); }
+    if (!files.length && c.shellOn() && c.isShell(q)) { c.endEdit(); return c.shell.run(q); }
     c.editing ? c.resend(q, files) : c.send(q, files);
   }));
   // sendInMode sends the composer through mode m's own send (Rework).
@@ -345,14 +380,7 @@ function chatComposer(c, { form, mode, shell, clear }) {
     const q = input.value.trim(), files = att.items();
     // The composer empties as it goes, not once the server answers (a second
     // Enter meanwhile sends nothing twice); what wasn't sent comes back.
-    const empty = (text, items) => {
-      recall.end();
-      input.value = text;
-      att.reset(items);
-      autoGrow();
-      c.busyButton();
-    };
-    if (q || files.length) empty("", []);
+    if (q || files.length) draft.put();
     // The composer may hold another's draft by the time the send fails (the
     // task chat, shown for another task): what wasn't sent goes to its owner's.
     const owner = m.owner?.();
@@ -362,22 +390,25 @@ function chatComposer(c, { form, mode, shell, clear }) {
     } finally {
       if (!sent && (q || files.length)) {
         if (m.owner && m.owner() !== owner) m.keep(owner, { q, files });
-        else if (!composing()) empty(q, files);
+        else if (!c.composing()) draft.put({ q, files });
       }
     }
   }
-  // attach adds files to the composer (uploaded to the chat's computer) and
-  // text after what is written there: the preview's Draw → Attach to chat.
-  const attach = (files, text = "") => {
-    att.add(files);
-    if (text) {
-      recall.end();
-      input.value = `${input.value.trimEnd()}${input.value.trim() ? "\n\n" : ""}${text}`;
-      autoGrow();
-    }
-    c.busyButton();
-  };
-  return { input, modeChanged: c.modeChanged, clear: commands.clear, takeDraft, putDraft, attach };
+}
+
+// takeBackQuestion takes an unanswered question (the last message, when
+// it's the user's) back out of the conversation and puts it first in the
+// queue, which finish puts back in the composer. Its node goes too: the one
+// c.user made for it. A shell command's block isn't one of those: it is the
+// turn's own node (cur.el), which the caller removes. It returns the message,
+// or null when there was none.
+function takeBackQuestion(c) {
+  const m = c.history.at(-1);
+  if (m?.role !== "user") return null;
+  c.history.pop(); // keep history alternating
+  c.queue.unshift({ q: m.content || "", files: m.attachments || [] });
+  c.nodes.get(m)?.remove();
+  return m;
 }
 
 // chatTurns sends turns and settles them: c.send(q, attachments) adds a
@@ -423,12 +454,7 @@ function chatTurns(c, { stale, onState }) {
       // The question wasn't answered and the server took it back out: as
       // with a lost connection, it leaves the conversation shown and goes
       // back in the composer (finish puts the queue there) to send again.
-      const m = c.history.at(-1);
-      if (m?.role === "user") {
-        c.history.pop(); // keep history alternating
-        c.queue.unshift({ q: m.content || "", files: m.attachments || [] });
-        (c.nodes.get(m) || c.lastUser)?.remove();
-      }
+      takeBackQuestion(c);
       cur.el.remove();
       if (failed) toast(`${cur.reply.lastChild?.textContent || "The reply failed."} Your message is back in the box: send it again.`, { head: "Not sent", tone: "error" });
     }
@@ -454,7 +480,7 @@ function chatTurns(c, { stale, onState }) {
     c.empty.hidden = true;
     const m = { role: "user", content: q, at: new Date().toISOString(), ...(attachments.length ? { attachments } : {}) };
     c.history.push(m);
-    c.log.append(c.lastUser = entering(c.user(m)));
+    c.log.append(entering(c.user(m)));
     turn({ ...c.target(), ...(rewind && { rewind: true }) });
   };
 
@@ -464,13 +490,8 @@ function chatTurns(c, { stale, onState }) {
   c.staleTurn = (text) => {
     const cur = c.current;
     if (!cur) return;
-    const m = c.history.at(-1);
-    if (m?.role === "user") {
-      c.history.pop();
-      c.queue.unshift({ q: m.content || "", files: m.attachments || [] });
-    }
+    takeBackQuestion(c);
     cur.el.remove();
-    if (!cur.shell) c.lastUser?.remove();
     finish();
     toast(text, { head: "Chat reloaded" });
     stale();
@@ -663,13 +684,8 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
       }
       // The question wasn't answered (nor saved): it goes back in the
       // composer, as a stale turn's does, to send again.
-      const m = c.history.at(-1);
-      if (m?.role === "user") {
-        c.history.pop();
-        c.queue.unshift({ q: m.content || "", files: m.attachments || [] });
-      }
+      takeBackQuestion(c);
       c.current.el.remove();
-      c.lastUser?.remove();
       c.finish();
       toast("Your message is back in the box: send it again.", { head: "Connection lost", tone: "error" });
     };
@@ -937,7 +953,6 @@ function chatEdits(c, edit) {
     if (c.current || !t?.a) return;
     endEdit(true);
     takeBack(t.a);
-    c.lastUser = c.nodes.get(t.q);
     c.turn({ ...c.target(), rewind: true });
   }
 }
