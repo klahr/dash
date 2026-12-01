@@ -98,7 +98,7 @@ export function releaseNews(prev, rel) {
   const view = rel.url ? { label: "View", run: () => window.open(rel.url, "_blank", "noopener") } : null;
   if (rel.state === "published") toast("", { tone: "ok", icon: "tag", head: `Released ${rel.tag}`, action: view });
   else if (rel.state === "failed") toast("The release workflow failed.", { tone: "error", head: `Release ${rel.tag} failed`, action: { label: "Ask Claude to fix it", run: investigateCI } });
-  else if (rel.state === "no_build") toast("No workflow started for it: check the tag format in the project settings.", { tone: "info", icon: "tag", head: `Pushed ${rel.tag}`, action: view });
+  else if (rel.state === "no_build") toast("No workflow started for it: check the tag format in Project settings → Deploy.", { tone: "info", icon: "tag", head: `Pushed ${rel.tag}`, action: view });
 }
 
 // A running build shows as a pulsing ring on the current project's row in the

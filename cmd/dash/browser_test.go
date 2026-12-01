@@ -1476,6 +1476,20 @@ func TestBrowserSettingsSaveEachField(t *testing.T) {
 	waitFor(t, nil, "the color saved", func() bool { return project().Color == "#ef6b6b" })
 	b.do("pick None", chromedp.Click(chromedp.CSS(`#settings-swatches .swatch-none`)))
 	waitFor(t, nil, "the color cleared", func() bool { return project().Color == "" })
+
+	// The release tag format is a deploy setting: it is in Deploy, not in Approval & push.
+	b.waitJS("the tag format in Deploy", `document.querySelector("#settings-sheet-section-deploy [name=tag_format]") &&
+		!document.querySelector("#settings-sheet-section-approval [name=tag_format]")`)
+	b.until("show Deploy", `document.querySelector("#settings-sheet-section-deploy").classList.contains("current")`,
+		chromedp.Click(chromedp.ID("settings-sheet-rail-deploy")))
+	set("set the tag format", "tag_format", "vX.Y.Z")
+	waitFor(t, nil, "the tag format saved", func() bool {
+		var p struct {
+			TagFormat string `json:"tag_format"`
+		}
+		h.api.must("GET", "/api/projects/"+h.project.ID, nil, http.StatusOK, &p)
+		return p.TagFormat == "vX.Y.Z"
+	})
 }
 
 // The Organization sheet: Sign-in is one section, the wall view is here,

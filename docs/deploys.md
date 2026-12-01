@@ -182,6 +182,9 @@ Each lets that role and the roles above it. Dash checks them on the hub, whateve
 - **On each release tag**: each release tagged with **Tag release…**, **Deploy… → New release**
   or `create_release` (see [Tag a release](github.md#tag-a-release)) deploys the tagged commit.
 
+A release tag is a tag in the project's tag format. Set it in **Project settings → Deploy →
+Release tags → Tag format**, under the environments (see [Tag format](github.md#tag-format)).
+
 A triggered deploy goes through the same queue, requirements, approvals and freezes as one you
 start. One that a freeze or a requirement blocks is recorded as **Failed**, with the reason, so the
 list shows it didn't go. Dash records what started it: the merged task, or the tag and who tagged

@@ -229,9 +229,9 @@ func (f Format) Resolve(tags []string, version, bump string) (Tag, error) {
 func (f Format) VPrefixHint(tag string, v Version) string {
 	msg := fmt.Sprintf("%s isn't in the project's tag format %s: give %s", tag, f.raw, f.Render(v))
 	if f.prefix == "" {
-		return msg + ", or set the tag format to v" + f.raw + " in Project settings → Approval & push"
+		return msg + ", or set the tag format to v" + f.raw + " in Project settings → Deploy"
 	}
-	return msg + ", or change the tag format in Project settings → Approval & push"
+	return msg + ", or change the tag format in Project settings → Deploy"
 }
 
 // Earliest is the tag with the lowest version among tags in this format
