@@ -37,28 +37,22 @@ func (m *MergeQueue) CommitFile(ctx context.Context, p model.Project, path, blob
 }
 
 func (m *MergeQueue) commitFile(ctx context.Context, p model.Project, path, blob, content, msg string) (string, string, error) {
-	for attempt := 1; ; attempt++ {
-		p = m.refreshRemote(ctx, p)
-		if p.SyncsRemote() {
-			if err := m.syncRemote(ctx, p); err != nil {
-				return "", "", err
-			}
-		}
-		sha, nb, err := m.landFile(ctx, p, path, blob, content, msg)
-		var moved *originMoved
-		if errors.As(err, &moved) && attempt < maxLandAttempts {
-			continue // origin moved before the push: sync and check the file again
-		}
-		if err != nil {
-			return "", "", err
-		}
-		if !p.LandsOnOrigin() && p.AutoPush && p.RemoteURL != "" {
-			if err := m.pushSynced(ctx, p); err != nil {
-				slog.Warn("push after committing a file", "project", p.Name, "file", path, "err", err)
-			}
-		}
-		return sha, nb, nil
+	// When origin moves before the push, it syncs and checks the file again.
+	var sha, nb string
+	err := m.landRetrying(ctx, p, landing{retry: "save it again"}, func(lp model.Project) (err error) {
+		p = lp
+		sha, nb, err = m.landFile(ctx, p, path, blob, content, msg)
+		return err
+	})
+	if err != nil {
+		return "", "", err
 	}
+	if !p.LandsOnOrigin() && p.AutoPush && p.RemoteURL != "" {
+		if err := m.pushSynced(ctx, p); err != nil {
+			slog.Warn("push after committing a file", "project", p.Name, "file", path, "err", err)
+		}
+	}
+	return sha, nb, nil
 }
 
 // landFile commits path on top of the default branch and moves the branch

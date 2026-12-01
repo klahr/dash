@@ -40,116 +40,89 @@ func (m *MergeQueue) revert(ctx context.Context, job model.MergeJob) {
 	if len(t.RevertConflict) > 0 {
 		_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error { x.RevertConflict = nil; return nil })
 	}
-	sync := func() bool {
-		if !p.SyncsRemote() {
-			return true
-		}
-		if err := m.syncRemote(ctx, p); errors.As(err, new(*gitops.ErrDirtyCheckout)) {
-			m.wait(ctx, job, err)
-			return false
-		} else if err != nil {
-			fail(err)
-			return false
-		}
-		return true
-	}
-	if !sync() {
-		return
-	}
+	// Synced with origin first when the project syncs; in a shared project,
+	// like a merge, pushed before it counts and redone on top of origin when
+	// origin moved meanwhile.
 	sha := t.MergedCommit
-	if sha == "" {
-		if sha, err = m.Git.FindTodoCommit(ctx, p.ID, p.Path, p.Base(), t.ID); err != nil {
-			fail(err)
-			return
-		}
-	}
-	msg := fmt.Sprintf("Revert \"%s\"\n\nThis reverts commit %s.\n\nDash-Revert: %s", taskName(t), sha, t.ID)
-
-	if p.LandsOnOrigin() {
-		// Like a merge: pushed before it counts, redone on top of origin
-		// when origin moved meanwhile.
-		for attempt := 1; ; attempt++ {
-			rsha, err := m.landPushed(ctx, p, func(dir string) (string, error) {
-				return m.Git.RevertCommit(ctx, p.ID, dir, sha, msg)
-			})
-			var conflict *gitops.ErrConflict
-			var moved *originMoved
-			switch {
-			case errors.As(err, &conflict):
-				m.revertByClaude(t, p, sha, conflict.Files)
-			case errors.As(err, new(*gitops.ErrDirtyCheckout)):
-				m.wait(ctx, job, err)
-			case errors.As(err, &moved) && attempt < maxLandAttempts:
-				m.Log.Line(t, "↻ "+moved.Error()+"; reverting again on top of it")
-				if sync() {
-					continue
-				}
-			case err != nil:
-				fail(err)
-			default:
-				m.reverted(t, &model.Revert{Commit: rsha, At: time.Now()}, "↶ reverted in "+gitops.ShortSHA(rsha)+" and pushed")
+	var done *model.Revert
+	var line string
+	err = m.landRetrying(ctx, p, landing{
+		again: func(moved error) { m.Log.Line(t, "↻ "+moved.Error()+"; reverting again on top of it") },
+		retry: "revert it again",
+	}, func(lp model.Project) (err error) {
+		p = lp
+		if sha == "" {
+			if sha, err = m.Git.FindTodoCommit(ctx, p.ID, p.Path, p.Base(), t.ID); err != nil {
+				return err
 			}
-			return
 		}
-	}
-	if p.UsesPR() {
-		m.revertPR(ctx, t, p, sha, msg, fail)
-		return
-	}
-	var rsha string
-	_, err = m.land(ctx, p, func(dir string) (err error) {
-		rsha, err = m.Git.RevertCommit(ctx, p.ID, dir, sha, msg)
+		done, line, err = m.revertOn(ctx, t, p, sha)
 		return err
 	})
 	var conflict *gitops.ErrConflict
-	if errors.As(err, &conflict) {
+	switch {
+	case errors.As(err, &conflict):
 		m.revertByClaude(t, p, sha, conflict.Files)
-		return
-	}
-	if errors.As(err, new(*gitops.ErrDirtyCheckout)) {
+	case errors.As(err, new(*gitops.ErrDirtyCheckout)):
 		m.wait(ctx, job, err)
-		return
-	}
-	if err != nil {
+	case err != nil:
 		fail(err)
-		return
+	default:
+		m.reverted(t, done, line)
+	}
+}
+
+// revertOn reverts commit sha, t's, on p's default branch, the way p lands
+// work, and returns the revert and the line to log for it. A revert in a
+// shared project whose push origin rejected because it moved returns an
+// *originMoved.
+func (m *MergeQueue) revertOn(ctx context.Context, t model.Todo, p model.Project, sha string) (*model.Revert, string, error) {
+	msg := fmt.Sprintf("Revert \"%s\"\n\nThis reverts commit %s.\n\nDash-Revert: %s", taskName(t), sha, t.ID)
+	if p.LandsOnOrigin() {
+		rsha, err := m.landPushed(ctx, p, func(dir string) (string, error) {
+			return m.Git.RevertCommit(ctx, p.ID, dir, sha, msg)
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		return &model.Revert{Commit: rsha, At: time.Now()}, "↶ reverted in " + gitops.ShortSHA(rsha) + " and pushed", nil
+	}
+	if p.UsesPR() {
+		return m.revertPR(ctx, t, p, sha, msg)
+	}
+	var rsha string
+	if _, err := m.land(ctx, p, func(dir string) (err error) {
+		rsha, err = m.Git.RevertCommit(ctx, p.ID, dir, sha, msg)
+		return err
+	}); err != nil {
+		return nil, "", err
 	}
 	if p.AutoPush && p.RemoteURL != "" {
 		m.pushDefault(ctx, p, t)
 	}
-	m.reverted(t, &model.Revert{Commit: rsha, At: time.Now()}, "↶ reverted in "+gitops.ShortSHA(rsha))
+	return &model.Revert{Commit: rsha, At: time.Now()}, "↶ reverted in " + gitops.ShortSHA(rsha), nil
 }
 
-func (m *MergeQueue) revertPR(ctx context.Context, t model.Todo, p model.Project, sha, msg string, fail func(error)) {
+func (m *MergeQueue) revertPR(ctx context.Context, t model.Todo, p model.Project, sha, msg string) (*model.Revert, string, error) {
 	wt := model.Worktree{
 		Name: "revert-" + t.ID, Path: filepath.Join(m.WorktreeRoot, p.ID, "revert-"+t.ID), Branch: "dash/revert-" + t.ID,
 	}
 	if err := m.Git.AddWorktreeAt(ctx, p.ID, p.Path, wt.Path, wt.Branch, p.Base()); err != nil {
-		fail(err)
-		return
+		return nil, "", err
 	}
 	defer func() { _ = m.Git.RemoveWorktree(ctx, p.ID, p.Path, wt) }() // the pushed branch lives on in the PR
-	_, err := m.Git.RevertCommit(ctx, p.ID, wt.Path, sha, msg)
-	var conflict *gitops.ErrConflict
-	if errors.As(err, &conflict) {
-		m.revertByClaude(t, p, sha, conflict.Files)
-		return
-	}
-	if err != nil {
-		fail(err)
-		return
+	if _, err := m.Git.RevertCommit(ctx, p.ID, wt.Path, sha, msg); err != nil {
+		return nil, "", err
 	}
 	if err := m.Git.PushBranch(ctx, p.ID, wt.Path, wt.Branch); err != nil {
-		fail(err)
-		return
+		return nil, "", err
 	}
 	n, url, err := m.Git.OpenPR(ctx, p.ID, wt.Path, p.Base(), wt.Branch, textutil.NoMentions("Revert: "+taskName(t)),
 		textutil.NoMentions(fmt.Sprintf("Reverts %s, which landed \"%s\".\n\n---\nOpened by Dash.", sha, taskName(t))))
 	if err != nil {
-		fail(err)
-		return
+		return nil, "", err
 	}
-	m.reverted(t, &model.Revert{PRURL: url, At: time.Now()}, fmt.Sprintf("↶ revert pull request #%d is open: %s", n, url))
+	return &model.Revert{PRURL: url, At: time.Now()}, fmt.Sprintf("↶ revert pull request #%d is open: %s", n, url), nil
 }
 
 func (m *MergeQueue) reverted(t model.Todo, r *model.Revert, line string) {

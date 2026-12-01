@@ -455,21 +455,18 @@ func (m *MergeQueue) process(ctx context.Context, job model.MergeJob) error {
 		}
 	}
 
-	// A shared project's merge counts once origin has it; when origin moves
-	// between the sync and the push (another runner, someone's push), the
-	// whole merge runs again on top of origin's new tip.
-	for attempt := 1; ; attempt++ {
-		// 0. Start from what's on GitHub, so the push (or the PR) can't be rejected.
-		p = m.refreshRemote(ctx, p).For(t)
-		if p.SyncsRemote() {
-			m.step(t.ID, model.MergeStepSyncing)
-			if err := m.syncRemote(ctx, p); err != nil {
-				return err
-			}
-		}
-
+	// 0. Start from what's on GitHub, so the push (or the PR) can't be
+	// rejected. A shared project's merge counts once origin has it; when
+	// origin moves between the sync and the push (another runner, someone's
+	// push), the whole merge runs again on top of origin's new tip.
+	return m.landRetrying(ctx, p, landing{
+		syncing: func() { m.step(t.ID, model.MergeStepSyncing) },
+		again:   func(moved error) { log("↻ " + moved.Error() + "; merging again on top of it") },
+		retry:   "approve again to retry",
+	}, func(p model.Project) error {
 		// 1–2. Bring the default branch in and test the result.
 		var stop bool
+		var err error
 		if t, stop, err = m.mergeBaseIn(ctx, t, p, wt); stop || err != nil {
 			return err
 		}
@@ -497,19 +494,56 @@ func (m *MergeQueue) process(ctx context.Context, job model.MergeJob) error {
 		if errors.As(err, &conflict) {
 			return m.conflictBack(t, p, conflict)
 		}
-		var moved *originMoved
-		if errors.As(err, &moved) {
-			if attempt < maxLandAttempts {
-				log("↻ " + moved.Error() + "; merging again on top of it")
-				continue
-			}
-			return &syncError{fmt.Errorf("%w %d times in a row; approve again to retry", moved, attempt)}
-		}
 		if err != nil {
-			return err
+			return err // an *originMoved lands it again
 		}
 		m.landed(ctx, t, p, sha, "✔ merged into "+p.Base()+" and pushed")
 		return nil
+	})
+}
+
+// landing says how landRetrying tells about a landing; each is optional.
+type landing struct {
+	syncing func()            // before each sync with origin
+	again   func(moved error) // before landing again because origin moved
+	retry   string            // how to try again once it gave up, e.g. "approve again to retry"
+}
+
+// landRetrying lands a change on p's default branch with try. Each attempt
+// picks up an origin added or changed since (refreshRemote), syncs the
+// branch with origin when the project syncs, then runs try. When try returns
+// an *originMoved (origin moved between the sync and the push), it all runs
+// again on top of origin's new tip, up to maxLandAttempts times, after which
+// it gives up with a *syncError. Any other error from the sync or from try
+// is returned as it is.
+func (m *MergeQueue) landRetrying(ctx context.Context, p model.Project, how landing, try func(model.Project) error) error {
+	for attempt := 1; ; attempt++ {
+		// Only the remote is taken from the stored project: p may be the
+		// project as a todo sees it (model.Project.For).
+		p.RemoteURL = m.refreshRemote(ctx, p).RemoteURL
+		if p.SyncsRemote() {
+			if how.syncing != nil {
+				how.syncing()
+			}
+			if err := m.syncRemote(ctx, p); err != nil {
+				return err
+			}
+		}
+		err := try(p)
+		var moved *originMoved
+		if !errors.As(err, &moved) {
+			return err
+		}
+		if attempt >= maxLandAttempts {
+			err = fmt.Errorf("%w %d times in a row", moved, attempt)
+			if how.retry != "" {
+				err = fmt.Errorf("%w; %s", err, how.retry)
+			}
+			return &syncError{err}
+		}
+		if how.again != nil {
+			how.again(moved)
+		}
 	}
 }
 
