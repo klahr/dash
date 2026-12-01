@@ -395,6 +395,9 @@ type envPolicy struct {
 	// PromoteTo is the environment Promote deploys what is live here to:
 	// the one that needs it live here first, else the next one.
 	PromoteTo string `json:"promote_to,omitempty"`
+	// PromoteVia says what picked PromoteTo: "live_on" (its Live on first
+	// names this one) or "order" (it is next in Project settings → Deploy).
+	PromoteVia string `json:"promote_via,omitempty"`
 	// PromoteBlocked says why that promotion would be refused now.
 	PromoteBlocked []string `json:"promote_blocked,omitempty"`
 	// Awaiting are the deploys waiting for an approval.
@@ -440,7 +443,7 @@ func (s *Server) policyFor(c Caller, p model.Project, i int, deploys []model.Dep
 			out.Awaiting = append(out.Awaiting, d)
 		}
 	}
-	out.PromoteTo = promoteTarget(p.Environments, i)
+	out.PromoteTo, out.PromoteVia = promoteTargetVia(p.Environments, i)
 	out.PromoteFrom = promoteSource(p.Environments, i)
 	if live != nil && out.PromoteTo != "" {
 		to, _ := p.Environment(out.PromoteTo)
@@ -485,16 +488,30 @@ func offerPromotions(envs []envStatus) {
 // environment that needs it live there first, else the next one ("" for
 // the last, and for production: nothing goes on from there).
 func promoteTarget(envs []model.Environment, i int) string {
+	to, _ := promoteTargetVia(envs, i)
+	return to
+}
+
+// Where promoteTargetVia found the target: the target's Live on first, or
+// the order of the environments in the settings.
+const (
+	promoteViaLiveOn = "live_on"
+	promoteViaOrder  = "order"
+)
+
+// promoteTargetVia is promoteTarget, and what picked it (promoteViaLiveOn
+// or promoteViaOrder; "" with no target).
+func promoteTargetVia(envs []model.Environment, i int) (string, string) {
 	if envs[i].Production() {
-		return ""
+		return "", ""
 	}
 	for _, e := range envs {
 		if e.RequireLiveOn == envs[i].Name {
-			return e.Name
+			return e.Name, promoteViaLiveOn
 		}
 	}
 	if i+1 < len(envs) && envs[i+1].RequireLiveOn == "" {
-		return envs[i+1].Name
+		return envs[i+1].Name, promoteViaOrder
 	}
-	return ""
+	return "", ""
 }

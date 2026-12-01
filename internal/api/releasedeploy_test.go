@@ -220,3 +220,13 @@ func TestPromoteSource(t *testing.T) {
 		}
 	}
 }
+
+func TestPromoteTargetVia(t *testing.T) {
+	envs := []model.Environment{{Name: "dev"}, {Name: "staging"}, {Name: "production", RequireLiveOn: "staging"}}
+	for i, want := range [][2]string{{"staging", promoteViaOrder}, {"production", promoteViaLiveOn}, {"", ""}} {
+		to, via := promoteTargetVia(envs, i)
+		if to != want[0] || via != want[1] {
+			t.Errorf("promoteTargetVia(%s) = %q, %q, want %q, %q", envs[i].Name, to, via, want[0], want[1])
+		}
+	}
+}

@@ -50,3 +50,22 @@ export function envBlocked(e, { tagged = true } = {}) {
 
 // acceptsUntagged reports whether any of envs deploys a commit with no release tag.
 export const acceptsUntagged = (envs) => (envs || []).some((e) => !e.release_tags_only);
+
+// envChains are the environments in the order Promote follows, one list per
+// chain of two or more: each starts where nothing promotes to it and goes on
+// by its policy's promote_to, the server's pick (Live on first, else the
+// order in settings). Environments Promote neither sends to nor from are left out.
+export function envChains(envs) {
+  const by = new Map(envs.map((e) => [e.name, e]));
+  const out = [];
+  for (const e of envs) {
+    if (e.policy?.promote_from || !e.policy?.promote_to) continue;
+    const chain = [e];
+    for (let cur = e; by.has(cur.policy?.promote_to) && !chain.includes(by.get(cur.policy.promote_to));) {
+      cur = by.get(cur.policy.promote_to);
+      chain.push(cur);
+    }
+    if (chain.length > 1) out.push(chain);
+  }
+  return out;
+}

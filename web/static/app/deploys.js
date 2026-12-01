@@ -13,7 +13,7 @@ import { openRelease } from "./releases.js";
 import { releaseFields, releaseWarnings } from "./releaseform.js";
 import { refreshGraph } from "./history.js";
 import { estimate, etaText } from "../deployeta.js";
-import { ROLE_WORD, acceptsUntagged, envBlocked } from "../deploypick.js";
+import { ROLE_WORD, acceptsUntagged, envBlocked, envChains } from "../deploypick.js";
 import { popMenu } from "./popmenu.js";
 
 // ------------------------------------------------------------------ deploys
@@ -163,8 +163,37 @@ export function renderDeploys() {
     : "Select a project to see its deploys.");
   $("#deploy-settings").hidden = !p;
   $("#view-deploys .deploys-title").hidden = !dp.envs.length;
+  renderChain();
   renderEnvCards();
   renderList();
+}
+
+// chainSource says where a chain's order comes from: Live on first (on the
+// environments it names), the order in Project settings → Deploy, or both.
+function chainSource(chain) {
+  const steps = chain.slice(0, -1);
+  const liveOn = steps.filter((e) => e.policy.promote_via === "live_on").map((e) => e.policy.promote_to);
+  const settings = h("button", { type: "button", class: "link inline", onclick: () => openDeploySettings() }, "Project settings → Deploy");
+  const parts = [];
+  if (liveOn.length) parts.push(h("strong", {}, "Live on first"), ` (on ${liveOn.join(", ")})`);
+  if (liveOn.length < steps.length) parts.push(liveOn.length ? " and the order in " : "the order in ", settings);
+  else parts.push(", in ", settings);
+  return h("p", { class: "hint env-chain-hint" }, "Promote sends a release to the next one. Set by ", ...parts, ".");
+}
+
+// renderChain shows the environments in the order Promote follows, with
+// the version live on each (History → Deploys, above the cards).
+function renderChain() {
+  const box = $("#env-chain");
+  const chains = envChains(dp.envs);
+  box.hidden = !chains.length;
+  fill(box, chains.map((chain) => h("div", { class: "env-chain-row" },
+    h("ol", { class: "env-chain-steps", "aria-label": `Promote order: ${chain.map((e) => e.name).join(" then ")}` },
+      ...chain.map((e, i) => h("li", { title: e.live ? `Live on ${e.name}: ${commitLabel(e.live)}` : `Nothing live on ${e.name}`,
+        "data-via": i ? chain[i - 1].policy.promote_via : null },
+      h("span", { class: "env-chain-name" }, e.name), " ",
+      e.live ? h("code", {}, e.live.tag || e.live.version || short(e.live.commit)) : h("span", { class: "hint" }, "none")))),
+    chainSource(chain))));
 }
 
 function openDeploySettings() {

@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptsUntagged, commitBuilds, deployableCommit, envBlocked } from "./static/deploypick.js";
+import { acceptsUntagged, commitBuilds, deployableCommit, envBlocked, envChains } from "./static/deploypick.js";
 
 let id = 0;
 const run = (sha, workflow, conclusion = "success", status = "completed") => ({ id: ++id, sha, workflow, status, conclusion });
@@ -48,4 +48,17 @@ test("whether any environment takes untagged commits", () => {
   assert.equal(acceptsUntagged([{ release_tags_only: true }, { release_tags_only: false }]), true);
   assert.equal(acceptsUntagged([{ release_tags_only: true }]), false);
   assert.equal(acceptsUntagged([]), false);
+});
+
+test("the promote chain follows promote_to from where nothing promotes", () => {
+  const env = (name, to = "", from = "") => ({ name, policy: { promote_to: to, promote_from: from } });
+  const names = (envs) => envChains(envs).map((c) => c.map((e) => e.name));
+  assert.deepEqual(names([env("dev", "staging"), env("staging", "production", "dev"), env("production", "", "staging")]), [["dev", "staging", "production"]]);
+  // Live on first reorders: production comes after staging though it is listed first.
+  assert.deepEqual(names([env("production", "", "staging"), env("staging", "production")]), [["staging", "production"]]);
+  // Nothing is promoted: no chain; an environment outside the chain is left out.
+  assert.deepEqual(names([env("production"), env("preview")]), []);
+  assert.deepEqual(names([env("staging", "production"), env("production", "", "staging"), env("preview")]), [["staging", "production"]]);
+  // A loop has no start and is not shown.
+  assert.deepEqual(names([env("a", "b", "b"), env("b", "a", "a")]), []);
 });

@@ -245,6 +245,27 @@ func TestBrowserDeploys(t *testing.T) {
 	b.do("a phone's screen again", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.waitJS("the checks fit the phone", `[...document.querySelectorAll("#settings-envs .env-checks")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth)`)
 	shot("settings-deploy-narrow")
+
+	// The promote chain: production listed first sends nowhere, so there
+	// is none; with Live on first, staging → production shows above the
+	// cards, with the version live on each and where the order comes from.
+	b.until("close the settings", `!document.querySelector("#settings-sheet").open`, chromedp.KeyEvent(kb.Escape))
+	b.waitJS("no chain while nothing promotes", `document.querySelector("#env-chain").hidden`)
+	api.must("PATCH", "/api/projects/"+pid, map[string]any{"environments": []map[string]any{
+		{"name": "production", "deploy_command": "echo deploying $DASH_ENV at $DASH_COMMIT", "url": "https://example.com", "require_live_on": "staging"},
+		{"name": "staging", "deploy_command": "echo staging rollback=$DASH_ROLLBACK", "verify_command": `test -n "$DASH_COMMIT"`, "soak": 1},
+	}}, http.StatusOK, nil)
+	chain := `document.querySelector("#env-chain")`
+	b.until("the Commits tab", `document.querySelector("#view-history.active")`, chromedp.Click(chromedp.CSS(`#view-deploys .page-tabs [data-tab=history]`)))
+	b.until("back to Deploys", `document.querySelector("#view-deploys.active")`, chromedp.Click(chromedp.CSS(`#view-history .page-tabs [data-tab=deploys]`)))
+	b.waitJS("the chain staging → production", `!`+chain+`.hidden && [...`+chain+`.querySelectorAll(".env-chain-name")].map((e) => e.textContent).join() === "staging,production"`)
+	b.waitJS("the version live on each", `[...`+chain+`.querySelectorAll(".env-chain-steps code")].map((e) => e.textContent).join() === "1.1.1,1.0.0"`)
+	b.waitJS("named by Live on first", chain+`.querySelector(".env-chain-hint").textContent.includes("Live on first (on production)")`)
+	b.waitJS("the chain fits the phone", chain+`.scrollWidth <= `+chain+`.clientWidth + 1 && `+chain+`.getBoundingClientRect().bottom <= document.querySelector("#env-cards").getBoundingClientRect().top`)
+	shot("deploys-chain-narrow")
+	b.do("a desktop's screen again", chromedp.EmulateViewport(1600, 1000))
+	b.waitJS("the chain on one line", `(() => { const li = `+chain+`.querySelectorAll(".env-chain-steps li"); return li.length === 2 && li[0].getBoundingClientRect().top === li[1].getBoundingClientRect().top; })()`)
+	shot("deploys-chain-wide")
 }
 
 // A deploy awaiting approval in Needs you, against a real hub and runner:

@@ -78,6 +78,15 @@ picker only lists the tags.
 ### Promote first
 
 The environments form a chain, in the order **Promote** follows (such as `staging` → `production`).
+**History → Deploys** shows the chain above the cards, with the version live on each, such as
+`staging 1.4.1 → production 1.4.0`. **Promote** sends a release one step along it. The hint below
+says where the order comes from:
+
+- **Live on first**: an environment that needs another's commits live first comes right after it.
+- Otherwise, the order of the environments in **Project settings → Deploy**.
+
+Change either one to change the chain. Nothing is promoted from `production`, so the chain ends
+there. With no chain (one environment, or `production` listed first), nothing is shown.
 
 - On the **first** environment of the chain, **New release** is at the top of the picker.
 - On a **later** one, **Promote 1.4.0 from staging** is at the top when the environment before it
