@@ -1,4 +1,4 @@
-import { $, $$, debounce, h, ib, setLabel } from "./dom.js";
+import { $, $$, h, ib, setLabel } from "./dom.js";
 import { chatBeside, desktop, wsURL } from "./viewport.js";
 import { api } from "./api.js";
 import * as store from "./store.js";
@@ -393,6 +393,7 @@ async function stopTry() {
   tryState.pending = null;
   disconnectTry();
   await api("DELETE", `/api/projects/${p.id}/try`);
+  if (state.project?.id !== p.id) return; // switched project meanwhile: its Try state isn't this one
   trySeq++; // a look asked while it stopped is older than this
   tryState.session = null;
   renderTry();
@@ -490,7 +491,7 @@ async function openTryCommits() {
     title: web ? "Preview a commit" : "Try a commit", cls: "try-commits-sheet", small: false,
     body: [h("p", { class: "hint" }, `${branch} on ${tryState.runners.find((r) => r.id === runner)?.name || cur?.runner || "the runner"}`), search, list, note],
   });
-  let shown = [];
+  let shown = [], shownQ = "";
   const pick = (ref) => {
     d.close();
     if (web) return previewOnRunner(ref, runner).catch(fail);
@@ -503,6 +504,7 @@ async function openTryCommits() {
       extra, h("span", { class: "try-commit-text" }, h("span", { class: "try-commit-subject" }, label), meta ? h("span", { class: "try-commit-meta" }, meta) : null)));
   const render = (commits, q) => {
     shown = commits;
+    shownQ = q;
     const typed = q && !commits.some((c) => c.sha.startsWith(q.toLowerCase()) && commits.length === 1) && /^[\w./~^-]+$/.test(q) && !q.startsWith("-");
     list.replaceChildren(...[
       q ? null : row(`Latest ${branch}`, "fetched from origin when it starts", "", cur && !cur.ref, h("code", {}, branch)),
@@ -518,18 +520,30 @@ async function openTryCommits() {
     if (q) qs.set("q", q);
     if (fetch) qs.set("fetch", "1");
     const res = await api("GET", `/api/projects/${p.id}/try/commits?${qs}`);
-    if (n !== seq) return;
+    if (n !== seq) return false;
     if (res.warning) note.textContent = res.warning;
     render(res.commits || [], q);
+    return true;
   };
-  search.addEventListener("input", debounce(() => load(search.value.trim()).catch(fail), 250));
-  search.addEventListener("keydown", (e) => {
+  let typing = 0;
+  search.addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => load(search.value.trim()).catch(fail), 250);
+  });
+  search.addEventListener("keydown", attempt(async (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
     const q = search.value.trim();
-    if (shown.length === 1 && q) pick(shown[0].sha);
-    else if (q) pick(q);
-  });
+    if (!q) return;
+    // The list may still show an earlier query's matches: load what was typed
+    // before taking its single match.
+    if (shownQ !== q) {
+      clearTimeout(typing);
+      if (!(await load(q)) || !d.open || search.value.trim() !== q) return; // typed on meanwhile
+    }
+    if (shown.length === 1) pick(shown[0].sha);
+    else pick(q);
+  }));
   list.replaceChildren(h("li", { class: "try-commit-loading", role: "none" }, h("div", { class: "spinner", "aria-hidden": "true" })));
   if (desktop.matches) search.focus();
   await load("", true);
