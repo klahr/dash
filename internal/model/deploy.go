@@ -93,6 +93,10 @@ type Environment struct {
 	// Actions runs the tag started pass, then goes on as any deploy; if they
 	// fail, or none ran, it doesn't deploy. Other deploys don't wait.
 	WaitForBuild bool `json:"wait_for_build,omitempty"`
+	// FinalReleasesOnly: with Trigger EnvTriggerRelease, a pre-release tag
+	// (1.4.1-rc.1) deploys nothing here on its own; only final releases
+	// (1.4.1) do. Off, each release tag deploys, pre-releases too.
+	FinalReleasesOnly bool `json:"final_releases_only,omitempty"`
 }
 
 // Environment.Trigger.
@@ -108,6 +112,12 @@ func (e Environment) DeploysOnMerge() bool { return e.Trigger == EnvTriggerMerge
 
 // DeploysOnRelease reports whether e deploys each release tag.
 func (e Environment) DeploysOnRelease() bool { return e.Trigger == EnvTriggerRelease }
+
+// DeploysRelease reports whether a release tag, pre a pre-release or not,
+// deploys to e on its own.
+func (e Environment) DeploysRelease(pre bool) bool {
+	return e.DeploysOnRelease() && !(pre && e.FinalReleasesOnly)
+}
 
 // WaitsForBuild reports whether e's release-triggered deploys wait for the
 // tag's release build to pass.

@@ -241,6 +241,7 @@ function envCard(e) {
     ...(e.trigger_conflicts || []).map((c) => h("p", { class: "env-line hint warn env-conflict" }, c.message)),
     e.release_tags_only ? h("p", { class: "env-line hint" }, "Deploys release tags only.") : null,
     e.trigger === "release" && e.wait_for_build ? h("p", { class: "env-line hint" }, "Waits for the release build to pass before deploying a release tag.") : null,
+    e.trigger === "release" && e.final_releases_only ? h("p", { class: "env-line hint" }, "Pre-release tags (1.4.1-rc.1) don't deploy here on their own; final releases do.") : null,
     pol.awaiting?.length ? h("ul", { class: "env-line env-awaiting", "aria-label": `Deploys to ${e.name} awaiting approval` }, ...pol.awaiting.map((d) => h("li", {},
       h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
       h("code", {}, short(d.ref || d.commit) || "tip"),

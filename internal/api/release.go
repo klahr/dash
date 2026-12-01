@@ -104,8 +104,12 @@ type releaseInfo struct {
 	Since   *int     `json:"since,omitempty"`
 	ShaTags []string `json:"sha_tags"`
 	Notes   string   `json:"notes"`
-	Pushed  bool     `json:"pushed"` // origin has the commit
-	CI      struct {
+	// FinalNotes are the notes of Suggestions.Final, when the latest tag
+	// is a pre-release: from the tasks merged since the last final
+	// release (Suggestions.LatestFinal), not since the pre-release.
+	FinalNotes string `json:"final_notes,omitempty"`
+	Pushed     bool   `json:"pushed"` // origin has the commit
+	CI         struct {
 		State string       `json:"state"`
 		Runs  []gitops.Run `json:"runs"`
 	} `json:"ci"`
@@ -162,6 +166,9 @@ func (sv *service) prepareRelease(ctx context.Context, p model.Project, sha stri
 		}
 	}
 	info.Notes = sv.releaseNotes(ctx, p, info.Previous, info.SHA)
+	if info.Suggestions.Final != "" {
+		info.FinalNotes = sv.releaseNotes(ctx, p, info.Suggestions.LatestFinal, info.SHA)
+	}
 	info.Pushed = g.OnRemote(ctx, p.ID, p.Path, info.SHA)
 	info.CI.State, info.CI.Runs = ci.Unknown, []gitops.Run{}
 	if sv.s.CI != nil && strings.Contains(p.RemoteURL, "github.com") {
@@ -480,7 +487,8 @@ func (sv *service) checkReleaseDeploy(p model.Project, env string) error {
 }
 
 // releaseDeploys queues what release rel of p deploys: the environments
-// that deploy each release tag do, on their own, and env ("" none), when
+// that deploy each release tag do, on their own (a pre-release not where
+// final releases only deploy), and env ("" none), when
 // it isn't one of them, gets a deploy of the tagged commit for sv's caller.
 // The release tag deploys once wherever it goes.
 func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release, env string) taggedRelease {
@@ -490,10 +498,11 @@ func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release, env str
 		return out
 	}
 	e, ok := p.Environment(env)
+	f, _ := release.ParseFormat(p.TagFormat)
 	switch {
 	case !ok:
 		out.DeployError = fmt.Sprintf("the project has no environment %q", env)
-	case e.DeploysOnRelease():
+	case e.DeploysRelease(f.IsPre(rel.Tag)):
 		out.Triggered = true
 		if d, ok := started[e.Name]; ok {
 			out.Deploy = &d

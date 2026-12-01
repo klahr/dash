@@ -62,7 +62,8 @@ When `origin/main` (the default branch) has commits after the newest release tag
 offers **New release from origin/main**, such as "3 commits since 1.4.0". Choose it to:
 
 1. Pick **Patch**, **Minor**, **Major**, or **Other** and type a version. Other is checked against
-   the tag format, and a tag that exists already is refused.
+   the tag format, and a tag that exists already is refused. Tick **Pre-release** to tag a release
+   candidate such as `1.4.1-rc.1` (see [Pre-releases](github.md#pre-releases)).
 2. Edit the notes. They start from the tasks merged since the last release, as in **Tag
    release…**. The same warnings show: a failed or running build, tasks still running.
 3. Press **Tag 1.4.1 and deploy**. Dash tags the commit, pushes the tag, and deploys that commit.
@@ -190,6 +191,8 @@ Each lets that role and the roles above it. Dash checks them on the hub, whateve
   awaiting approval), the next merge moves it on to the newer commit instead of queueing another.
 - **On each release tag**: each release tagged with **Tag release…**, **Deploy… → New release**
   or `create_release` (see [Tag a release](github.md#tag-a-release)) deploys the tagged commit.
+  Pre-release tags such as `1.4.1-rc.1` deploy too, unless the environment takes
+  [final releases only](#final-releases-only).
 
 A release tag is a tag in the project's tag format. Set it in **Project settings → Deploy →
 Release tags → Tag format**, under the environments (see [Tag format](github.md#tag-format)).
@@ -248,6 +251,20 @@ works:
 A waiting deploy survives a restart of Dash. **Cancel** in its pane takes it off. Turning the
 setting off lets the waiting deploys go at once. Only deploys a release tag triggers wait: a deploy
 you start yourself doesn't (the picker asks you instead, see [Deploy](#deploy)).
+
+### Final releases only
+
+By default an environment that deploys each release tag deploys pre-releases (`1.4.1-rc.1`) as
+well as final releases (`1.4.1`). To try release candidates on `staging` but deploy only final
+releases to `production`:
+
+1. Open **Project settings → Deploy**.
+2. For `production`, under **Who and when**, set **Deploys on its own** to **On each release tag**.
+3. Tick **Final releases only**. It is off by default.
+
+Then a pre-release tag doesn't deploy there on its own. You can still deploy one yourself with
+**Deploy…**, or with **Tag 1.4.1-rc.1 and deploy** in the picker. A pre-release tag counts as a
+release tag for [Release tags only](#release-tags-only).
 
 ## Release tags only
 
@@ -500,7 +517,7 @@ The environments are the `environments` field of `PATCH /api/projects/{id}` and 
 `update_project` tool: a list of `{"name", "deploy_command", "build_command", "runs_on", "url",
 "health_path", "health_status", "health_timeout", "verify_command", "soak", "auto_rollback",
 "deploy_role", "approve_role", "settings_role", "require_tests", "require_live_on", "freezes",
-"time_zone", "trigger", "release_tags_only", "wait_for_build"}`, which replaces the project's environments. Roles are `member`, `admin` or
+"time_zone", "trigger", "release_tags_only", "wait_for_build", "final_releases_only"}`, which replaces the project's environments. Roles are `member`, `admin` or
 `owner` (`approve_role` also `none`). `freezes` is a list of `{"from", "to", "note"}`. `trigger` is
 `manual` (the default), `merge` or `release`.
 

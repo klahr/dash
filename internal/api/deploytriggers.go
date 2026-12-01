@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/release"
 )
 
 // mergeWatch remembers which tasks were merged already, so only a task
@@ -84,14 +85,17 @@ func (s *Server) deployMerge(t model.Todo) {
 
 // deployRelease queues the deploys a release tag of p at sha, pushed for
 // c, triggers, and returns them by environment (a blocked one recorded
-// failed, with why).
+// failed, with why). A pre-release tag skips the environments that take
+// final releases only.
 func (s *Server) deployRelease(p model.Project, tag, sha string, c Caller) map[string]model.Deploy {
 	out := map[string]model.Deploy{}
 	if p.LinkedFromHub() || tag == "" || sha == "" {
 		return out
 	}
+	f, _ := release.ParseFormat(p.TagFormat) // valid: the tag was made or matched in it
+	pre := f.IsPre(tag)
 	for _, e := range p.Environments {
-		if e.DeploysOnRelease() {
+		if e.DeploysRelease(pre) {
 			if d, ok := s.triggerDeploy(p, e, model.DeployByRelease, sha, tag, c); ok {
 				out[e.Name] = d
 			}

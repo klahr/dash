@@ -240,7 +240,7 @@ const cleanEnvs = (list) => list.map((e) => ({
   ...roleDefaults(e), require_tests: !!e.require_tests, require_live_on: (e.require_live_on || "").trim().toLowerCase(),
   freezes: (e.freezes || []).map((f) => ({ from: (f.from || "").trim(), to: (f.to || "").trim(), note: (f.note || "").trim() })).filter((f) => f.from || f.to || f.note),
   time_zone: (e.time_zone || "").trim(), trigger: e.trigger || "manual", release_tags_only: !!e.release_tags_only,
-  wait_for_build: !!e.wait_for_build,
+  wait_for_build: !!e.wait_for_build, final_releases_only: !!e.final_releases_only,
 }));
 const TRIGGER_OPTS = [["manual", "No, only when someone deploys"], ["merge", "On each merge to the default branch"], ["release", "On each release tag"]];
 const ROLE_OPTS = [["member", "Members"], ["admin", "Admins"], ["owner", "Owners"]];
@@ -273,6 +273,7 @@ const ENV_FIELD = {
   require_tests: "Tests must pass", require_live_on: "Live on first", freezes: "Freeze windows", time_zone: "Time zone",
   trigger: "Deploys on its own", release_tags_only: "Deploys: release tags only",
   wait_for_build: "Wait for the release build before deploying",
+  final_releases_only: "Final releases only",
 };
 const ENV_ACTION = { added: "added", changed: "changed", removed: "removed" };
 
@@ -340,7 +341,11 @@ function envPolicy(e, field) {
     h("input", { type: "checkbox", checked: !!e.wait_for_build, onchange: (ev) => { e.wait_for_build = ev.target.checked; checkConflicts(); } }),
     h("span", {}, "Wait for the release build before deploying ",
       h("em", {}, "a release tag deploys once its GitHub Actions runs pass; if they fail, it doesn't deploy and you get a notice")));
-  const syncTrigger = () => { waitBuild.hidden = e.trigger !== "release"; };
+  // So is skipping pre-release tags (1.4.1-rc.1).
+  const finalOnly = h("label", { class: "toggle env-final-only" },
+    h("input", { type: "checkbox", checked: !!e.final_releases_only, onchange: (ev) => { e.final_releases_only = ev.target.checked; } }),
+    h("span", {}, "Final releases only ", h("em", {}, "a pre-release tag such as 1.4.1-rc.1 doesn't deploy here on its own; 1.4.1 does")));
+  const syncTrigger = () => { waitBuild.hidden = finalOnly.hidden = e.trigger !== "release"; };
   syncTrigger();
   const select = (k, opts) => h("select", { onchange: (ev) => { e[k] = ev.target.value; syncTrigger(); if (k === "trigger") checkConflicts(); } },
     ...opts.map(([v, label]) => h("option", { value: v, selected: e[k] === v }, label)));
@@ -363,6 +368,7 @@ function envPolicy(e, field) {
       field("Who may change settings", "of this environment", select("settings_role", ROLE_OPTS))),
     field("Deploys on its own", "through the approvals, requirements and freezes below, like any deploy", select("trigger", TRIGGER_OPTS)),
     waitBuild,
+    finalOnly,
     h("label", { class: "toggle" },
       h("input", { type: "checkbox", checked: !!e.release_tags_only, onchange: (ev) => { e.release_tags_only = ev.target.checked; checkConflicts(); } }),
       h("span", {}, "Deploys: release tags only ", h("em", {}, "a commit without a release tag is refused, whoever asks (a rollback too); a new release tag always deploys"))),

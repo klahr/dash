@@ -284,7 +284,8 @@ and committer, parents, and the files it changed, each with its diff. The pane's
 
 **Tag release…** fetches origin's tags, then offers the next patch, minor and major version after
 the latest release tag (the highest version, not the newest tag), or 0.1.0 for the first one, plus
-any other version you type. A tag that already exists, here or on origin, is refused. The release
+any other version you type. A tag that already exists, here or on origin, is refused. See
+[Pre-releases](#pre-releases) for release candidates such as `1.4.1-rc.1`. The release
 notes start out as the Dash tasks merged since the previous release (each task's title and Claude's
 summary of it); edit them freely, they become the tag's message. The dialog warns when the commit's
 build isn't green or tasks are still running. Confirming creates an annotated tag
@@ -324,7 +325,9 @@ Each project names its tags with a format, in **Project settings → Deploy → 
 format**: `X`, `Y` and `Z` stand for the major, minor and patch version (each exactly once, in that
 order) and anything else is kept as it is, e.g. `X.Y.Z` (the default), `vX.Y.Z`, `release-X.Y.Z`
 or `app/X.Y.Z`. It must make a valid git tag name. Tags in another format are ignored when working
-out the latest version. Pre-release suffixes such as `-rc.1` aren't supported yet.
+out the latest version. A tag may carry a semver pre-release right after the patch number:
+`1.4.1-rc.1`, `v2.0.0-beta.2` (see [Pre-releases](#pre-releases)). Build metadata (`+build.5`)
+isn't supported.
 
 To tag `v1.2.0` rather than `1.2.0`, set the format to `vX.Y.Z` in **Project settings → Deploy**.
 With the default `X.Y.Z`, a version typed as `v1.2.0` is refused rather than tagged as `1.2.0`; a
@@ -337,8 +340,39 @@ matching format: with `X.Y.Z` and a workflow on `v*`, pushing a tag wouldn't sta
 `X.Y.Z`.)
 
 Besides the History view, a release can be tagged with `POST /api/projects/{id}/tags`
-(`{"bump": "minor"}` or `{"version": "1.4.0"}`, optional `sha` and `notes`) or the
-`create_release` tool ([MCP](mcp.md)).
+(`{"bump": "minor"}`, `{"version": "1.4.0"}` or `{"version": "1.4.1-rc.1"}`, optional `sha` and
+`notes`) or the `create_release` tool ([MCP](mcp.md)).
+
+### Pre-releases
+
+A pre-release is a release candidate to try before the final release, such as `1.4.1-rc.1`. Dash
+orders tags as semver does: `1.4.1-rc.1` < `1.4.1-rc.2` < `1.4.1-rc.10` < `1.4.1`, and
+`beta` < `rc`.
+
+To tag a pre-release in **Tag release…** (or **Deploy… → New release**):
+
+1. Tick **Pre-release**. **Patch**, **Minor** and **Major** turn into their first release
+   candidate, e.g. `1.4.1-rc.1`.
+2. Pick one and tag it as usual.
+
+When the latest tag is a pre-release, the dialog starts with:
+
+- **Next pre-release**: `1.4.1-rc.2` after `1.4.1-rc.1`.
+- **Final release**: `1.4.1`. Its notes cover every task merged since the last final release
+  (`1.4.0`), not only those since the release candidate.
+
+**Minor** and **Major** are still offered, and **Other** takes any version, such as `1.4.1-beta.1`.
+With `{"bump": "patch"}`, a pre-release's patch is its final release (`1.4.1-rc.2` → `1.4.1`), as
+npm's semver does.
+
+The release that shipped a commit (a card's "Shipped in") is the first final release that has it,
+or a pre-release while no final release has it yet.
+
+Pushing a pre-release tag starts the release workflow when its tag filter matches it:
+`[0-9]+.[0-9]+.[0-9]+*` and `v*` do, `v[0-9]+.[0-9]+.[0-9]+` doesn't. Dash's own release workflow
+publishes such a tag as a GitHub pre-release. Environments that deploy each release tag deploy
+pre-releases too, unless they take final releases only (see
+[Final releases only](deploys.md#final-releases-only)).
 
 Dash fetches origin's tags along with its default branch, and when the History view is shown, so
 tags pushed from elsewhere appear too.

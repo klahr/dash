@@ -28,6 +28,9 @@ type EnvRow struct {
 	// waiting_build) until the tag's GitHub Actions runs pass, and doesn't
 	// deploy if they fail.
 	WaitForBuild bool `json:"wait_for_build,omitempty"`
+	// FinalReleasesOnly: a pre-release tag (1.4.1-rc.1) doesn't deploy
+	// here on its own; only final releases do.
+	FinalReleasesOnly bool `json:"final_releases_only,omitempty"`
 	// Conflicts say which of its settings keep its trigger from deploying
 	// (merges with release tags only, say), and how to fix it.
 	Conflicts []string `json:"trigger_conflicts,omitempty"`

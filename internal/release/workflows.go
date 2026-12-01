@@ -172,7 +172,7 @@ func WorkflowHint(f Format, triggers []WorkflowTrigger) *Hint {
 	if starts(f, triggers) {
 		return nil
 	}
-	sample := f.Render(Version{1, 2, 3})
+	sample := f.Render(Version{Major: 1, Minor: 2, Patch: 3})
 	var pats []string
 	for _, w := range triggers {
 		label := w.File
@@ -206,7 +206,7 @@ func WorkflowHint(f Format, triggers []WorkflowTrigger) *Hint {
 func starts(f Format, triggers []WorkflowTrigger) bool {
 	for _, w := range triggers {
 		ok := true
-		for _, v := range []Version{{1, 2, 3}, {0, 1, 0}, {10, 20, 30}} {
+		for _, v := range []Version{{Major: 1, Minor: 2, Patch: 3}, {Minor: 1}, {Major: 10, Minor: 20, Patch: 30}} {
 			if !w.Matches(f.Render(v)) {
 				ok = false
 				break

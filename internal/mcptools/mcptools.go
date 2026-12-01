@@ -1033,8 +1033,8 @@ func createReleaseTool(b Board, o Options) Tool {
 	pProject, project := projectParam(o)
 	return Tool{"create_release", "Tag a release: an annotated tag in the project's tag format (e.g. vX.Y.Z), pushed to origin, " +
 		"which starts the repository's release workflow. Only when the user asks for a release. Give version or bump.", []Param{pProject,
-		{"version", "string", "The version, e.g. \"1.4.0\" (or a full tag in the project's format).", false},
-		{"bump", "string", "Instead of version: patch, minor or major, from the latest release tag (the first release is 0.1.0).", false},
+		{"version", "string", "The version, e.g. \"1.4.0\", or a pre-release such as \"1.4.1-rc.1\" (or a full tag in the project's format).", false},
+		{"bump", "string", "Instead of version: patch, minor or major, from the latest release tag (the first release is 0.1.0; from a pre-release such as 1.4.1-rc.1, patch is its final release 1.4.1).", false},
 		{"sha", "string", "Commit to tag; it must be on origin (default: the tip of origin's default branch).", false},
 		{"notes", "string", "Release notes for the tag message (default: the Dash tasks merged since the previous release).", false}},
 		func(a Args) (any, error) {

@@ -324,6 +324,29 @@ func TestDeployTriggers(t *testing.T) {
 	}
 }
 
+// A pre-release tag deploys where each release tag does, but not where
+// final releases only do; the final release deploys to both.
+func TestDeployTriggersPreRelease(t *testing.T) {
+	s, _, p := boardServer(t)
+	holdDeploys(s)
+	p = withEnvs(t, s, p,
+		model.Environment{Name: "staging", DeployCommand: "true", Trigger: model.EnvTriggerRelease, ApproveRole: model.RoleNone},
+		model.Environment{Name: "production", DeployCommand: "true", Trigger: model.EnvTriggerRelease, FinalReleasesOnly: true})
+	owner := testOwner(t, s)
+	sha := strings.Repeat("3", 40)
+	got := s.deployRelease(p, "1.4.1-rc.1", sha, Caller{Org: owner.Org, User: owner.User})
+	if _, ok := got["staging"]; !ok || len(got) != 1 {
+		t.Errorf("pre-release deploys: %+v", got)
+	}
+	if n := len(raw(s).ListDeploys(p.ID, "production")); n != 0 {
+		t.Errorf("a pre-release deployed to a final-releases-only environment: %d", n)
+	}
+	got = s.deployRelease(p, "1.4.1", sha, Caller{Org: owner.Org, User: owner.User})
+	if _, ok := got["production"]; !ok {
+		t.Errorf("final release deploys: %+v", got)
+	}
+}
+
 // What is live where: History's markers, a task's "Live in", and a
 // planning card's, from the deploy records alone (as on a hub).
 func TestLiveIn(t *testing.T) {
