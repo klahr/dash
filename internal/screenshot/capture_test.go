@@ -125,6 +125,15 @@ func TestServerThatDoesntStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The port is free only when freePort returns: another test may take it
+	// before the script exits. Let the script exit first, so wait sees that
+	// and not whatever answers on the port.
+	select {
+	case <-srv.exited:
+	case <-time.After(10 * time.Second):
+		srv.stop()
+		t.Fatalf("the script didn't exit: %q", srv.log.last())
+	}
 	err = srv.wait(context.Background(), port, 10*time.Second)
 	srv.stop()
 	if err == nil || !strings.Contains(err.Error(), "exited with code 3") || !strings.Contains(err.Error(), "Error: missing module") {

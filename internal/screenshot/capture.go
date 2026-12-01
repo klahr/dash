@@ -525,10 +525,21 @@ func (s *server) wait(ctx context.Context, port int, limit time.Duration) error 
 			code := s.cmd.ProcessState.ExitCode()
 			return fmt.Errorf("the server exited with code %d%s", code, s.lastLog())
 		case <-tick.C:
-			if answers(port) {
+			// Something else may listen on the port: an answer counts only
+			// while the server still runs.
+			if answers(port) && !s.hasExited() {
 				return nil
 			}
 		}
+	}
+}
+
+func (s *server) hasExited() bool {
+	select {
+	case <-s.exited:
+		return true
+	default:
+		return false
 	}
 }
 
