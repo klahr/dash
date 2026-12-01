@@ -789,13 +789,15 @@ function renderApprove() {
   $("#settings-approve-hint").textContent = `${names.length ? names.join(", ") : "Someone"} changed commands of this project (${wait.map(([k]) => k).join(", ")}). ` +
     (admin ? "Runners don't run them until an admin approves them." : "Your runners don't run them until you approve them.");
 }
-$("#settings-approve-commands").addEventListener("click", (e) => queueSave(() => saveField(e.currentTarget, async () => {
+// The queued save may run after the click's dispatch, when e.currentTarget
+// is null: take the button now.
+$("#settings-approve-commands").addEventListener("click", (e) => { const btn = e.currentTarget; queueSave(() => saveField(btn, async () => {
   const p = sheetProject();
   // Saved again unchanged: the deploy command is the environments.
   const body = Object.fromEntries(unapproved(p).map(([k]) => [COMMAND_FIELDS[k], p[COMMAND_FIELDS[k]] || (COMMAND_EMPTY[k] ?? "")]).filter(([k]) => k));
   const saved = await api("PATCH", `/api/projects/${p.id}`, body, p.prefix || "");
   if (savedProject(p, saved)) renderApprove();
-})));
+})); });
 
 // ------------------------------------------------------------------ repository
 // Project settings → General, under Repository: what GitHub says about
