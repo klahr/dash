@@ -110,6 +110,18 @@ svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* Hidden means hidden, whatever display a class sets: no per-class [hidden] rules needed. */
 [hidden] { display: none !important; }
+/* One line of text, ending in an ellipsis when it doesn't fit. Each rule below that needs it
+   is listed here, rather than repeating the three declarations. */
+.brand-name, .project-name, .project-branch, .run-at, .goal-chip .goal-name, .meta-chip,
+.link-tag, .dep-link.link-tag, .prompt-first, .msg .tool summary, .chat-task-title, .tl-phase > summary code,
+.shell-dir, .try-subject, .try-commit-subject, .file-item, .file-path, .gh-repo-title, .np-picked > span,
+.plan-draft-title, .runner-row-main .runner-name, .runner-title, .runner-account-email, .runner-project,
+#runners-repos .runner-name, #settings-runners .runner-pick .runner-name, .runner-tag, .org-members .item-sub,
+.admin-row-sub, .admin-row-meta, .palette-label, .toast-where, .pop-menu-head, .foot-user, .foot-version,
+.side-project-name, .side-project-branch, .side-machine-name, .side-others-name, .project-sub, .chip-name,
+.lb-name, .queued-body, .status-runner-name, .run-title, .dep-title, .pv-row-title, .tag-chip,
+.branch-item-name, .cl-state, .shell-line, .shell-where, .env-url, .env-subject, .deploy-subject,
+.pl-project-name, .pl-card .pl-tag, .pl-tag-name, .planning-app .pl-org, .all-head-name, .swim-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- controls ---------- */
 .btn {
@@ -180,7 +192,7 @@ textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: 
 .color-pick .swatch-custom > input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); text-decoration: none; font-weight: 700; font-size: var(--fs-l); letter-spacing: -.01em; }
 .brand img { width: 22px; height: 22px; border-radius: var(--r-s); }
-.brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-name { min-width: 0; }
 .brand.is-project { font-size: var(--fs-in); }
 .topbar .brand .brand-icon { width: 22px; height: 22px; font-size: var(--fs-xs); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--project) 45%, transparent); }
 .topbar .brand .brand-icon:has(img) { box-shadow: none; }
@@ -192,8 +204,8 @@ textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: 
   min-height: 44px; padding: 0 6px; border-radius: var(--r-m); color: var(--text);
 }
 .project-switch:hover { background: var(--surface); }
-.project-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-branch { min-width: 0; flex: 0 1000 auto; color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-name { font-weight: 600; }
+.project-branch { min-width: 0; flex: 0 1000 auto; color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); }
 /* Run (app/try.js): a split button, ▶ Run in green or ■ Terminate in red, the same width either way;
    greyed (.off) when the project has nothing to run; ▾ picks the runner. While it runs, "abc1234 on laptop" beside it opens the terminal. */
 .run-split { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; }
@@ -214,7 +226,7 @@ textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: 
 .run-main.off { color: var(--muted); border-style: dashed; background: transparent; opacity: .7; }
 .run-main.off .ico { color: var(--muted); }
 .run-split > .run-main.off:hover { opacity: 1; border-color: var(--line); background: var(--surface); }
-.run-at { min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-s); text-decoration: none; }
+.run-at { min-width: 0; max-width: 16em; color: var(--muted); font-size: var(--fs-s); text-decoration: none; }
 .run-at code { font-family: var(--mono); color: var(--text); }
 .run-at:hover { color: var(--text); text-decoration: underline; }
 /* ▾'s dot: a test run or build failed (red), one goes (pulsing), or commits wait to be pushed. */
@@ -395,7 +407,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 }
 .goal-chip:hover, .goal-chip[aria-pressed=true] { background: color-mix(in srgb, var(--goal) 22%, transparent); border-color: var(--goal); }
 .goal-chip:active { transform: translateY(1px); }
-.goal-chip .goal-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-chip .goal-name { min-width: 0; }
 .goal-chip .ico { width: 14px; height: 14px; flex: none; }
 .goal-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--goal); }
 @media (pointer: coarse) { .goal-chip { min-height: 32px; padding: 0 12px; } }
@@ -493,7 +505,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .meta-chip {
   display: inline-flex; align-items: center; gap: 3px; max-width: 18ch; min-height: 20px; padding: 0 7px;
   border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--muted);
-  font-size: var(--fs-2xs); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: var(--fs-2xs); line-height: 1;
 }
 .meta-chip .ico { width: 11px; height: 11px; flex: none; }
 .prio-chip.prio-high { color: var(--running); border-color: color-mix(in srgb, var(--running) 45%, transparent); }
@@ -509,7 +521,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .nochange-tag { color: var(--muted); border: 1px solid currentColor; border-radius: var(--r-s); padding: 0 5px; line-height: 1.5; white-space: nowrap; }
 /* A link to other tasks (a conflict, a note, an active_work lookup): one short line, the rest on hover.
    On a card it has its own row under the title and line, so they keep the card's width. */
-.link-tag, .dep-link.link-tag { display: inline-block; color: var(--brand); text-decoration: none; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+.link-tag, .dep-link.link-tag { display: inline-block; color: var(--brand); text-decoration: none; max-width: 100%; min-width: 0; vertical-align: top; }
 .todo-links { display: block; min-width: 0; margin-top: 2px; line-height: 1.4; }
 .link-tag.conflict-tag, .dep-link.link-tag.conflict-tag, .conflicts { color: var(--running); }
 .links { display: flex; flex-direction: column; gap: 2px; flex-basis: 100%; overflow-wrap: anywhere; }
@@ -579,7 +591,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 /* Folded, the prompt shows its first line beside the label; unfolded, the whole of it below. */
 .prompt summary { gap: 10px; align-items: baseline; }
 .prompt-label { flex: none; }
-.prompt-first { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--text); }
+.prompt-first { flex: 1; min-width: 0; font-weight: 400; color: var(--text); }
 .prompt[open] .prompt-first { display: none; }
 .prompt summary::after { flex: none; }
 .feedback-list li + li { margin-top: 8px; }
@@ -773,7 +785,7 @@ button.shot-img { cursor: crosshair; }
 .msg-stats { margin-left: 6px; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; cursor: default; }
 .msg-stopped { margin-top: 6px; color: var(--muted); font-size: var(--fs-xs); }
 .msg .tool { margin: 0 0 10px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface); font-size: var(--fs-s); }
-.msg .tool summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; padding: 5px 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg .tool summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; padding: 5px 10px; color: var(--muted); }
 .msg .tool summary b { color: var(--text); font-weight: 500; }
 .msg .tool summary :is(.tool-cmd, .tool-time) { font-family: var(--mono); }
 .msg .tool .tool-raw { padding: 6px 10px 0; border-top: 1px solid var(--line); color: var(--faint); font: var(--fs-2xs) var(--mono); overflow-wrap: anywhere; }
@@ -809,7 +821,7 @@ button.shot-img { cursor: crosshair; }
 .chat-task:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .chat-task-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-bottom: 8px; }
 .chat-task-tag { flex: none; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.chat-task-title { min-width: 0; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-task-title { min-width: 0; font-weight: 600; color: var(--text); }
 .chat-task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chat-task-actions:empty { display: none; }
 .chat-task-state { color: var(--c, var(--muted)); font-weight: 600; margin-right: 4px; }
@@ -968,7 +980,7 @@ button.shot-img { cursor: crosshair; }
 .tl-phase { border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); }
 .tl-phase > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-size: var(--fs-m); list-style: none; }
 .tl-phase > summary::-webkit-details-marker { display: none; }
-.tl-phase > summary code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fs-xs) var(--mono); }
+.tl-phase > summary code { min-width: 0; color: var(--muted); font: var(--fs-xs) var(--mono); }
 .tl-phase .act-time { margin-left: auto; flex: none; color: var(--muted); font: var(--fs-xs) var(--mono); font-variant-numeric: tabular-nums; }
 .tl-phase .phase-mark { flex: none; font-weight: 700; }
 .tl-phase .tl-log { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-m) var(--r-m); }
@@ -1007,7 +1019,7 @@ button.shot-img { cursor: crosshair; }
 #shell-head { flex: 1 1 auto; font-size: var(--fs-s); }
 .shell-runner-name { flex: none; font-weight: 600; white-space: nowrap; }
 .shell-sep { color: var(--muted); }
-.shell-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); }
+.shell-dir { min-width: 0; color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); }
 .term-wrap { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 #shell-note { align-self: center; } /* the Shell view's empty state; .shell-note is a chat block (below) */
 
@@ -1025,7 +1037,7 @@ button.shot-img { cursor: crosshair; }
 }
 .try-commit:hover:not(:disabled) { border-color: var(--brand); }
 .try-commit code { flex: none; font: 600 var(--fs-xs) var(--mono); color: var(--brand); }
-.try-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); }
+.try-subject { min-width: 0; font-size: var(--fs-s); }
 .try-tabs { display: flex; border: 1px solid var(--line); border-radius: var(--r-pill); overflow: hidden; }
 .try-tabs button { min-height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-s); font-weight: 600; }
 .try-tabs button[aria-selected="true"] { background: var(--raised); color: var(--text); }
@@ -1049,7 +1061,7 @@ button.shot-img { cursor: crosshair; }
 .try-commit-row.active { background: color-mix(in srgb, var(--brand) 12%, transparent); }
 .try-commit-row code { flex: none; min-width: 7ch; font: 600 var(--fs-xs) var(--mono); color: var(--brand); }
 .try-commit-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.try-commit-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-m); }
+.try-commit-subject { font-size: var(--fs-m); }
 .try-commit-meta { color: var(--muted); font-size: var(--fs-xs); }
 .try-commit-loading { display: flex; justify-content: center; padding: 20px; }
 .try-commit-note:empty { display: none; }
@@ -1072,14 +1084,14 @@ button.shot-img { cursor: crosshair; }
 .file-dir > summary { padding: 3px 6px; border-radius: var(--r-s); cursor: pointer; color: var(--muted); white-space: nowrap; }
 .file-dir > summary:hover { background: var(--raised); color: var(--text); }
 .file-kids { padding-left: 14px; }
-.file-item { display: block; width: 100%; padding: 3px 6px 3px 20px; border-radius: var(--r-s); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.file-item { display: block; width: 100%; padding: 3px 6px 3px 20px; border-radius: var(--r-s); text-align: left; color: var(--text); }
 .file-item:hover { background: var(--raised); }
 .file-item.local { font-style: italic; color: var(--muted); }
 .file-item[aria-current="true"] { background: var(--raised); color: var(--brand); font-weight: 600; }
 .file-note { margin: 6px; color: var(--faint); }
 .file-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .file-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-s); }
+.file-path { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-s); }
 .file-state { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 /* repo file editor (CodeMirror; colours in editor.js) */
 .code-editor { flex: 1; min-height: 0; font-size: var(--fs-s); }
@@ -1228,7 +1240,6 @@ button.shot-img { cursor: crosshair; }
 .gh-repo.linked:hover { background: none; }
 .gh-mark { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--muted); }
 .gh-repo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.gh-repo-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-repo-owner { color: var(--muted); }
 .gh-repo-title strong { font-weight: 650; }
 .gh-repo-desc { color: var(--muted); font-size: var(--fs-s); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -1369,7 +1380,7 @@ button.shot-img { cursor: crosshair; }
 .np-picked { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 8px 12px; border-radius: var(--r-m); font-size: var(--fs-m);
   background: color-mix(in srgb, var(--brand) 12%, transparent); border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); }
 .np-picked .gh-mark { margin: 0; }
-.np-picked > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-picked > span { min-width: 0; }
 .np-picked em { margin-left: auto; font-style: normal; font-size: var(--fs-xs); color: var(--muted); }
 /* Folded extras (Advanced, the runner command's options): one disclosure look. */
 :is(.np-advanced, .runner-add-opts) { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -1427,7 +1438,7 @@ button.shot-img { cursor: crosshair; }
 .plan-draft:last-child { border-bottom: 0; }
 .plan-draft-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; text-align: left; color: var(--text); border-radius: var(--r-m); }
 .plan-draft-open:hover { background: var(--raised); }
-.plan-draft-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-draft-title { font-weight: 600; }
 .plan-draft-meta { font-size: var(--fs-xs); color: var(--muted); }
 
 /* The sources' name and Advanced are theirs, not the planner's. */
@@ -1680,7 +1691,6 @@ button.shot-img { cursor: crosshair; }
 .runner-row-btn:hover { border-color: var(--faint); }
 .runner-row-btn > .ico { flex: none; width: 18px; height: 18px; color: var(--faint); }
 .runner-row-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.runner-row-main .runner-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runner-row-btn.tone-off .runner-name { color: var(--muted); }
 .runner-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: var(--fs-s); color: var(--muted); }
 .runner-row-sub .runner-state { color: var(--tone); font-weight: 600; }
@@ -1692,7 +1702,7 @@ button.shot-img { cursor: crosshair; }
 /* A runner's page. */
 .runner-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .runner-head .runner-dot { width: 10px; height: 10px; }
-.runner-title { margin: 0; font-size: var(--fs-xl); letter-spacing: -.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runner-title { margin: 0; font-size: var(--fs-xl); letter-spacing: -.01em; min-width: 0; }
 .runner-head .runner-state { margin-left: auto; flex: none; font-size: var(--fs-s); font-weight: 600; color: var(--tone); text-align: right; }
 .runner-head.tone-off .runner-state { color: var(--muted); font-weight: 400; }
 .runner-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; font-size: var(--fs-s); color: var(--muted); }
@@ -1708,7 +1718,7 @@ button.shot-img { cursor: crosshair; }
 .runner-signin.shared { color: var(--brand); }
 .runner-account { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .runner-account .ico { flex: none; width: 14px; height: 14px; }
-.runner-account-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runner-account-email { min-width: 0; }
 /* Small outlined tags: a runner's plan and version, a setting's scope, two-factor on/off. */
 :is(.runner-plan, .runner-version, .scope-tag, .tfa-tag, .member-runners) { flex: none; padding: 1px 8px; border-radius: var(--r-pill); border: 1px solid var(--line); font: 600 var(--fs-2xs)/1.6 var(--ui); letter-spacing: .02em; color: var(--muted); white-space: nowrap; }
 .runner-paced-with { margin: 8px 0 0; }
@@ -1724,7 +1734,7 @@ button.shot-img { cursor: crosshair; }
 .runner-meter-pct { min-width: 3ch; color: var(--text); }
 .runner-projects { display: flex; flex-wrap: wrap; gap: 6px; }
 .runner-projects .hint { margin: 0; font-size: var(--fs-s); }
-.runner-project { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: var(--fs-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runner-project { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: var(--fs-s); }
 .runner-project:hover { border-color: var(--faint); }
 .runner-project .ico { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .runner-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -1861,7 +1871,7 @@ button.shot-img { cursor: crosshair; }
 :is(.radio, .runner-pick) input { cursor: inherit; }
 #runners-repos .runner-repos-list .runner-pick { background: var(--surface); }
 #runners-repos .runner-repos-list .runner-pick:has(input:checked) { background: color-mix(in srgb, var(--brand) 7%, var(--surface)); }
-#runners-repos .runner-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#runners-repos .runner-name { font-weight: 600; }
 /* Project settings: the labels it runs on, then one card per runner of the org, those with
    every label first and tinted (a preview: runners aren't picked). */
 #settings-runs-on { width: 100%; font-family: var(--mono); }
@@ -1870,10 +1880,10 @@ button.shot-img { cursor: crosshair; }
 #settings-runners .runner-pick.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 7%, transparent); }
 #settings-runners .runner-pick:not(.on) { border-style: dashed; }
 #settings-runners .runner-pick:not(.on) .runner-name { color: var(--muted); }
-#settings-runners .runner-pick .runner-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings-runners .runner-pick .runner-name { min-width: 0; }
 #settings-runners .runner-pick .hint { flex: 1; min-width: 0; margin: 0; text-align: right; font-size: var(--fs-s); overflow-wrap: anywhere; }
 #settings-runners-hint { margin-top: 8px; }
-.runner-tag { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runner-tag { color: var(--muted); }
 .todo-sub.waiting-runner { color: var(--running); }
 .runner-version { font: var(--fs-xs)/1.5 var(--mono); letter-spacing: 0; }
 .runner-version.warn { border-color: var(--running); color: var(--running); }
@@ -1945,7 +1955,6 @@ button.shot-img { cursor: crosshair; }
 .section-head { margin: 20px 0 8px; }
 .section-head, .choice legend { font-size: var(--fs-m); font-weight: 600; color: var(--muted); }
 /* Organization: members, invitations, and the switcher in the account menu. */
-.org-members .item-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-role-select { width: auto; flex: none; min-height: 36px; }
 .org-role-tag { font-size: var(--fs-s); color: var(--muted); }
 .org-invite { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -1976,7 +1985,7 @@ button.shot-img { cursor: crosshair; }
 .admin-row.off .admin-row-name { color: var(--muted); }
 .admin-row-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .admin-row-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-weight: 600; overflow-wrap: anywhere; }
-.admin-row-sub, .admin-row-meta { font-size: var(--fs-s); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-row-sub, .admin-row-meta { font-size: var(--fs-s); color: var(--muted); }
 .admin-row-meta { color: var(--faint); }
 .admin-empty { padding: 16px 4px; }
 .admin-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
@@ -2080,7 +2089,7 @@ button.shot-img { cursor: crosshair; }
 .palette-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: var(--r-m); cursor: pointer; color: var(--muted); }
 .palette-item[aria-selected="true"] { background: var(--raised); color: var(--text); box-shadow: inset 3px 0 0 var(--brand); }
 .palette-item > svg { width: 18px; height: 18px; flex: none; }
-.palette-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.palette-label { flex: 1; min-width: 0; color: var(--text); }
 .palette-hint, .palette-kind { flex: none; font-size: var(--fs-code); color: var(--faint); white-space: nowrap; }
 .palette-empty { padding: 16px 10px; color: var(--muted); }
 /* Small screens: no room (or keyboard) for the search button in the header. */
@@ -2425,7 +2434,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .toast-icon .ico { width: 16px; height: 16px; }
 .toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 4px; line-height: 1.35; }
 .toast-body strong { font-weight: 600; }
-.toast-where { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-where { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .toast-body strong + span { color: var(--muted); font-size: var(--fs-m); }
 .toast-action {
   flex: none; align-self: center; padding: 6px 12px; border-radius: var(--r-s); cursor: pointer; font: inherit; font-size: var(--fs-m); color: var(--text);
@@ -2524,7 +2533,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .pop-menu .tone-bad .ico, .pop-menu .tone-bad .menu-note { color: var(--failed); }
 .pop-menu .tone-running .ico, .pop-menu .tone-running .menu-note { color: var(--running); }
 .pop-menu .tone-running .menu-label { font-variant-numeric: tabular-nums; }
-.pop-menu-head { padding: 6px 10px 4px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop-menu-head { padding: 6px 10px 4px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
 /* The account menu at the bottom of the sidebar: a full-width row with the username. */
 .account-menu { flex: 1 1 100%; margin-left: 0; }
 .foot-menu.account-menu > summary {
@@ -2547,9 +2556,9 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .avatar:has(img), .foot-avatar:has(img) { background: none; overflow: hidden; }
 .avatar img, .foot-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .avatar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.foot-user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+.foot-user { min-width: 0; color: var(--text); font-weight: 600; }
 .foot-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.foot-version { padding: 6px 10px 2px; color: var(--muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.foot-version { padding: 6px 10px 2px; color: var(--muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 /* At least wide enough for Organization and its billing badge: a narrow sidebar's menu reaches past it. */
 .account-menu .foot-menu-list { left: 0; right: 0; min-width: 232px; }
 .top-menu { margin-left: 0; }
@@ -2628,7 +2637,6 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .side-project-status.review { background: var(--review); }
 .side-project-icon img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .side-project-text { flex: 1; }
-.side-project-name, .side-project-branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-project-branch { flex: 0 1 auto; max-width: 45%; padding: 1px 6px; border-radius: var(--r-s); background: var(--bg); font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 400; color: var(--muted); }
 .side-project-list li.current { background: var(--raised); }
 /* A build running on GitHub: a hollow ring that pulses outward, beside the
@@ -2650,7 +2658,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
    they hang from its dot on a guide line, like a folder's contents. */
 .side-machine { display: flex; align-items: center; gap: 8px; padding: 14px 10px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .02em; color: var(--muted); }
 .side-machine:first-child { padding-top: 2px; }
-.side-machine-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-machine-name { flex: 1; min-width: 0; }
 /* Starred projects (app/stars.js): each row's star shows on hover, and always
    on a starred row and on touch. */
 .side-star {
@@ -2675,12 +2683,12 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .side-fold.side-others-fold { gap: 10px; padding-left: 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .side-others-icon { position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px; }
 .side-fold .side-others-icon .ico { width: 16px; height: 16px; margin: 0; transform: none; }
-.side-others-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-others-name { flex: 1; min-width: 0; }
 .side-other-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .side-other-list[hidden] { display: none; }
 /* Project lists' two-line label: the name, and under it the owner/repo. */
 .project-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.project-sub { font-size: .85em; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-sub { font-size: .85em; font-weight: 400; color: var(--muted); }
 .side-project:has(.project-sub) { padding-block: 2px; }
 /* The hub's shared projects: a quiet mark, to tell them from a runner's own. */
 .shared-mark { flex: none; display: inline-flex; color: var(--faint); opacity: .7; }
@@ -3214,7 +3222,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .chip-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 10px 4px 4px; color: var(--text); text-decoration: none; min-width: 0; }
 .chip img { width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-s); background: var(--surface); }
 .chip-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-s); background: var(--surface); font: 600 var(--fs-3xs) var(--mono); color: var(--muted); }
-.chip-name { font-size: var(--fs-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-name { font-size: var(--fs-s); }
 .chip-x { width: 32px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: var(--fs-xl); cursor: pointer; }
 .chip-x:hover { color: var(--failed); }
 .chip.uploading { gap: 8px; padding: 0 12px; min-height: 44px; color: var(--muted); font-size: var(--fs-s); }
@@ -3277,7 +3285,7 @@ dialog.lightbox::backdrop { background: transparent; }
   padding-top: max(10px, env(safe-area-inset-top)); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 .lb-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.lb-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-name { font-weight: 600; }
 .lb-meta { display: flex; gap: 10px; font-size: var(--fs-xs); color: var(--muted); }
 .lb-body { position: relative; flex: 1; min-height: 0; display: flex; align-items: stretch; }
 .lb-stage { flex: 1; min-width: 0; display: grid; place-items: center; padding: 16px; overflow: auto; }
@@ -3308,7 +3316,7 @@ dialog.lightbox::backdrop { background: transparent; }
 .queued { min-width: 0; display: flex; align-items: center; border: 1px dashed var(--line); border-radius: var(--r-m); background: var(--raised); animation: chip-in .22s var(--ease); }
 .queued-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-m); text-align: left; cursor: pointer; }
 .queued-tag { flex: none; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.queued-body { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queued-body { flex: 1; min-width: 0; }
 .queued-files { flex: none; font-size: var(--fs-xs); color: var(--muted); }
 .queued .chip-x { min-height: 40px; }
 .msg-attach { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; white-space: normal; }
@@ -3525,7 +3533,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .status-runner-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .status-runner { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 8px; border-radius: var(--r-m); color: var(--muted); font-size: var(--fs-s); text-align: left; }
 .status-runner:hover { background: var(--raised); color: var(--text); }
-.status-runner-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-runner-name { flex: 1; min-width: 0; }
 .status-runner-update { flex: none; color: var(--running); font-size: var(--fs-xs); }
 .status-runner-count { flex: none; font-family: var(--mono); font-size: var(--fs-2xs); color: var(--faint); }
 .status-runner-more { padding-left: 26px; color: var(--faint); font-size: var(--fs-xs); }
@@ -3542,7 +3550,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .run-running .run-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 .run-main { display: grid; min-width: 0; flex: 1; }
 .run-main strong { font-size: var(--fs-m); }
-.run-title { font-size: var(--fs-s); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-title { font-size: var(--fs-s); color: var(--muted); }
 .run-side { display: grid; justify-items: end; font-size: var(--fs-s); font-weight: 600; color: var(--c); white-space: nowrap; }
 .run-sha { font: var(--fs-xs) var(--mono); color: var(--faint); }
 /* A running build's progress, from its workflow's earlier successful runs (app/actions.js). */
@@ -3619,7 +3627,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .dep-picker { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-m); padding: 4px; background: var(--bg); }
 .dep-option { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-s); cursor: pointer; }
 .dep-option:hover { background: var(--raised); }
-.dep-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dep-title { flex: 1; min-width: 0; color: var(--text); }
 .dep-status { flex: none; font-size: var(--fs-s); color: var(--c, var(--faint)); }
 /* What a queued task waits for: muted, with plain links; only a failed one is a problem. */
 .todo-sub.deps, .deps { color: var(--muted); }
@@ -3718,7 +3726,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .pv-list { display: flex; flex-direction: column; }
 .pv-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .pv-row-main { flex: 1; min-width: 0; min-height: 44px; text-align: left; }
-.pv-row-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-row-title { display: block; font-weight: 600; }
 .pv-row-sub { display: block; color: var(--muted); font-size: var(--fs-s); }
 .qr-sheet form { text-align: center; }
 .qr { display: block; margin: 8px auto; border-radius: var(--r-m); background: #fff; image-rendering: pixelated; }
@@ -3905,7 +3913,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .tag-chip {
   display: inline-flex; align-items: center; gap: 2px; max-width: 18ch; min-height: 20px; padding: 0 7px;
   border: 1px solid var(--line); border-radius: var(--r-pill); background: transparent; color: var(--muted);
-  font: inherit; font-size: var(--fs-2xs); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: inherit; font-size: var(--fs-2xs); line-height: 1;
 }
 button.tag-chip { cursor: pointer; }
 button.tag-chip:hover { color: var(--text); border-color: var(--faint); }
@@ -4142,7 +4150,7 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .branch-item .ico { width: 15px; height: 15px; flex: none; color: var(--muted); }
 .branch-item[aria-current="true"] { font-weight: 600; cursor: default; }
 .branch-item[aria-current="true"] .ico { color: var(--merged); }
-.branch-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-s); }
+.branch-item-name { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-s); }
 .branch-tag { flex: none; padding: 1px 6px; border-radius: var(--r-s); background: var(--bg); color: var(--muted); font-size: var(--fs-2xs); }
 .branch-tag.current { color: var(--merged); }
 .branch-tag.default { color: var(--brand); }
@@ -4161,7 +4169,7 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 /* ---- Page parts the list pages share (Goals, Deploys, Planning) ---- */
 .cl-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .cl-title { margin: 0; font: 600 var(--fs-body)/1.3 var(--mono); }
-.cl-state { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-state { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-s); }
 /* Progress: a bar, turning green when everything is done. */
 .cl-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; }
 .cl-bar { flex: 1; height: 6px; border-radius: var(--r-pill); background: var(--raised); overflow: hidden; }
@@ -4179,12 +4187,12 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .msg.shell.failed { border-color: color-mix(in srgb, var(--failed) 40%, var(--line)); }
 .msg.shell.error { color: inherit; }
 .shell-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
-.shell-line { flex: 1; min-width: 0; font: var(--fs-s) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: none; padding: 0; }
+.shell-line { flex: 1; min-width: 0; font: var(--fs-s) var(--mono); color: var(--text); background: none; padding: 0; }
 .shell-line b { color: var(--brand); }
 .shell-status { flex: none; display: flex; align-items: center; gap: 6px; color: var(--muted); font: var(--fs-xs) var(--mono); font-variant-numeric: tabular-nums; }
 .shell-exit.ok { color: var(--merged); }
 .shell-exit.bad { color: var(--failed); }
-.shell-where { padding: 0 10px 6px; color: var(--faint); font: var(--fs-2xs) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-where { padding: 0 10px 6px; color: var(--faint); font: var(--fs-2xs) var(--mono); }
 .shell-where:empty { display: none; }
 .shell-out { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; color: var(--code-text); background: var(--bg); }
 .msg.shell.running .shell-out:empty { display: none; }
@@ -4337,12 +4345,12 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .env-card.busy { border-color: color-mix(in srgb, var(--running) 55%, var(--line)); }
 .env-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .env-name { margin: 0; font-size: var(--fs-l, 1.05rem); }
-.env-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); }
+.env-url { min-width: 0; font-size: var(--fs-s); }
 .env-deploy { margin-left: auto; }
 .env-live, .env-active { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .env-live:hover .env-subject, .env-active:hover { text-decoration: underline; }
 .env-live code, .deploy-row code { font-size: var(--fs-xs); color: var(--muted); }
-.env-subject { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-subject { flex: 1 1 8em; min-width: 0; }
 .env-since { color: var(--muted); font-size: var(--fs-s); }
 .env-line { margin: 0; font-size: var(--fs-s); }
 .env-line.warn, .env-hint .warn { color: var(--running); }
@@ -4360,7 +4368,7 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .deploy-row .status { flex: none; font-size: var(--fs-s); }
 /* On a narrow screen the subject drops to a line of its own rather than pushing the row wider. */
 .deploy-env { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
-.deploy-subject { flex: 1 1 12em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deploy-subject { flex: 1 1 12em; min-width: 0; }
 .deploy-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--fs-s); }
 .deploy-detail { z-index: 34; } /* under a task opened from what it shipped */
 /* The phases in columns (name, when, how long), however long the longest name. */
@@ -4627,7 +4635,7 @@ input.pl-board-input.over { position: absolute; }
 .pl-chip.pl-waits { color: var(--review); background: color-mix(in srgb, var(--review) 14%, transparent); }
 /* The card's project, with its icon (or initial on its colour); its board, in All boards. */
 .pl-chip.pl-project, .pl-chip.pl-board-chip { padding: 1px 2px; background: none; color: var(--muted); max-width: 14em; }
-.pl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-project-name { min-width: 0; }
 .pl-project .side-project-icon { flex: none; width: 16px; height: 16px; border-radius: 4px; font-size: var(--fs-3xs); }
 /* The card's people: its members' faces, then Join (while you aren't one), on hover or focus. */
 .pl-people { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -4744,10 +4752,10 @@ input.pl-board-input.over { position: absolute; }
 .pl-member-list select { width: auto; min-width: 7em; }
 /* Tags: a chip each, on the card and in the pane (name, ×), then a box to add one. */
 .pl-tag { max-width: 14em; color: var(--text); border: 1px solid var(--line); background: var(--surface); }
-.pl-card .pl-tag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.pl-card .pl-tag { display: inline-block; }
 .pl-tag.pl-tag-on:not(.hued) { border-color: color-mix(in srgb, var(--brand) 55%, transparent); background: color-mix(in srgb, var(--brand) 10%, transparent); }
 .pl-tags-field .pl-tag { padding: 0 0 0 9px; gap: 2px; font-size: var(--fs-s); }
-.pl-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tag-name { min-width: 0; }
 button.pl-tag-name { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 button.pl-tag-name:hover { text-decoration: underline; }
 .pl-tag .icon-btn { width: 24px; height: 24px; min-height: 0; }
@@ -4806,7 +4814,7 @@ button.pl-tag-name:hover { text-decoration: underline; }
 /* planning.html: the app's shell with Planning its one section (planning-page.js). The top
    bar names the org; the sidebar (desktop) and the menu drawer (phone) hold Planning and the
    account menu. A phone has no bottom nav: one section needs none, the drawer has it. */
-.planning-app .pl-org { margin-right: auto; color: var(--muted); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planning-app .pl-org { margin-right: auto; color: var(--muted); font-weight: 600; min-width: 0; }
 .planning-app main { padding-bottom: var(--safe-b); }
 @media (max-width: 1023px) {
   .planning-app .nav { display: contents; }
@@ -4889,7 +4897,7 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
   color: var(--muted); font-size: var(--fs-2xs); line-height: var(--head-h);
 }
 .side-project-icon.all-head-icon { width: 13px; height: 13px; border-radius: 3px; font-size: 8px; }
-.all-head-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.all-head-name { min-width: 0; }
 /* The dot stays beside the title, below the head (14px + 3px). */
 .todo:has(> .todo-main > .all-card-head) > .node { margin-top: 21px; }
 .all-group[hidden] { display: none; }
@@ -4917,7 +4925,7 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 .swim-toggle > .ico { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform .15s; }
 .swimlane.folded .swim-toggle > .ico { transform: rotate(-90deg); }
 .swim-head .swim-icon { flex: none; width: 22px; height: 22px; }
-.swim-name { min-width: 0; font-size: var(--fs-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swim-name { min-width: 0; font-size: var(--fs-m); }
 .swim-head .n { min-width: 0; color: var(--faint); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .swimlane.folded .swim-head { border-bottom-color: transparent; }
 .swimlane.folded .swim-head .n { color: var(--muted); }
