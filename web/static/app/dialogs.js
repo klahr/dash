@@ -170,10 +170,15 @@ document.addEventListener("click", (e) => {
 });
 
 const askAttach = attachBox($("#ask-attach"), $("#ask-input"));
-const askDraft = sheetDraft($("#ask-sheet"));
+// The ask sheet keeps its draft (text and attached files) past OK: an answer
+// with a send keeps it until that send works, any other forgets it at once.
+const askDraft = sheetDraft($("#ask-sheet"), { keep: true, extra: { read: () => askAttach.items(), write: (v) => askAttach.set(Array.isArray(v) ? v : []) } });
 // ask() shows a confirmation or a text question as a sheet. Resolves to the
 // entered text (or true), or null when cancelled.
-export function ask({ title, body = "", input = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [] }) {
+// send(answer), if given, is awaited before ask resolves: the typed text
+// and files stay as a draft (they come back when the same question opens
+// again) until it works, and its error rejects ask.
+export function ask({ title, body = "", input = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [], send = null }) {
   const d = $("#ask-sheet");
   $("#ask-attach").hidden = !attach;
   askAttach.reset(attachments);
@@ -193,11 +198,18 @@ export function ask({ title, body = "", input = false, value = "", placeholder =
   // and the text it starts from.
   if (input) askDraft.open(draftHash(`${title}\n${value}`));
   if (input) field.focus();
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     d.addEventListener("close", () => {
       if (d.returnValue !== "ok") return resolve(null);
-      if (attach) return askAttach.settled().then(() => resolve({ text: field.value.trim(), attachments: askAttach.ids() }));
-      resolve(input ? field.value.trim() : true);
+      // Taken now, before another question can open the sheet.
+      const restore = send ? askDraft.take() : (askDraft.done(), null);
+      const answer = attach
+        ? askAttach.settled().then(() => ({ text: field.value.trim(), attachments: askAttach.ids() }))
+        : Promise.resolve(input ? field.value.trim() : true);
+      answer.then(async (a) => {
+        if (send) await send(a);
+        return a;
+      }).then(resolve, (e) => { restore?.(); reject(e); });
     }, { once: true });
   });
 }

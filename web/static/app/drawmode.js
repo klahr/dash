@@ -622,13 +622,14 @@ export async function reworkTodo(t, text = "", p = state.project) {
   const shot = shots.get(t.id);
   const value = [shot?.text.trim(), text].filter(Boolean).join("\n\n");
   const n = (state.todos.get(t.id) || t).comments?.length || 0;
+  // The notes and files stay as a draft until the rework is sent.
+  const send = (res) => api("POST", `/api/todos/${t.id}/rework`, { feedback: res.text, attachments: res.attachments, comments: n > 0 }, p?.prefix || "");
   const res = n
-    ? await ask({ title: `Send rework with ${plural(n, "comment")}`, body: "Claude continues in the same worktree and addresses each of your comments on the changes. Add a note for all of them if you like.", input: true, value, placeholder: "Anything else? (optional)", ok: "Send rework", attach: true, attachments: shot?.items || [] })
+    ? await ask({ title: `Send rework with ${plural(n, "comment")}`, body: "Claude continues in the same worktree and addresses each of your comments on the changes. Add a note for all of them if you like.", input: true, value, placeholder: "Anything else? (optional)", ok: "Send rework", attach: true, attachments: shot?.items || [], send })
     : closable(t)
-    ? await ask({ title: "Ask for changes", body: "Claude continues in the same worktree with your message and runs again. Paste or attach a screenshot if it helps.", input: true, value, placeholder: "What should Claude do?", ok: "Send", attach: true, attachments: shot?.items || [] })
-    : await ask({ title: "Rework", body: "Claude continues in the same worktree with your rework notes. Paste or attach a screenshot to show what's wrong.", input: true, value, placeholder: "What should change?", ok: "Rework", attach: true, attachments: shot?.items || [] });
+    ? await ask({ title: "Ask for changes", body: "Claude continues in the same worktree with your message and runs again. Paste or attach a screenshot if it helps.", input: true, value, placeholder: "What should Claude do?", ok: "Send", attach: true, attachments: shot?.items || [], send })
+    : await ask({ title: "Rework", body: "Claude continues in the same worktree with your rework notes. Paste or attach a screenshot to show what's wrong.", input: true, value, placeholder: "What should change?", ok: "Rework", attach: true, attachments: shot?.items || [], send });
   if (res === null) return false;
-  await api("POST", `/api/todos/${t.id}/rework`, { feedback: res.text, attachments: res.attachments, comments: n > 0 }, p?.prefix || "");
   shots.delete(t.id);
   renderReworkBox();
   toast(closable(t) ? "Sent to Claude" : "Sent for rework");

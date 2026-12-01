@@ -86,6 +86,22 @@ function commentBox(start, end, t, text = "") {
     box.remove();
     last.querySelector(".ln-comment")?.focus();
   };
+  // Cancel (and Esc) keeps what was typed for a few seconds: Undo brings it back.
+  const cancel = () => {
+    const text = ta.value, from = { ...draft.from }, { file, side, ln } = last.dataset, id = t.id;
+    close();
+    if (!text.trim()) return;
+    toast("Your comment was discarded", { action: { label: "Undo", run: async () => {
+      if (drafts.has(key)) return; // a box is open there again
+      if (state.detail !== id) {
+        drafts.set(key, { text, from }); // drawn with the diff
+        return openDetail(id);
+      }
+      const end = diffLine(file, side, ln);
+      if (!end) { drafts.set(key, { text, from }); return; } // back once its line is drawn
+      commentBox(diffLine(file, from.side, from.ln) || end, end, state.todos.get(id) || t, text).focus();
+    } } });
+  };
   const ta = h("textarea", { rows: 3, placeholder: "What should Claude change here?", "aria-label": `Comment on ${where.file} ${linesLabel(where)}` });
   ta.value = text;
   ta.addEventListener("input", () => { draft.text = ta.value; });
@@ -95,7 +111,7 @@ function commentBox(start, end, t, text = "") {
       h("span", { class: "hint" }, rows.length > 1 ? "" : " · shift-click or tap another line for a range")),
     ta,
     h("div", { class: "comment-actions" },
-      ib({ type: "button", class: "btn", onclick: close }, "x", "Cancel"),
+      ib({ type: "button", class: "btn", onclick: cancel }, "x", "Cancel"),
       add));
   box.addEventListener("submit", attempt(async (ev) => {
     ev.preventDefault();
@@ -108,7 +124,7 @@ function commentBox(start, end, t, text = "") {
   }));
   ta.addEventListener("keydown", (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { ev.preventDefault(); box.requestSubmit(); }
-    if (ev.key === "Escape") { ev.stopPropagation(); close(); }
+    if (ev.key === "Escape") { ev.stopPropagation(); cancel(); }
   });
   last.after(box);
   return ta;
@@ -566,11 +582,12 @@ function questionCard(p, where, prefix) {
     toast(done);
   })();
   const submit = ib({ class: "btn allow", type: "submit" }, "check", "Submit");
-  const decline = ib({ class: "btn danger", type: "button", onclick: async () => {
-    const why = await ask({ title: "Decline Claude's question?", body: "Claude carries on without your answer. You can tell it why.", input: true, placeholder: "Why (optional)", ok: "Decline" });
-    if (why === null) return;
-    send({ decision: "deny", message: why || "The user declined to answer." }, "Declined");
-  } }, "x", "Decline");
+  // The reason stays as a draft until the answer is sent.
+  const decline = ib({ class: "btn danger", type: "button", onclick: attempt(async () => {
+    const why = await ask({ title: "Decline Claude's question?", body: "Claude carries on without your answer. You can tell it why.", input: true, placeholder: "Why (optional)", ok: "Decline",
+      send: (why) => lockUntilFail(buttons, () => api("POST", `/api/permissions/${p.id}`, { decision: "deny", message: why || "The user declined to answer." }, prefix)) });
+    if (why !== null) toast("Declined");
+  }) }, "x", "Decline");
   const buttons = [submit, decline];
   const card = h("form", { class: "perm ask", "aria-label": `Claude asks: ${qs.map((q) => q.question).join(" ")}`, onsubmit: (e) => {
     e.preventDefault();

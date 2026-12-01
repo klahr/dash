@@ -15,7 +15,9 @@ import { h, ib } from "./dom.js";
 // filled for what it edits (key: "new", an id…). By default a close with a
 // value other than "cancel" is a submit and forgets the draft. With
 // { keep: true } the owner calls done() once the save worked, so a failed
-// save that opens the sheet again still has its draft.
+// save that opens the sheet again still has its draft, or take() once it
+// starts that save. extra: { read, write } keeps more than the text fields
+// with the draft (a sheet's attached files, say); read's value is JSON.
 
 const PREFIX = "dash.draft.";
 const draftStore = {
@@ -114,8 +116,8 @@ export function draftHash(text = "") {
   return (x >>> 0).toString(36);
 }
 
-export function sheetDraft(dialog, { keep = false } = {}) {
-  let base = {}, key = null, writing = false;
+export function sheetDraft(dialog, { keep = false, extra = null } = {}) {
+  let base = {}, baseExtra, key = null, writing = false;
   const note = h("p", { class: "draft-status sheet-draft", "aria-live": "polite", hidden: true });
   const placeNote = () => {
     if (note.isConnected) return;
@@ -123,8 +125,14 @@ export function sheetDraft(dialog, { keep = false } = {}) {
     if (head) head.after(note); else dialog.querySelector("form")?.prepend(note);
   };
   const d = drafts({
-    read: () => ({ fields: fieldValues(dialog) }),
-    write: (v) => { writing = true; try { setFieldValues(dialog, v.fields); } finally { writing = false; } },
+    read: () => extra ? { fields: fieldValues(dialog), extra: extra.read() } : { fields: fieldValues(dialog) },
+    write: (v) => {
+      writing = true;
+      try {
+        setFieldValues(dialog, v.fields);
+        if (extra && v.extra !== undefined) extra.write(v.extra);
+      } finally { writing = false; }
+    },
     onStatus(st, at) {
       if (st === "typing" || st === "saved") return;
       note.dataset.state = st;
@@ -140,7 +148,10 @@ export function sheetDraft(dialog, { keep = false } = {}) {
     const k = key;
     d.discard();
     writing = true;
-    try { setFieldValues(dialog, base); } finally { writing = false; }
+    try {
+      setFieldValues(dialog, base);
+      if (extra) extra.write(baseExtra);
+    } finally { writing = false; }
     d.open(k);
     textFields(dialog)[0]?.focus();
   }
@@ -161,9 +172,19 @@ export function sheetDraft(dialog, { keep = false } = {}) {
       key = `sheet/${dialog.id || "sheet"}/${k}`;
       dialog.returnValue = "";
       base = fieldValues(dialog);
+      baseExtra = extra?.read();
       d.open(key);
     },
     done() { d.done(); key = null; note.hidden = true; },
+    // take (with keep, after a submit) forgets the draft as its save starts
+    // and answers a function that puts it back if that save fails.
+    take() {
+      if (!key) return () => {};
+      const restore = d.take();
+      key = null;
+      note.hidden = true;
+      return restore;
+    },
   };
   return api;
 }

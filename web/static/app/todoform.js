@@ -559,9 +559,9 @@ async function acceptGoalPlan(action) {
 $("#split-replan").addEventListener("click", attempt(async () => {
   const g = split.goal, p = split.project || state.project;
   if (!g) return;
-  const feedback = await ask({ title: "What should change?", input: true, ok: "Plan again" });
+  const feedback = await ask({ title: "What should change?", input: true, ok: "Plan again",
+    send: (feedback) => api("POST", `/api/goals/${g.id}/plan/reject`, { feedback }, p?.prefix || "") });
   if (feedback === null) return;
-  await api("POST", `/api/goals/${g.id}/plan/reject`, { feedback }, p?.prefix || "");
   split.sheet.close("replan");
   toast("The coordinator plans again", { icon: "target" });
 }));
