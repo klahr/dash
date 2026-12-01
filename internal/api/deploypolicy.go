@@ -143,6 +143,35 @@ func (s *Server) envHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// envConflicts handles POST /api/projects/{pid}/environments/conflicts
+// {"environments"}: for each of the environments given (the settings'
+// draft, saved or not), which of its settings keep its trigger from
+// deploying (model.TriggerConflicts). Nothing is saved or checked else.
+func (s *Server) envConflicts(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := s.project(w, r); !ok {
+		return
+	}
+	var req struct {
+		Environments []model.Environment `json:"environments"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if len(req.Environments) > model.MaxEnvironments {
+		writeErr(w, fmt.Errorf("%w: a project has at most %d environments", errBadRequest, model.MaxEnvironments))
+		return
+	}
+	out := make([][]model.TriggerConflict, len(req.Environments))
+	for i := range req.Environments {
+		out[i] = model.TriggerConflicts(req.Environments, i)
+		if out[i] == nil {
+			out[i] = []model.TriggerConflict{}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"conflicts": out})
+}
+
 // ---- what a deploy needs ----
 
 // sameCommit reports whether full is the commit ref names (a full sha, or

@@ -50,6 +50,7 @@ func (s *Server) deployRoutes(mux routeMux) {
 	// The UI's.
 	mux.HandleFunc("GET /api/projects/{pid}/environments", s.listEnvironments)
 	mux.HandleFunc("GET /api/projects/{pid}/environments/history", s.envHistory)
+	mux.HandleFunc("POST /api/projects/{pid}/environments/conflicts", s.envConflicts)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys", s.listDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/live", s.liveDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/tags", s.deployTagsRoute)
@@ -129,6 +130,9 @@ type envStatus struct {
 	EnvFile bool `json:"env_file,omitempty"`
 	// Warning says what keeps its deploys from going well, if anything.
 	Warning string `json:"warning,omitempty"`
+	// Conflicts are the settings that keep its trigger from deploying
+	// (model.TriggerConflicts): the settings say the same.
+	Conflicts []model.TriggerConflict `json:"trigger_conflicts,omitempty"`
 	// Rollback is what "Roll back" would do now, if anything.
 	Rollback *rollbackOption `json:"rollback,omitempty"`
 	// Policy is what its policy means for the one who asks.
@@ -207,6 +211,7 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		st.Policy = s.policyFor(sv.c, p, i, deploys, st.Live, now)
+		st.Conflicts = model.TriggerConflicts(p.Environments, i)
 		if s.hub() {
 			st.Runners, st.Warning = s.envRunners(p, e)
 		} else {

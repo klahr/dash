@@ -298,12 +298,13 @@ function drawEnvs() {
   const list = $("#settings-envs");
   list.replaceChildren(...(envDraft.length ? envDraft.map(envEditor) : [h("li", { class: "hint" }, "No environments: the project isn't deployed from Dash.")]));
   renderEnvHints();
+  checkConflicts();
 }
 
 function envEditor(e, i) {
   const field = (label, em, control) => h("label", { class: "field" }, h("span", {}, label, " ", h("em", {}, em)), control);
   const text = (k, props) => h(props.rows ? "textarea" : "input", { ...props, value: e[k] || "", spellcheck: false, autocomplete: "off", autocapitalize: "off",
-    oninput: (ev) => { e[k] = ev.target.value; if (k === "name") renderEnvHints(); } });
+    oninput: (ev) => { e[k] = ev.target.value; if (k === "name") { renderEnvHints(); checkConflicts(); } } });
   const runsOn = envOnHub() ? labelPicker({ value: (e.runs_on || []).join(", "), label: `${e.name || "Environment"} runs on`, placeholder: "e.g. prod",
     onChange: (ls) => { e.runs_on = ls; renderEnvHints(); saveEnvs(); } }) : null;
   return h("li", { class: "env-edit" },
@@ -334,22 +335,16 @@ function envEditor(e, i) {
 // needs first and e's freeze windows (the hub enforces them).
 function envPolicy(e, field) {
   Object.assign(e, roleDefaults(e));
-  // Merges deploy nothing while only release tags may: say so where both are set.
-  const mergeNote = h("p", { class: "hint warn env-merge-note" });
   // Waiting for the release build is about release-triggered deploys only.
   const waitBuild = h("label", { class: "toggle env-wait-build" },
-    h("input", { type: "checkbox", checked: !!e.wait_for_build, onchange: (ev) => { e.wait_for_build = ev.target.checked; } }),
+    h("input", { type: "checkbox", checked: !!e.wait_for_build, onchange: (ev) => { e.wait_for_build = ev.target.checked; checkConflicts(); } }),
     h("span", {}, "Wait for the release build before deploying ",
       h("em", {}, "a release tag deploys once its GitHub Actions runs pass; if they fail, it doesn't deploy and you get a notice")));
-  const syncMergeNote = () => {
-    waitBuild.hidden = e.trigger !== "release";
-    mergeNote.hidden = !(e.trigger === "merge" && e.release_tags_only);
-    mergeNote.textContent = "Merges deploy nothing while “Deploys: release tags only” is on: deploy release tags, or set it to deploy on each release tag.";
-  };
-  syncMergeNote();
-  const select = (k, opts) => h("select", { onchange: (ev) => { e[k] = ev.target.value; syncMergeNote(); } },
+  const syncTrigger = () => { waitBuild.hidden = e.trigger !== "release"; };
+  syncTrigger();
+  const select = (k, opts) => h("select", { onchange: (ev) => { e[k] = ev.target.value; syncTrigger(); if (k === "trigger") checkConflicts(); } },
     ...opts.map(([v, label]) => h("option", { value: v, selected: e[k] === v }, label)));
-  const liveOn = h("select", { class: "env-live-on", onchange: (ev) => { e.require_live_on = ev.target.value; } });
+  const liveOn = h("select", { class: "env-live-on", onchange: (ev) => { e.require_live_on = ev.target.value; checkConflicts(); } });
   fillLiveOn(liveOn, e);
   const freezes = h("ul", { class: "env-freezes" });
   const drawFreezes = () => freezes.replaceChildren(...(e.freezes || []).map((f, i) => h("li", { class: "env-freeze" },
@@ -369,13 +364,14 @@ function envPolicy(e, field) {
     field("Deploys on its own", "through the approvals, requirements and freezes below, like any deploy", select("trigger", TRIGGER_OPTS)),
     waitBuild,
     h("label", { class: "toggle" },
-      h("input", { type: "checkbox", checked: !!e.release_tags_only, onchange: (ev) => { e.release_tags_only = ev.target.checked; syncMergeNote(); } }),
+      h("input", { type: "checkbox", checked: !!e.release_tags_only, onchange: (ev) => { e.release_tags_only = ev.target.checked; checkConflicts(); } }),
       h("span", {}, "Deploys: release tags only ", h("em", {}, "a commit without a release tag is refused, whoever asks (a rollback too); a new release tag always deploys"))),
-    mergeNote,
+    conflictNote("release_tags_only"),
     h("label", { class: "toggle" },
       h("input", { type: "checkbox", checked: !!e.require_tests, onchange: (ev) => { e.require_tests = ev.target.checked; } }),
       h("span", {}, "Tests must pass on the commit ", h("em", {}, "Dash runs the test command first unless they passed already"))),
     field("Live on first", "a deploy's commit must have been live there", liveOn),
+    conflictNote("require_live_on"),
     h("div", { class: "field" }, h("span", {}, "Freeze windows ", h("em", {}, "nothing deploys then; rollbacks still do. Weekly (fri 15:00 → mon 07:00) or dates (2026-12-23 12:00)")),
       freezes,
       ib({ type: "button", class: "btn small", onclick: () => {
@@ -385,6 +381,38 @@ function envPolicy(e, field) {
         saveEnvs();
       } }, "plus", "Add freeze window")),
     field("Time zone", "freeze windows are read in it; empty: UTC", zone));
+}
+
+// conflictNote is where a setting's trigger conflict is said, beside it:
+// filled by checkConflicts, hidden while there is none.
+const conflictNote = (field) => h("p", { class: "hint warn env-conflict", "data-conflict": field, "aria-live": "polite", hidden: true });
+
+// checkConflicts asks the hub which of the environments' settings, as
+// they are being edited (saved or not), keep their trigger from deploying
+// (model.TriggerConflicts, which the Deploys page's cards show too), and
+// says so beside those settings. It doesn't block saving.
+let conflictTimer = 0, conflictSeq = 0;
+function checkConflicts() {
+  clearTimeout(conflictTimer);
+  conflictTimer = setTimeout(async () => {
+    const p = sheetProject(), draft = envDraft, seq = ++conflictSeq;
+    if (!p) return;
+    const environments = draft.map((e) => ({ name: (e.name || "").trim().toLowerCase(), trigger: e.trigger || "manual",
+      release_tags_only: !!e.release_tags_only, require_live_on: (e.require_live_on || "").trim().toLowerCase(), wait_for_build: !!e.wait_for_build }));
+    let res;
+    try {
+      res = environments.length ? await api("POST", `/api/projects/${p.id}/environments/conflicts`, { environments }, p.prefix || "") : { conflicts: [] };
+    } catch { return; }
+    if (seq !== conflictSeq || draft !== envDraft) return;
+    $$("#settings-envs .env-edit").forEach((li, i) => {
+      const found = res?.conflicts?.[i] || [];
+      $$(".env-conflict", li).forEach((el) => {
+        const text = found.filter((c) => c.field === el.dataset.conflict).map((c) => c.message).join(" ");
+        if (el.textContent !== text) el.textContent = text;
+        el.hidden = !text;
+      });
+    });
+  }, 120);
 }
 
 // fillLiveOn lists the other environments in sel, with e's choice picked.

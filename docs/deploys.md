@@ -193,6 +193,23 @@ it.
 On a hub, the hub triggers the deploys: it keeps the records. A typical setup deploys `staging` on
 each merge and `production` on each release tag, with **Live on first** set to `staging`.
 
+### Settings that keep a trigger from deploying
+
+Some settings together mean the trigger never deploys. Dash still saves them. **Project settings →
+Deploy** shows a warning beside the setting as soon as you choose it, and the environment's card in
+**History → Deploys** says the same:
+
+- **On each merge** with **Deploys: release tags only**: a merged commit has no release tag, so
+  merges deploy nothing. Untick **Deploys: release tags only**, or deploy **On each release tag**.
+- **On each merge** with **Live on first**: a merged commit is new, so it was never live on the
+  other environment, and its deploy is refused. Set **Deploys on its own** to **No** and use
+  **Promote**, or clear **Live on first**.
+- **On each release tag** with **Live on first** set to an environment that also deploys each
+  release tag: both deploys are asked for at once, so the tag isn't live there yet, and the deploy
+  is refused. Set the other environment to deploy each merge, or clear **Live on first**. When only
+  this environment has **Wait for the release build before deploying**, there is no warning: the
+  other one has time to go live first.
+
 ### Wait for the release build
 
 A release tag's deploy starts as soon as the tag is pushed. If your release workflow publishes what
@@ -235,7 +252,8 @@ tool. The error says why: "production only deploys release tags; a1b2c3d4 isn't 
   the setting was on may have none: then the rollback is refused, and the error says so. Deploy a
   release tag instead.
 - **Deploys after a merge** don't start while it is on, even with **On each merge to the default
-  branch** set. The settings and the environment's card say so.
+  branch** set. The settings and the environment's card say so (see
+  [Settings that keep a trigger from deploying](#settings-that-keep-a-trigger-from-deploying)).
 
 The runner checks again when a deploy starts, so a deploy queued before the setting was on doesn't
 go either.
@@ -459,6 +477,10 @@ The hub never sees the values. A runner only tells it which environments it has 
 - `POST /api/deploys/{id}/approve`, and `POST /api/deploys/{id}/reject` with `{"note": ""}`:
   decide on a deploy awaiting approval.
 - `GET /api/projects/{id}/environments/history`: the settings history, newest first.
+- `POST /api/projects/{id}/environments/conflicts` with `{"environments": [...]}`: for each
+  environment given (saved or not), the settings that keep its trigger from deploying, as
+  `{"conflicts": [[{"field", "message"}], ...]}`. Nothing is saved. `GET
+  /api/projects/{id}/environments` has the same in each environment's `trigger_conflicts`.
 - `GET /api/deploys/{id}`: one deploy, with its log.
 - `DELETE /api/deploys/{id}`: cancel a queued or waiting deploy, or stop a running one.
 - `POST /api/deploys/{id}/rollback`: roll back deploy `{id}` to the last good deploy before it.

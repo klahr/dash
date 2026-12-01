@@ -79,6 +79,9 @@ func (b board) Environments(projectID string) ([]mcptools.EnvRow, error) {
 		}
 		pol := s.policyFor(b.sv.c, p, i, deploys, live, now)
 		row.Needs, row.Blocked, row.PromoteTo = pol.Needs, pol.Blocked, pol.PromoteTo
+		for _, c := range model.TriggerConflicts(p.Environments, i) {
+			row.Conflicts = append(row.Conflicts, c.Message)
+		}
 		if rb := rollbackFor(deploys); rb != nil {
 			row.RollbackTo = rb.To.Commit
 		}

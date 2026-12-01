@@ -28,6 +28,9 @@ type EnvRow struct {
 	// waiting_build) until the tag's GitHub Actions runs pass, and doesn't
 	// deploy if they fail.
 	WaitForBuild bool `json:"wait_for_build,omitempty"`
+	// Conflicts say which of its settings keep its trigger from deploying
+	// (merges with release tags only, say), and how to fix it.
+	Conflicts []string `json:"trigger_conflicts,omitempty"`
 	// WhoDeploys is the lowest org role that may deploy there; Claude may
 	// only where it is member (AgentMayDeploy).
 	WhoDeploys     string `json:"who_may_deploy"`

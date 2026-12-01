@@ -207,8 +207,9 @@ function envCard(e) {
     ...dp.list.filter((d) => d.environment === e.name && d.status === "waiting_build").map((d) => h("p", { class: "env-line" },
       h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
       " ", h("span", { class: "hint" }, `${d.tag || short(d.ref)} deploys once its release build passes`))),
-    e.trigger === "merge" && e.release_tags_only ? h("p", { class: "env-line hint warn" }, "Set to deploy each merge, but it only deploys release tags: merges deploy nothing here.")
-      : ENV_TRIGGER[e.trigger] ? h("p", { class: "env-line hint" }, `${ENV_TRIGGER[e.trigger]}.`) : null,
+    ENV_TRIGGER[e.trigger] ? h("p", { class: "env-line hint" }, `${ENV_TRIGGER[e.trigger]}.`) : null,
+    // Settings that keep the trigger from deploying: the hub's words, as Project settings → Deploy shows them.
+    ...(e.trigger_conflicts || []).map((c) => h("p", { class: "env-line hint warn env-conflict" }, c.message)),
     e.release_tags_only ? h("p", { class: "env-line hint" }, "Deploys release tags only.") : null,
     e.trigger === "release" && e.wait_for_build ? h("p", { class: "env-line hint" }, "Waits for the release build to pass before deploying a release tag.") : null,
     pol.awaiting?.length ? h("ul", { class: "env-line env-awaiting", "aria-label": `Deploys to ${e.name} awaiting approval` }, ...pol.awaiting.map((d) => h("li", {},

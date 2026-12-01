@@ -330,9 +330,10 @@ chat asks before it uses the others.
 Dash's chats' `dash_board` reads and starts a project's [deploys](deploys.md):
 
 - `list_deploys(project?, environment?, limit?)`: the environments, with what is live on each and
-  since when, the trigger, who may deploy (`claude_may_deploy` says whether Claude may), what a
-  deploy needs and what blocks one now, where `promote` goes and what `rollback` would go back to;
-  and the latest deploys (default 20), newest first.
+  since when, the trigger (and `trigger_conflicts`: settings that keep it from deploying), who may
+  deploy (`claude_may_deploy` says whether Claude may), what a deploy needs and what blocks one
+  now, where `promote` goes and what `rollback` would go back to; and the latest deploys (default
+  20), newest first.
 - `deploy(project?, environment, commit?)`: deploy a commit or a release tag (default: the tip of
   the default branch, as origin has it). An environment with `release_tags_only` refuses a commit
   without a release tag.
