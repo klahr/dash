@@ -336,6 +336,9 @@ function onEvent(ev, m = { name: "" }) {
       if (!mine) break;
       state.checkouts = ev.data || [];
       renderCheckouts();
+      // On a hub, a runner's fetch says origin moved only this way (no
+      // remote.updated): History, and a Run's preview's Update.
+      refreshGraph();
       break;
   }
 }
