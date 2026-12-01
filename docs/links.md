@@ -20,7 +20,7 @@ Any other page can be shared by copying the address bar.
 | Address                         | Opens                                    |
 |---------------------------------|------------------------------------------|
 | `/p/<project>/board`            | a project's board                        |
-| `/p/<project>/<view>`           | `goals`, `history` (**History → Commits**), `deploys` (**History → Deploys**), `code` (**Code → Files**), `shell` (**Code → Shell** at main), `try` (**Code → Shell** at a commit) |
+| `/p/<project>/<view>`           | `goals`, `history` (**History → Commits**), `deploys` (**History → Deploys**), `code` (**Code → Files**), `shell` (**Code → Shell** at main), `try` (**Code → Shell** at a commit), `preview` (**Preview**, the running preview; the board when none runs) |
 | `/p/<project>/tasks/<id>`       | a task, over the board                   |
 | `/p/<project>/goals/<id>`       | a goal, on **Goals**                     |
 | `/p/<project>/history/<sha>`    | a commit, on **History → Commits**       |

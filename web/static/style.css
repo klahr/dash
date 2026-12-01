@@ -2483,6 +2483,10 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .nav-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .nav > .nav-sep { display: none; } /* the bottom nav has no room for a divider before Planning */
 .menu-view .badge { position: static; margin-left: auto; }
+/* Preview (app/commitpreview.js): its run's dot at the right, as a badge would be; in the
+   collapsed rail, at the icon's corner. */
+.menu-view .nav-pv-dot.pv-dot { margin: 0 4px 0 auto; }
+.app.side-collapsed .menu-view > span.nav-pv-dot.pv-dot { display: inline-block; position: absolute; top: 7px; right: 9px; margin: 0; }
 /* The account sits at the bottom: pushed down when there is room, kept in
    view (sticky) when the projects make the sidebar or drawer scroll. The scroller has
    no bottom padding so nothing shows below; the group pads itself instead. */

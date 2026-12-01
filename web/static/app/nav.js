@@ -18,11 +18,13 @@ import { closeNeed, needsShown } from "./needs.js";
 import { changed, initial } from "./routes.js";
 import { boardSeen } from "./branches.js";
 import { closeDetail, syncDetailMode } from "./detail.js";
+import { closeCommitPreview, enterPreview, renderPreviewNav } from "./commitpreview.js";
 import { projectKey } from "./events.js";
 
 // ------------------------------------------------------------------ navigation
-// The nav's pages: Board, Goals, History, Code (and Needs you and Planning,
-// across projects).
+// The nav's pages: Board, Goals, History, Code, Preview (only while a web
+// project's preview runs: commitpreview.js) and Needs you and Planning, across
+// projects.
 // Some have tabs, each a view of its own (state.view, its URL in routes.js):
 //   History  Commits (view "history") and Deploys ("deploys")
 //   Code     Files ("files") and Shell; the Shell tab has two places, main
@@ -54,10 +56,12 @@ function resolve(name) {
 }
 
 // now: at once, without the transition (Back and Forward: router.js).
-export function showView(name, { now = false } = {}) {
+// replace: the address bar's entry becomes the view, rather than a new one
+// (Preview's fallback when nothing runs, so Back doesn't land on it again).
+export function showView(name, { now = false, replace = false } = {}) {
   if (name === "scans") { showView("board", { now }); openScans().catch(fail); return; }
   name = resolve(name);
-  const apply = () => applyView(name);
+  const apply = () => applyView(name, replace ? "replace" : "push");
   if (!now && name !== state.view && document.startViewTransition && !reduceMotion.matches) {
     document.startViewTransition(apply);
     return;
@@ -70,7 +74,8 @@ const PROJECT_VIEWS_OK = ["board", "goals", "history", "deploys", "files", "run"
 
 // Each project remembers the view it was last shown in (localStorage), so
 // switching projects returns to it (projects.js: selectProject). Planning is
-// the organization's, across projects, so it isn't one of them; a commit in
+// the organization's, across projects, so it isn't one of them; nor is
+// Preview, which only shows while a preview runs (the view under it is kept); a commit in
 // Shell (try) is that project's, so it is kept as Shell. A view Dash no
 // longer has (scans) opens where it moved to.
 const PROJECT_VIEWS = "dash.projectViews";
@@ -80,7 +85,7 @@ export function projectView(p) {
   return r && PROJECT_VIEWS_OK.includes(r) ? r : null;
 }
 function rememberView(name) {
-  if (!state.project || across(name)) return;
+  if (!state.project || across(name) || name === "preview") return;
   const views = store.getJSON(PROJECT_VIEWS, {});
   views[projectKey(state.project)] = tabOf(name);
   store.setJSON(PROJECT_VIEWS, views);
@@ -90,14 +95,14 @@ function rememberView(name) {
 // and Needs you (every project's).
 function across(name) { return name === "planning" || name === "needs"; }
 
-function applyView(name) {
+function applyView(name, mode = "push") {
   // A view of one project (History, Code, Goals…) from the all-projects board
   // opens a project first: the open task's, else the last one (leaveAll sets
   // it before its first await, so the view below loads its data for it).
   if (state.all && name !== "board" && !across(name)) leaveAll().catch(fail);
   const prev = state.view;
   state.view = name;
-  store.set("dash.view", name);
+  if (name !== "preview") store.set("dash.view", name);
   rememberView(name);
   if (across(prev) !== across(name)) applyBrand(); // across projects: the default brand
   if (navView(name) === "code") store.set(CODE_TAB, tabOf(name));
@@ -124,8 +129,14 @@ function applyView(name) {
   // A task's pane goes with the page it was opened on; on the Board it lies beside the board.
   if (state.detail && prev !== name && name !== "board") closeDetail();
   else if (state.detail) syncDetailMode();
+  // The Run's preview window shows on Preview only: another page hides it (the
+  // server keeps running; Preview brings it back as it was). Read from the
+  // page, not commitpreview.js's state: this runs as the modules load.
+  if (name === "preview") enterPreview(prev);
+  else if (!$("#run-preview").hidden) closeCommitPreview();
+  if (prev === "preview" && name !== "preview") renderPreviewNav(); // gone with the page, if nothing runs
   renderTryBack();
-  changed("push");
+  changed(mode);
 }
 // On a phone the chat is a page of its own (the nav's Chat tab): while it is
 // open, Chat is the active section rather than the view under it. On a
@@ -172,5 +183,6 @@ $$(".page-tabs [data-tab]").forEach((b) => b.addEventListener("click", () => {
   const linked = initial.named && initial.view;
   const saved = linked || store.get("dash.view");
   const v = saved && resolve(saved);
-  if (v && (linked ? $(`#view-${sectionOf(v)}`) : across(v) || PROJECT_VIEWS_OK.includes(v))) applyView(v);
+  // Preview waits for its project (router.js opens it once that is in).
+  if (v && v !== "preview" && (linked ? $(`#view-${sectionOf(v)}`) : across(v) || PROJECT_VIEWS_OK.includes(v))) applyView(v);
 }

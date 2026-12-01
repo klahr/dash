@@ -37,7 +37,7 @@ import { isStarred, starsOn } from "./stars.js";
 import { pane, paneOverlays, projectChatFor, toggleChatPane, togglePin } from "./chatpane.js";
 import { attached, openShell, shellBlocked, startProc, techFor, term } from "./terminal.js";
 import { closeCommit, commitScroller, moveCommit, refreshHistory, stepCommitFile } from "./history.js";
-import { closeCommitPreview, previewingCommit, runWindowOpen } from "./commitpreview.js";
+import { hideCommitPreview, previewingCommit, previewRunning, runWindowOpen, showRunningPreview } from "./commitpreview.js";
 import { closeGoal, goalsOn, gp, openGoalSheet, stepGoal } from "./goals.js";
 import { closeDeploy, dp, stepDeploy } from "./deploys.js";
 import { cardOpen, closeCard } from "./planning.js";
@@ -91,6 +91,7 @@ function paletteCommands() {
     ["Code: Shell", "terminal", go("run"), "gs", "shell run terminal processes view main checkout"],
     p && ["Code: Shell at a commit (try)", "terminal", openTry, ":try", "try commit older version cli runner worktree"],
     ["History: Commits", "log", go("history"), "gh", "history git graph tree commits view"],
+    previewRunning() && ["Preview", "window", showRunningPreview, "gw", "preview running web app run window back"],
     ["Goals", "target", go("goals"), "go", "goal coordinator plan progress budget"],
     ["Code: Files", "code", go("files"), "gf", "files browse edit source code tree editor"],
     ["Needs you", "inbox", go("needs"), "gi", "needs you inbox waiting review reviews approve questions answer permissions failed retry all projects"],
@@ -407,6 +408,7 @@ async function handleNormal(k, n, hadCount) {
     case "gf": return showView("files");
     case "gp": return showView("planning");
     case "gi": return showView("needs");
+    case "gw": return previewRunning() ? showRunningPreview() : toast("No preview running. Run starts one");
     case "gv": return startVoiceMode();
     case "gn": return showView("scans");
     case "p": return openProjects();
@@ -422,8 +424,8 @@ async function handleNormal(k, n, hadCount) {
       if (previewMaxed()) return draw.busy ? undefined : setPreviewMax(false);
       if (k === "Escape" && pane.open && paneOverlays()) return toggleChatPane(false);
       if (state.detail) return escTask();
-      if (runWindowOpen()) return draw.busy ? undefined : closeCommitPreview(); // the Run's window
-      if (cp.sha) return previewingCommit() ? closeCommitPreview() : closeCommit(); // a commit's preview first
+      if (runWindowOpen()) return draw.busy ? undefined : hideCommitPreview(); // the Run's window: hidden, still running
+      if (cp.sha) return previewingCommit() ? hideCommitPreview() : closeCommit(); // a commit's preview first
       if (gp.open) return closeGoal();
       if (dp.open) return closeDeploy();
       if (cardOpen()) return closeCard();

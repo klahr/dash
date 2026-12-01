@@ -9,7 +9,9 @@
 //   /                              no place named: the last view and project (localStorage)
 //   /p/{project}/{view}            a project's page: board, goals, history, deploys (History's
 //                                  Deploys tab), code (Code's Files tab), shell (Code's Shell
-//                                  tab, at main) and try (the Shell tab at a commit);
+//                                  tab, at main), try (the Shell tab at a commit) and
+//                                  preview (a web project's running preview: the project's
+//                                  page when none runs, commitpreview.js);
 //                                  /p/{project} is its board. Older links still open, at the
 //                                  new place: files (code), run (shell), scans (the board with
 //                                  the Scans sheet: ?sheet=scans), checklist and issues (the board)
@@ -46,7 +48,7 @@
 // VIEWS are the app's views (state.view), as router.js and nav.js name them.
 // Code's tabs are views files and run (and try), History's history and
 // deploys; their paths are in VIEW_PATH where they differ.
-export const VIEWS = ["board", "run", "try", "history", "goals", "deploys", "files", "planning", "needs"];
+export const VIEWS = ["board", "run", "try", "history", "goals", "deploys", "files", "preview", "planning", "needs"];
 // ACROSS are the views of no one project: their URLs name none.
 export const ACROSS = ["planning", "needs"];
 export const SHEETS = ["settings", "account", "org", "runners", "scans"];

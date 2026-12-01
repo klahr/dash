@@ -15,7 +15,7 @@ import { pane, renderTryBack, toggleChatPane } from "./chatpane.js";
 import { ensureShell, procTerminal, runTests, serverRunning, testStatus, toggleServer } from "./terminal.js";
 import { pushDone, pushStatus } from "./board.js";
 import { buildStatus, openCI } from "./actions.js";
-import { previewOnRunner, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
+import { previewOnRunner, renderPreviewNav, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
 import { runnerTone } from "./runners.js";
 
 // ------------------------------------------------------------------ try: the project's CLI on a runner
@@ -63,6 +63,7 @@ export async function loadTry({ any = false } = {}) {
 const NOT_CLI = "Trying a commit is for CLI projects: set the preview to Terminal in the project's settings.";
 export function renderTryButton() {
   renderRun();
+  renderPreviewNav(); // the nav's Preview follows the web preview
   const p = state.project, s = tryState.session;
   $(".shell-at").hidden = !p; // no project: the page is its "No project" note (ensureShell)
   $("#shell-at-branch").textContent = p?.default_branch || "main";
@@ -254,7 +255,8 @@ async function runOn(runner) {
   if (!p) return;
   rememberRunner(p.id, runner);
   if (pane.open && !chatBeside.matches) toggleChatPane(false); // a phone shows the terminal, not the chat
-  if (webProject(p)) return previewOnRunner("", runner);
+  // A web project's: its preview, or the one already running (Preview brings it back).
+  if (webProject(p)) return ["live", "starting"].includes(tryState.session?.state) && tryState.session.kind === "web" ? showRunningPreview() : previewOnRunner("", runner);
   if (state.view === "try") return startTry({ ref: "", runner });
   tryState.pending = { ref: "", runner }; // enterTry starts it
   renderRun();

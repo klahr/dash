@@ -92,10 +92,18 @@ terminal.
 A web project with a start server command has the same button, with a
 [commit preview](#preview-a-commit-from-history) instead of a terminal:
 
-- **Run** previews the tip of the default branch on a runner. The app opens in a window of its
-  own over the page you are on (full screen on a phone): it doesn't open **History** or a diff.
-  Its head names the commit and the runner. The X at its top right, or `Esc`, closes the window;
-  the preview keeps running.
+- **Run** previews the tip of the default branch on a runner. The app opens on the **Preview**
+  page (full screen on a phone): it doesn't open **History** or a diff. Its head names the commit
+  and the runner. The X at its top right (**Back** on a phone), or `Esc`, hides it and returns to
+  the page you were on; the preview keeps running.
+- While the preview starts, runs or has crashed, the left nav has **Preview**, under **History**
+  and **Code** (in the menu on a phone). Its dot says how it is: amber while it starts, green while
+  it runs, red after a crash. Click it, or press `gw`, to get back to the preview. It opens as you
+  left it: the same path, on the same runner. **Run** starts a preview; **Preview** returns to one.
+- Going to another page hides the preview. Hiding it never stops the server: only **Terminate**
+  (or **Stop** in the preview's bar) does, and then **Preview** goes away.
+- The **Preview** page has its own address, `/p/<project>/preview`. A reload or a link to it opens
+  the preview again while it runs. With nothing running, it opens the project's page instead.
 - When a newer commit lands on the default branch, the preview's bar shows **New commit abc1234 ·
   Update** (on a phone: in the preview's actions button, which gets a dot). Press it to preview
   that commit instead, on the same runner and at the same width. The preview doesn't update by
@@ -134,7 +142,8 @@ Hover it to see why. Click it, or **▾** then **Configure…**, to open **Proje
 and set the command.
 
 While it starts or runs, the button is a red **Terminate** (■), with the commit and the runner beside
-it (`abc1234 on laptop`): click those to open the terminal (a web project: the preview's window). **Terminate** stops the run at once, with no question. When the run stops by itself (idle for 30 minutes, the command exits, the runner goes
+it (`abc1234 on laptop`): click those to open the terminal (a web project: the **Preview** page;
+open it in a new tab for the app on its own). **Terminate** stops the run at once, with no question. When the run stops by itself (idle for 30 minutes, the command exits, the runner goes
 away), the button turns back into **Run** within about 20 seconds.
 
 The project chat sits beside the terminal (on a phone: the **Chat** tab, and **Terminal** to come
@@ -160,8 +169,9 @@ Open a commit in **History → Commits** to run the project as it was at that co
 - A web project with a start server command has **Preview**. It runs the app at that commit and
   shows it in the commit's pane, at its full width: the commit keeps only a line above it with its
   subject, SHA, tags and actions (full screen on a phone, with a button that leads back). **Hide
-  preview** or `Esc` closes the preview and shows the commit's files again; `Esc` again closes the
-  commit. The header's **Run** does the same for the latest
+  preview** or `Esc` hides the preview and shows the commit's files again; `Esc` again closes the
+  commit. The preview keeps running when you leave the commit: it is the project's one preview, so
+  the nav's **Preview** brings it back. The header's **Run** does the same for the latest
   commit (see [Run and Terminate](#run-and-terminate-the-latest-commit-in-one-click)).
 - **Draw** (<kbd>P</kbd>) works on a live commit preview too. With no task to send the picture
   back to, **Attach to chat** puts it in a chat's composer instead (see [Draw](draw.md#on-a-commit-preview)).
@@ -190,7 +200,7 @@ The rules are Try's:
 - A project has one session: a commit preview or a Try terminal. Starting one at another commit
   replaces the running one, after asking.
 - It stops after 30 minutes without traffic, or with **Stop** (or the header's **Terminate**). Its
-  worktree is removed when it stops. **Hide preview** only hides it.
+  worktree is removed when it stops. **Hide preview**, `Esc` and leaving the page only hide it.
 - With [live edits](#change-it-live) not committed or discarded, it isn't stopped after 30 idle
   minutes. It is kept for 24 hours without traffic, and the pending changes bar says until when.
   **Stop**, **Update** and previewing another commit ask first: commit the changes, discard them,

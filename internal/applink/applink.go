@@ -8,7 +8,9 @@
 //	/p/{project}                     the project's board
 //	/p/{project}/{view}              board, goals, history, deploys (History's Deploys tab),
 //	                                 code (Code's Files tab), shell and try (Code's Shell tab,
-//	                                 at main and at a commit)
+//	                                 at main and at a commit), preview (a web project's
+//	                                 running preview; the app falls back to the project's
+//	                                 page when none runs)
 //	/p/{project}/files, /run         Code's Files and Shell tabs (their old addresses)
 //	/p/{project}/scans               the board, with the Scans sheet (Scans' old page)
 //	/p/{project}/checklist           the board (an old view's address, kept for bookmarks)
@@ -37,7 +39,7 @@ import (
 // Views are the project views a path may name.
 var Views = map[string]bool{
 	"board": true, "code": true, "shell": true, "try": true,
-	"history": true, "goals": true, "deploys": true,
+	"history": true, "goals": true, "deploys": true, "preview": true,
 }
 
 // oldViews are views Dash no longer has, or old names of views. Their paths

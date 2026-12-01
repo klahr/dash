@@ -8,6 +8,7 @@ import { chooseRunner, loadTry, rememberRunner, renderTryButton } from "./try.js
 import { latestCommit, loadGraph, selectCommit } from "./history.js";
 import { endDraw } from "./drawmode.js";
 import { keepLiveEdits } from "./liveedit.js";
+import { projectView, showView } from "./nav.js";
 
 // ------------------------------------------------------------------ commit preview
 // History's Preview: a web project's app as it was at a commit of the default
@@ -24,8 +25,13 @@ import { keepLiveEdits } from "./liveedit.js";
 //
 // A web project's header Run is the same preview, of the latest commit of the
 // default branch (previewOnRunner, from try.js), in a window of its own
-// (#run-preview) over the page: the page stays where it was, History and its
-// diff aren't opened. Its Terminate is this Stop. When a newer
+// (#run-preview) over the Preview page (the nav's Preview, view "preview",
+// /p/{project}/preview): History and its diff aren't opened. Another page
+// hides the window, and Preview brings it back as it was (the same path, on the
+// same runner): hiding never stops the server, only Terminate (this Stop)
+// does. The nav shows Preview while the project's preview starts, runs or
+// crashed, whether Run started it or History's commit pane did: it is one
+// session per project. When a newer
 // commit lands on that branch (History's graph redraws on merges and fetches),
 // its bar offers New commit abc1234 · Update: the same Run, on the same runner.
 // Only when pressed: a checkout and setup take a while, and would wipe the
@@ -37,7 +43,9 @@ const changed = () => { document.dispatchEvent(new Event("dash:commitpreview"));
 
 // follows is the commit a Run started (the latest, then): "" for a picked one.
 // alone: the pane is the Run's window (#run-preview), not History's commit pane.
-const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, follows: "", alone: false };
+// kept: the page the preview showed when it was hidden ({ pid, sha, path }),
+// for when it shows again. before: the page Preview was opened from.
+const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, follows: "", alone: false, kept: null, before: "" };
 const shortSHA = (sha) => (sha || "").slice(0, 7);
 const warnKey = (pid) => `dash.commitPreview.warned.${pid}`;
 
@@ -134,12 +142,16 @@ export async function showCommitPreview({ sha, short }, anchor) {
 function open(p, sha, short, { alone = false } = {}) {
   // Registered here, not when this module loads: preview.js may not have run
   // yet then (the modules import each other).
-  setCommitSource({ preview, state: paneState, start: () => startCommitPreview(), update: updateCommitPreview, stop: stopCommitPreview, close: closeCommitPreview });
+  setCommitSource({ preview, state: paneState, start: () => startCommitPreview(), update: updateCommitPreview, stop: stopCommitPreview, close: hideCommitPreview });
   if (pv.todo) hidePreview();
   endDraw(); // a picture of another commit
   Object.assign(cpv, { pid: p.id, sha, short: short || shortSHA(sha), alone });
   pv.commit = { pid: p.id, sha };
   pv.log = "";
+  // Back to the page it showed when it was hidden.
+  const k = cpv.kept;
+  pv.path = k?.pid === p.id && (!sha || !k.sha || k.sha === sha) ? k.path : "/";
+  $("#pv-path").value = pv.path;
   const win = $("#run-preview");
   if (alone) {
     $("#commit-detail").classList.remove("previewing");
@@ -202,7 +214,9 @@ export async function previewOnRunner(ref, runner) {
   if (!run && !(hash && tip?.startsWith(hash)) && !await warned(p)) return;
   if (state.project?.id !== p.id) return;
   if (webSession() && await keepLiveEdits("Starting a new preview") === false) return;
+  cpv.kept = null; // a new preview starts at its home page
   open(p, hash.length === 40 ? hash : "", !ref ? `the latest ${branch}` : hash ? shortSHA(hash) : ref, { alone: true });
+  showView("preview"); // after open: with the window open, Preview doesn't fall back
   if (run) loadGraph().catch(() => {}); // the graph says when a newer commit lands: New commit · Update
   await start(p, runner, ref, run);
 }
@@ -268,21 +282,22 @@ async function start(p, runner, ref = cpv.sha, run = false) {
 // poll looks at the session and its log: often while it starts, now and
 // then while it runs (it may crash, or stop as idle), not once it's gone.
 // Not while the page is hidden: it looks again when the page shows.
+// A hidden preview is looked at too, more slowly, so the nav's Preview follows it.
 function poll() {
   clearTimeout(cpv.timer);
-  if (!pv.commit || document.hidden) return;
+  if (document.hidden || !cpv.pid || cpv.pid !== state.project?.id || (!pv.commit && !runState())) return;
   const n = ++cpv.seq, pid = cpv.pid;
   const again = () => {
-    if (n !== cpv.seq || !pv.commit) return;
-    const st = webSession()?.state;
-    if (st === "starting") cpv.timer = setTimeout(poll, 1500);
-    else if (st === "live") cpv.timer = setTimeout(poll, 10000);
+    if (n !== cpv.seq || pid !== state.project?.id) return;
+    const st = webSession()?.state, shown = !!pv.commit;
+    if (st === "starting") cpv.timer = setTimeout(poll, shown ? 1500 : 4000);
+    else if (st === "live") cpv.timer = setTimeout(poll, shown ? 10000 : 20000);
   };
   api("GET", `/api/projects/${pid}/try/log?lines=200`).then((out) => {
     if (n !== cpv.seq || tryState.pid !== pid) return;
     const was = tryState.session;
     tryState.session = out.session;
-    if (out.session?.commit === cpv.sha) { pv.log = out.text || ""; renderLog(); }
+    if (pv.commit && out.session?.commit === cpv.sha) { pv.log = out.text || ""; renderLog(); }
     if (was?.state === "live" && out.session?.state === "crashed" && pv.commit) $("#pv-log").open = true;
   }, () => {
     if (n !== cpv.seq || tryState.pid !== pid) return;
@@ -304,36 +319,113 @@ export async function stopCommitPreview() {
   await api("DELETE", `/api/projects/${p.id}/try`);
   tryState.session = null;
   cpv.follows = "";
+  cpv.kept = null;
   clearTimeout(cpv.timer);
   if (pv.commit) renderPreview();
   changed();
   toast("Preview stopped", { icon: "stop" });
+  // Stopped from its window: the page Preview was opened from (Preview goes away).
+  if (state.project?.id === p.id && runWindowOpen() && state.view === "preview") hideCommitPreview();
 }
 
-// showRunningPreview opens the running preview in the Run's window (the
-// header's "abc1234 on laptop" beside Terminate). One open in History's
-// commit pane moves to the window.
+// showRunningPreview opens the running preview on the Preview page (the
+// nav's Preview, gw, the header's "abc1234 on laptop" beside Terminate, and
+// Run while it runs). One open in History's commit pane moves there.
 export function showRunningPreview() {
-  const p = state.project, s = webSession();
-  if (!p || (pv.commit && cpv.alone)) return;
-  if (pv.commit) {
-    $("#commit-detail").classList.remove("previewing");
-    paneIn($("#run-preview"));
-    cpv.alone = true;
-    $("#run-preview").hidden = false;
-    renderPreview();
-    changed();
-    return;
-  }
-  if (!s) return;
-  open(p, s.commit, shortSHA(s.commit), { alone: true });
+  if (!state.project || !runState()) return;
+  showView("preview");
+}
+
+// showWindow shows the preview of p in the Run's window, as it was hidden.
+function showWindow(p) {
+  if (pv.commit && cpv.alone) return;
+  if (pv.commit) closeCommitPreview(); // History's commit pane's: it moves
+  const s = webSession();
+  if (s) open(p, s.commit, shortSHA(s.commit), { alone: true });
+  else open(p, cpv.sha, cpv.short, { alone: true }); // still checking out
   poll();
 }
 
-// closeCommitPreview hides the pane; the preview keeps running until it idles.
+// ---- Preview: the nav's way back to the running preview
+// runState is the open project's web preview as the nav's Preview shows it:
+// "starting" (checking out too), "live" or "crashed"; "" when none runs (or
+// a CLI project's: it has Code → Shell).
+function runState() {
+  const p = state.project;
+  if (!p || p.prefix || p.preview_kind === "terminal" || !p.run_command) return "";
+  if (cpv.checkingOut && cpv.pid === p.id) return "starting";
+  const st = webSession()?.state;
+  return ["starting", "live", "crashed"].includes(st) ? st : "";
+}
+
+// previewRunning says whether the nav's Preview has a preview to go back to.
+export const previewRunning = () => !!runState();
+
+const RUN_LABEL = { starting: "starting", live: "live", crashed: "crashed" };
+
+// renderPreviewNav shows the nav's Preview while a preview runs (and while
+// its page is open), its dot in the run's state, and keeps the page on what
+// runs (syncPreviewView). try.js's renderTryButton calls it on every change.
+export function renderPreviewNav() {
+  const b = $("#nav-preview"), st = runState();
+  b.hidden = !st && state.view !== "preview";
+  const dot = $("#nav-preview-dot");
+  dot.className = `pv-dot nav-pv-dot ${st}`;
+  dot.hidden = !st;
+  b.title = st ? `Preview: the running preview, ${RUN_LABEL[st]} (gw)` : "Preview (gw)";
+  b.setAttribute("aria-label", st ? `Preview, ${RUN_LABEL[st]}` : "Preview");
+  syncPreviewView();
+}
+
+// syncPreviewView keeps the Preview page on what runs: the window while a
+// preview runs, else the project's page (once the app knows none runs).
+// That fallback waits a turn: the router writes the Preview page's address
+// first, and the fallback then replaces it, so Back doesn't land on it.
+function syncPreviewView() {
+  if (state.view !== "preview" || runWindowOpen()) return;
+  const p = state.project;
+  if (!p) return; // the projects aren't in yet: router.js opens it again then
+  if (runState()) return showWindow(p);
+  const none = () => state.view === "preview" && !runWindowOpen() && !runState() && state.project === p &&
+    (p.prefix || p.preview_kind === "terminal" || !p.run_command || (tryState.pid === p.id && tryState.loaded));
+  if (none()) setTimeout(() => { if (none()) leavePreview(true); });
+}
+
+// enterPreview is the Preview page opened (nav.js), from page prev.
+export function enterPreview(prev) {
+  if (prev && prev !== "preview") cpv.before = prev;
+  renderPreviewNav();
+  const p = state.project;
+  if (state.view !== "preview" || runWindowOpen() || !p || (tryState.pid === p.id && tryState.loaded)) return;
+  loadTry({ any: true }).then(() => syncPreviewView(), () => leavePreview(true));
+}
+
+// leavePreview goes back to the page Preview was opened from (or the
+// project's page). fallback: nothing runs, so the address bar's entry
+// becomes that page rather than a new one. At once (no transition): the
+// page leaving hides the window (nav.js), and a caller may count on that.
+function leavePreview(fallback = false) {
+  if (state.view !== "preview") return;
+  const to = cpv.before && cpv.before !== "preview" && cpv.before !== "try" ? cpv.before : projectView(state.project) || "board";
+  showView(to, { now: true, replace: fallback });
+}
+
+// hideCommitPreview is the pane's close (its X, Esc, the phone's Back): the
+// Run's window leaves the Preview page; History's commit pane shows the
+// commit again. Either way the preview keeps running: Preview brings it back.
+// (On the Preview page it leaves first: the page itself would show the window
+// again while the preview runs.)
+export function hideCommitPreview() {
+  if (cpv.alone && state.view === "preview") leavePreview();
+  closeCommitPreview();
+}
+
+// closeCommitPreview hides the pane; the preview keeps running until it idles
+// (or is stopped), and shows the same page when it opens again.
 export function closeCommitPreview() {
   if (!pv.commit) return;
   endDraw();
+  cpv.kept = { pid: cpv.pid, sha: cpv.sha, path: pv.path };
   pv.commit = null;
   cpv.alone = false;
   $("#run-preview").hidden = true;
@@ -349,6 +441,7 @@ export function closeCommitPreview() {
   paneIn($("#detail"));
   paneClosed();
   changed();
+  poll(); // still, for the nav's Preview
 }
 
 // reopenCommitPreview opens the pane again beside commit sha, open in
@@ -379,5 +472,5 @@ export function commitPreviewState(sha) {
 }
 
 // Back on a page that was hidden: poll stopped meanwhile, so it looks again.
-document.addEventListener("visibilitychange", () => { if (!document.hidden && pv.commit) poll(); });
-$("#rp-close").addEventListener("click", closeCommitPreview);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+$("#rp-close").addEventListener("click", hideCommitPreview);

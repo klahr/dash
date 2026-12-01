@@ -11,12 +11,16 @@ import (
 )
 
 // The header's Run on a web project: ▶ Run previews the latest commit of
-// the default branch on the runner, as History's Preview does, in a window of
-// its own over the page: the page stays, History and its diff don't open (no
-// warning: it is today's code). It is ■ Terminate while it runs, with the
-// commit and runner beside it opening the window again (full screen on a
-// phone); Terminate stops it. ▾ has the runners, Pick a commit… and Run in checkout. With commit
-// previews off, Run is greyed and says why.
+// the default branch on the runner, as History's Preview does, in a window on
+// the Preview page (/p/{project}/preview): History and its diff don't open (no
+// warning: it is today's code). It is ■ Terminate while it runs, and the nav
+// has Preview, with the run's dot: another page hides the window, Preview
+// (or gw, or the commit and runner beside Terminate) brings it back on the
+// same path, and a reload of its page opens it again. History's commit pane
+// shows the same session; leaving the commit leaves it running. Terminate
+// stops it and Preview goes away; its page then falls back to the board. ▾
+// has the runners, Pick a commit… and Run in checkout. With commit previews
+// off, Run is greyed and says why.
 func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -48,13 +52,17 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	})()`)
 	b.until("close ▾", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
 
-	// ▶ Run: the preview in its own window over the board (the sidebar stays
-	// in view), starting; no
-	// History, no commit pane, no warning.
+	b.waitJS("no Preview in the nav before it runs", `document.querySelector("#nav-preview").hidden`)
+
+	// ▶ Run: the preview in its window on the Preview page (the sidebar stays
+	// in view), starting; no History, no commit pane, no warning.
 	b.until("Run", `document.querySelector("#run-main").classList.contains("stop")`, chromedp.Click(chromedp.ID("run-main")))
-	inPane := `(() => { const p = document.querySelector("#d-preview"); return !!p && !p.hidden && p.parentElement.id === "run-preview" && !document.querySelector("#run-preview").hidden; })()`
-	b.waitJS("the preview's window over the board", `document.querySelector("#view-board.active") && !document.querySelector("#view-history.active")
+	inPane := `(() => { const p = document.querySelector("#d-preview"); return !!p && !p.hidden && p.parentElement.id === "run-preview" && !document.querySelector("#run-preview").hidden
+		&& !!document.querySelector("#view-preview.active") && location.pathname.endsWith("/preview"); })()`
+	b.waitJS("the preview's window on the Preview page", `!document.querySelector("#view-history.active")
 		&& document.querySelector("#commit-detail").hidden && `+inPane+` && !document.querySelector("#ask-sheet").open`)
+	b.waitJS("Preview in the nav, current, its dot starting", `(() => { const n = document.querySelector("#nav-preview");
+		return !n.hidden && n.getAttribute("aria-current") === "page" && document.querySelector("#nav-preview-dot").classList.contains("starting"); })()`)
 	b.waitJS("the window covers the main area below the top bar, beside the sidebar, its X at the top right", `(() => {
 		const w = document.querySelector("#run-preview").getBoundingClientRect(), x = document.querySelector("#rp-close").getBoundingClientRect();
 		const side = document.querySelector(".sidebar").getBoundingClientRect();
@@ -89,7 +97,7 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 		return !u.hidden && u.textContent === "New commit `+next[:7]+` · Update" && u.getBoundingClientRect().height === document.querySelector("#pv-draw-btn").getBoundingClientRect().height; })()`)
 	b.until("Update", `document.querySelector("#pv-update").hidden`, chromedp.Click(chromedp.ID("pv-update")))
 	b.waitJS("no warning; the new commit, starting, at the same width, still not in History", `!document.querySelector("#ask-sheet").open
-		&& document.querySelector("#view-board.active") && document.querySelector("#rp-meta").textContent.startsWith("`+next[:7]+`") && `+inPane+`
+		&& document.querySelector("#rp-meta").textContent.startsWith("`+next[:7]+`") && `+inPane+`
 		&& document.querySelector(".pv-widths [aria-pressed=true]")?.dataset.width === "390"
 		&& /starting-the-app/.test(document.querySelector("#pv-log-text").textContent)`)
 	api.must("GET", "/api/projects/"+pid+"/try", nil, http.StatusOK, &st)
@@ -98,34 +106,65 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 	}
 	b.waitJS("still no Update", `document.querySelector("#pv-update").hidden`)
 
-	// Esc closes the window, back to the board; the preview keeps running.
+	// Esc hides the window, back to the board; the preview keeps running and
+	// Preview stays in the nav.
+	b.run("go to a path", `document.querySelector("#pv-path").value = "/settings", document.querySelector("#pv-path-form").requestSubmit(), true`)
 	runJS(t, b, `document.activeElement?.blur(), true`)
 	b.do("press Esc", chromedp.KeyEvent(kb.Escape))
-	b.waitJS("the window closed", `document.querySelector("#d-preview").hidden && document.querySelector("#run-preview").hidden
-		&& document.querySelector("#view-board.active") && document.querySelector("#run-main").textContent === "Terminate"`)
-	// The commit beside Terminate opens it again; its X closes it.
+	hidden := `document.querySelector("#d-preview").hidden && document.querySelector("#run-preview").hidden && document.querySelector("#run-main").textContent === "Terminate"
+		&& !document.querySelector("#nav-preview").hidden && !document.querySelector("#nav-preview").classList.contains("active")`
+	b.waitJS("the window hidden, the board", hidden+` && document.querySelector("#view-board.active") && location.pathname.endsWith("/board")`)
+	// Preview brings it back as it was; another page hides it again.
+	b.until("Preview", inPane+` && document.querySelector("#pv-path").value === "/settings"`, chromedp.Click(chromedp.ID("nav-preview")))
+	b.until("History", hidden+` && document.querySelector("#view-history.active")`, chromedp.Click(chromedp.CSS(`.menu-view[data-view="history"]`)))
+	runJS(t, b, `document.activeElement?.blur(), true`)
+	b.do("g", chromedp.KeyEvent("g"))
+	b.until("gw", inPane, chromedp.KeyEvent("w"))
+	// A reload of its page opens it again.
+	b.reload()
+	b.waitJS("the preview again, after a reload", inPane)
+	// The commit beside Terminate opens it too; its X hides it.
+	b.until("its X", `document.querySelector("#run-preview").hidden && !!document.querySelector("#view-board.active")`, chromedp.Click(chromedp.ID("rp-close")))
 	b.until("open its preview", inPane, chromedp.Click(chromedp.ID("run-at")))
 	b.until("its X", `document.querySelector("#run-preview").hidden`, chromedp.Click(chromedp.ID("rp-close")))
+
+	// History's commit pane shows the same session; leaving the commit leaves
+	// it running, and Preview brings it to the window.
+	b.do("its commit in History", chromedp.Navigate(h.base+"/p/"+pid+"/history/"+next))
+	b.until("the commit's Preview", `document.querySelector("#commit-detail").classList.contains("previewing") && !document.querySelector("#d-preview").hidden`,
+		chromedp.Click(chromedp.CSS(`#commit-detail .pv-btn`)))
+	b.waitJS("no new session, nothing asked", `!document.querySelector("#ask-sheet").open && !document.querySelector("#nav-preview").hidden`)
+	runJS(t, b, `document.activeElement?.blur(), true`)
+	b.do("Esc: its preview hidden", chromedp.KeyEvent(kb.Escape))
+	b.do("Esc: the commit closed", chromedp.KeyEvent(kb.Escape))
+	b.waitJS("History, the preview running", `!!document.querySelector("#view-history.active") && document.querySelector("#commit-detail").hidden
+		&& document.querySelector("#run-main").textContent === "Terminate" && !document.querySelector("#nav-preview").hidden`)
+	b.until("Preview", inPane+` && document.querySelector("#rp-meta").textContent.startsWith("`+next[:7]+`")`, chromedp.Click(chromedp.ID("nav-preview")))
 
 	// On a phone, the commit beside Terminate opens it again, full screen.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch),
 		chromedp.Navigate(h.base+"/p/"+pid+"/board"))
 	b.waitJS("■ Terminate", `document.querySelector("#run-main").textContent === "Terminate" && !document.querySelector("#run-at").hidden`)
 	b.until("open its preview", inPane, chromedp.Click(chromedp.ID("run-at")))
-	b.waitJS("full screen, with the actions button", `(() => { const r = document.querySelector("#d-preview").getBoundingClientRect();
-		return Math.abs(r.width - innerWidth) < 2 && r.height > innerHeight * .9 && document.querySelector("#pv-fab").getClientRects().length > 0; })()`)
+	b.waitJS("full screen, with the actions button and Back at the top left", `(() => { const r = document.querySelector("#d-preview").getBoundingClientRect();
+		const x = document.querySelector("#rp-close"), xr = x.getBoundingClientRect();
+		return Math.abs(r.width - innerWidth) < 2 && r.height > innerHeight * .8 && document.querySelector("#pv-fab").getClientRects().length > 0
+			&& x.getAttribute("aria-label") === "Back" && xr.left < 60 && xr.width > 0; })()`)
 	b.until("open its actions", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("pv-fab")))
 	b.run("Close the preview", `[...document.querySelectorAll(".pop-menu button")].find((e) => e.textContent.includes("Close the preview")).click(); true`)
 	b.waitJS("the board, the preview hidden", `document.querySelector("#d-preview").hidden && document.querySelector("#run-preview").hidden && document.querySelector("#view-board.active")`)
 
-	// ■ Terminate stops it.
+	// ■ Terminate stops it: Preview goes away, and its page falls back to the board.
 	b.do("a wide screen", chromedp.EmulateViewport(1400, 900))
 	b.until("Terminate", `document.querySelector("#run-main").textContent === "Run"`, chromedp.Click(chromedp.ID("run-main")))
+	b.waitJS("no Preview in the nav", `document.querySelector("#nav-preview").hidden`)
 	st.Session = nil
 	api.must("GET", "/api/projects/"+pid+"/try", nil, http.StatusOK, &st)
 	if st.Session != nil {
 		t.Fatalf("session after Terminate: %+v", st.Session)
 	}
+	b.do("the Preview page, with nothing running", chromedp.Navigate(h.base+"/p/"+pid+"/preview"))
+	b.waitJS("the board instead", `!!document.querySelector("#view-board.active") && location.pathname.endsWith("/board") && document.querySelector("#nav-preview").hidden`)
 
 	// Commit previews off: Run is greyed and says why; Run in checkout stays.
 	api.must("PATCH", "/api/projects/"+pid, map[string]any{"commit_previews": false}, http.StatusOK, nil)

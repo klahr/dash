@@ -147,6 +147,12 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Code</span>
           </button>
+          <!-- Preview: back to a web project's running preview (app/commitpreview.js), shown only
+               while one starts, runs or crashed; its dot says which. Run starts one. -->
+          <button class="menu-view nav-preview" id="nav-preview" data-view="preview" type="button" title="Preview: the running preview (gw)" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 9h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span>Preview</span><span class="pv-dot nav-pv-dot" id="nav-preview-dot" aria-hidden="true"></span>
+          </button>
         </div>
         <!-- The account: always at the bottom of the sidebar / drawer. -->
         <div class="side-bottom">
@@ -275,6 +281,14 @@
           <button type="button" data-key="left" aria-label="Left">←</button>
           <button type="button" data-key="right" aria-label="Right">→</button>
         </div>
+      </section>
+
+      <!-- Preview: the running preview's page. The preview itself is the Run's window
+           (#run-preview) over it; this shows only while the app finds out whether one runs
+           (app/commitpreview.js: with none, the project's page opens instead). -->
+      <section class="view" id="view-preview" aria-label="Preview">
+        <h2 class="sr-only">Preview</h2>
+        <div class="empty"><p class="empty-title">No preview running</p><p>Press <strong>Run</strong> in the header to preview the latest commit.</p></div>
       </section>
 
       <!-- History → Commits: git graph of the default branch, each commit with the deploys
@@ -463,15 +477,16 @@
     <!-- Inside .app so it can read the chat pane's width variables. -->
     <div class="toasts" id="toasts" aria-live="polite"></div>
 
-    <!-- The header Run's preview (app/commitpreview.js): a window of its own over the page,
-         not in History. The live preview pane (#d-preview) moves in while it shows. -->
+    <!-- The header Run's preview (app/commitpreview.js): a window over the Preview page
+         (#view-preview), shown only on that page: another page hides it, the nav's Preview
+         brings it back. The live preview pane (#d-preview) moves in while it shows. -->
     <aside class="detail run-preview" id="run-preview" hidden aria-labelledby="rp-title">
       <header class="detail-head">
+        <button class="icon-btn pane-close" id="rp-close" type="button" aria-label="Close" title="Close (Esc)"></button>
         <div class="detail-titles">
           <h2 id="rp-title">Preview</h2>
           <div class="detail-meta" id="rp-meta"></div>
         </div>
-        <button class="icon-btn" id="rp-close" type="button" data-icon="x" aria-label="Close" title="Close (Esc)"></button>
       </header>
     </aside>
 
@@ -2076,6 +2091,7 @@
                 <tr><th scope="row"><kbd>gd</kbd></th><td>History → Deploys</td></tr>
                 <tr><th scope="row"><kbd>gf</kbd></th><td>Code → Files</td></tr>
                 <tr><th scope="row"><kbd>gs</kbd></th><td>Code → Shell</td></tr>
+                <tr><th scope="row"><kbd>gw</kbd></th><td>Preview, while a web project's preview runs</td></tr>
                 <tr><th scope="row"><kbd>gi</kbd></th><td>Needs you (every project's)</td></tr>
                 <tr><th scope="row"><kbd>gp</kbd></th><td>Planning (the organization's)</td></tr>
                 <tr><th scope="row"><kbd>gv</kbd></th><td>Start voice mode (hands-free)</td></tr>

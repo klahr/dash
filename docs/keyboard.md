@@ -37,6 +37,7 @@ page you are on.
 | `gd`       | **History → Deploys**          |
 | `gf`       | **Code → Files**               |
 | `gs`       | **Code → Shell**               |
+| `gw`       | **Preview**, while a web project's preview runs |
 | `gi`       | **Needs you** (every project's) |
 | `gp`       | **Planning** (the organization's) |
 | `gt` `gT`  | next / previous page           |
