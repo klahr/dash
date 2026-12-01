@@ -44,6 +44,8 @@ page you are on.
 ## Board and tasks
 
 On the board the keys act on the task under the cursor; in an open task, on that task.
+A click hides the cursor. While it is hidden, a task key (`Enter`, `s`, `x` and the rest) only shows
+it again; press the key once more to act.
 
 | Key                  | Does                                                              |
 |----------------------|-------------------------------------------------------------------|

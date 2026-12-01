@@ -67,6 +67,13 @@ document.addEventListener("pointerdown", () => {
   $$(".todo.cursor, .col.cursor").forEach((el) => el.classList.remove("cursor"));
 });
 
+// resetCursor puts the cursor back at the top of the first lane, hidden: a
+// switch of project (or to All projects) leaves no position to act on.
+export function resetCursor() {
+  keys.active = false;
+  keys.cur = { lane: 0, row: 0 };
+}
+
 export function laneCount() { return LANES.length; }
 export function laneTodos(li) { return laneItems()[LANES[li].key] || []; }
 export function cursorTodo() { return laneTodos(keys.cur.lane)[keys.cur.row] || null; }
@@ -109,7 +116,7 @@ export function scroller() {
 
 // Where Ctrl-d/u (and Ctrl-f/b on a Mac) scroll: an open task and the pages
 // whose keys handle them (palette.js). Elsewhere they stay the browser's.
-export const ctrlScrolls = () => !!state.detail || (state.view === "board" ? !!state.project : ["history", "goals", "deploys", "needs"].includes(state.view));
+export const ctrlScrolls = () => !!state.detail || (state.view === "board" ? !!(state.project || state.all) : ["history", "goals", "deploys", "needs"].includes(state.view));
 
 export function scrollBy(el, how, n) {
   const page = el.clientHeight || innerHeight;

@@ -463,7 +463,7 @@ async function handleNormal(k, n, hadCount) {
 
   switch (state.view) {
     case "board": {
-      if (!state.project) return;
+      if (!state.project && !state.all) return;
       const { lane, row } = keys.cur;
       switch (k) {
         case "j": case "ArrowDown": return moveCursor(lane, keys.active ? row + n : row);
@@ -481,6 +481,9 @@ async function handleNormal(k, n, hadCount) {
           return;
         }
         case "Enter": case "Space": case " ": {
+          // With the cursor hidden (by the mouse, or not shown yet), a key
+          // only shows it: what it was on may have moved.
+          if (!keys.active) return moveCursor(lane, row);
           const t = cursorTodo();
           if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
           if (t) return openDetail(t.id);
@@ -494,6 +497,8 @@ async function handleNormal(k, n, hadCount) {
           return todoKey(t, "a");
         }
       }
+      // The task actions (s, x, dd…) act only on a shown cursor's task.
+      if (!keys.active) return moveCursor(lane, row);
       const t = cursorTodo();
       if (t) await todoKey(t, k);
       return;

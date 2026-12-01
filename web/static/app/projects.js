@@ -37,6 +37,7 @@ import { loadScans, resetScans } from "./scans.js";
 import { loadDeploys, resetDeploys } from "./deploys.js";
 import { gp, loadGoals, resetGoals, showGoal } from "./goals.js";
 import { planner } from "./planner.js";
+import { resetCursor } from "./vim.js";
 import { agentReadyOn, agentSetup, agentTitle, loadAgents, signInState, suggestAgent, withCode } from "./agents.js";
 import { followProject } from "./planning.js";
 import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed } from "./menudrawer.js";
@@ -136,6 +137,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   state.procs = []; // the last project's: its server running isn't this one's (Run would say Stop)
   state.lane = null;
   state.follow = null;
+  resetCursor(); // the last board's position
   closeDetail();
   closeCommit();
   changed("push");
@@ -195,6 +197,7 @@ export async function selectAll({ show = true } = {}) {
   state.lane = null;
   state.follow = null;
   state.perms = [];
+  resetCursor();
   closeDetail();
   closeCommit();
   changed("push");
