@@ -688,7 +688,9 @@ func (a *Accounts) NeedsPassword(uid int64) (bool, error) {
 }
 
 // LockdownEvents are the audit log's latest entries about incident
-// responses and notices, newest first, at most limit.
+// responses and notices, newest first, at most limit. The kind ranges
+// (prefix to prefix with '/', the byte after '.') use the
+// auth_events_kind index, which LIKE can't.
 func (a *Accounts) LockdownEvents(limit int) ([]AuthEvent, error) {
 	return queryAll(a.db, func(sc scanner) (e AuthEvent, err error) {
 		var at int64
@@ -697,5 +699,9 @@ func (a *Accounts) LockdownEvents(limit int) ([]AuthEvent, error) {
 		return e, err
 	}, `SELECT e.id, e.at, COALESCE(e.actor_id, 0), COALESCE(x.username, ''), e.kind, e.detail, e.ip
 		FROM auth_events e LEFT JOIN users x ON x.id = e.actor_id
-		WHERE e.kind LIKE 'admin.lockdown.%' OR e.kind LIKE 'admin.notice.%' ORDER BY e.id DESC LIMIT ?`, limit)
+		WHERE e.id IN (
+			SELECT id FROM auth_events WHERE kind >= 'admin.lockdown.' AND kind < 'admin.lockdown/'
+			UNION ALL
+			SELECT id FROM auth_events WHERE kind >= 'admin.notice.' AND kind < 'admin.notice/')
+		ORDER BY e.id DESC LIMIT ?`, limit)
 }
