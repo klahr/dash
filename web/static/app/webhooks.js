@@ -54,12 +54,25 @@ export async function loadWebhooks(sc = hookScopes.project) {
   } catch (e) {
     if (sc.personal) throw e;
     if (sc.owner() !== owner) return;
-    $("#settings-webhooks-field").hidden = true; // e.g. an older Dash on another computer
+    if (e?.status === 404 || e?.status === 405) {
+      $("#settings-webhooks-field").hidden = true; // an older Dash on another computer, without webhooks
+      return;
+    }
+    // Anything else (a 502, a dropped connection) may pass: say so, rather
+    // than hide the section or show "No webhooks yet" as if they were gone.
+    sc.list = [];
+    sc.info = null;
+    sc.failed = true;
+    $("#settings-webhooks-field").hidden = false;
+    $(sc.hint).hidden = true;
+    $(sc.el).replaceChildren(h("li", { class: "hint err-text" }, `Couldn't load the webhooks: ${e?.message || e}. `,
+      h("button", { class: "btn small", type: "button", onclick: () => loadWebhooks(sc).catch(fail) }, "Try again")));
     return;
   }
   if (sc.owner() !== owner) return;
   sc.list = res.webhooks;
   sc.info = res;
+  sc.failed = false;
   if (!sc.personal) $("#settings-webhooks-field").hidden = false;
   renderWebhooks(sc);
 }
@@ -288,6 +301,8 @@ async function saveWebhook(btn) {
   }
   webhookDraft.done();
   $("#webhook-sheet").close("save");
-  renderWebhooks(sc);
+  // After a failed load sc.list is only what was added since: load it all.
+  if (sc.failed) loadWebhooks(sc).catch(fail);
+  else renderWebhooks(sc);
   changedHooks(sc);
 }
