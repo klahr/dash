@@ -116,8 +116,11 @@ func TestBrowserVoiceMode(t *testing.T) {
 		return l.right <= innerWidth && d.width === innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`
 	b.waitJS("the view fits", fits)
 	// A task's toast goes to the bottom edge, clear of the state and what Dash said.
-	b.run("a toast", `import("/app/dialogs.js").then((m) => { window.e2eToast = m.toast("Ready for review", { tone: "review", head: "A task" }); }); true`)
-	b.waitJS("the toast at the bottom", `(() => { const t = document.querySelector("#voice-mode > #toasts .toast"); if (!t) return false;
+	// This toast, not the first: the task queued above can reach review at any
+	// time, and its own toast then sits above this one for a few seconds. It
+	// stays up while we wait, so it is still there once that one has gone.
+	b.run("a toast", `import("/app/dialogs.js").then((m) => { window.e2eToast = m.toast("Ready for review", { tone: "review", head: "A task", ms: 120000 }); }); true`)
+	b.waitJS("the toast at the bottom", `(() => { const t = window.e2eToast; if (!t || t.parentNode !== document.querySelector("#voice-mode > #toasts")) return false;
 		const r = t.getBoundingClientRect(); return r.top >= document.querySelector("#vm-said").getBoundingClientRect().bottom && r.bottom <= innerHeight && r.bottom >= innerHeight - 40; })()`)
 	b.run("the toast away", `e2eToast.dismiss(); true`)
 	// Asking fits too.
