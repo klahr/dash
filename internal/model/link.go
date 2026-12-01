@@ -96,3 +96,31 @@ type TaskRef struct {
 	HubID string `json:"hub_id,omitempty"`
 	Name  string `json:"name,omitempty"`
 }
+
+// MergeStep is where a todo in Merging is in its project's merge queue
+// (model.Todo.MergeStep), for its card.
+type MergeStep struct {
+	Step string `json:"step"` // one of the MergeStep* constants
+	// Position is the todo's place in its project's merge lane, 1 being the
+	// job processed now (for a batch, its tasks take 1..n), for Step
+	// MergeStepWaiting.
+	Position int `json:"position,omitempty"`
+	// Ahead is the task right before it in the lane (for Step
+	// MergeStepWaiting), maybe the one being merged now.
+	Ahead *TaskRef `json:"ahead,omitempty"`
+	// Batch is how many tasks are tested together, for Step MergeStepBatch.
+	Batch int `json:"batch,omitempty"`
+}
+
+// The steps of a todo in the merge queue (MergeStep.Step).
+const (
+	MergeStepWaiting = "waiting" // queued behind other merges
+	MergeStepSyncing = "syncing" // bringing in origin's default branch
+	MergeStepMerging = "merging" // merging the default branch into its branch
+	MergeStepTesting = "testing" // running the tests on the merged result
+	MergeStepBatch   = "batch"   // tested together with other approved tasks
+	MergeStepLanding = "landing" // landing on the default branch
+	MergeStepPushing = "pushing" // pushing the default branch to origin
+	MergeStepPR      = "pr"      // its pull request is open, waiting on GitHub
+	MergeStepDirty   = "dirty"   // waiting for uncommitted changes in the project's folder
+)

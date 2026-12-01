@@ -1114,6 +1114,21 @@ func hubLinks(have, runner []model.Link) []model.Link {
 	return model.CloneLinks(out)
 }
 
+// hubMergeStep is a runner's merge step for the hub: the task ahead by its
+// hub id, and not named at all when it isn't one of the hub's tasks (it may
+// be someone else's, such as the runner's owner's own).
+func hubMergeStep(s *model.MergeStep) *model.MergeStep {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	cp.Ahead = nil
+	if s.Ahead != nil && s.Ahead.HubID != "" {
+		cp.Ahead = &model.TaskRef{ID: s.Ahead.HubID, Name: s.Ahead.Name}
+	}
+	return &cp
+}
+
 // copyReport moves x to status to and copies onto it what its runner,
 // runnerName, reports in ts.
 func copyReport(x *model.Todo, ts TaskState, to model.TodoStatus, runnerName string) {
@@ -1126,6 +1141,7 @@ func copyReport(x *model.Todo, ts TaskState, to model.TodoStatus, runnerName str
 	x.DiffFiles, x.DiffAdd, x.DiffDel, x.NoChanges = ts.DiffFiles, ts.DiffAdd, ts.DiffDel, ts.NoChanges
 	x.Conflicts = hubConflicts(ts.Conflicts)
 	x.Links = hubLinks(x.Links, ts.Links)
+	x.MergeStep = hubMergeStep(ts.MergeStep)
 	x.RemoteID = ts.ID
 	if to == model.StatusMerged {
 		x.MergedCommit = ts.MergedCommit

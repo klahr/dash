@@ -528,6 +528,14 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 /* the one ambient motion: running tasks' dots and the Running tab's dot breathe */
 @keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--running) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
 .s-in_progress .node, .todo.reviewing .node { animation: breathe 1.8s ease-in-out infinite; }
+/* the task the merge queue is merging now (app/branches.js: mergeRunning), in its own colour */
+@keyframes breathe-c { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+.todo.merging-now .node { animation: breathe-c 1.8s ease-in-out infinite; }
+/* its place in the merge queue: the step running now, or waiting its turn (with a link to the task ahead) */
+.todo-sub.merge-now { color: var(--merged); }
+.todo-sub.merge-wait .dep-link, .merge-step .dep-link { font: inherit; }
+.merge-step.merge-now { color: var(--merged); font-family: var(--mono); font-size: var(--fs-xs); }
+.merge-step.merge-wait { color: var(--running); }
 .reviewing-tag { color: var(--running); }
 .lane-tab.s-in_progress[data-count]:not([data-count="0"])::before { animation: breathe 1.8s ease-in-out infinite; }
 

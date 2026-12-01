@@ -632,6 +632,9 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 	if cp.Status != model.StatusQueued {
 		cp.Rejoin = false // only a queued todo waits to rejoin its runner
 	}
+	if cp.Status != model.StatusMerging {
+		cp.MergeStep = nil // only a merging todo has a place in the merge queue
+	}
 	if cp.EditedBy != 0 && runStarts(*t, cp) {
 		// Dash starts a run of a task a member who isn't its owner changed
 		// (a person starting it clears EditedBy first, see OrgStore): the

@@ -130,6 +130,11 @@ type lane struct {
 	// backlog are items taken off jobs to look for a batch (see batch),
 	// handled before jobs. Only the lane's worker uses it.
 	backlog []mergeItem
+	// line is the todos of the merge jobs queued or running here, in queue
+	// order (see mergestep.go); numberMu keeps their numbering one at a time.
+	lineMu   sync.Mutex
+	line     []lineJob
+	numberMu sync.Mutex
 }
 
 func NewMergeQueue(s *store.Store, g *gitops.Git, pub Publisher, log *TodoLog, capacity int) *MergeQueue {
@@ -184,16 +189,25 @@ func (m *MergeQueue) push(projectID string, it mergeItem) error {
 	if !it.quiet {
 		m.pending.Add(1) // before the worker can take it and count it done
 	}
+	if it.fn == nil {
+		m.enter(l, it.job) // before the worker can take it and begin it
+	}
 	select {
 	case l.jobs <- it:
 		if !it.quiet {
 			m.publish("")
+		}
+		if it.fn == nil {
+			m.renumber(l)
 		}
 		return nil
 	default:
 		m.track(it.job.TodoID, -1)
 		if !it.quiet {
 			m.pending.Add(-1)
+		}
+		if it.fn == nil {
+			m.leave(l, it.job)
 		}
 		return ErrMergeQueueFull
 	}
@@ -354,6 +368,7 @@ func (m *MergeQueue) handle(ctx context.Context, it mergeItem) {
 	}
 	job := it.job
 	m.publish(job.TodoID)
+	m.begin(m.lane(job.ProjectID), model.MergeStep{Step: model.MergeStepMerging}, job)
 	if job.Revert {
 		m.revert(ctx, job)
 		m.done(job)
@@ -397,11 +412,18 @@ func (m *MergeQueue) finish(ctx context.Context, job model.MergeJob, err error) 
 	m.done(job)
 }
 
-// done counts merge job job no longer queued.
+// done counts merge job job no longer queued, and numbers the jobs
+// still waiting in its lane again.
 func (m *MergeQueue) done(job model.MergeJob) {
 	m.track(job.TodoID, -1)
 	m.pending.Add(-1)
 	m.publish("")
+	if lined(job) {
+		l := m.lane(job.ProjectID)
+		m.leave(l, job)
+		m.settle(l, job.TodoID)
+		m.renumber(l)
+	}
 }
 
 func (m *MergeQueue) process(ctx context.Context, job model.MergeJob) error {
@@ -440,6 +462,7 @@ func (m *MergeQueue) process(ctx context.Context, job model.MergeJob) error {
 		// 0. Start from what's on GitHub, so the push (or the PR) can't be rejected.
 		p = m.refreshRemote(ctx, p).For(t)
 		if p.SyncsRemote() {
+			m.step(t.ID, model.MergeStepSyncing)
 			if err := m.syncRemote(ctx, p); err != nil {
 				return err
 			}
@@ -460,11 +483,13 @@ func (m *MergeQueue) process(ctx context.Context, job model.MergeJob) error {
 		// A pull request opened before the project switched to merging
 		// locally is followed until it closes, rather than landed twice.
 		if p.UsesPR() || (t.PR != nil && t.PR.State == "OPEN") {
+			m.step(t.ID, model.MergeStepPR)
 			return m.openPR(ctx, t, p)
 		}
 		if !p.LandsOnOrigin() {
 			return m.landLocal(ctx, t, p, wt)
 		}
+		m.step(t.ID, model.MergeStepPushing)
 		sha, err := m.landPushed(ctx, p, func(dir string) (string, error) {
 			return m.Git.SquashInto(ctx, p.ID, dir, wt.Branch, commitMessage(t))
 		})
@@ -508,6 +533,7 @@ func (m *MergeQueue) mergeBaseIn(ctx context.Context, t model.Todo, p model.Proj
 		}
 
 		// 1. Bring the default branch into the todo's branch.
+		m.step(t.ID, model.MergeStepMerging)
 		changed, err := m.Git.MergeIn(ctx, p.ID, wt.Path, p.Base())
 		var conflict *gitops.ErrConflict
 		if errors.As(err, &conflict) {
@@ -550,6 +576,7 @@ func (m *MergeQueue) testMerged(ctx context.Context, t model.Todo, p model.Proje
 	if checksPassedOn(t.Checks, p.TestCommand, head, tree) {
 		return t, false, nil
 	}
+	m.step(t.ID, model.MergeStepTesting)
 	checks := runChecks(ctx, m.Git, m.Log, m.Shared, t, p, wt.Path, "merge", m.TestTimeout)
 	if ctx.Err() != nil {
 		return t, true, ctx.Err() // tests cut off by a shutdown haven't failed
@@ -573,6 +600,7 @@ func (m *MergeQueue) testMerged(ctx context.Context, t model.Todo, p model.Proje
 // todo merged.
 func (m *MergeQueue) landLocal(ctx context.Context, t model.Todo, p model.Project, wt model.Worktree) error {
 	var sha string
+	m.step(t.ID, model.MergeStepLanding)
 	_, err := m.land(ctx, p, func(dir string) (err error) {
 		sha, err = m.Git.SquashInto(ctx, p.ID, dir, wt.Branch, commitMessage(t))
 		return err
@@ -589,6 +617,7 @@ func (m *MergeQueue) landLocal(ctx context.Context, t model.Todo, p model.Projec
 	}
 	// Push before marking it merged; a sync during the push may rebase the commit.
 	if p.AutoPush && p.RemoteURL != "" {
+		m.step(t.ID, model.MergeStepPushing)
 		m.pushDefault(ctx, p, t)
 		if head, err := m.Git.Head(ctx, p.ID, p.Path, p.Base()); err == nil && sha != "" {
 			sha = head
@@ -889,6 +918,9 @@ func (m *MergeQueue) wait(ctx context.Context, job model.MergeJob, err error) {
 	}
 	t, uerr := m.Store.UpdateTodo(job.TodoID, func(x *model.Todo) error {
 		x.Error = "Waiting for you to commit or stash " + what + " in " + dirty.Dir
+		if x.Status == model.StatusMerging {
+			x.MergeStep = &model.MergeStep{Step: model.MergeStepDirty}
+		}
 		return nil
 	})
 	if uerr != nil {

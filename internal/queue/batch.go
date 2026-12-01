@@ -92,6 +92,7 @@ func (m *MergeQueue) batch(ctx context.Context, l *lane, it mergeItem) bool {
 	if !ok {
 		return false
 	}
+	m.begin(l, model.MergeStep{Step: model.MergeStepMerging}, it.job)
 	for drained := false; !drained; { // what is queued now, to look through
 		select {
 		case x := <-l.jobs:
@@ -118,6 +119,7 @@ func (m *MergeQueue) batch(ctx context.Context, l *lane, it mergeItem) bool {
 	}
 	p = m.refreshRemote(ctx, p).For(first)
 	if p.SyncsRemote() {
+		m.step(first.ID, model.MergeStepSyncing)
 		if err := m.syncRemote(ctx, p); err != nil {
 			return false // merged alone, which says why it can't
 		}
@@ -138,9 +140,12 @@ func (m *MergeQueue) batch(ctx context.Context, l *lane, it mergeItem) bool {
 		}
 	}
 	l.backlog = rest
-	for _, b := range members {
+	jobs := make([]model.MergeJob, len(members))
+	for i, b := range members {
 		m.publish(b.t.ID)
+		jobs[i] = b.job
 	}
+	m.begin(l, model.MergeStep{Step: model.MergeStepBatch, Batch: len(members)}, jobs...)
 
 	res, alone := m.mergeBatch(ctx, p, members)
 	for _, b := range members {
@@ -243,6 +248,9 @@ func (m *MergeQueue) mergeBatch(ctx context.Context, p model.Project, members []
 		members = built
 		if len(members) < 2 {
 			return res, append(alone, members...) // nothing left to batch
+		}
+		for _, b := range members {
+			m.setStep(b.t.ID, model.MergeStep{Step: model.MergeStepBatch, Batch: len(members)})
 		}
 
 		checks, err := m.testBatch(ctx, p, dir, members)
@@ -373,6 +381,7 @@ func (m *MergeQueue) culprits(ctx context.Context, p model.Project, dir, base st
 		b.changed = mb != tip
 		m.Log.Event(b.t, model.RunEvent{Kind: "status", Tasks: taskRefs(passed...),
 			Text: "▶ testing it on its own, on top of " + p.Base() + onTopOf(passed)})
+		m.step(b.t.ID, model.MergeStepTesting)
 		checks := runChecks(ctx, m.Git, m.Log, m.Shared, b.t, p, dir, "merge", m.TestTimeout)
 		if ctx.Err() != nil {
 			return nil, nil, nil, "", ctx.Err()
@@ -411,6 +420,9 @@ func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip s
 	if len(passed) == 0 {
 		return false, nil
 	}
+	for _, b := range passed {
+		m.step(b.t.ID, model.MergeStepLanding)
+	}
 	if tip != base {
 		_, err := m.land(ctx, p, func(dir string) error {
 			old, err := m.Git.Head(ctx, p.ID, dir, "HEAD")
@@ -432,6 +444,9 @@ func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip s
 			return false, fmt.Errorf("land the batch on %s: %w", p.Base(), err)
 		}
 		if p.AutoPush && p.RemoteURL != "" {
+			for _, b := range passed {
+				m.step(b.t.ID, model.MergeStepPushing)
+			}
 			perr := m.pushSynced(ctx, p)
 			for _, b := range passed {
 				if perr != nil {

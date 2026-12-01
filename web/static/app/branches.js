@@ -1,3 +1,4 @@
+import { setStatus } from "./status.js";
 import { $, $$, avatar, dateTimeText, h, ib, ico, plural, rovingKey, searchBox } from "./dom.js";
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
@@ -189,7 +190,7 @@ export function laneItems(all = false) {
     if (lane) out[lane.key].push(t);
   }
   for (const k in out) {
-    out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : byPriority);
+    out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : k === "merging" ? byMergeQueue : byPriority);
   }
   return out;
 }
@@ -295,6 +296,7 @@ let mixedIndex = null;
 
 function renderBoardNow() {
   const items = laneItems();
+  renderMergeStatus();
   // The hub doesn't run tasks itself: with no runners yet it can't do
   // anything with a board, and its home is the welcome screen, projects or not.
   if ((!state.project && !state.all) || (state.all && !allProjects().length) || state.runners?.length === 0 || state.runners === undefined) { renderNoBoard(); return; }
@@ -938,6 +940,76 @@ function needsOwnRunnerTag(t) {
   return h("span", { class: "needs-runner-tag", title: t.waiting }, mine ? "Needs your runner" : "Needs their runner");
 }
 
+// ------------------------------------------------------------------ the merge queue
+// t.merge_step is where a merging task is in its project's merge queue (the
+// server's model.MergeStep): waiting its turn, or a step of its merge.
+
+const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 >= 11 && n % 100 <= 13) || n % 10 > 3 ? 0 : n % 10]}`;
+
+// mergeRunning reports whether merging task t is being processed by the
+// merge queue now (not waiting its turn, for files, or on GitHub).
+export function mergeRunning(t) {
+  const s = t.status === "merging" && t.merge_step?.step;
+  return !!s && s !== "waiting" && s !== "dirty" && !(s === "pr" && waitsOnGitHub(t));
+}
+
+// mergeStepLine is merging task t's place in the merge queue in words, with
+// a link to the task ahead: { parts, cls }, or null when there is nothing
+// to say (waiting for files or on GitHub say so themselves).
+export function mergeStepLine(t) {
+  const s = t.status === "merging" ? t.merge_step : null;
+  if (!s) return null;
+  const base = baseBranch(taskProject(t)) || "the default branch";
+  if (s.step === "waiting") {
+    const ahead = s.ahead ? linkedTask(s.ahead.id) : null;
+    const who = ahead ? depLink(ahead) : s.ahead?.name ? h("em", {}, s.ahead.name) : null;
+    const place = s.position > 1 ? `${ordinal(s.position)} in line` : "next in line";
+    return { cls: "waiting-runner merge-wait", parts: ["Waiting to merge · ", place, ...(who ? [", after ", who] : [])] };
+  }
+  const words = {
+    syncing: "Merging · syncing with origin",
+    merging: `Merging · bringing in ${base}`,
+    testing: "Merging · running the tests",
+    batch: `Merging · tested in a batch of ${s.batch || 2}`,
+    landing: `Landing on ${base}`,
+    pushing: `Landing on ${base} · pushing to origin`,
+    pr: waitsOnGitHub(t) ? "" : "Merging · opening the pull request",
+  }[s.step];
+  return words ? { cls: "progress merge-now", parts: [words] } : null;
+}
+
+// mergeStepMeta is the detail view's line about t's place in the merge queue.
+export function mergeStepMeta(t) {
+  const l = mergeStepLine(t);
+  return l ? h("span", { class: `merge-step ${l.cls}` }, ...l.parts) : null;
+}
+
+// byMergeQueue orders the Merging lane as the merge queue goes: the tasks
+// being merged now, then those waiting by their place in line, then the
+// rest (on GitHub, waiting for files) in queue order.
+const mergeRank = (t) => (mergeRunning(t) ? 0 : t.merge_step?.step === "waiting" ? 1 : 2);
+const byMergeQueue = (a, b) => (mergeRank(a) - mergeRank(b)) || ((a.merge_step?.position || 0) - (b.merge_step?.position || 0)) || byPriority(a, b);
+
+// mergePending is the merge.queue event's count: the merges queued on this
+// machine, in every project (and every org) together.
+let mergePending = 0;
+export function setMergePending(n) { mergePending = n || 0; renderMergeStatus(); }
+
+// renderMergeStatus is the status menu's Merge queue row: how many of the
+// tasks shown here wait to merge, and which one is merging now, from their
+// own merge steps; else the machine's count.
+function renderMergeStatus() {
+  const merging = [...state.todos.values()].filter((t) => t.status === "merging" && (!state.all || allShows(t.project_id)));
+  const now = merging.filter(mergeRunning), waiting = merging.filter((t) => t.merge_step?.step === "waiting");
+  if (!now.length && !waiting.length && !mergePending) { setStatus("merge", null); return; }
+  const where = state.all ? "" : " in this project";
+  let text = waiting.length ? `${waiting.length} waiting${where}` : now.length ? `None waiting${where}` : `${mergePending} waiting to land`;
+  if (now.length) text += ` · merging “${title(now[0])}”${now.length > 1 ? ` +${now.length - 1}` : ""}`;
+  setStatus("merge", { tone: "info", label: "Merge queue", text,
+    title: mergePending ? `${plural(mergePending, "merge")} queued on this machine, in all projects` : null,
+    action: now.length ? { label: "Open", run: () => openDetail(now[0].id) } : { label: "Board", run: () => $('.nav > button[data-view="board"]').click() } });
+}
+
 // autoTag marks a task the project's auto-approve rules approved (merging or
 // merged), or, in Review, one they didn't: the rule it missed on hover.
 export function autoTag(t) {
@@ -965,6 +1037,9 @@ export function todoRow(t, li = -1, ri = -1) {
   // Tests or setup running, in any state (a manual test run on a task in review, the merge queue's tests).
   const act = state.activity.get(t.id);
   if (act && t.status !== "draft") { sub = activityNodes(act); subClass = "todo-sub progress activity"; }
+  // Its place in the merge queue, when its tests' output isn't showing.
+  const step = !act ? mergeStepLine(t) : null;
+  if (step) { sub = step.parts; subClass = `todo-sub ${step.cls}`; }
   if (t.paused) sub = t.status === "in_progress" ? "Pausing…" : "Paused";
   if (t.waiting && t.status === "queued" && !t.paused) { sub = t.waiting; subClass = "todo-sub waiting-runner"; }
   if (waitsOnGitHub(t)) { sub = prStatus(t.pr); subClass = `todo-sub pr-status ${prTone(sub)}`; }
@@ -991,7 +1066,7 @@ export function todoRow(t, li = -1, ri = -1) {
   // On the all-projects board: a stripe in its project's color (allboard.js).
   const own = cardClass(t);
   return h("div", {
-    class: `todo s-${t.status}${isPushed(t) ? " pushed" : ""}${t.reviewing ? " reviewing" : ""}${state.detail === t.id ? " selected" : ""}${atCursor ? " cursor" : ""}${picked.has(t.id) ? " picked" : ""}${own.cls}`,
+    class: `todo s-${t.status}${isPushed(t) ? " pushed" : ""}${t.reviewing ? " reviewing" : ""}${mergeRunning(t) ? " merging-now" : ""}${state.detail === t.id ? " selected" : ""}${atCursor ? " cursor" : ""}${picked.has(t.id) ? " picked" : ""}${own.cls}`,
     style: own.style, "data-id": t.id, "data-project": t.project_id, "aria-current": state.detail === t.id ? "true" : null,
     onclick: (e) => { if (!e.target.closest("a, button:not(.todo-open), label")) openDetail(t.id); },
   },

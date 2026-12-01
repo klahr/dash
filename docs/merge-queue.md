@@ -22,6 +22,20 @@ Claude gets a limited number of automatic fixes per task (**Project settings →
 Automatic fix attempts**). When they are used up, the task fails and waits for you to send it
 back for rework.
 
+## Where a task is in the queue
+
+The *Merging* column lists its tasks in queue order. The task being merged now comes first, and
+its dot pulses. Each card says where its task is:
+
+- **Waiting to merge · 2nd in line, after Fix login**: it waits its turn. Click the task's name to
+  open the task ahead of it.
+- **Merging · syncing with origin**, **bringing in main**, **running the tests**, or **tested in a
+  batch of 3**: the step of the merge running now.
+- **Landing on main**: the merge is landing, and pushing when the project pushes.
+
+The task's pane shows the same line. The status menu's **Merge queue** row says how many tasks
+wait in this project and which one is merging now.
+
 ## Testing several tasks together
 
 When many tasks are approved at once, each one waits for a full test run. A batch tests several

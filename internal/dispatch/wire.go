@@ -370,6 +370,9 @@ type TaskState struct {
 	MergedCommit   string        `json:"merged_commit,omitempty"`
 	Revert         *model.Revert `json:"revert,omitempty"`
 	RevertConflict []string      `json:"revert_conflict,omitempty"`
+	// MergeStep is model.Todo.MergeStep: where the task is in the runner's
+	// merge queue (the task ahead by its hub id).
+	MergeStep *model.MergeStep `json:"merge_step,omitempty"`
 	// Conflicts are what the task's branch conflicts with on the runner
 	// (other tasks there, by their hub ids, and the default branch).
 	Conflicts []model.Conflict `json:"conflicts,omitempty"`
@@ -391,7 +394,7 @@ func StateOf(t model.Todo) TaskState {
 	s := TaskState{
 		HubTodoID: t.HubTodoID, ID: t.ID, Status: t.Status, Paused: t.Paused, Error: t.Error, Summary: t.Summary,
 		DiffFiles: t.DiffFiles, DiffAdd: t.DiffAdd, DiffDel: t.DiffDel, NoChanges: t.NoChanges, CostUSD: t.CostUSD, CapHit: t.CapHit, Runs: t.Runs, RunStats: t.RunStats,
-		Checks: t.Checks, PR: t.PR, AutoApproval: t.AutoApproval, Screenshots: t.Screenshots.Clone(), MergedCommit: t.MergedCommit, Revert: t.Revert, RevertConflict: t.RevertConflict,
+		Checks: t.Checks, PR: t.PR, MergeStep: t.MergeStep, AutoApproval: t.AutoApproval, Screenshots: t.Screenshots.Clone(), MergedCommit: t.MergedCommit, Revert: t.Revert, RevertConflict: t.RevertConflict,
 		Conflicts: t.Conflicts, Links: t.Links, Session: t.Worktree != nil && t.SessionID != "", UpdatedAt: t.UpdatedAt,
 	}
 	if t.Worktree != nil {

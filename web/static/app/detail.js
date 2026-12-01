@@ -6,7 +6,7 @@ import { api } from "./api.js";
 import { ask, attempt, copy, fail, leave, toast } from "./dialogs.js";
 import { attachThumb } from "./attachments.js";
 import { statusLabel, state } from "./state.js";
-import { BUSY, approvable, autoTag, buildsOnMeta, busyTodos, closable, closeTodo, closedNoChanges, canMergePR, whileBusy, doneMeta, conflictMeta, mergePR, depMeta, hasPriority, prChecksEl, prChecksTitle, prReviewTag, prStatus, prTone, waitsOnGitHub } from "./branches.js";
+import { BUSY, approvable, autoTag, buildsOnMeta, busyTodos, closable, closeTodo, closedNoChanges, canMergePR, whileBusy, doneMeta, conflictMeta, mergePR, mergeStepMeta, depMeta, hasPriority, prChecksEl, prChecksTitle, prReviewTag, prStatus, prTone, waitsOnGitHub } from "./branches.js";
 import { goalChip } from "./goals.js";
 import { editable, openTodoForm } from "./todos.js";
 import { editPrompt, endInline, inlineEdits, renderInline } from "./inlineedit.js";
@@ -220,6 +220,7 @@ export function renderDetail() {
   $("#d-meta").replaceChildren(...[
     h("span", { class: `status s-${t.status}` }, statusLabel(t)),
     t.worktree ? h("span", { class: "branch" }, t.worktree.branch) : null,
+    mergeStepMeta(t),
     doneMeta(t),
     goalChip(t),
     createdBy(t),

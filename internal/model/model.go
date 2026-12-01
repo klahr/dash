@@ -698,6 +698,10 @@ type Todo struct {
 	// Waiting is why a queued todo isn't starting, e.g. all of its
 	// project's runners are offline.
 	Waiting string `json:"waiting,omitempty"`
+	// MergeStep is where a merging todo is in its project's merge queue
+	// (nil: not known, or not merging). The store clears it when the todo
+	// leaves Merging.
+	MergeStep *MergeStep `json:"merge_step,omitempty"`
 	// Resumable: a todo that failed on a runner still has its worktree and
 	// Claude session there, so queueing it again continues where it was.
 	Resumable bool `json:"resumable,omitempty"`

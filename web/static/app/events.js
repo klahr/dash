@@ -7,7 +7,7 @@ import { fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { grouped, loadProjects, projectWhere, refreshProject, renderSideProjects, selectProject } from "./projects.js";
 import { loadUnpushed } from "./board.js";
-import { closedNoChanges, renderBoard, scheduleBoard, title, updateLiveLine } from "./branches.js";
+import { closedNoChanges, renderBoard, scheduleBoard, setMergePending, title, updateLiveLine } from "./branches.js";
 import { trackActivity } from "./activity.js";
 import { activityAfterStatus } from "../activityclear.js";
 import { closeDetail, forgetLive, loadDiff, openDetail, openTodo, renderActions, renderDetail } from "./detail.js";
@@ -275,8 +275,7 @@ function onEvent(ev, m = { name: "" }) {
       break;
     case "merge.queue":
       if (sameMachine) {
-        setStatus("merge", ev.data.pending ? { tone: "info", label: "Merge queue", text: `${ev.data.pending} waiting to land`,
-          action: { label: "Board", run: () => $('.nav > button[data-view="board"]').click() } } : null);
+        setMergePending(ev.data.pending); // the row says more from the tasks' own merge steps
       }
       break;
     case "process.updated":
