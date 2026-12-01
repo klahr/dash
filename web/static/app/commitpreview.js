@@ -5,7 +5,7 @@ import { ask, fail, toast } from "./dialogs.js";
 import { cp, hist, state, tryState } from "./state.js";
 import { hidePreview, paneClosed, paneIn, pv, renderLog, renderPreview, setCommitSource } from "./preview.js";
 import { chooseRunner, loadTry, rememberRunner, renderTryButton } from "./try.js";
-import { latestCommit, selectCommit, showCommitAt } from "./history.js";
+import { latestCommit, loadGraph, selectCommit } from "./history.js";
 import { endDraw } from "./drawmode.js";
 import { keepLiveEdits } from "./liveedit.js";
 
@@ -23,19 +23,21 @@ import { keepLiveEdits } from "./liveedit.js";
 // at every 1.5 seconds, with its log, so a slow first install shows progress.
 //
 // A web project's header Run is the same preview, of the latest commit of the
-// default branch (previewOnRunner, from try.js): it opens History on that
-// commit with the pane beside it, and its Terminate is this Stop. When a newer
+// default branch (previewOnRunner, from try.js), in a window of its own
+// (#run-preview) over the page: the page stays where it was, History and its
+// diff aren't opened. Its Terminate is this Stop. When a newer
 // commit lands on that branch (History's graph redraws on merges and fetches),
 // its bar offers New commit abc1234 · Update: the same Run, on the same runner.
 // Only when pressed: a checkout and setup take a while, and would wipe the
 // page or a drawing in progress.
 
 // changed tells the commit pane (history.js) to redraw its Preview button,
-// and the header's Run (try.js) to follow the session.
-const changed = () => { document.dispatchEvent(new Event("dash:commitpreview")); renderTryButton(); };
+// the Run's window its head, and the header's Run (try.js) to follow the session.
+const changed = () => { document.dispatchEvent(new Event("dash:commitpreview")); renderWindowHead(); renderTryButton(); };
 
 // follows is the commit a Run started (the latest, then): "" for a picked one.
-const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, follows: "" };
+// alone: the pane is the Run's window (#run-preview), not History's commit pane.
+const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, follows: "", alone: false };
 const shortSHA = (sha) => (sha || "").slice(0, 7);
 const warnKey = (pid) => `dash.commitPreview.warned.${pid}`;
 
@@ -105,8 +107,9 @@ export async function updateCommitPreview() {
   const p = state.project, sha = newerCommit(), runner = webSession()?.runner_id;
   if (!p || !sha || !runner) return;
   if (await keepLiveEdits(`Updating to ${shortSHA(sha)}`) === false) return;
-  open(p, sha, shortSHA(sha));
-  selectCommit(sha).catch(fail);
+  const alone = cpv.alone;
+  open(p, sha, shortSHA(sha), { alone });
+  if (!alone) selectCommit(sha).catch(fail);
   await start(p, runner, "", true);
 }
 
@@ -126,19 +129,40 @@ export async function showCommitPreview({ sha, short }, anchor) {
   await startCommitPreview(anchor);
 }
 
-function open(p, sha, short) {
+// open shows the pane for commit sha: in History's commit pane, or alone in
+// the Run's window (#run-preview), which leaves the page as it is.
+function open(p, sha, short, { alone = false } = {}) {
   // Registered here, not when this module loads: preview.js may not have run
   // yet then (the modules import each other).
   setCommitSource({ preview, state: paneState, start: () => startCommitPreview(), update: updateCommitPreview, stop: stopCommitPreview, close: closeCommitPreview });
   if (pv.todo) hidePreview();
   endDraw(); // a picture of another commit
-  Object.assign(cpv, { pid: p.id, sha, short: short || shortSHA(sha) });
+  Object.assign(cpv, { pid: p.id, sha, short: short || shortSHA(sha), alone });
   pv.commit = { pid: p.id, sha };
   pv.log = "";
-  paneIn($("#commit-detail"));
-  $("#commit-detail").classList.add("previewing");
+  const win = $("#run-preview");
+  if (alone) {
+    $("#commit-detail").classList.remove("previewing");
+    paneIn(win);
+    win.hidden = false;
+  } else {
+    win.hidden = true;
+    paneIn($("#commit-detail"));
+    $("#commit-detail").classList.add("previewing");
+  }
   renderPreview();
   changed();
+}
+
+// renderWindowHead names what the Run's window shows: the commit, its subject
+// and the runner it runs on.
+function renderWindowHead() {
+  if (!cpv.alone || !pv.commit) return;
+  const s = webSession(), at = s && s.commit === cpv.sha ? s : null;
+  const branch = state.project?.default_branch || "main";
+  $("#rp-title").textContent = cpv.follows || !cpv.sha ? `Preview of ${branch}` : `Preview of ${cpv.short}`;
+  const runner = cpv.runner || at?.runner || "";
+  $("#rp-meta").textContent = [cpv.sha ? shortSHA(cpv.sha) : "", at?.subject || "", runner ? `on ${runner}` : ""].filter(Boolean).join(" · ");
 }
 
 // warned says whether the user knows an old commit shares the runner's state:
@@ -161,26 +185,26 @@ const isLatest = (p, sha) => !!sha && hist.branch === (p.default_branch || "main
 
 // previewOnRunner is a web project's Run (ref "": the latest commit of the
 // default branch, as the runner fetches it) and its ▾ → Pick a commit… (any
-// ref): it opens History on that commit and starts its preview on runner, in
-// the pane beside it. Until the runner says which commit it checked out, the
-// pane is beside the graph's newest one (or the one ref names); then it moves.
+// ref): it starts the preview on runner and shows it in the Run's window,
+// over the page, which stays as it is (no History, no diff). Until the runner
+// says which commit it checked out, the window names the ref.
 export async function previewOnRunner(ref, runner) {
   const p = state.project;
   if (!p) return;
   const why = runPreviewWhy(p);
   if (why) throw new Error(why);
-  const sha = await showCommitAt(ref);
-  if (!sha || state.project?.id !== p.id) return;
   const branch = p.default_branch || "main";
-  const exact = !!ref && sha.startsWith(ref.toLowerCase());
-  // The latest commit is today's code: no warning. Another ref (a tag, say)
-  // may name an old one: the graph's newest stands in for it until the runner
-  // says which it checked out, so it warns.
-  const latest = !ref || ref === branch || ref === `origin/${branch}` || (exact && isLatest(p, sha));
-  if (!latest && !await warned(p)) return;
+  const run = !ref || ref === branch || ref === `origin/${branch}`;
+  const hash = /^[0-9a-f]{7,40}$/i.test(ref || "") ? ref.toLowerCase() : "";
+  // The latest commit is today's code: no warning. Another ref (a tag, an old
+  // commit) may name an old one, so it warns.
+  const tip = hist.branch === branch ? latestCommit() : "";
+  if (!run && !(hash && tip?.startsWith(hash)) && !await warned(p)) return;
+  if (state.project?.id !== p.id) return;
   if (webSession() && await keepLiveEdits("Starting a new preview") === false) return;
-  open(p, sha, !ref ? `the latest ${branch}` : exact ? shortSHA(sha) : ref);
-  await start(p, runner, ref, !ref || ref === branch || ref === `origin/${branch}`);
+  open(p, hash.length === 40 ? hash : "", !ref ? `the latest ${branch}` : hash ? shortSHA(hash) : ref, { alone: true });
+  if (run) loadGraph().catch(() => {}); // the graph says when a newer commit lands: New commit · Update
+  await start(p, runner, ref, run);
 }
 
 // startCommitPreview starts the open commit's preview: after the first-time
@@ -228,7 +252,7 @@ async function start(p, runner, ref = cpv.sha, run = false) {
     if (pv.commit && cpv.sha === sha && s.commit !== sha) {
       Object.assign(cpv, { sha: s.commit, short: shortSHA(s.commit) });
       pv.commit.sha = s.commit;
-      selectCommit(s.commit).catch(fail);
+      if (!cpv.alone) selectCommit(s.commit).catch(fail);
     }
   } finally {
     tryState.starting = "";
@@ -286,14 +310,23 @@ export async function stopCommitPreview() {
   toast("Preview stopped", { icon: "stop" });
 }
 
-// showRunningPreview opens the running preview in History, beside its
-// commit (the header's "abc1234 on laptop" beside Terminate).
-export async function showRunningPreview() {
+// showRunningPreview opens the running preview in the Run's window (the
+// header's "abc1234 on laptop" beside Terminate). One open in History's
+// commit pane moves to the window.
+export function showRunningPreview() {
   const p = state.project, s = webSession();
-  if (!p) return;
-  const sha = await showCommitAt(s?.commit || "");
-  if (!s || !sha || state.project?.id !== p.id || previewingCommit(s.commit)) return;
-  open(p, s.commit, shortSHA(s.commit));
+  if (!p || (pv.commit && cpv.alone)) return;
+  if (pv.commit) {
+    $("#commit-detail").classList.remove("previewing");
+    paneIn($("#run-preview"));
+    cpv.alone = true;
+    $("#run-preview").hidden = false;
+    renderPreview();
+    changed();
+    return;
+  }
+  if (!s) return;
+  open(p, s.commit, shortSHA(s.commit), { alone: true });
   poll();
 }
 
@@ -302,6 +335,8 @@ export function closeCommitPreview() {
   if (!pv.commit) return;
   endDraw();
   pv.commit = null;
+  cpv.alone = false;
+  $("#run-preview").hidden = true;
   cpv.seq++;
   clearTimeout(cpv.timer);
   pv.shown = null;
@@ -329,8 +364,12 @@ export async function reopenCommitPreview(sha) {
   poll();
 }
 
-// previewingCommit says whether the pane shows sha's preview.
-export const previewingCommit = (sha) => !!pv.commit && (!sha || pv.commit.sha === sha);
+// previewingCommit says whether History's commit pane shows sha's preview
+// (not the Run's window: History doesn't close that).
+export const previewingCommit = (sha) => !!pv.commit && !cpv.alone && (!sha || pv.commit.sha === sha);
+
+// runWindowOpen says whether the Run's window is open.
+export const runWindowOpen = () => !!pv.commit && cpv.alone;
 
 // The session's state for the commit pane's button: "live", "starting",
 // "crashed" when it runs at sha, else "".
@@ -341,3 +380,4 @@ export function commitPreviewState(sha) {
 
 // Back on a page that was hidden: poll stopped meanwhile, so it looks again.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && pv.commit) poll(); });
+$("#rp-close").addEventListener("click", closeCommitPreview);

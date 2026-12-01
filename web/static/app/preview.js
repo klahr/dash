@@ -575,7 +575,9 @@ $("#pv-path").addEventListener("keydown", (e) => {
 // shared link opens it maximized. Maximizing is a step Back returns from.
 let maxShown = false;
 const paneOpen = () => !!(pv.todo || pv.commit) && !$("#d-preview").hidden;
-export const previewMaxed = () => pv.max && desktop.matches && paneOpen();
+// The Run's window (commitpreview.js) is the preview alone already: it doesn't maximize.
+const inRunWindow = () => $("#d-preview").parentElement?.id === "run-preview";
+export const previewMaxed = () => pv.max && desktop.matches && paneOpen() && !inRunWindow();
 
 // applyMax shows the pane as pv.max says, and tells the router when the URL
 // should change: mode for maximized ("replace": it opened that way), "close"
@@ -650,7 +652,7 @@ $$("#pv-keys [data-key]").forEach((b) => {
 // Phone: the preview is full screen; this sheet leads back out.
 $("#pv-fab").addEventListener("click", attempt(async (e) => {
   if (pv.commit) {
-    const p = shownPreview(), page = [["minimize", "Back to the commit", hidePreview]], link = [], stop = [];
+    const p = shownPreview(), page = [inRunWindow() ? ["x", "Close the preview", hidePreview] : ["minimize", "Back to the commit", hidePreview]], link = [], stop = [];
     if (p?.state === "live" && p.url) page.push(["edit", "Draw", startDraw]);
     if (p?.state === "live") page.push(["reload", "Reload", reloadPreview], ["link", "Go to path…", askPath]);
     const newer = commitShown()?.newer;

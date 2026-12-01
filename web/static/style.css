@@ -3625,6 +3625,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 
 
 .preview { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); container: preview / inline-size; }
+.run-preview > .preview { flex: 1; }
 .pv-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
 .pv-bar .segmented { margin: 0 0 0 6px; }
 .pv-bar .segmented button { min-height: 32px; padding: 0 10px; }
@@ -3781,6 +3782,16 @@ a.claude-incident-name:hover { text-decoration: underline; }
   .commit-detail.previewing .commit-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .commit-detail.previewing > .detail-body { display: none; }
   .commit-detail.previewing > .preview { grid-column: 1; grid-row: 2; border-left: 0; }
+  /* The header Run's preview (app/commitpreview.js): a window over everything below the top
+     bar, beside an open chat; its head names the commit, its X closes it. It is the preview
+     alone already, so it has no Maximize, and the bar's own X makes way for the head's. */
+  .detail.run-preview { inset: var(--top-h) 0 0 0; width: auto; border-left: 0; box-shadow: none; }
+  .app.chat-open .detail.run-preview { right: var(--chat-pane-w); }
+  .run-preview > .detail-head { align-items: center; padding: 6px 8px 6px 16px; }
+  .run-preview .detail-titles { display: flex; align-items: baseline; gap: 12px; padding-top: 0; }
+  .run-preview .detail-titles h2 { flex: none; font-size: var(--fs-l); white-space: nowrap; }
+  .run-preview .detail-meta { flex: 1; min-width: 0; display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run-preview :is(#pv-close, #pv-max) { display: none; }
   .pv-fab { display: none; }
   .pv-keys { display: none; }
   /* Maximized (app/preview.js: .pv-max): the preview over everything below the top

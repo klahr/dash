@@ -37,7 +37,7 @@ import { isStarred, starsOn } from "./stars.js";
 import { pane, paneOverlays, projectChatFor, toggleChatPane, togglePin } from "./chatpane.js";
 import { attached, openShell, shellBlocked, startProc, techFor, term } from "./terminal.js";
 import { closeCommit, commitScroller, moveCommit, refreshHistory, stepCommitFile } from "./history.js";
-import { closeCommitPreview, previewingCommit } from "./commitpreview.js";
+import { closeCommitPreview, previewingCommit, runWindowOpen } from "./commitpreview.js";
 import { closeGoal, goalsOn, gp, openGoalSheet, stepGoal } from "./goals.js";
 import { closeDeploy, dp, stepDeploy } from "./deploys.js";
 import { cardOpen, closeCard } from "./planning.js";
@@ -414,7 +414,7 @@ async function handleNormal(k, n, hadCount) {
     case "[": return desktop.matches && setSideCollapsed(!sideCollapsed());
     case "o": return toggleSidebarList();
     case "m": // the live preview maximized, or back (desktop)
-      if ((pv.todo || pv.commit) && desktop.matches && !$("#d-preview").hidden) return togglePreviewMax();
+      if ((pv.todo || pv.commit) && desktop.matches && !$("#d-preview").hidden && !runWindowOpen()) return togglePreviewMax();
       break;
     case "Escape": case "q":
       if (menuOpen()) return setMenu(false);
@@ -422,6 +422,7 @@ async function handleNormal(k, n, hadCount) {
       if (previewMaxed()) return draw.busy ? undefined : setPreviewMax(false);
       if (k === "Escape" && pane.open && paneOverlays()) return toggleChatPane(false);
       if (state.detail) return escTask();
+      if (runWindowOpen()) return draw.busy ? undefined : closeCommitPreview(); // the Run's window
       if (cp.sha) return previewingCommit() ? closeCommitPreview() : closeCommit(); // a commit's preview first
       if (gp.open) return closeGoal();
       if (dp.open) return closeDeploy();

@@ -92,9 +92,10 @@ terminal.
 A web project with a start server command has the same button, with a
 [commit preview](#preview-a-commit-from-history) instead of a terminal:
 
-- **Run** previews the tip of the default branch on a runner. It opens **History** on that commit
-  with the app in the pane, as **Preview** there does (full screen on a phone, with a button that
-  leads back). `Esc` closes the pane; the preview keeps running.
+- **Run** previews the tip of the default branch on a runner. The app opens in a window of its
+  own over the page you are on (full screen on a phone): it doesn't open **History** or a diff.
+  Its head names the commit and the runner. The X at its top right, or `Esc`, closes the window;
+  the preview keeps running.
 - When a newer commit lands on the default branch, the preview's bar shows **New commit abc1234 ·
   Update** (on a phone: in the preview's actions button, which gets a dot). Press it to preview
   that commit instead, on the same runner and at the same width. The preview doesn't update by
@@ -133,8 +134,7 @@ Hover it to see why. Click it, or **▾** then **Configure…**, to open **Proje
 and set the command.
 
 While it starts or runs, the button is a red **Terminate** (■), with the commit and the runner beside
-it (`abc1234 on laptop`): click those to open the terminal (a web project: the preview, beside its
-commit in **History**). **Terminate** stops the run at once, with no question. When the run stops by itself (idle for 30 minutes, the command exits, the runner goes
+it (`abc1234 on laptop`): click those to open the terminal (a web project: the preview's window). **Terminate** stops the run at once, with no question. When the run stops by itself (idle for 30 minutes, the command exits, the runner goes
 away), the button turns back into **Run** within about 20 seconds.
 
 The project chat sits beside the terminal (on a phone: the **Chat** tab, and **Terminal** to come

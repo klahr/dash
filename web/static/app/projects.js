@@ -32,6 +32,7 @@ import { labelPicker, matchList, setLabels } from "./labelpicker.js";
 import { renderChatPane } from "./chatpane.js";
 import { loadProcs, loadTry, renderProcs, renderTryButton } from "./try.js";
 import { closeCommit, loadGraph, renderGraph } from "./history.js";
+import { closeCommitPreview } from "./commitpreview.js";
 import { loadFiles, renderFile, renderFileTree } from "./files.js";
 import { loadScans, resetScans } from "./scans.js";
 import { loadDeploys, resetDeploys } from "./deploys.js";
@@ -140,6 +141,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   resetCursor(); // the last board's position
   closeDetail();
   closeCommit();
+  closeCommitPreview(); // the Run's window, which History leaves open
   changed("push");
   if (p) { store.set("dash.project", projectKey(p)); store.set("dash.lastProject", projectKey(p)); }
   renderProjectHeader();
@@ -200,6 +202,7 @@ export async function selectAll({ show = true } = {}) {
   resetCursor();
   closeDetail();
   closeCommit();
+  closeCommitPreview(); // the Run's window, which History leaves open
   changed("push");
   store.set("dash.project", ALL_KEY);
   renderProjectHeader();

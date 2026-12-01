@@ -15,7 +15,7 @@ import { showView } from "./nav.js";
 import { changed } from "./routes.js";
 import { agoText } from "../time.js";
 import { loadRemote } from "./origin.js";
-import { closeCommitPreview, commitPreviewState, graphChanged, commitPreviewWhy, previewingCommit, showCommitPreview } from "./commitpreview.js";
+import { closeCommitPreview, commitPreviewState, graphChanged, commitPreviewWhy, previewingCommit, runWindowOpen, showCommitPreview } from "./commitpreview.js";
 import { loadTry, tryAtCommit } from "./try.js";
 import { PV_LABEL } from "./preview.js";
 
@@ -92,7 +92,8 @@ async function showDeploy(id) {
   await openDeploy(id);
 }
 
-export const refreshGraph = debounce(() => state.view === "history" && loadGraph().catch(() => {}), 800);
+// Off History too while the Run's window is open: its New commit · Update reads the graph.
+export const refreshGraph = debounce(() => (state.view === "history" || runWindowOpen()) && loadGraph().catch(() => {}), 800);
 
 // refreshHistory is History's Refresh (and r): with a remote it fetches
 // origin now and waits for it, then redraws the graph and says how many
@@ -250,26 +251,9 @@ export async function selectCommit(sha, { wait = 0 } = {}) {
 // runner fetches it ("" while the graph has none).
 export const latestCommit = () => newestCommit(hist.commits, hist.branch)?.hash || "";
 
-// showCommitAt opens History on the commit a preview runs (commitpreview.js)
-// and returns its hash: ref "" is the newest commit of the default branch as
-// the graph has it, a hash its commit; any other ref, or a hash the graph
-// lacks, the newest one too, until the runner says which it checked out.
-export async function showCommitAt(ref) {
-  const p = state.project;
-  if (state.view !== "history") showView("history", { now: true });
-  await loadGraph();
-  if (projectKey(state.project) !== projectKey(p)) return "";
-  const want = /^[0-9a-f]{7,40}$/i.test(ref || "") ? ref.toLowerCase() : "";
-  const sha = (want && hist.commits.find((c) => c.hash.startsWith(want))?.hash) || (want.length === 40 ? want : "") ||
-    latestCommit() || "";
-  if (!sha) throw new Error(`${hist.branch || "main"} has no commits yet.`);
-  selectCommit(sha).catch(fail);
-  return sha;
-}
-
 export function closeCommit() {
   if (!cp.sha) return;
-  closeCommitPreview();
+  if (previewingCommit()) closeCommitPreview(); // its preview: not a Run's, in a window of its own
   commitLoad.cancel();
   cp.diffs?.abort();
   const sha = cp.sha;

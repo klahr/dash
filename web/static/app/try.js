@@ -28,8 +28,8 @@ import { runnerTone } from "./runners.js";
 // with read_try_terminal, and files what the user finds as issues or draft tasks.
 function tryProject(p = state.project) { return !!p && p.preview_kind === "terminal" && !p.prefix; }
 // webProject: a web project of this Dash with a start server command. Its Run
-// previews the latest commit on a runner, as History's Preview does
-// (commitpreview.js); ▾ → Run in checkout runs the command in its checkout.
+// previews the latest commit on a runner, as History's Preview does, in a
+// window of its own (commitpreview.js); ▾ → Run in checkout runs the command in its checkout.
 const webProject = (p = state.project) => !!p && !p.prefix && p.preview_kind !== "terminal" && !!p.run_command;
 // onRunner: the project's Run runs on a runner, as its Try session.
 const onRunner = (p = state.project) => tryProject(p) || webProject(p);
@@ -82,7 +82,7 @@ export function renderTryButton() {
 // or goes it is ■ Terminate, with the commit and runner beside it, linking to
 // its terminal. A web project with a run command does the same with a commit
 // preview (commitpreview.js): ▶ Run previews the latest commit on a runner, in
-// History beside it, and ▾ also has Run in checkout (terminal.js: toggleServer,
+// a window over the page, and ▾ also has Run in checkout (terminal.js: toggleServer,
 // the command in the project's checkout). One on another computer's Dash runs it in its
 // checkout, and while it runs the button is ■ Stop. Any other project has nothing to run: ▶ Run is greyed
 // (aria-disabled, so it still takes clicks) and opens Configure….
@@ -167,7 +167,7 @@ function renderRun() {
   const where = s && !tryState.starting ? s.runner : tryState.runners.find((r) => r.id === (tryState.pending?.runner || tryState.runner))?.name || "";
   at.hidden = !stop;
   if (stop) {
-    at.href = href(web ? { view: "history" } : { view: "try" }, p);
+    at.href = web ? s?.url || "#" : href({ view: "try" }, p); // a web preview's page, for a new tab
     at.title = web ? "Open its preview" : "Open its terminal";
     at.replaceChildren(what ? h("code", {}, what) : "starting", where ? h("span", { class: "run-at-on" }, ` on ${where}`) : "");
   }

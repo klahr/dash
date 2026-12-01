@@ -462,6 +462,18 @@
     <!-- Inside .app so it can read the chat pane's width variables. -->
     <div class="toasts" id="toasts" aria-live="polite"></div>
 
+    <!-- The header Run's preview (app/commitpreview.js): a window of its own over the page,
+         not in History. The live preview pane (#d-preview) moves in while it shows. -->
+    <aside class="detail run-preview" id="run-preview" hidden aria-labelledby="rp-title">
+      <header class="detail-head">
+        <div class="detail-titles">
+          <h2 id="rp-title">Preview</h2>
+          <div class="detail-meta" id="rp-meta"></div>
+        </div>
+        <button class="icon-btn" id="rp-close" type="button" data-icon="x" aria-label="Close" title="Close (Esc)"></button>
+      </header>
+    </aside>
+
     <!-- Todo detail: full screen on mobile, side panel on desktop -->
     <aside class="detail" id="detail" hidden aria-labelledby="d-title">
       <header class="detail-head">
