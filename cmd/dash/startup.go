@@ -1190,17 +1190,19 @@ func (a *app) setupRunner() {
 // no task. The thresholds, and the opt-in Go build cache limit, come from
 // the hub. The caller runs it.
 func (a *app) newDiskMonitor(name string) *disk.Monitor {
-	st, procs := a.st, a.procs
+	todos, merges, procs := a.todos, a.merges, a.procs
 	cacheDir, _ := os.UserCacheDir()
 	return &disk.Monitor{
 		Name: name,
 		Targets: []disk.Target{{Label: "projects", Path: a.o.projectRoot},
 			{Label: "worktrees", Path: a.merges.WorktreeRoot}, {Label: "cache", Path: cacheDir}},
 		CacheDir: cacheDir,
-		// Not under a running build: a task running or merging (its checks),
-		// or a test or deploy command.
+		// Not under a running build: a task running or merging (its checks)
+		// in this process now, or a test or deploy command. A stored status
+		// alone doesn't count: a row left in progress or merging by a crash,
+		// or merging while it waits on its pull request, has nothing running.
 		Busy: func() bool {
-			if len(st.ListTodos("", model.StatusInProgress, model.StatusMerging)) > 0 {
+			if len(todos.Live()) > 0 || len(merges.Live()) > 0 {
 				return true
 			}
 			return slices.ContainsFunc(procs.List(""), func(p model.Process) bool { return p.Running && p.Kind == model.ProcTask })
