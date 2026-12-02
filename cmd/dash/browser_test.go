@@ -171,7 +171,8 @@ func TestBrowserMainFlows(t *testing.T) {
 	if got := run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "show", "main:done-by-runner.txt"); !strings.Contains(got, "Edited in review") {
 		t.Fatalf("the edit made in review didn't land: %q", got)
 	}
-	b.do("close the task", chromedp.Click(chromedp.ID("d-close")))
+	// Approving closes the task's pane by itself.
+	b.waitJS("the task pane closed on approval", `document.querySelector("#detail").hidden`)
 
 	// Drag and drop: a draft dragged to Queued runs.
 	var second struct{ ID string }
