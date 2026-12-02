@@ -160,5 +160,14 @@ func TestBrowserNavigation(t *testing.T) {
 	b.openDrawer("")
 	b.until("History from the drawer, its tabs", `document.querySelector("#view-history.active .page-tabs [data-tab=deploys]")?.offsetWidth > 0`,
 		chromedp.Click(chromedp.CSS(`.menu-view[data-view=history]`)))
+	// On All projects the drawer has the same pages: each opens a project first.
+	b.do("open All projects", chromedp.Navigate(h.base+"/all"))
+	b.waitJS("the all-projects board", `document.querySelector("#project-name")?.textContent === "All projects"`)
+	b.openDrawer("")
+	b.waitJS("History, Code and Preview in its drawer too", `[...document.querySelectorAll(".menu-views .menu-view")].filter((e) => e.offsetHeight > 0)
+		.map((e) => e.dataset.view).join() === "history,code,preview"`)
+	b.until("Preview from the drawer opens the project's", `document.querySelector("#view-preview.active") && document.querySelector("#project-name")?.textContent === "app"
+		&& !document.querySelector(".app").classList.contains("menu-open")`,
+		chromedp.Click(chromedp.ID("nav-preview")))
 	b.do("a wide screen", chromedp.EmulateReset())
 }

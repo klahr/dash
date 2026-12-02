@@ -77,7 +77,9 @@ func TestHubWithoutClaudeNeverRunsIt(t *testing.T) {
 	base := "http://" + addr
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar, Timeout: 30 * time.Second}
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+	// Generous: under a full `go test ./...` the machine is busy, and a start
+	// can take well over 20s before dash logs a line.
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if res, err := c.Get(base + "/api/version"); err == nil {
 			res.Body.Close()
 			break

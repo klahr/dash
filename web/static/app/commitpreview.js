@@ -369,13 +369,14 @@ function runState() {
 
 const RUN_LABEL = { starting: "starting", live: "live", crashed: "crashed" };
 
-// renderPreviewNav shows the nav's Preview whenever a project is open, its
-// dot in the run's state while a preview starts, runs or crashed, and keeps
-// the page on what runs (syncPreviewView). try.js's renderTryButton calls it
-// on every change.
+// renderPreviewNav shows the nav's Preview whenever a project is open, and on
+// the all-projects board as History and Code are there (it opens a project
+// first: nav.js's applyView), its dot in the run's state while a preview
+// starts, runs or crashed, and keeps the page on what runs (syncPreviewView).
+// try.js's renderTryButton calls it on every change.
 export function renderPreviewNav() {
   const b = $("#nav-preview"), st = runState();
-  b.hidden = !state.project;
+  b.hidden = !state.project && !state.all;
   const dot = $("#nav-preview-dot");
   dot.className = `pv-dot nav-pv-dot ${st}`;
   dot.hidden = !st;
