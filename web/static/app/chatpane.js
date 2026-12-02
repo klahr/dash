@@ -144,6 +144,22 @@ const renderRemote = (pc) => { pc.remote.hidden = !pc.remoteBusy || pc.chat.busy
 // sameChat reports whether a conversation shown (history) is the one saved.
 const sameChat = (history, saved) => history.length === saved.length &&
   history.every((m, i) => m.role === saved[i].role && (m.content || "") === (saved[i].content || ""));
+// showLoadError says in project or goal chat c's panel that its conversation
+// didn't load (err), with Retry (retry); null takes the line away. While it
+// shows, re-rendering the pane doesn't load the chat again (and toast again).
+function showLoadError(c, err, retry) {
+  c.loadError?.remove();
+  c.loadError = null;
+  if (!err) return;
+  c.loadError = h("p", { class: "chat-load-error", role: "alert" },
+    h("span", { class: "err-text" }, `Couldn't load this chat: ${err.message}`),
+    ib({ type: "button", class: "btn small", onclick: attempt(async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try { await retry(); } finally { b.disabled = false; }
+    }) }, "redo", "Retry"));
+  c.panel.querySelector(".chat-log").before(c.loadError);
+}
 // The server keeps each user's own project chat, the same on each of their
 // devices: it is loaded when first shown, and again (force) when it changed
 // elsewhere, unless a turn is running here. A conversation that is already
@@ -161,8 +177,10 @@ async function loadProjectChat(p, force = false) {
     ({ data: saved, res } = await request("GET", `/api/projects/${p.id}/chat`, { prefix: p.prefix || "" }));
   } catch (e) {
     pc.loaded = false;
+    if (seq === pc.seq) showLoadError(pc, e, () => loadProjectChat(pc.proj()).catch(() => {}));
     throw e;
   }
+  if (seq === pc.seq) showLoadError(pc, null);
   if (seq !== pc.seq) return; // a newer load is on its way
   // A turn's begin or end told meanwhile is newer than the header, read
   // before it: the header would hide (or keep) the note until the next one.
@@ -186,11 +204,11 @@ export function projectChatEvent(ev, m) {
   else loadProjectChat(pc.proj(), true).catch(() => {});
 }
 // reloadProjectChats reads again the project chats on computer m that were
-// loaded: its event stream (re)connected, and the server doesn't replay
-// what was sent while it was down (a turn begun or ended, a save).
+// loaded (or failed to): its event stream (re)connected, and the server doesn't
+// replay what was sent while it was down (a turn begun or ended, a save).
 export function reloadProjectChats(m) {
   for (const pc of projectChats.values()) {
-    if (pc.loaded && pc.proj().machine === m.name) loadProjectChat(pc.proj(), true).catch(() => {});
+    if ((pc.loaded || pc.loadError) && pc.proj().machine === m.name) loadProjectChat(pc.proj(), true).catch(() => {});
   }
 }
 
@@ -237,9 +255,13 @@ async function loadGoalChat(gc) {
   try {
     saved = await api("GET", `/api/goals/${gc.tab.id}/chat`, null, p.prefix || "");
   } catch (e) {
-    if (gc.loadSeq === seq) gc.loaded = false;
+    if (gc.loadSeq === seq) {
+      gc.loaded = false;
+      showLoadError(gc, e, () => loadGoalChat(gc).catch(() => {}));
+    }
     throw e;
   }
+  if (gc.loadSeq === seq) showLoadError(gc, null);
   if (gc.loadSeq === seq && !gc.chat.busy) gc.chat.reset(saved);
 }
 // setGoalSlot puts goal g (of project p) in the goal tab, in place of the
@@ -297,7 +319,7 @@ export function goalChatEvent(g, m) {
   for (const gc of goalChats.values()) {
     if (gc.tab.id !== g?.id || projectByKey(gc.tab.pk)?.machine !== m.name || gc.chat.busy) continue;
     if (g.title) gc.tab.title = g.title;
-    if (!gc.loaded || g.running) continue; // read once its turn is over
+    if ((!gc.loaded && !gc.loadError) || g.running) continue; // read once its turn is over
     gc.loaded = false;
     if (viewingChat(gc.tab.key)) loadGoalChat(gc).catch(() => {});
   }
@@ -473,11 +495,13 @@ export function renderChatPane() {
   const gt = isGoalTab(tab) ? goalTab(tab) : null;
   if (gt && pane.open) goalChatFor(gt);
   for (const [key, gc] of goalChats) { emptyTitle(gc.panel, gc.tab.title); show(gc.panel, key === tab); }
-  if (gt && pane.open) loadGoalChat(goalChats.get(tab)).catch((e) => toast(`Couldn't load the coordinator's conversation: ${e.message}`, true));
+  // A chat that failed to load says so in its panel, with Retry: it isn't tried
+  // (and toasted) again on each render.
+  if (gt && pane.open && !goalChats.get(tab).loadError) loadGoalChat(goalChats.get(tab)).catch((e) => toast(`Couldn't load the coordinator's conversation: ${e.message}`, true));
   renderChatHead();
   renderTryBack();
   renderGoalBack();
-  if (cur && pane.open) loadProjectChat(cur).catch((e) => toast(`Couldn't load the project chat: ${e.message}`, true));
+  if (cur && pane.open && !projectChatFor(cur).loadError) loadProjectChat(cur).catch((e) => toast(`Couldn't load the project chat: ${e.message}`, true));
   markChatSeen();
 }
 

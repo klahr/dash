@@ -874,6 +874,9 @@ button.shot-img { cursor: crosshair; }
 /* A project chat's turn running in another of the user's windows or devices. */
 .chat-remote { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 16px; color: var(--muted); font-size: var(--fs-xs); border-top: 1px solid var(--line); }
 /* The runner a chat runs on, on a hub that doesn't run Claude itself (runnerPicker in app/chat.js) */
+/* A project or goal chat whose conversation didn't load: why, and Retry. */
+.chat-load-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0; padding: 8px 16px; font-size: var(--fs-s); border-bottom: 1px solid var(--line); }
+.chat-load-error .err-text { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
 .chat-runner { display: flex; align-items: center; gap: 8px; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-s); }
 .chat-runner-dot { background: var(--muted); }
 .chat-runner.online .chat-runner-dot { background: var(--merged); }

@@ -56,12 +56,15 @@ async function openBranches() {
 async function loadBranches(fetch) {
   const s = branchSheet;
   if (!s) return;
+  let ok = false;
   try {
     const res = await api("GET", `/api/projects/${s.p.id}/branches${fetch ? "?fetch=1" : ""}`, null, s.p.prefix || "");
+    ok = true;
     if (branchSheet !== s) return;
     s.res = res;
   } finally {
-    if (branchSheet === s && fetch) s.fetching = false;
+    // The fetch is over when it ran, or when the first load failed (the fetch won't follow).
+    if (branchSheet === s && (fetch || !ok)) s.fetching = false;
     if (branchSheet === s) renderBranches();
   }
 }
