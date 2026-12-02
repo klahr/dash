@@ -190,6 +190,42 @@ func TestRegistrationCodeIsSingleUseAndExpires(t *testing.T) {
 	}
 }
 
+func TestDropCodesCancelsUnusedCodes(t *testing.T) {
+	t.Parallel()
+
+	acc, owner := storetest.Accounts(t)
+	h := &Hub{Accounts: acc}
+	path := filepath.Join(t.TempDir(), "runners.json")
+	if err := h.Keep(path); err != nil {
+		t.Fatal(err)
+	}
+	a, _, _ := h.NewCode(owner)
+	b, _, _ := h.NewCode(owner)
+	h.DropCodes()
+	if _, _, _, err := h.register(a, "work", ""); !errors.Is(err, ErrBadCode) {
+		t.Fatalf("dropped code: %v", err)
+	}
+
+	// Dropped in the file too: a hub started again doesn't take them.
+	h2 := &Hub{Accounts: acc}
+	if err := h2.Keep(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{a, b} {
+		if _, _, _, err := h2.register(c, "laptop", ""); !errors.Is(err, ErrBadCode) {
+			t.Fatalf("dropped code %s after Keep: %v", c, err)
+		}
+	}
+	if h2.Has("laptop") || h2.Has("work") {
+		t.Fatal("registered with a dropped code")
+	}
+	// New codes still work after.
+	c, _, _ := h2.NewCode(owner)
+	if _, _, _, err := h2.register(c, "laptop", ""); err != nil {
+		t.Fatalf("new code: %v", err)
+	}
+}
+
 func TestRegistrationNamesTakenByTheHub(t *testing.T) {
 	t.Parallel()
 

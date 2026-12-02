@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +15,7 @@ import (
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/tunnel"
 )
 
 // lockdownData is a stopped server's data directory: its database, with
@@ -122,6 +127,91 @@ func TestLockdownCommand(t *testing.T) {
 	}
 	if es, _ := acc.LockdownEvents(20); len(es) < 6 { // run, 4 steps, banner
 		t.Errorf("audit log: %+v", es)
+	}
+}
+
+// postRegister posts a registration to hub, as `dash runner --code` does.
+func postRegister(hub *tunnel.Hub, code, name string) *httptest.ResponseRecorder {
+	body, _ := json.Marshal(map[string]string{"code": code, "name": name})
+	w := httptest.NewRecorder()
+	hub.ServeRegister(w, httptest.NewRequest(http.MethodPost, "/runner/register", bytes.NewReader(body)))
+	return w
+}
+
+// lockdownRunners adds to the data directory's runners.json a runner,
+// registered with a code (its token is in the database), and a second
+// code nobody has used yet.
+func lockdownRunners(t *testing.T, dir string) (runnerID, runnerToken, unused string) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(dir, "dash.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	acc := st.Accounts()
+	env, _ := acc.EnvUser()
+	org, _ := acc.DefaultOrg()
+	owner := model.Owner{User: env.ID, Org: org.ID}
+	hub := &tunnel.Hub{Accounts: acc}
+	if err := hub.Keep(filepath.Join(dir, "runners.json")); err != nil {
+		t.Fatal(err)
+	}
+	used, _, err := hub.NewCode(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unused, _, err = hub.NewCode(owner); err != nil {
+		t.Fatal(err)
+	}
+	w := postRegister(hub, used, "build")
+	var got struct{ ID, Token string }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil || got.ID == "" {
+		t.Fatalf("register: %d %s %v", w.Code, w.Body, err)
+	}
+	return got.ID, got.Token, unused
+}
+
+func TestLockdownCommandForgetsRunnersAndCodes(t *testing.T) {
+	lockdownEnv(t)
+	dir, _, _ := lockdownData(t)
+	id, token, code := lockdownRunners(t, dir)
+	var out, errOut bytes.Buffer
+	if code := lockdownCmd([]string{"-data", dir, "-env", filepath.Join(dir, "none.env"), "--sessions", "--yes"},
+		strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	if errOut.Len() > 0 {
+		t.Errorf("errors: %s", errOut.String())
+	}
+	if !strings.Contains(out.String(), "1 runners") {
+		t.Errorf("output without the runner:\n%s", out.String())
+	}
+
+	st, err := store.Open(filepath.Join(dir, "dash.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	acc := st.Accounts()
+	if _, _, err := acc.Authenticate(token, time.Now(), store.TokenRunner); err == nil {
+		t.Error("the runner's token still works")
+	}
+	// What the server loads when it starts again.
+	hub := &tunnel.Hub{Accounts: acc}
+	if err := hub.Keep(filepath.Join(dir, "runners.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hub.Get(id); ok {
+		t.Error("the revoked runner is still in runners.json")
+	}
+	if err := hub.Revoke(id); !errors.Is(err, tunnel.ErrUnknownName) {
+		t.Errorf("revoke again: %v, want ErrUnknownName", err)
+	}
+	if w := postRegister(hub, code, "intruder"); w.Code != http.StatusForbidden {
+		t.Errorf("the unused code still registers: %d %s", w.Code, w.Body)
+	}
+	if hub.Has("intruder") {
+		t.Error("a runner registered with a cancelled code")
 	}
 }
 
