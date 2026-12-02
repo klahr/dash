@@ -106,7 +106,8 @@ func ReadOnly(ctx context.Context) context.Context {
 	return context.WithValue(ctx, readOnlyKey{}, true)
 }
 
-func readOnlyFrom(ctx context.Context) bool {
+// IsReadOnly says whether ctx was made read-only with ReadOnly.
+func IsReadOnly(ctx context.Context) bool {
 	b, _ := ctx.Value(readOnlyKey{}).(bool)
 	return b
 }
@@ -220,7 +221,7 @@ func (c ClaudeCodeChat) Stream(ctx context.Context, dir string, history []ChatMe
 		c.PermissionMode = mode
 	}
 	coordinator := coordinatorFrom(ctx)
-	if coordinator || readOnlyFrom(ctx) {
+	if coordinator || IsReadOnly(ctx) {
 		c.Tools = ChatReadOnly // a coordinator only reads the code; its tasks change it
 	}
 	servers, release := c.chatServers(ctx)
