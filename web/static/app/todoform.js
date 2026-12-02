@@ -22,14 +22,26 @@ export const promptEditor = mdEditor($("#todo-form").prompt);
 export const todoAttach = attachBox($("#todo-attach"), promptEditor.el, () => draft.changed());
 dictation({ ed: promptEditor }, { place: (b) => $("#todo-refine").before(b), text: true, cls: "btn small attach-btn" });
 
+// formProjectID is the id of the project the form's task t is in: t's own
+// when editing, else the one picked in the form, else the open one. On the
+// all-projects board state.todos holds every project's tasks, and a task can
+// only depend on or build on one of its own project's (the server refuses others).
+function formProjectID(t) {
+  if (t?.project_id) return t.project_id;
+  const picked = pickProject && state.projects.find((x) => projectKey(x) === $("#todo-form").project.value);
+  return (picked || state.project)?.id || "";
+}
+const sameProject = (x, pid) => !pid || !x.project_id || x.project_id === pid;
+
 // The task form's "Depends on" picker: the project's unmerged tasks other
 // than the one being edited. Ticked tasks must be merged before it starts.
 // depOptions lists the tasks t can depend on as checkboxes (name "dep"),
 // those in ids ticked. Tasks already chosen stay listed (and kept) even once merged.
 export function depOptions(t, ids = []) {
   const sel = new Set(ids);
+  const pid = formProjectID(t);
   return [...state.todos.values()]
-    .filter((x) => x.id !== t?.id && (x.status !== "merged" || sel.has(x.id)))
+    .filter((x) => x.id !== t?.id && sameProject(x, pid) && (x.status !== "merged" || sel.has(x.id)))
     .sort(byPriority)
     .map((x) => h("label", { class: `dep-option s-${x.status}` },
       h("input", { type: "checkbox", name: "dep", value: x.id, checked: sel.has(x.id) }),
@@ -64,8 +76,9 @@ const finishedAt = (x) => new Date(x.finished_at || x.updated_at || 0).getTime()
 // chosen) included; null when there is none to pick from.
 export function buildOnOptions(t, id = "") {
   const cur = id ? state.todos.get(id) : null;
+  const pid = formProjectID(t);
   const recent = [...state.todos.values()]
-    .filter((x) => x.id !== t?.id && x.id !== id && FINISHED.has(x.status))
+    .filter((x) => x.id !== t?.id && x.id !== id && sameProject(x, pid) && FINISHED.has(x.status))
     .sort((a, b) => finishedAt(b) - finishedAt(a))
     .slice(0, 20);
   if (!recent.length && !id) return null;
