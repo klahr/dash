@@ -101,6 +101,14 @@ func TestBrowserParentTasks(t *testing.T) {
 		return /in Login fixes/.test(q?.querySelector(".in-parent")?.textContent || "") && /1 draft · 1 queued|1 draft · 1 running/.test(document.querySelector(%q).textContent);
 	})()`, b2, cardSel(parent.ID)))
 
+	// Queue all holds the group: its tasks stay under it in Drafts, whatever their status.
+	api.must("POST", "/api/todos/"+parent.ID+"/queue-all", nil, http.StatusOK, nil)
+	b.waitJS("the group held in Drafts", fmt.Sprintf(`(() => {
+		const kid = (id) => document.querySelector('#board .col[data-lane=draft] li.child-item[data-parent=%q] .todo[data-id="' + id + '"]');
+		return !!kid(%q) && !!kid(%q) && !!document.querySelector(%q + " .parent-held") &&
+			!document.querySelector('#board .col:not([data-lane=draft]) .todo[data-id=%q]') && !document.querySelector(".in-parent");
+	})()`, parent.ID, a, b2, cardSel(parent.ID), b2))
+
 	// A phone: the parent's card in Drafts, opening and closing with a tap.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.until("the drafts lane", `document.querySelector('#board .col[data-lane="draft"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="draft"]`)))

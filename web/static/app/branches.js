@@ -32,7 +32,7 @@ import { creator, mineOn, multiMember, myID, people, setMine } from "./people.js
 import { isQuestion } from "./chatparts.js";
 import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, filtering, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
-import { inParent, isParent, nested, parentCard, parentOf, parentOpen } from "./parents.js";
+import { holderOf, inParent, isParent, nested, parentCard, parentOpen } from "./parents.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
 import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, rowFolded, shownProjects, swimHead, swimRows } from "./allboard.js";
@@ -179,9 +179,10 @@ const isOld = (t) => t.status === "merged" && Date.now() - new Date(t.finished_a
 // laneItems is the board's tasks by lane, as shown: only the goal filtered
 // to, if any, only the user's own with Mine on, and only those the tag
 // filter and search let through. Drafts hold parent tasks (parents.js),
-// each followed by its draft children while it is open, so a child is a row
-// of its own for the keyboard and the drag. all: every task, as the review
-// count and priorities need, without parents.
+// each followed by its draft children (a held one's: all its tasks) while it
+// is open, so a child is a row of its own for the keyboard and the drag. A
+// held parent closed with all its tasks merged is in Done the same way.
+// all: every task, as the review count and priorities need, without parents.
 export function laneItems(all = false) {
   const out = Object.fromEntries(LANES.map((l) => [l.key, []]));
   const mine = mineOn() && myID();
@@ -198,12 +199,13 @@ export function laneItems(all = false) {
   for (const x of state.todos.values()) {
     const t = shownTodo(x);
     if (isParent(t)) {
-      // A closed parent (all its tasks done) is off the board.
-      if (!all && t.status === "draft") parents.push(t);
+      // A closed parent (all its tasks done) is off the board, but for a
+      // held one (queued as a group), which moves to Done with its tasks.
+      if (!all && (t.status === "draft" || (t.held && t.status === "merged" && passes(t)))) parents.push(t);
       continue;
     }
     if (!passes(t)) continue;
-    const p = nested(t) ? parentOf(t) : null;
+    const p = all ? null : holderOf(t);
     if (!all && p) {
       // A child shows when it matches the filters, or its parent does.
       const hit = onBoard(t);
@@ -221,19 +223,21 @@ export function laneItems(all = false) {
     out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : k === "merging" ? byMergeQueue : byPriority);
   }
   if (all) return out;
-  // A parent sits in Drafts where its first child would; one with no
-  // child shown is shown only while it matches the filters itself (and
-  // nothing filters to a goal or the user's own tasks).
+  // A parent sits in Drafts where its first child would (a closed held
+  // one in Done, by when it closed); one with no child shown is shown only
+  // while it matches the filters itself (and nothing filters to a goal or
+  // the user's own tasks).
   const lead = new Map();
-  const tops = [...out.draft];
+  const tops = { draft: [...out.draft], done: [...out.done] };
   for (const p of parents) {
     const list = (kids.get(p.id) || []).sort(byPriority);
     if (!list.length && (!onBoard(p) || state.goalFilter || mine || (state.all && !allShows(p.project_id)))) continue;
     lead.set(p.id, list[0] || p);
-    tops.push(p);
+    tops[p.status === "draft" ? "draft" : "done"].push(p);
   }
-  tops.sort((a, b) => byPriority(lead.get(a.id) || a, lead.get(b.id) || b));
-  out.draft = tops.flatMap((t) => (lead.has(t.id) && (parentOpen(t.id) || opened.has(t.id)) ? [t, ...(kids.get(t.id) || [])] : [t]));
+  tops.draft.sort((a, b) => byPriority(lead.get(a.id) || a, lead.get(b.id) || b));
+  tops.done.sort((a, b) => byTime(b.updated_at, a.updated_at));
+  for (const k in tops) out[k] = tops[k].flatMap((t) => (lead.has(t.id) && (parentOpen(t.id) || opened.has(t.id)) ? [t, ...(kids.get(t.id) || [])] : [t]));
   forcedOpen = opened;
   return out;
 }
@@ -243,9 +247,15 @@ export function laneItems(all = false) {
 let forcedOpen = new Set();
 
 // laneCount is how many tasks lane list has, as its head counts them: a
-// parent counts as the tasks in it.
-const laneCount = (key, list) => (key === "draft" ? list.filter((t) => !isParent(t) && !nested(t)).length
-  + list.filter(isParent).reduce((n, p) => n + [...state.todos.values()].filter((t) => t.parent_id === p.id && t.status === "draft").length, 0) : list.length);
+// parent counts as its tasks of the lane's statuses (a held one's queued
+// or running tasks under it in Drafts aren't Drafts').
+function laneCount(key, list) {
+  const statuses = LANES.find((l) => l.key === key)?.statuses || [];
+  const parents = list.filter(isParent);
+  if (!parents.length) return list.length;
+  return list.filter((t) => !isParent(t) && !nested(t)).length
+    + parents.reduce((n, p) => n + [...state.todos.values()].filter((t) => t.parent_id === p.id && !isParent(t) && statuses.includes(t.status)).length, 0);
+}
 
 export function renderBoard() {
   if (drag.active) return; // don't rebuild under the user's finger; we re-render on drop
@@ -531,7 +541,9 @@ function laneColumn(l, li, items, gi = 0) {
   // Drafts' Select and Group, and Delete merged, act in one project.
   const one = !state.all;
   const n = laneCount(l.key, items);
-  const tasks = items.filter((t) => !isParent(t)); // what Select and Group & combine take
+  // What Select and Group & combine take: the lane's own tasks (not a held
+  // parent's queued or running ones under it in Drafts).
+  const tasks = items.filter((t) => !isParent(t) && l.statuses.includes(t.status));
   return h("section", {
     "data-lane": l.key, hidden: laneHidden(l.key), id: laneId(l.key, gi), role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
     class: `col s-${l.key === "done" ? "merged" : l.key}${state.lane === l.key ? " active" : ""}${keys.active && keys.cur.lane === li ? " cursor" : ""}${collapsed ? " collapsed" : ""}`,

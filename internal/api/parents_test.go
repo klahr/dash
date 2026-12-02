@@ -81,6 +81,9 @@ func TestParentEndpoints(t *testing.T) {
 	if get(a).Status != model.StatusQueued || get(c).Status != model.StatusQueued || get(parent.ID).Status != model.StatusDraft {
 		t.Fatal("queue all didn't queue the drafts, or queued the parent")
 	}
+	if !get(parent.ID).Held {
+		t.Fatal("queue all didn't hold the parent: its tasks would leave its card")
+	}
 
 	// Taking Gamma out: PUT …/parent with "".
 	if w := do(t, h, "PUT", "/api/todos/"+c+"/parent", `{"parent_id":""}`); w.Code != http.StatusOK || get(c).ParentID != "" {

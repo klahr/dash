@@ -169,11 +169,17 @@ func (s *Server) queueAll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// queueAll queues parent id's drafts.
+// queueAll queues parent id's drafts. The parent is held from then on
+// (model.Todo.Held): its tasks stay together on its card.
 func (sv *service) queueAll(id string) (QueuedAll, error) {
 	v, err := sv.parentOf(id)
 	if err != nil {
 		return QueuedAll{}, err
+	}
+	if !v.Parent.Held && v.Parent.Status == model.StatusDraft {
+		if _, err := sv.data.UpdateTodo(id, func(t *model.Todo) error { t.Held = true; return nil }); err != nil {
+			return QueuedAll{}, err
+		}
 	}
 	out := QueuedAll{Queued: []model.Todo{}}
 	for _, c := range v.Children {

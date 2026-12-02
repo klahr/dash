@@ -251,9 +251,11 @@ async function reorder(t, laneKey, index, inLane = false) {
   // The card sits where it was dropped (carddrag.js): a drop that changes
   // nothing still renders, to glide it back to its place in the order.
   if (inLane && shown.findIndex((x) => x.id === t.id) === index) { renderBoard(); return; }
-  // Parents (Drafts) have no priority of their own: counted out.
-  index = shown.filter((x) => x.id !== t.id).slice(0, index).filter((x) => !isParent(x)).length;
-  const all = shown.filter((x) => !isParent(x));
+  // Parents (Drafts) have no priority of their own: counted out, as are
+  // the tasks of a held parent in Drafts that aren't drafts.
+  const ranked = (x) => !isParent(x) && (laneKey !== "draft" || x.status === "draft");
+  index = shown.filter((x) => x.id !== t.id).slice(0, index).filter(ranked).length;
+  const all = shown.filter(ranked);
   const prio = all.filter((x) => x.id !== t.id && hasPriority(x));
   const k = prio.length;
   let changes; // [task, new priority (null: none)]

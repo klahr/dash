@@ -553,6 +553,10 @@ type Todo struct {
 	// goal's tasks may have a parent too. One level only: a parent has no
 	// parent. See parent.go.
 	ParentID string `json:"parent_id,omitempty"`
+	// Held is set on a parent that was queued as one (Queue all): its tasks
+	// stay together on its card on the Board, whatever their status, until
+	// they are all done. See parent.go.
+	Held bool `json:"held,omitempty"`
 	// GoalNote is the coordinator's short review note on the task's
 	// changes, for the Changes tab (empty: none).
 	GoalNote *GoalNote `json:"goal_note,omitempty"`

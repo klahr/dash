@@ -526,6 +526,8 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .parent-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; }
 .parent-count .ico { width: 13px; height: 13px; }
 .parent-menu { margin: -4px -6px 0 0; }
+/* A held parent (queued as a group) keeps all its tasks under it until they are all merged. */
+.parent-held { color: var(--accent); }
 .parent-title-input {
   width: 100%; min-width: 0; padding: 2px 6px; margin: -3px 0 0 -6px; border: 1px solid var(--brand); border-radius: var(--r-s);
   background: var(--bg); color: var(--text); font: inherit; font-weight: 600;

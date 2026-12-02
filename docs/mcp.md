@@ -223,6 +223,7 @@ parent. The REST API:
   `children`, `counts` (by status), `severity` (the worst) and `summary`, e.g.
   `"3 drafts · 1 running · 2 done"`.
 - `POST /api/todos/{id}/queue-all` queues the parent's drafts: `{"queued": [...], "errors": [...]}`.
+  It also sets `held` on the parent: the Board keeps its tasks on its card until all are merged.
 - `POST /api/todos/{id}/ungroup` takes every task out and deletes the parent.
 - `DELETE /api/todos/{id}` on a parent ungroups its tasks; with `?children=delete` it deletes
   its tasks that aren't merged too. It refuses, before deleting any, when one is running or
