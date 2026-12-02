@@ -11,7 +11,7 @@ role in each:
 | Planner | use [Planning](planning.md) and their own account; with a runner of their own, the general chat and feature briefs (see [Planners](#planners)) |
 
 Each deploy environment also says which of these roles may deploy, approve and change its
-settings (see [Roles and approvals](deploys.md#roles-and-approvals)).
+settings (see [Roles and approvals](releases.md#roles-and-approvals)).
 
 An org always keeps at least one owner. Separately from org roles, an account can be a
 **platform admin** of the Dash instance: it can create new orgs, and use what belongs to
@@ -204,7 +204,7 @@ A planner can:
   needs a developer as its owner)
 - see each card's linked work through its status and titles
 - see deploys through the API, read only: what is live where, the deploys (without their
-  logs) and the environments' settings history (see [Deploys](deploys.md#api))
+  logs) and the environments' settings history (see [Releases](releases.md#api))
 - get [card news](notifications.md#planning-cards) pushed to their browser: they were mentioned
   or added to a card, or a card's work is ready for review, failed or merged
 - use their own account: the account menu at the bottom of the sidebar (in the menu on a phone)

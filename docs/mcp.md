@@ -170,7 +170,7 @@ read-only board (an unpaid org) refuses them.
 
 `create_release(project, version | bump, sha?, notes?)` tags a commit (default: the tip of
 origin's default branch) in the project's tag format and pushes the tag, like **Tag release…** in
-the History view ([Tag a release](github.md#tag-a-release)): `bump` is `patch`, `minor` or
+the History view ([Tag a release](releases.md#tag-a-release)): `bump` is `patch`, `minor` or
 `major` from the latest release tag, `notes` default to the tasks merged since then. Only the
 org's owners and admins can. `dash-mcp` and the connector have it too, for every computer in the
 dashboard, and `update_project` sets `tag_format`.
@@ -356,7 +356,7 @@ chat asks before it uses the others.
 
 ## Deploys
 
-Dash's chats' `dash_board` reads and starts a project's [deploys](deploys.md):
+Dash's chats' `dash_board` reads and starts a project's [deploys](releases.md#deploy):
 
 - `list_deploys(project?, environment?, limit?)`: the environments, with what is live on each and
   since when, the trigger (and `trigger_conflicts`: settings that keep it from deploying), who may

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// The deploy tools: a project's environments (docs/deploys.md), what is
+// The deploy tools: a project's environments (docs/releases.md), what is
 // live on each, and deploys, rollbacks and promotions. Dash checks every
 // call as the run's user, and more: Claude may deploy, roll back or
 // promote only to an environment whose "Who may deploy" is member, never

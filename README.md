@@ -29,7 +29,7 @@ To build from source you need Go (the version in [`go.mod`](go.mod)).
 
 ## Quick start
 
-Install a prebuilt release ([Install a release](docs/releases.md#install-a-release)), or build
+Install a prebuilt release ([Install a release](docs/dash-releases.md#install-a-release)), or build
 from source:
 
 ```sh
@@ -91,7 +91,7 @@ Setup:
 - [Run as a service](docs/service.md)
 - [Users and organizations](docs/users.md): roles, two-factor sign-in, the Admin sheet
 - [Sandbox Claude's runs](docs/sandbox.md)
-- [Releases](docs/releases.md)
+- [Dash's releases](docs/dash-releases.md): install a release, release notes
 
 Using Dash:
 
@@ -104,12 +104,11 @@ Using Dash:
 - [Dictation](docs/dictation.md)
 - [GitHub](docs/github.md) and its [webhooks](docs/github-webhooks.md)
 - [Merge queue](docs/merge-queue.md)
-- [Deploys](docs/deploys.md)
 - [Live previews](docs/previews.md), [Draw](docs/draw.md) and [before/after screenshots](docs/screenshots.md)
 - [Scans](docs/scans.md): their findings, and problems Claude reports, become tagged drafts on the Board
 - [Task boards](docs/boards.md)
 - [All projects](docs/all-projects.md): every project's tasks on one board
-- [Releases](docs/releases.md#the-releases-page): every project's builds, releases and deploys on one page, and each project's [pipeline](docs/releases.md#the-pipeline): build, release, environments
+- [Releases](docs/releases.md): every project's builds, releases and deploys on one page, and each project's [pipeline](docs/releases.md#the-pipeline): build, tag a release, environments and deploys
 - [Project color](docs/project-color.md): the top bar, and buttons and highlights
 - [Status](docs/status.md): the top bar's status icon and what it lists
 - [Notifications](docs/notifications.md)

@@ -204,37 +204,19 @@ runners, each runner's clone follows the hub's branch.
 
 ## Builds
 
-When the project is on GitHub, Dash follows the GitHub Actions runs on the default branch:
+Dash follows a GitHub project's GitHub Actions runs: those on the default branch, and those a
+release tag starts. It shows them on [Releases](releases.md#build). To set it up:
 
-- **Running**: a small pulsing ring shows beside the project's name in the sidebar. Hover it to
-  see the branch ("Build running on main"), and click it to open the builds.
-- **Running or failing, in any project**: the top bar counts them, such as **1 failing** or
-  **2 running**. Click it to open [Releases](releases.md).
-- **Passing**: nothing shows.
-- **Failing**: the **▾** beside **Run** in the header gets a red dot, and **Builds…** in its menu
-  says **Build failing**, in red.
+1. Put the project on GitHub (see above). Dash reads the runs with `gh`: on a hub, with the `gh`
+   of the runner the project runs on.
+2. Add a workflow that runs on pushes to the default branch, such as `on: push` in
+   `.github/workflows/ci.yml`. Its runs are the project's builds.
+3. For release builds, add a workflow that runs on pushed tags (`on.push.tags`), with a filter
+   that matches the project's [tag format](releases.md#tag-format).
+4. On a hub with a public URL, add a [GitHub webhook](github-webhooks.md), so Dash hears of a
+   build within seconds instead of at its next poll.
 
-**Builds…**, in the **▾** menu beside **Run**, says how the latest build went (**Build passing**,
-**Build running**, in yellow, **Build failing**) and opens the project's pipeline on
-[Releases](releases.md#build) at **Build** (`:ci` does too): the latest runs, **Re-run build**,
-and after a failure **Retry failed jobs** and **Ask Claude to fix it**.
-
-A running build there has a progress bar and says how long it has left ("about 3m left").
-The estimate is the median time of the workflow's last 10 successful runs: those listed,
-and those of the last 5 release builds before the one building now. So a workflow that runs only
-on release tags gets a bar from the second release on. With no successful run to go by, there is
-no bar. A build that takes longer than that says
-**longer than usual**.
-
-When a build fails, Dash queues a task asking Claude to fix it ("Fix failing build: …"), unless
-**Project settings → Approval & push → Fix failed builds automatically** is off. The task shows as
-made by Dash. On a hub it runs on the runners of a member: who turned that setting on, else who
-added the project, else the org's owner ([whose work a runner does](several-computers.md#whose-work-a-runner-does)).
-
-A project has one such task at a time. If the build fails again while it is open, Dash waits for
-it to end (merged, closed, or finished without changes because the failure was flaky). If that
-newer build is still the newest one and still failing then, Dash queues a fix for it. If a newer build of the same workflow is
-already running, Dash waits for that build instead of fixing the older failure.
+What Dash does when a build fails is in [When a build fails](releases.md#when-a-build-fails).
 
 ## Rate limits
 
@@ -259,7 +241,8 @@ When GitHub rate limits `gh`, Dash pauses these polls on that computer until the
 - When GitHub limits again right after a pause, the pause doubles each time, up to 15 minutes.
 
 The [status popover](status.md) then has a **GitHub rate limit** row: **Builds paused until
-14:05**. Hover it for GitHub's message, and choose **Builds** for the builds. Dash logs each limit once. Things you do still try once:
+14:05**. Hover it for GitHub's message, and choose **Builds** to open the project's pipeline on
+**Releases**. Dash logs each limit once. Things you do still try once:
 opening, merging or approving a pull request, or re-running a build. If GitHub limits that too, the
 task stays in review with GitHub's message and the time the pause ends. Approve it again after that.
 
@@ -279,115 +262,7 @@ gh auth login
 
 ## Tag a release
 
-The main place to tag is the **Release** section of the project's pipeline on
-[Releases](releases.md#release): it tags the tip of the default branch, with the same choices as
-below. To tag an older commit, use **History**.
-
-In **History → Commits** (the commit graph of the branch tasks land on), click a commit (or move to it with
-`j`/`k`) to open it in a pane beside the graph (full screen on a phone): its whole message, author
-and committer, parents, and the files it changed, each with its diff. The pane's head has
-**Tag release…**, **Copy SHA** and **Open on GitHub**. Commits origin doesn't have yet (the dimmed
-"Not pushed yet" rows) can't be tagged: push first. `Esc` closes the pane.
-
-**Tag release…** fetches origin's tags, then offers the next patch, minor and major version after
-the latest release tag (the highest version, not the newest tag), or 0.1.0 for the first one, plus
-any other version you type. A tag that already exists, here or on origin, is refused. See
-[Pre-releases](#pre-releases) for release candidates such as `1.4.1-rc.1`. The release
-notes start out as the Dash tasks merged since the previous release (each task's title and Claude's
-summary of it); edit them freely, they become the tag's message. The dialog warns when the commit's
-build isn't green or tasks are still running. Confirming creates an annotated tag
-(`git tag -a <tag> <sha>`) and pushes it (`git push origin <tag>`); the tag shows up in the graph.
-The project's environments that deploy on each release tag then deploy the tagged commit (see
-[Triggers](deploys.md#triggers)). The graph also marks the commit each environment runs.
-
-Before you push, the dialog lists those environments by name, with production-like ones (deploys
-need an approval, or named `production`) called out. The button names them too, such as **Tag
-1.4.1 · deploys to staging, production**. With none, it says **Tag 1.4.1 · nothing deploys**: the
-tag is only pushed.
-
-To tag the tip of the default branch and deploy it in one step, use **Deploy…** on an environment's card on **Releases** instead
-(see [Tag a new release from the picker](deploys.md#tag-a-new-release-from-the-picker)). Use
-**Tag release…** in History to tag an older commit.
-
-When the project is on GitHub, Dash then follows the workflow runs the tag started: the
-project's row in the sidebar shows the pulsing ring ("Building v1.2.3"), **Builds…** in the **Run ▾** menu says
-**Release v1.2.3 failed** for a failed release, and the pipeline's **Build** section shows it building, published (with a link
-to the GitHub release) or failed, with **Ask Claude to fix it** for a failure.
-Without a webhook, Dash checks the build every 15 seconds. On a hub with a working
-[GitHub webhook](github-webhooks.md), GitHub tells Dash and it checks only every 3 minutes.
-
-Only the organization's owners and admins, who may push, can tag releases. For a project on
-another computer, the tag is made and pushed there, in its own clone. On a hub, a runner makes
-and pushes the tag, and the hub follows its build.
-
-Dash also follows release tags pushed outside it (from a terminal, on GitHub, or by an agent's
-`git push`). With each build check it looks at the latest runs that pushes started. A run for a
-tag in the project's [tag format](#tag-format) is a release build. The newest such tag shows in
-the pipeline's **Build** section like one Dash pushed.
-
-Dash saves each release tag's build state: building, published, failed, or no workflow started,
-with its runs. After a restart it shows the latest release again and goes on following a build
-that is still running. To read the saved builds, newest first, use
-`GET /api/projects/{id}/ci/releases` (`?limit=`, default 50). For one tag, use
-`GET /api/projects/{id}/ci/releases?tag=1.2.3`.
-
-### Tag format
-
-Each project names its tags with a format, in **Project settings → Deploy → Release tags → Tag
-format**: `X`, `Y` and `Z` stand for the major, minor and patch version (each exactly once, in that
-order) and anything else is kept as it is, e.g. `X.Y.Z` (the default), `vX.Y.Z`, `release-X.Y.Z`
-or `app/X.Y.Z`. It must make a valid git tag name. Tags in another format are ignored when working
-out the latest version. A tag may carry a semver pre-release right after the patch number:
-`1.4.1-rc.1`, `v2.0.0-beta.2` (see [Pre-releases](#pre-releases)). Build metadata (`+build.5`)
-isn't supported.
-
-To tag `v1.2.0` rather than `1.2.0`, set the format to `vX.Y.Z` in **Project settings → Deploy**.
-With the default `X.Y.Z`, a version typed as `v1.2.0` is refused rather than tagged as `1.2.0`; a
-bare `1.2.0` gets the format's prefix, so it tags `v1.2.0` under `vX.Y.Z`.
-
-If the repository has a GitHub Actions workflow that runs on pushed tags (`on.push.tags` in
-`.github/workflows/*.yml`) and the format's tags wouldn't match it, the settings say so and offer a
-matching format: with `X.Y.Z` and a workflow on `v*`, pushing a tag wouldn't start the release.
-(Dash's own repository releases on `[0-9]+.[0-9]+.[0-9]+*` tags, so its project uses the default
-`X.Y.Z`.)
-
-Besides the History view, a release can be tagged with `POST /api/projects/{id}/tags`
-(`{"bump": "minor"}`, `{"version": "1.4.0"}` or `{"version": "1.4.1-rc.1"}`, optional `sha` and
-`notes`) or the `create_release` tool ([MCP](mcp.md)).
-
-### Pre-releases
-
-A pre-release is a release candidate to try before the final release, such as `1.4.1-rc.1`. Dash
-orders tags as semver does: `1.4.1-rc.1` < `1.4.1-rc.2` < `1.4.1-rc.10` < `1.4.1`, and
-`beta` < `rc`.
-
-To tag a pre-release in **Tag release…** (or **Deploy… → New release**):
-
-1. Tick **Pre-release**. **Patch**, **Minor** and **Major** turn into their first release
-   candidate, e.g. `1.4.1-rc.1`.
-2. Pick one and tag it as usual.
-
-When the latest tag is a pre-release, the dialog starts with:
-
-- **Next pre-release**: `1.4.1-rc.2` after `1.4.1-rc.1`.
-- **Final release**: `1.4.1`. Its notes cover every task merged since the last final release
-  (`1.4.0`), not only those since the release candidate.
-
-**Minor** and **Major** are still offered, and **Other** takes any version, such as `1.4.1-beta.1`.
-With `{"bump": "patch"}`, a pre-release's patch is its final release (`1.4.1-rc.2` → `1.4.1`), as
-npm's semver does.
-
-The release that shipped a commit (a card's "Shipped in") is the first final release that has it,
-or a pre-release while no final release has it yet.
-
-Pushing a pre-release tag starts the release workflow when its tag filter matches it:
-`[0-9]+.[0-9]+.[0-9]+*` and `v*` do, `v[0-9]+.[0-9]+.[0-9]+` doesn't. Dash's own release workflow
-publishes such a tag as a GitHub pre-release. Environments that deploy each release tag deploy
-pre-releases too, unless they take final releases only (see
-[Final releases only](deploys.md#final-releases-only)).
-
-Dash fetches origin's tags along with its default branch, and when the History view is shown, so
-tags pushed from elsewhere appear too.
+Tagging and pre-releases are in [Tag a release](releases.md#tag-a-release).
 
 ## See new commits from origin
 

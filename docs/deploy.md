@@ -48,7 +48,7 @@ pull requests).
 
    Your provider's firewall, if it has one, needs the same ports open.
 3. **Dash.** As an ordinary user (`dash` here; [Run Dash as a service](service.md) shows how
-   to make one), unpack the release in `~/dash` (see [Install a release](releases.md#install-a-release)) and
+   to make one), unpack the release in `~/dash` (see [Install a release](dash-releases.md#install-a-release)) and
    run it as a [service](service.md). In its env file, `~/.config/dash/env`, set the public
    address besides `DASH_USERNAME` and `DASH_PASSWORD` (16 or more random characters, e.g.
    `openssl rand -base64 24`: an internet-facing hub refuses `change-me`):
@@ -297,7 +297,7 @@ edit `wildcard` in `deploy/caddy/Caddyfile`. The token is passed to Caddy only, 
 
 ### Upgrade
 
-Set `DASH_VERSION` in `.env` to the new release (see [Releases](releases.md)), then
+Set `DASH_VERSION` in `.env` to the new release (see [Dash's releases](dash-releases.md)), then
 
 ```sh
 docker compose exec dash dash backup -data /data /data/backups/   # a backup to go back to
@@ -474,7 +474,7 @@ whether the hub runs as a [service](service.md) or in [Docker](#run-the-hub-with
 
 ### Upgrading the hub
 
-1. **Read the [release notes](releases.md)** of every version between yours and the new one.
+1. **Read the [release notes](dash-releases.md#release-notes)** of every version between yours and the new one.
 2. **Take a backup:** `dash backup ~/dash-backups/` (in Docker:
    `docker compose exec dash dash backup -data /data /data/backups/`). It runs while the hub
    runs, without stopping anything.

@@ -157,7 +157,7 @@ export function webURL(href) {
 }
 export const extLink = (href, ...kids) => webURL(href) ? h("a", { href, target: "_blank", rel: "noopener" }, ...kids) : h("span", {}, ...kids);
 
-// docsURL is the address of a page in docs/ ("deploys.md#secrets").
+// docsURL is the address of a page in docs/ ("releases.md#secrets").
 export const docsURL = (page) => `https://github.com/klahr/dash/blob/main/docs/${page}`;
 // docsLink is a "Learn more" style link to a page in docs/.
 export const docsLink = (page, text = "Learn more") => h("a", { href: docsURL(page), target: "_blank", rel: "noopener" }, text);

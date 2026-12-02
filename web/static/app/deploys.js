@@ -24,7 +24,7 @@ import { popMenu } from "./popmenu.js";
 // and the deploys, newest first. A deploy opens in a pane over the pipeline
 // (full screen with Back on a phone); Esc closes it, back to the pipeline.
 // The project's own scripts do the deploying, on a runner; Dash records
-// what is live where (docs/deploys.md).
+// what is live where (docs/releases.md).
 //
 // dp is one project's: the pipeline's while its pane is open (dp.pane is
 // that project's key then), else the open project's, whose deploys History

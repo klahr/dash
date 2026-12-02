@@ -638,7 +638,7 @@ func LiveShipped(deploys []Deploy) map[string]time.Time {
 }
 
 // The environment variables a deploy's build and deploy commands get (the
-// script contract, see docs/deploys.md). A script that ignores them all
+// script contract, see docs/releases.md). A script that ignores them all
 // still works.
 const (
 	DeployVarEnv      = "DASH_ENV"         // the environment's name

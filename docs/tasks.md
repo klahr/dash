@@ -346,7 +346,7 @@ It lists, oldest first:
   left out until a person has to act on it, as on the [Wall](wall.md).
 - **Question** and **Permission**: Claude asks you something, or asks to run a tool.
 - **Failed**: tasks that failed.
-- **Deploy**: deploys [awaiting your approval](deploys.md#roles-and-approvals). Only the deploys you
+- **Deploy**: deploys [awaiting your approval](releases.md#roles-and-approvals). Only the deploys you
   may approve show: you have the environment's **Needs approval from** role, and it isn't your
   own deploy (unless the org has only one admin).
 

@@ -174,7 +174,7 @@ curl -fsSL https://dash.example.com/runner/install.sh | sh -s -- --code ABCD-EFG
 
 That's all. The script, served by the hub (it holds no secrets, so it needs no sign-in):
 
-1. downloads the [release](releases.md) of the hub's own version (the latest release if the hub
+1. downloads the [release](dash-releases.md) of the hub's own version (the latest release if the hub
    is a build from source), checks it against the release's `checksums.txt`, and installs
    `dash` in `~/.local/bin` (`--prefix DIR` for another place). It never uses sudo;
 2. checks that `git` is installed, that `claude` is on the PATH and logged in, and that the hub
@@ -369,7 +369,7 @@ Windows 10 version 1809 or later, or Windows Server 2019 or later. In Git Bash, 
 
 Without the script (or to build from source), the dialog's **Manual** tab has these steps:
 
-1. Get `dash`: unpack a [release download](releases.md), or `go build -o bin/dash ./cmd/dash`
+1. Get `dash`: unpack a [release download](dash-releases.md#install-a-release), or `go build -o bin/dash ./cmd/dash`
    in a checkout. It needs `git`, and `claude` logged in, like any Dash.
 2. Register and run it:
 
@@ -651,13 +651,13 @@ in the order that is installed and signed in there.
 
 ### Where deploys run
 
-Each [environment](deploys.md) of a project deploys on any runner the project runs on, by default.
+Each [environment](releases.md#environments) of a project deploys on any runner the project runs on, by default.
 To keep an environment's deploys to some of them (the one with the signing keys, or the one in the
 office network), give those runners a label of their own, such as `prod`, and pick it in the
 environment's **Runs on** in **Project settings → Deploy**. A runner deploys there only if it has
 every one of these labels, as well as the labels the project runs on. Below the field, the runners
 that would deploy show as you pick, with a warning when none of them has the environment's secrets
-file (`~/.dash/env/<environment>.env`, see [Secrets](deploys.md#secrets)).
+file (`~/.dash/env/<environment>.env`, see [Secrets](releases.md#secrets)).
 
 - **Deploy** (on **Releases**) goes to an online runner with those labels that works for
   you. If none has them, the deploy fails with "no runner of this project has the labels …
@@ -836,7 +836,7 @@ was there before this rule, or the runner is a shared runner. Otherwise the step
 changed the command: an org admin or the runner's owner must approve it with **Approve commands**
 in **Project settings → Commands**, shown while a command waits for them. An admin's approval counts
 for every runner, an owner's for their own runners. The deploy command is all of the project's
-[environments](deploys.md): changing one, or the labels it runs on, changes it.
+[environments](releases.md#environments): changing one, or the labels it runs on, changes it.
 
 #### Runners from before this rule
 
@@ -1082,7 +1082,7 @@ one with the runner's own projects, and everything inside `<-projects>/<org>/` i
   you approved waits ("Waiting for you to commit or stash …") and lands once you commit or stash
   them; nothing is pushed meanwhile and your changes are never overwritten. Starting the project's
   run or test command there warns about them. Deploys never run in it: they run in a checkout of
-  their own ([Where it runs](deploys.md#where-it-runs)). Switching the working branch only makes branches; it doesn't touch the folder.
+  their own ([Where it runs](releases.md#where-it-runs)). Switching the working branch only makes branches; it doesn't touch the folder.
 - **Clones from before, straight in `<-projects>/`** or in `<-projects>/<org>/` without the
   owner's folder, move into the owner's folder on their own, with the release that brings this: on the runner's start, or at the hub's next link
   of the project (before each task it sends, and whenever the hub shows its files, branches or
