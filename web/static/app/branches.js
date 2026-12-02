@@ -371,6 +371,7 @@ function renderBoardNow() {
     state.lane = ["review", "in_progress", "queued", "draft"].find((k) => items[k].length) || "queued";
   }
   const board = $("#board");
+  const scrolled = colScrolls(board);
   board.classList.toggle("swim", grouping());
   if (grouping()) {
     // Group by project: a row per project (a swimlane), each with the columns.
@@ -393,8 +394,24 @@ function renderBoardNow() {
     // name and count (.col-strip), which expands it again.
     keepFocus(board, boardKey, () => board.replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key]))), boardFallback);
   }
+  restoreColScrolls(board, scrolled);
   $(".lane-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   renderReviewBadge();
+}
+
+// colScrolls is how far each column on the board is scrolled, by its id, so
+// a redraw (a task queued, any live change) leaves the columns where they
+// were instead of back at the top (restoreColScrolls).
+function colScrolls(board) {
+  const m = new Map();
+  for (const b of board.querySelectorAll("section[data-lane] > .col-body")) if (b.scrollTop) m.set(b.parentElement.id, b.scrollTop);
+  return m;
+}
+function restoreColScrolls(board, m) {
+  for (const [id, top] of m) {
+    const b = board.querySelector(`#${CSS.escape(id)} > .col-body`);
+    if (b) b.scrollTop = top;
+  }
 }
 
 // boardKey names a focused control on the board across redraws (keepFocus):
