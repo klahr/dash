@@ -47,7 +47,11 @@ export const BOUND = /^(:|\?|gt|gT|gg|gx|gb|gn|gc|gs|gh|go|gd|gf|gp|gi|gv|gw|G|F
 // The Ctrl keys that scroll. Off a Mac, Ctrl-f and Ctrl-b are the browser's
 // Find and bookmarks, so they stay the browser's.
 export const CTRL_KEYS = isApple ? ["d", "u", "f", "b"] : ["d", "u"];
-export const isTyping = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest?.(".xterm"));
+// A checkbox or a button-like input takes no text: focused (a draft's pick box,
+// which keeps the focus through the board's redraws), Esc and the keys still work.
+const NO_TEXT = /^(checkbox|radio|button|submit|reset|image|color|file)$/;
+export const isTyping = (el) => el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName)
+  || (el.tagName === "INPUT" && !NO_TEXT.test(el.type)) || el.closest?.(".xterm"));
 export const openDialog = () => document.querySelector("dialog[open]");
 
 export function setMode() {
