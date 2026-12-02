@@ -121,6 +121,9 @@ func TestBrowserPrefersRunners(t *testing.T) {
 		api.must("GET", "/api/projects/"+pid, nil, http.StatusOK, &p)
 		return p.PreferWait == 30
 	})
+	// The browser too: the task form reads the project's wait when it opens,
+	// and the hub may have it before the browser has the PATCH's answer.
+	b.waitJS("saved", `document.querySelector("#settings-sheet .save-note")?.textContent === "Saved"`)
 	b.until("close the settings", `!document.querySelector("#settings-sheet").open`, chromedp.KeyEvent(kb.Escape))
 
 	// The task form: Prefers runners with, under Advanced, on a phone.
