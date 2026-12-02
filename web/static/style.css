@@ -3446,6 +3446,8 @@ a.revert-tag { text-decoration: underline; }
 .spend-bar { fill: color-mix(in srgb, var(--accent) 75%, transparent); }
 .spend-bar.on { fill: var(--accent); }
 .spend-hit { fill: transparent; cursor: default; }
+.spend-hit:focus { outline: none; }
+.spend-hit:focus-visible { stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .spend-tip { position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); padding: 4px 8px; border-radius: var(--r-xs); background: var(--raised); border: 1px solid var(--line); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 .spend-tip.start { transform: translateX(-12px); }
 .spend-tip.end { transform: translateX(calc(-100% + 12px)); }

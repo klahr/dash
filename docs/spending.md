@@ -71,7 +71,7 @@ Deleted tasks are gone, and so is what they cost.
 **Project settings → Spending** also shows the last 30 days:
 
 - what the project spent today and this month, against its caps
-- a bar chart of the cost per day; hover over (or tap) a bar for the day's cost
+- a bar chart of the cost per day; hover over (or tap) a bar for the day's cost, or Tab to the chart and move between the days with the arrow keys
 - the average cost per merged task, and each merged task's cost under **Cost per merged task**
 
 Tasks closed without changes aren't merged tasks here.

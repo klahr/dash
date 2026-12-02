@@ -84,22 +84,28 @@ function svg(tag, attrs = {}, ...kids) {
   return el;
 }
 
-// chart is one bar per day with a tooltip on hover (or tap), labels in HTML
-// under it (the drawing stretches to the pane's width), and a table of the
-// same days for screen readers.
+// chart is one bar per day with a tooltip on hover, tap or keyboard focus
+// (the bars are one tab stop; the arrow keys, Home and End move between
+// them), labels in HTML under it (the drawing stretches to the pane's
+// width), and a table of the same days for screen readers.
 function chart(days) {
   const W = 300, H = 80, top = 2;
   const max = Math.max(...days.map((d) => d.cost_usd), 0.01);
   const step = W / days.length, bw = Math.max(1, step - 2); // a 2px gap between bars
   const tip = h("div", { class: "spend-tip", hidden: true });
   const g = svg("g");
+  const hits = [];
+  const hide = () => { tip.hidden = true; for (const b of g.querySelectorAll(".spend-bar.on")) b.classList.remove("on"); };
+  const dayText = (d) => `${dayLabel(d.date, { weekday: "short", month: "short", day: "numeric" })}: ${d.estimated ? "≈" : ""}${money(d.cost_usd)}`;
   days.forEach((d, i) => {
     const hgt = d.cost_usd > 0 ? Math.max(2, (H - top) * d.cost_usd / max) : 0;
     const x = i * step + (step - bw) / 2;
-    const text = `${dayLabel(d.date, { weekday: "short", month: "short", day: "numeric" })}: ${d.estimated ? "≈" : ""}${money(d.cost_usd)}`;
+    const text = dayText(d);
     const r = Math.min(4, bw / 2, hgt); // rounded top, square at the baseline
     const bar = hgt ? svg("path", { class: "spend-bar", d: `M${x},${H}V${H - hgt + r}Q${x},${H - hgt} ${x + r},${H - hgt}H${x + bw - r}Q${x + bw},${H - hgt} ${x + bw},${H - hgt + r}V${H}Z` }) : null;
-    const hit = svg("rect", { class: "spend-hit", x: i * step, y: 0, width: step, height: H });
+    // The last day (today) is the tab stop; the others are reached with the arrows.
+    const hit = svg("rect", { class: "spend-hit", x: i * step, y: 0, width: step, height: H,
+      tabindex: i === days.length - 1 ? "0" : "-1", role: "img", "aria-label": text });
     const show = () => {
       tip.textContent = text;
       tip.hidden = false;
@@ -111,14 +117,29 @@ function chart(days) {
     };
     hit.addEventListener("pointerenter", show);
     hit.addEventListener("pointerdown", show);
+    hit.addEventListener("focus", show);
+    hit.addEventListener("blur", hide);
+    hit.addEventListener("keydown", (e) => {
+      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: days.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const next = hits[Math.max(0, Math.min(days.length - 1, to))];
+      for (const o of hits) o.setAttribute("tabindex", o === next ? "0" : "-1");
+      next.focus();
+    });
+    hits.push(hit);
     if (bar) g.append(bar);
     g.append(hit);
   });
-  const pic = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", "aria-hidden": "true" }, g);
-  pic.addEventListener("pointerleave", () => { tip.hidden = true; for (const b of g.querySelectorAll(".spend-bar.on")) b.classList.remove("on"); });
+  const pic = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "group",
+    "aria-label": "Cost per day, last 30 days. Use the arrow keys to move between days." }, g);
+  pic.addEventListener("pointerleave", () => { if (!pic.contains(document.activeElement)) hide(); });
   const labels = h("div", { class: "spend-labels" }, h("span", {}, dayLabel(days[0].date)), h("span", {}, `peak ${money(max)}`), h("span", {}, "today"));
   const table = h("table", { class: "sr-only" }, h("caption", {}, "Cost per day, last 30 days"),
-    h("tbody", {}, ...days.map((d) => h("tr", {}, h("td", {}, d.date), h("td", {}, money(d.cost_usd))))));
+    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Day"), h("th", { scope: "col" }, "Cost"))),
+    h("tbody", {}, ...days.map((d) => h("tr", {},
+      h("th", { scope: "row" }, dayLabel(d.date, { weekday: "short", month: "short", day: "numeric" })),
+      h("td", {}, (d.estimated ? "≈" : "") + money(d.cost_usd))))));
   return h("div", { class: "spend-chart" }, h("div", { class: "spend-plot" }, pic, tip), labels, table);
 }
 
