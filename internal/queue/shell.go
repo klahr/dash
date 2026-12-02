@@ -1,9 +1,9 @@
 package queue
 
 import (
-	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"strings"
@@ -14,6 +14,10 @@ import (
 )
 
 const tailLines = 200
+
+// maxShellLine is the longest output line runShell passes on; a longer one
+// is skipped, and a note at the end says how many were.
+const maxShellLine = 4 << 20
 
 // runShell runs command with bash in dir, in its own process group, streaming
 // each output line to emit. env is its environment (nil: this process's,
@@ -46,17 +50,18 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for sc.Scan() {
-			l := sc.Text()
+		skipped := localrun.PumpLines(pr, maxShellLine, func(l string) {
 			emit(l)
 			lines = append(lines, l)
 			if len(lines) > tailLines {
 				lines = lines[len(lines)-tailLines:]
 			}
+		})
+		if skipped > 0 {
+			l := fmt.Sprintf("[dash: skipped %d output line(s) over %d MiB]", skipped, maxShellLine>>20)
+			emit(l)
+			lines = append(lines, l)
 		}
-		_, _ = io.Copy(io.Discard, pr)
 	}()
 	werr := cmd.Wait()
 	localrun.Reap(cmd) // a server it started with & (and forgot) goes too

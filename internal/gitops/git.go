@@ -128,25 +128,33 @@ const MaxPatch = 4 << 20
 // ErrOutputTooLarge is a command that printed more than MaxOutput.
 var ErrOutputTooLarge = errors.New("command output too large")
 
-// errOutputLimit stops copying a command's output once its limit is reached;
-// the pipe then closes and the command ends.
-var errOutputLimit = errors.New("output limit reached")
+// ErrOutputLimit is the error a LimitedBuffer's Write returns past its
+// limit. It stops whoever copies a command's output into the buffer; the
+// pipe then closes and the command ends.
+var ErrOutputLimit = errors.New("output limit reached")
 
-// limitedBuffer keeps the first max bytes written to it.
-type limitedBuffer struct {
+// LimitedBuffer keeps the first Max bytes written to it. A write past Max
+// keeps what fits, marks it Full and fails with ErrOutputLimit.
+type LimitedBuffer struct {
+	Max  int
 	buf  bytes.Buffer
-	max  int
-	full bool // more than max was written
+	full bool // more than Max was written
 }
 
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if room := b.max - b.buf.Len(); len(p) > room {
+func (b *LimitedBuffer) Write(p []byte) (int, error) {
+	if room := b.Max - b.buf.Len(); len(p) > room {
 		b.buf.Write(p[:max(room, 0)])
 		b.full = true
-		return max(room, 0), errOutputLimit
+		return max(room, 0), ErrOutputLimit
 	}
 	return b.buf.Write(p)
 }
+
+// String is what the buffer kept.
+func (b *LimitedBuffer) String() string { return b.buf.String() }
+
+// Full reports whether more than Max bytes were written, so some were dropped.
+func (b *LimitedBuffer) Full() bool { return b.full }
 
 // runIn is runEnv with stdin (nil for none) fed to the command. Its output is
 // limited to MaxOutput.
@@ -165,10 +173,10 @@ func (g *Git) runPatch(ctx context.Context, publish bool, projectID, dir string,
 // with a closing note; without it, the run fails with ErrOutputTooLarge.
 func (g *Git) runLimited(ctx context.Context, publish bool, env []string, stdin []byte, limit int, cut bool, projectID, dir, bin string, args ...string) (string, error) {
 	args = stripNUL(args)
-	var out *limitedBuffer
+	var out *LimitedBuffer
 	var err error
 	for attempt := 0; ; attempt++ {
-		out = &limitedBuffer{max: limit}
+		out = &LimitedBuffer{Max: limit}
 		err = g.runTo(ctx, publish, env, stdin, out, out, func(err error) error {
 			if out.full {
 				// The command was stopped because its output was cut, not because

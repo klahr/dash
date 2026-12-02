@@ -388,13 +388,7 @@ func (m *Manager) wait(p *proc, r io.Closer) {
 	// p.info.PID is set for terminals too (p.cmd is nil for them) and never
 	// changes, so it is read without the lock.
 	localrun.ReapGroup(p.info.PID, leftoverGrace)
-	code := 0
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		code = exitErr.ExitCode()
-	} else if err != nil {
-		code = -1
-	}
+	code, _ := localrun.ExitStatus(err)
 	time.Sleep(100 * time.Millisecond) // let pump drain trailing output
 	r.Close()
 	p.mu.Lock()

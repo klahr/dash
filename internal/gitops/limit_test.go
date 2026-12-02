@@ -11,18 +11,18 @@ import (
 )
 
 func TestLimitedBuffer(t *testing.T) {
-	b := &limitedBuffer{max: 5}
+	b := &LimitedBuffer{Max: 5}
 	if n, err := b.Write([]byte("abc")); n != 3 || err != nil {
 		t.Fatalf("Write = %d, %v", n, err)
 	}
-	if n, err := b.Write([]byte("defg")); n != 2 || !errors.Is(err, errOutputLimit) {
+	if n, err := b.Write([]byte("defg")); n != 2 || !errors.Is(err, ErrOutputLimit) {
 		t.Fatalf("Write past the limit = %d, %v", n, err)
 	}
-	if !b.full || b.buf.String() != "abcde" {
-		t.Fatalf("kept %q, full %v", b.buf.String(), b.full)
+	if !b.Full() || b.String() != "abcde" {
+		t.Fatalf("kept %q, full %v", b.String(), b.Full())
 	}
-	if n, _ := b.Write([]byte("h")); n != 0 || b.buf.Len() != 5 {
-		t.Fatalf("a full buffer took more: %q", b.buf.String())
+	if n, _ := b.Write([]byte("h")); n != 0 || b.String() != "abcde" {
+		t.Fatalf("a full buffer took more: %q", b.String())
 	}
 }
 

@@ -3,8 +3,6 @@
 package main
 
 import (
-	"errors"
-	"os/exec"
 	"time"
 
 	"github.com/klahr/dash/internal/runnerctl"
@@ -33,17 +31,4 @@ func nextWait(prev time.Duration, code int, ran time.Duration) time.Duration {
 	default:
 		return prev * 2
 	}
-}
-
-// exitCode is the code the runner exited with: 0 for no error, -1 when it
-// didn't start or didn't exit normally.
-func exitCode(err error) int {
-	if err == nil {
-		return 0
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return exit.ExitCode()
-	}
-	return -1
 }

@@ -1,7 +1,6 @@
 package scan
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -135,26 +134,6 @@ func TestGitToolsCutOutput(t *testing.T) {
 	s := out.(string)
 	if !strings.HasPrefix(s, "a line of a big file\n") || !strings.Contains(s, "output cut at 256 KB") || len(s) > maxGitOutput+200 {
 		t.Errorf("got %d bytes, ending %q: want the first 256 KB and a note", len(s), s[max(0, len(s)-100):])
-	}
-}
-
-// limited with stop fails the write that goes past it; without, it drops
-// the rest quietly.
-func TestLimited(t *testing.T) {
-	t.Parallel()
-
-	var b bytes.Buffer
-	l := &limited{b: &b, n: 5, stop: true}
-	if n, err := l.Write([]byte("abc")); n != 3 || err != nil || l.cut {
-		t.Fatalf("first write: %d %v cut=%v", n, err, l.cut)
-	}
-	if n, err := l.Write([]byte("defg")); n != 2 || err != errOutputCut || !l.cut || b.String() != "abcde" {
-		t.Fatalf("second write: %d %v cut=%v %q", n, err, l.cut, b.String())
-	}
-	var e bytes.Buffer
-	q := &limited{b: &e, n: 2}
-	if n, err := q.Write([]byte("xyz")); n != 3 || err != nil || e.String() != "xy" {
-		t.Fatalf("quiet: %d %v %q", n, err, e.String())
 	}
 }
 

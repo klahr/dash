@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -28,14 +27,5 @@ func TestNextWait(t *testing.T) {
 		if got := nextWait(c.prev, c.code, c.ran); got != c.want {
 			t.Errorf("%s: nextWait(%v, %d, %v) = %v, want %v", c.name, c.prev, c.code, c.ran, got, c.want)
 		}
-	}
-}
-
-func TestExitCode(t *testing.T) {
-	if got := exitCode(nil); got != 0 {
-		t.Errorf("exitCode(nil) = %d, want 0", got)
-	}
-	if got := exitCode(errors.New("no such file")); got != -1 {
-		t.Errorf("exitCode(not started) = %d, want -1", got)
 	}
 }

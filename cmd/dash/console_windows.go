@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/runnerctl"
 )
 
@@ -96,7 +97,7 @@ func supervise(log *slog.Logger, run func() error, sleep func(time.Duration)) {
 		started := time.Now()
 		err := run()
 		ran := time.Since(started)
-		code := exitCode(err)
+		code, _ := localrun.ExitStatus(err)
 		if code == runnerctl.ExitRevoked {
 			log.Error("supervisor: the hub revoked the runner: not starting it again", "code", code)
 			os.Exit(code)

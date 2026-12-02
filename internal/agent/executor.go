@@ -3,8 +3,6 @@
 package agent
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/textutil"
 )
@@ -205,43 +204,10 @@ func skippedLines(n int, stream string) string {
 	return fmt.Sprintf("skipped %d %s line(s) over %d MB", n, stream, maxLine>>20)
 }
 
-// pumpLines calls fn with each line read from r, without its line ending,
-// until r ends. A line longer than maxLine is skipped, not passed on, and
-// reading goes on after it: r is always read to the end, so the process
-// writing it never blocks on a full pipe. It returns how many lines it skipped.
+// pumpLines is localrun.PumpLines with maxLine: it calls fn with each line
+// of r, skips lines over maxLine and returns how many it skipped.
 func pumpLines(r io.Reader, fn func(string)) (skipped int) {
-	return pumpLinesMax(r, maxLine, fn)
-}
-
-func pumpLinesMax(r io.Reader, max int, fn func(string)) (skipped int) {
-	br := bufio.NewReaderSize(r, 64*1024)
-	var line []byte
-	tooLong := false
-	for {
-		chunk, err := br.ReadSlice('\n')
-		if !tooLong {
-			if len(line)+len(chunk) > max+1 { // +1: the newline doesn't count
-				tooLong, line = true, line[:0]
-			} else {
-				line = append(line, chunk...)
-			}
-		}
-		if err == bufio.ErrBufferFull {
-			continue // the line goes on
-		}
-		switch {
-		case tooLong:
-			skipped++
-		case err == nil || len(line) > 0: // a last line without a newline counts too
-			line = bytes.TrimSuffix(line, []byte("\n"))
-			line = bytes.TrimSuffix(line, []byte("\r"))
-			fn(string(line))
-		}
-		line, tooLong = line[:0], false
-		if err != nil {
-			return skipped
-		}
-	}
+	return localrun.PumpLines(r, maxLine, fn)
 }
 
 // Summary converts one run event into a short progress line for the text
