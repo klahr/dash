@@ -90,9 +90,10 @@ func (s *Server) hubDoctor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.Doctor(r.Context()))
 }
 
-// hubUpdate updates this runner to the release its hub names, once none
-// of the hub's tasks runs or merges here (409 until then), then restarts
-// it (see SelfUpdate). A failed update leaves the old binary in place.
+// hubUpdate updates this runner to the release its hub names, once no
+// task runs or merges in this process (409 until then, naming the tasks
+// that hold it up: see busyTasks), then restarts it (see SelfUpdate). A
+// failed update leaves the old binary in place.
 func (s *Server) hubUpdate(w http.ResponseWriter, r *http.Request) {
 	sv, ok := s.fromHub(w, r)
 	if !ok {
@@ -109,8 +110,8 @@ func (s *Server) hubUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotImplemented, "this runner can't update itself")
 		return
 	}
-	if n := len(sv.data.ListTodos("", model.StatusInProgress, model.StatusMerging)); n > 0 {
-		writeError(w, http.StatusConflict, fmt.Sprintf("%d tasks are still running", n))
+	if busy := s.busyTasks(sv); len(busy) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": busyReason(busy), "tasks": busy})
 		return
 	}
 	if err := s.SelfUpdate(r.Context(), req.Version); err != nil {
@@ -119,6 +120,68 @@ func (s *Server) hubUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"version": req.Version})
+}
+
+// BusyTask is a task that holds up a runner's update: the runner's 409 to
+// tunnel.UpdatePath lists them under "tasks".
+type BusyTask struct {
+	ID        string `json:"id"`
+	HubTodoID string `json:"hub_todo_id,omitempty"` // the hub's id, for a hub's task
+	Title     string `json:"title"`
+}
+
+// busyTasks is the tasks this runner is working on now: Claude or tests
+// running on them, or a merge job queued or running, in this process. A
+// task whose stored status alone says running or merging (left by a crash
+// or reboot, or waiting on its pull request) holds up nothing.
+func (s *Server) busyTasks(sv *service) []BusyTask {
+	var ids []string
+	switch {
+	case s.liveTasks != nil:
+		ids = s.liveTasks()
+	default:
+		if s.Todos != nil {
+			ids = s.Todos.Live()
+		}
+		if s.Merges != nil {
+			for _, id := range s.Merges.Live() {
+				if !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+	}
+	busy := make([]BusyTask, 0, len(ids))
+	for _, id := range ids {
+		b := BusyTask{ID: id, Title: id}
+		if t, err := sv.data.GetTodo(id); err == nil {
+			b.HubTodoID, b.Title = t.HubTodoID, t.Name(72)
+		}
+		busy = append(busy, b)
+	}
+	if len(busy) == 0 {
+		if n := len(sv.data.ListTodos("", model.StatusInProgress, model.StatusMerging)); n > 0 {
+			slog.Info("runner: updating: the tasks marked running or merging have no process here", "tasks", n)
+		}
+	}
+	return busy
+}
+
+// busyReason is the 409's message for busy: "waiting for 2 tasks: “a”, “b”".
+func busyReason(busy []BusyTask) string {
+	names := make([]string, 0, len(busy))
+	for i, b := range busy {
+		if i == 3 {
+			names = append(names, fmt.Sprintf("and %d more", len(busy)-i))
+			break
+		}
+		names = append(names, "“"+b.Title+"”")
+	}
+	n := "1 task"
+	if len(busy) != 1 {
+		n = fmt.Sprintf("%d tasks", len(busy))
+	}
+	return "waiting for " + n + ": " + strings.Join(names, ", ")
 }
 
 var errNotLinked = errors.New(dispatch.NotLinked)

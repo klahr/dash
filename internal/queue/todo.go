@@ -595,6 +595,24 @@ func (e *TodoEngine) Wait(timeout time.Duration) bool {
 	return waitGroup(&e.workers, timeout)
 }
 
+// Live is the ids of the todos this process is working on now: Claude
+// running on them, or their tests (RunTests). A todo whose stored status
+// says in progress but that isn't here has no process left (say, after a
+// crash), and isn't working.
+func (e *TodoEngine) Live() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ids := make([]string, 0, len(e.running))
+	for id := range e.running {
+		id = strings.TrimPrefix(id, "test:")
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 // Cancel stops a running todo. Returns false if it was not running.
 func (e *TodoEngine) Cancel(todoID string) bool {
 	e.mu.Lock()

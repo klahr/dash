@@ -242,8 +242,9 @@ func TestRunnerUpdatesAreForOwnersAndAdmins(t *testing.T) {
 	}
 }
 
-// The hub's update reaches only a runner whose hub's tasks are done; the
-// route answers nobody but the hub.
+// The hub's update reaches only a runner with no task running or merging in
+// its process (a task merely marked running doesn't count); the refusal
+// names the tasks. The route answers nobody but the hub.
 func TestRunnerUpdatesOnlyWhenIdleAndOnlyForTheHub(t *testing.T) {
 	parallel(t)
 
@@ -266,11 +267,29 @@ func TestRunnerUpdatesOnlyWhenIdleAndOnlyForTheHub(t *testing.T) {
 	}
 	setStatus(model.StatusQueued)
 	setStatus(model.StatusInProgress)
-	if w := send(h, "POST", tunnel.UpdatePath, `{"version":"1.3.0"}`); w.Code != http.StatusConflict || len(asked) != 0 {
+	// Running here: refused, naming the task.
+	var live []string
+	s.liveTasks = func() []string { return live }
+	live = []string{td.ID}
+	w := send(h, "POST", tunnel.UpdatePath, `{"version":"1.3.0"}`)
+	var refusal struct {
+		Error string     `json:"error"`
+		Tasks []BusyTask `json:"tasks"`
+	}
+	if w.Code != http.StatusConflict || len(asked) != 0 || json.Unmarshal(w.Body.Bytes(), &refusal) != nil {
 		t.Fatalf("update while a task runs: %d %s", w.Code, w.Body)
 	}
-	setStatus(model.StatusReview)
+	if refusal.Error != "waiting for 1 task: “t”" || len(refusal.Tasks) != 1 || refusal.Tasks[0].ID != td.ID || refusal.Tasks[0].Title != "t" {
+		t.Errorf("refusal %+v", refusal)
+	}
+	// Marked running but with no process here (left by a crash or a
+	// reboot): it holds up nothing.
+	live = nil
 	if w := send(h, "POST", tunnel.UpdatePath, `{"version":"1.3.0"}`); w.Code != http.StatusOK || len(asked) != 1 || asked[0] != "1.3.0" {
+		t.Fatalf("update with a stuck task: %d %s %v", w.Code, w.Body, asked)
+	}
+	setStatus(model.StatusReview)
+	if w := send(h, "POST", tunnel.UpdatePath, `{"version":"1.3.0"}`); w.Code != http.StatusOK || len(asked) != 2 {
 		t.Fatalf("update when idle: %d %s %v", w.Code, w.Body, asked)
 	}
 	s.SelfUpdate = func(context.Context, string) error { return errors.New("checksum mismatch") }

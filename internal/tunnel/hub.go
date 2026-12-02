@@ -1416,7 +1416,8 @@ var ErrOffline = errors.New("runner is offline")
 // CallError is a runner's error answer to Call.
 type CallError struct {
 	Status int
-	Msg    string
+	Msg    string // the runner's name, then Reply
+	Reply  string // the answer's {"error": …} as the runner gave it ("" if none)
 }
 
 func (e *CallError) Error() string { return e.Msg }
@@ -1497,7 +1498,7 @@ func (h *Hub) Call(ctx context.Context, id, method, path string, in, out any) er
 	var re *httpjson.ReplyError
 	switch {
 	case errors.As(err, &re):
-		return &CallError{Status: re.Status, Msg: name + ": " + re.Error()}
+		return &CallError{Status: re.Status, Msg: name + ": " + re.Error(), Reply: re.Message}
 	case err != nil:
 		return fmt.Errorf("%s answered: %w", name, err)
 	}
@@ -1546,7 +1547,7 @@ func (h *Hub) DialWS(ctx context.Context, id, path string) (*websocket.Conn, err
 			defer res.Body.Close()
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
 			if msg := httpjson.ErrorMessage(b); msg != "" {
-				return nil, &CallError{Status: res.StatusCode, Msg: name + ": " + msg}
+				return nil, &CallError{Status: res.StatusCode, Msg: name + ": " + msg, Reply: msg}
 			}
 		}
 		return nil, h.dialErr(name, err)

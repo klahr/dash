@@ -1011,6 +1011,8 @@ function runnerUpdate(r) {
     const text = !waiting ? `Updating to ${u.target}…`
       : !r.online ? `Updates to ${u.target} once back online.`
       : r.running ? `Updates to ${u.target} after ${plural(r.running, "task")}; takes no new ones meanwhile.`
+      // The runner refused: it still works on tasks the hub doesn't count.
+      : u.blocked ? `${u.blocked.charAt(0).toUpperCase()}${u.blocked.slice(1)}, then updates to ${u.target}; takes no new ones meanwhile.`
       : `Updating to ${u.target} in a moment.`;
     return h("div", { class: "runner-update", role: "status" },
       h("p", { class: "hint" }, `${u.auto ? "Auto-update: " : ""}${text}`),

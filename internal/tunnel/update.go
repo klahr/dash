@@ -21,8 +21,8 @@ import (
 // or when the update fails (Runner.UpdateError says why).
 
 // UpdatePath is where the hub asks a runner to update itself, with
-// {"version": "<release>"}. The runner answers 409 while it still has
-// tasks running.
+// {"version": "<release>"}. The runner answers 409 while it still runs or
+// merges tasks in its process, its error naming them (Update.Blocked).
 const UpdatePath = "/api/hub/update"
 
 // Phases of an update.
@@ -37,6 +37,9 @@ type Update struct {
 	Phase  string    `json:"phase"`
 	Auto   bool      `json:"auto,omitempty"` // started by auto-update, not a person
 	Since  time.Time `json:"since"`
+	// Blocked is why the runner last refused to update while waiting (its
+	// 409: the tasks it is still working on), "" once it hasn't.
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // UpdateResult is how a runner's last update ended.
@@ -194,6 +197,29 @@ func (h *Hub) beginUpdate(id string) (string, bool) {
 	return r.Update.Target, true
 }
 
+// refused sets runner id's update waiting again after the runner answered
+// 409 with reason (its busy tasks), keeping the reason for the Runners
+// sheet. A refusal is logged once per reason, not at every try.
+func (h *Hub) refused(id, reason string) {
+	if reason == "" {
+		reason = "tasks are still running"
+	}
+	h.mu.Lock()
+	r := h.recordLocked(id)
+	if r == nil || r.Update == nil || r.Update.Phase != UpdateUpdating {
+		h.mu.Unlock()
+		return
+	}
+	r.Update.Phase = UpdateWaiting
+	if r.Update.Blocked != reason {
+		slog.Info("runner: update waits", "name", r.Name, "reason", reason)
+		r.Update.Blocked = reason
+	}
+	h.saveLocked()
+	h.mu.Unlock()
+	h.changed()
+}
+
 // endUpdate settles runner id's update after the hub told it to: back to
 // waiting (retry), or failed with msg.
 func (h *Hub) endUpdate(id string, retry bool, msg string) {
@@ -204,7 +230,7 @@ func (h *Hub) endUpdate(id string, retry bool, msg string) {
 		return
 	}
 	if retry {
-		r.Update.Phase = UpdateWaiting
+		r.Update.Phase, r.Update.Blocked = UpdateWaiting, ""
 	} else {
 		slog.Warn("runner: update failed", "name", r.Name, "err", msg)
 		r.LastUpdate = &UpdateResult{Target: r.Update.Target, Error: msg, At: h.clock()}
@@ -266,7 +292,9 @@ func (h *Hub) sendUpdate(ctx context.Context, id, target string) {
 	case err == nil:
 		// Restarting on the new version; connecting settles it.
 	case errors.As(err, &ce) && ce.Status == http.StatusConflict:
-		h.endUpdate(id, true, "") // a task came in after all: wait for it
+		// It still works on tasks the hub doesn't count (its own, or
+		// ones the hub has as done): wait for them, saying which.
+		h.refused(id, ce.Reply)
 	case errors.As(err, &ce) && (ce.Status == http.StatusForbidden || ce.Status == http.StatusNotFound):
 		h.endUpdate(id, false, "its Dash is too old to update itself: run the install command on it once")
 	case errors.As(err, &ce):

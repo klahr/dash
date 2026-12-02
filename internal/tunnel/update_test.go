@@ -20,6 +20,7 @@ import (
 type updatingRunner struct {
 	mu     sync.Mutex
 	status int
+	msg    string // its answer's error ("" for a checksum mismatch)
 	asked  []string
 }
 
@@ -29,15 +30,18 @@ func (u *updatingRunner) handler() http.Handler {
 		var req struct{ Version string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		u.mu.Lock()
-		st := u.status
+		st, msg := u.status, u.msg
 		u.mu.Unlock()
+		if msg == "" {
+			msg = "checksum mismatch for dash_1.3.0_linux_amd64.tar.gz"
+		}
 		if st == 0 {
 			st = http.StatusOK
 		}
 		// The whole answer goes out before the call is counted, so a test
 		// that stops the runner once it was told doesn't cut the answer
 		// off (the hub would take that for a dropped tunnel, and retry).
-		body, _ := json.Marshal(map[string]string{"error": "checksum mismatch for dash_1.3.0_linux_amd64.tar.gz"})
+		body, _ := json.Marshal(map[string]string{"error": msg})
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.WriteHeader(st)
@@ -297,4 +301,36 @@ func TestAutoUpdateAndCancel(t *testing.T) {
 	if err := src.SetAutoUpdate(c2.ID, true); err != nil || src.runner(t, c2.ID).Update != nil {
 		t.Errorf("auto-update from a hub built from source: %v", err)
 	}
+}
+
+// A runner that refuses with 409 keeps waiting, and the hub keeps its
+// reason (the tasks it still works on) for the Runners sheet until the
+// runner says otherwise.
+func TestRefusedUpdateKeepsTheRunnersReason(t *testing.T) {
+	t.Parallel()
+
+	th := newTestHub(t)
+	th.Release = "1.3.0"
+	creds := th.register(t, "work")
+	ur := &updatingRunner{status: http.StatusConflict, msg: "waiting for 1 task: “Fix the login”"}
+	th.connectAs(t, creds, "1.2.0", ur.handler())
+	idle := func(string) int { return 0 }
+	if err := th.StartUpdate(creds.ID); err != nil {
+		t.Fatal(err)
+	}
+	blocked := func(n int, want string) {
+		t.Helper()
+		th.UpdateIdle(context.Background(), idle)
+		eventually(t, "the refusal "+want, func() bool {
+			u := th.runner(t, creds.ID).Update
+			return len(ur.calls()) == n && u != nil && u.Phase == UpdateWaiting && u.Blocked == want
+		})
+	}
+	blocked(1, "waiting for 1 task: “Fix the login”")
+	blocked(2, "waiting for 1 task: “Fix the login”")
+
+	ur.mu.Lock()
+	ur.msg = "waiting for 2 tasks: “Fix the login”, “Add a page”"
+	ur.mu.Unlock()
+	blocked(3, "waiting for 2 tasks: “Fix the login”, “Add a page”")
 }

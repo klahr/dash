@@ -149,6 +149,9 @@ type Server struct {
 	// this binary and restarts on it once the hub has its answer (nil: it
 	// can't update itself).
 	SelfUpdate func(ctx context.Context, version string) error
+	// liveTasks, set by tests, stands in for the ids of the tasks running
+	// or merging in this process (busyTasks).
+	liveTasks func() []string
 	// Doctor, on a runner, runs its setup checks now (runnerctl.Doctor.Run)
 	// for the hub's Check again (nil: it has none to run).
 	Doctor func(ctx context.Context) doctor.Report

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -292,6 +293,21 @@ func (m *MergeQueue) inQueue(id string) bool {
 	m.queuedMu.Lock()
 	defer m.queuedMu.Unlock()
 	return m.queued[id] > 0
+}
+
+// Live is the ids of the todos with a merge job queued or running in this
+// process now. A todo whose stored status says merging but that has no job
+// here waits on something else (its pull request) or was left by a crash
+// (Resume queues those again).
+func (m *MergeQueue) Live() []string {
+	m.queuedMu.Lock()
+	defer m.queuedMu.Unlock()
+	ids := make([]string, 0, len(m.queued))
+	for id := range m.queued {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // Do runs fn on project projectID's merge worker, after the jobs already
