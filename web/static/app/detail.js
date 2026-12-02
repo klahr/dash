@@ -92,7 +92,10 @@ export async function openDetail(id, { pane = "timeline" } = {}) {
 
 export function closeDetail() {
   endInline();
-  hidePreview();
+  // Only the task's preview: a commit's (the Run's window, History's) isn't
+  // the task's to close, and closing it here would undo a Run that opened it
+  // and then left the Board.
+  if (pv.todo) hidePreview();
   const id = state.detail;
   const wasOpen = id && !$("#detail").hidden;
   state.detail = null;
