@@ -936,9 +936,7 @@ func runShellTurn(ctx context.Context, sh chatShell, history []agent.ChatMessage
 func (s *Server) runClaudeTurn(ctx context.Context, c Caller, ct chatSetup, stopped *atomic.Bool, send func(agent.ChatDelta), saveIfNewest func([]agent.ChatMessage), suggestNext func([]agent.ChatMessage, []string)) <-chan struct{} {
 	history := ct.history
 	if ct.general {
-		if err := ct.save(history); err != nil {
-			slog.Error("save chat", "err", err)
-		}
+		ct.saveLogged(history)
 	}
 	done := make(chan struct{})
 	// ended marks the turn over: once its reply is saved (before the client
@@ -957,80 +955,27 @@ func (s *Server) runClaudeTurn(ctx context.Context, c Caller, ct chatSetup, stop
 			s.generalTurn(c, 1)
 			defer s.generalTurn(c, -1)
 		}
-		var reply strings.Builder
-		var usage *model.ChatUsage
-		saved := false
-		var turn []agent.ChatMessage // the conversation with its new reply, once saved
-		// The reply's tool calls (id → tool) and what the ones that worked
-		// did (agent.ActionNote): saved messages keep only text, and the
-		// suggestion mustn't ask for what was just done.
-		tools := map[string]string{}
-		var done []string
-		// The tasks the reply made (create_todo): saved with it, so the
-		// chat shows their cards when it is loaded again.
-		var tasks []model.ChatTask
-		// The images it showed (show_image): stored as uploads here, where
-		// the conversation is kept, and saved with it.
-		var images []model.Attachment
-		// The tool calls, as the chat shows them: saved with the reply.
-		calls := chatTools{}
-		started := time.Now() // places the reply right after its question in a task's timeline
-		answered := func() []agent.ChatMessage {
-			return append(history[:len(history):len(history)], agent.ChatMessage{Role: "assistant", Content: reply.String(), At: &started, Usage: usage, Tasks: tasks, Attachments: images, Tools: calls.saved()})
-		}
+		t := &claudeTurn{s: s, c: c, ct: ct, ended: ended, started: time.Now(), tools: map[string]string{}}
 		err := ct.chatter.Stream(ctx, ct.dir, ct.prompt, func(d agent.ChatDelta) {
 			if ctx.Err() != nil {
 				return // cut short: the client has moved on
 			}
-			if d.Kind == "text" {
-				reply.WriteString(d.Text)
-			}
-			if d.Kind == "usage" {
-				usage = d.Usage
-			}
-			if d.Kind == "tool_use" && d.ID != "" {
-				tools[d.ID] = d.Tool
-			}
-			calls.add(d, reply.Len())
-			if d.Kind == "tool_result" && !d.IsError && d.Task != nil && d.Task.ID != "" {
-				tasks = append(tasks, *d.Task)
-			}
-			if d.Image != nil && !ct.forHub {
-				// A runner running its hub's chat passes the image on: the hub keeps it.
-				if a, err := s.as(c).saveImage(*d.Image); err != nil {
-					slog.Warn("chat image", "err", err)
-				} else {
-					images = append(images, a)
-					d.Attachment = &a
-				}
-				d.Image = nil
-			}
-			if d.Kind == "tool_result" && !d.IsError {
-				if note := agent.ActionNote(tools[d.ID]); note != "" && !slices.Contains(done, note) {
-					done = append(done, note)
-				}
-			}
+			t.onDelta(&d)
 			// Save before telling the client, so a reload right after sees it,
 			// and so the cards of the tasks it made can note what's done with
 			// them (see chatActionNote). A reply that failed after making a
 			// task is kept too: the draft exists.
-			kept := len(tasks) > 0 || len(images) > 0
-			if !saved && ((d.Kind == "done" && (reply.Len() > 0 || kept)) || (d.Kind == "error" && kept)) {
-				turn = answered()
-				if err := ct.save(turn); err != nil {
-					slog.Error("save chat", "err", err)
-				}
-				saved = true
-				ended()
+			if (d.Kind == "done" && (t.reply.Len() > 0 || t.kept())) || (d.Kind == "error" && t.kept()) {
+				t.saveOnce()
 			}
 			send(d)
 		})
-		if stopped.Load() && !saved {
+		if stopped.Load() && !t.saved {
 			// Stopped by the user: keep what it said so far, as the client
 			// does, or (with nothing said) take the question back out.
 			switch {
-			case reply.Len() > 0 || len(tasks) > 0 || len(images) > 0:
-				saveIfNewest(answered())
+			case t.reply.Len() > 0 || t.kept():
+				saveIfNewest(t.answered())
 			case ct.general && len(history) > 0:
 				saveIfNewest(history[:len(history)-1])
 			}
@@ -1038,28 +983,112 @@ func (s *Server) runClaudeTurn(ctx context.Context, c Caller, ct chatSetup, stop
 		}
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("chat", "err", err)
-			if !saved && (len(tasks) > 0 || len(images) > 0) {
-				turn = answered()
-				if err := ct.save(turn); err != nil {
-					slog.Error("save chat", "err", err)
-				}
-				saved = true
-				ended()
+			if t.kept() {
+				t.saveOnce()
 			}
 			send(agent.ChatDelta{Kind: "error", Text: err.Error()})
 		}
-		if suggestNext != nil && saved && err == nil && ctx.Err() == nil {
-			suggestNext(turn, done)
+		if suggestNext != nil && t.saved && err == nil && ctx.Err() == nil {
+			suggestNext(t.turn, t.done)
 		}
 		// A turn that ended without an answer (rather than being cut short)
 		// isn't resumed: take its question back out, as the client does.
-		if ct.general && !saved && ctx.Err() == nil && len(history) > 0 {
-			if err := ct.save(history[:len(history)-1]); err != nil {
-				slog.Error("save chat", "err", err)
-			}
+		if ct.general && !t.saved && ctx.Err() == nil && len(history) > 0 {
+			ct.saveLogged(history[:len(history)-1])
 		}
 	}()
 	return done
+}
+
+// saveLogged saves the conversation, logging a failure: the turn goes on.
+func (ct chatSetup) saveLogged(history []agent.ChatMessage) {
+	if err := ct.save(history); err != nil {
+		slog.Error("save chat", "err", err)
+	}
+}
+
+// claudeTurn is a Claude chat turn's reply as it streams (runClaudeTurn).
+type claudeTurn struct {
+	s       *Server
+	c       Caller
+	ct      chatSetup
+	ended   func()    // marks the turn over (see runClaudeTurn)
+	started time.Time // places the reply right after its question in a task's timeline
+
+	reply strings.Builder
+	usage *model.ChatUsage
+	// The reply's tool calls (id → tool) and what the ones that worked
+	// did (agent.ActionNote): saved messages keep only text, and the
+	// suggestion mustn't ask for what was just done.
+	tools map[string]string
+	done  []string
+	// The tasks the reply made (create_todo): saved with it, so the
+	// chat shows their cards when it is loaded again.
+	tasks []model.ChatTask
+	// The images it showed (show_image): stored as uploads here, where
+	// the conversation is kept, and saved with it.
+	images []model.Attachment
+	// The tool calls, as the chat shows them: saved with the reply.
+	calls chatTools
+
+	saved bool
+	turn  []agent.ChatMessage // the conversation with its new reply, once saved
+}
+
+// onDelta takes in d, one piece of the reply. An image it shows is stored
+// here and d changed to carry the upload instead.
+func (t *claudeTurn) onDelta(d *agent.ChatDelta) {
+	switch d.Kind {
+	case "text":
+		t.reply.WriteString(d.Text)
+	case "usage":
+		t.usage = d.Usage
+	case "tool_use":
+		if d.ID != "" {
+			t.tools[d.ID] = d.Tool
+		}
+	}
+	t.calls.add(*d, t.reply.Len())
+	if d.Kind == "tool_result" && !d.IsError && d.Task != nil && d.Task.ID != "" {
+		t.tasks = append(t.tasks, *d.Task)
+	}
+	if d.Image != nil && !t.ct.forHub {
+		// A runner running its hub's chat passes the image on: the hub keeps it.
+		if a, err := t.s.as(t.c).saveImage(*d.Image); err != nil {
+			slog.Warn("chat image", "err", err)
+		} else {
+			t.images = append(t.images, a)
+			d.Attachment = &a
+		}
+		d.Image = nil
+	}
+	if d.Kind == "tool_result" && !d.IsError {
+		if note := agent.ActionNote(t.tools[d.ID]); note != "" && !slices.Contains(t.done, note) {
+			t.done = append(t.done, note)
+		}
+	}
+}
+
+// kept reports whether the reply made something that is kept even without
+// text: tasks or images.
+func (t *claudeTurn) kept() bool { return len(t.tasks) > 0 || len(t.images) > 0 }
+
+// answered is the conversation with the reply so far.
+func (t *claudeTurn) answered() []agent.ChatMessage {
+	h := t.ct.history
+	return append(h[:len(h):len(h)], agent.ChatMessage{Role: "assistant", Content: t.reply.String(), At: &t.started, Usage: t.usage, Tasks: t.tasks, Attachments: t.images, Tools: t.calls.saved()})
+}
+
+// saveOnce saves the conversation with the reply and marks the turn over,
+// the first time it is called.
+func (t *claudeTurn) saveOnce() {
+	if t.saved {
+		return
+	}
+	t.turn = t.answered()
+	t.ct.saveLogged(t.turn)
+	t.saved = true
+	t.ended()
 }
 
 // chatTools collects a reply's tool calls as it streams, to save with it.

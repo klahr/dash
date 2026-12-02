@@ -19,7 +19,6 @@ import (
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
-	"github.com/klahr/dash/internal/release"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tunnel"
 )
@@ -221,11 +220,12 @@ func (sv *service) adoptRepo(ctx context.Context, name, path string) (model.Proj
 	if err := s.Git.InitRepo(ctx, id, path, "main"); err != nil {
 		return model.Project{}, err
 	}
-	return sv.data.CreateProject(model.Project{
+	np := model.Project{
 		ID: id, Name: name, Path: path, DefaultBranch: s.adoptedBranch(ctx, id, path, "main"),
-		RemoteURL: s.Git.RemoteURL(ctx, id, path), MaxAutoFixes: model.DefaultMaxAutoFixes,
-		TagFormat: release.DefaultFormat, MaxParallel: model.DefaultMaxParallel,
-	})
+		RemoteURL: s.Git.RemoteURL(ctx, id, path),
+	}
+	setNewProjectDefaults(&np)
+	return sv.data.CreateProject(np)
 }
 
 // emptyOrMissing reports whether dir doesn't exist or is an empty directory.

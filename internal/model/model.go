@@ -317,6 +317,12 @@ func (p Project) UsesColorForButtons() bool { return p.ColorButtons == nil || *p
 // (CommitPreviews, on unless turned off).
 func (p Project) CommitPreviewsOn() bool { return p.CommitPreviews == nil || *p.CommitPreviews }
 
+// SplitIcon splits a Project.Icon into the upload's ID and its file name;
+// ok is false for no icon or one not in that form.
+func SplitIcon(icon string) (uploadID, name string, ok bool) {
+	return strings.Cut(icon, "/")
+}
+
 const (
 	DefaultMaxAutoFixes  = 2
 	DefaultMaxRunMinutes = 60

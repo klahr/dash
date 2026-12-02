@@ -208,40 +208,59 @@ func (s *Server) tryLive(w http.ResponseWriter, r *http.Request) {
 		why = plainErr(err)
 	}
 	if r.Method == http.MethodPost && why != "" {
-		writeError(w, http.StatusForbidden, why)
+		writeError(w, http.StatusForbidden, why) // before a commit too
 		return
 	}
 	run, _ := s.fleet().Get(id)
-	rest := "/api/hub/projects/" + url.PathEscape(p.ID) + "/try/live"
-	if strings.HasSuffix(r.URL.Path, "/diff") {
+	if op == "commit" {
+		s.commitTryLive(w, r, sv, p, run)
+		return
+	}
+	base := "/api/hub/projects/" + url.PathEscape(p.ID) + "/try/live"
+	s.forwardLive(w, r, sv, run, p, op, base, why, func(op string) bool {
+		if op == "restart" && s.Previews != nil {
+			s.Previews.ForgetPort(preview.TryLabel(p.ID, run.Name))
+		}
+		return false
+	})
+}
+
+// forwardLive sends a live route (op, under base on run) to the runner the
+// preview runs on, for sv's caller. why, when set, is why the caller can't
+// edit: POSTs are refused and the status says it. after, called once
+// the runner has answered a POST op, returns true if it wrote the response.
+func (s *Server) forwardLive(w http.ResponseWriter, r *http.Request, sv *service, run tunnel.Runner, p model.Project, op, base, why string, after func(op string) bool) {
+	if r.Method == http.MethodPost && why != "" {
+		writeError(w, http.StatusForbidden, why)
+		return
+	}
+	isDiff := op == "" && strings.HasSuffix(r.URL.Path, "/diff")
+	rest := base
+	if isDiff {
 		rest += "/diff"
 	} else if op != "" {
 		rest += "/" + op
 	}
 	ctx := r.Context()
-	switch op {
-	case "":
-		if strings.HasSuffix(r.URL.Path, "/diff") {
-			var diff string
-			if err := s.liveCall(ctx, sv, run, "GET", rest, nil, &diff); err != nil {
-				writeErr(w, err)
-				return
-			}
-			writeText(w, diff)
-			return
-		}
-		var st liveStatus
-		if why != "" { // nothing to read there for this caller
-			writeJSON(w, http.StatusOK, liveStatus{Status: liveedit.Status{Files: []string{}, Turns: []liveedit.Turn{}}, Why: why})
-			return
-		}
-		if err := s.liveCall(ctx, sv, run, "GET", rest, nil, &st); err != nil {
+	switch {
+	case isDiff:
+		var diff string
+		if err := s.liveCall(ctx, sv, run, "GET", rest, nil, &diff); err != nil {
 			writeErr(w, err)
 			return
 		}
-		st.Model = liveModel(p, "")
+		writeText(w, diff)
+	case op == "":
+		st := emptyLiveStatus(why)
+		if why == "" { // else nothing to read there for this caller
+			if err := s.liveCall(ctx, sv, run, "GET", rest, nil, &st); err != nil {
+				writeErr(w, err)
+				return
+			}
+			st.Model = liveModel(p, "")
+		}
 		writeJSON(w, http.StatusOK, st)
-	case "ask":
+	case op == "ask":
 		req, err := sv.liveAskFor(r, p)
 		if err != nil {
 			writeErr(w, err)
@@ -253,19 +272,32 @@ func (s *Server) tryLive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, st)
-	case "commit":
-		s.commitTryLive(w, r, sv, p, run)
-	default: // cancel, undo, discard, restart
+	default: // commit, cancel, undo, discard, restart
+		var in any = struct{}{}
+		if op == "commit" {
+			var req liveCommitReq
+			if err := decode(r, &req); err != nil {
+				writeErr(w, err)
+				return
+			}
+			in = req
+		}
 		var out json.RawMessage
-		if err := s.liveCall(ctx, sv, run, "POST", rest, struct{}{}, &out); err != nil {
+		if err := s.liveCall(ctx, sv, run, "POST", rest, in, &out); err != nil {
 			writeErr(w, err)
 			return
 		}
-		if op == "restart" && s.Previews != nil {
-			s.Previews.ForgetPort(preview.TryLabel(p.ID, run.Name))
+		if after != nil && after(op) {
+			return
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+// emptyLiveStatus is the live status of a preview with no edits to show,
+// saying why when there is a reason.
+func emptyLiveStatus(why string) liveStatus {
+	return liveStatus{Status: liveedit.Status{Files: []string{}, Turns: []liveedit.Turn{}}, Why: why}
 }
 
 // liveCall calls a runner's live route for sv's caller (the runner runs it
@@ -470,70 +502,19 @@ func (s *Server) todoLiveOnRunner(w http.ResponseWriter, r *http.Request, op str
 			why = plainErr(err)
 		}
 	}
-	if r.Method == http.MethodPost && why != "" {
-		writeError(w, http.StatusForbidden, why)
-		return
-	}
-	rest := "/api/todos/" + url.PathEscape(t.RemoteID) + "/live"
-	if strings.HasSuffix(r.URL.Path, "/diff") {
-		rest += "/diff"
-	} else if op != "" {
-		rest += "/" + op
-	}
-	ctx := r.Context()
-	switch {
-	case op == "" && strings.HasSuffix(r.URL.Path, "/diff"):
-		var diff string
-		if err := s.liveCall(ctx, sv, run, "GET", rest, nil, &diff); err != nil {
-			writeErr(w, err)
-			return
+	base := "/api/todos/" + url.PathEscape(t.RemoteID) + "/live"
+	s.forwardLive(w, r, sv, run, p, op, base, why, func(op string) bool {
+		if op != "commit" {
+			return false
 		}
-		writeText(w, diff)
-	case op == "":
-		st := liveStatus{Status: liveedit.Status{Files: []string{}, Turns: []liveedit.Turn{}}, Why: why}
-		if why == "" {
-			if err := s.liveCall(ctx, sv, run, "GET", rest, nil, &st); err != nil {
-				writeErr(w, err)
-				return
-			}
-			st.Model = liveModel(p, "")
-		}
-		writeJSON(w, http.StatusOK, st)
-	case op == "ask":
-		req, err := sv.liveAskFor(r, p)
+		// The hub's task, as the UI knows it (the runner reports its own).
+		cur, err := sv.data.GetTodo(t.ID)
 		if err != nil {
-			writeErr(w, err)
-			return
+			return false
 		}
-		var st liveStatus
-		if err := s.liveCall(ctx, sv, run, "POST", rest, req, &st); err != nil {
-			writeErr(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, st)
-	default:
-		var in any = struct{}{}
-		if op == "commit" {
-			var req liveCommitReq
-			if err := decode(r, &req); err != nil {
-				writeErr(w, err)
-				return
-			}
-			in = req
-		}
-		var out json.RawMessage
-		if err := s.liveCall(ctx, sv, run, "POST", rest, in, &out); err != nil {
-			writeErr(w, err)
-			return
-		}
-		if op == "commit" { // the hub's task, as the UI knows it (the runner reports its own)
-			if cur, err := sv.data.GetTodo(t.ID); err == nil {
-				writeJSON(w, http.StatusOK, cur)
-				return
-			}
-		}
-		writeJSON(w, http.StatusOK, out)
-	}
+		writeJSON(w, http.StatusOK, cur)
+		return true
+	})
 }
 
 // ---- where the worktree is: a runner (for its hub), or a Dash without runners ----
@@ -605,7 +586,7 @@ func (s *Server) liveHere(w http.ResponseWriter, r *http.Request, op string, tg 
 		writeJSON(w, http.StatusOK, liveStatus{Status: st, Why: tg.why, Model: liveModel(tg.p, "")})
 	}
 	if tg.dir == "" {
-		writeJSON(w, http.StatusOK, liveStatus{Status: liveedit.Status{Files: []string{}, Turns: []liveedit.Turn{}}, Why: tg.why})
+		writeJSON(w, http.StatusOK, emptyLiveStatus(tg.why))
 		return
 	}
 	switch op {

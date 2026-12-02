@@ -210,11 +210,12 @@ func newProjectFromRequest(req projectRequest, base model.Project, gh bool) (mod
 	if err := checkMergeMode(req.MergeMode, base.RemoteURL); err != nil {
 		return model.Project{}, err
 	}
-	name, ok := model.CleanAgent(req.Agent)
-	if !ok || name != "" && !slices.Contains(agent.ProviderNames(), name) {
-		return model.Project{}, fmt.Errorf("%w: agent must be one of %s", errBadRequest, strings.Join(agent.ProviderNames(), ", "))
+	name, err := checkAgent(req.Agent)
+	if err != nil {
+		return model.Project{}, err
 	}
 	np := base
+	setNewProjectDefaults(&np)
 	np.Agent = name
 	np.Name = strings.TrimSpace(req.Name)
 	np.DefaultBranch = cmp.Or(req.DefaultBranch, "main")
@@ -222,22 +223,41 @@ func newProjectFromRequest(req projectRequest, base model.Project, gh bool) (mod
 	np.PreviewKind, np.PreviewCommand = req.PreviewKind, req.PreviewCommand
 	np.Environments = model.CloneEnvironments(req.Environments)
 	np.CopyFiles = cleanList(req.CopyFiles)
-	np.MaxAutoFixes = model.DefaultMaxAutoFixes
 	if req.MaxAutoFixes != nil {
 		np.MaxAutoFixes = max(0, *req.MaxAutoFixes)
 	}
-	np.MaxParallel = model.DefaultMaxParallel
 	if req.MaxParallel != nil {
 		np.MaxParallel = max(0, min(*req.MaxParallel, model.MaxProjectParallel))
 	}
 	np.MaxRunMinutes, np.MaxTurns = max(0, req.MaxRunMinutes), max(0, req.MaxTurns)
-	np.TagFormat = release.DefaultFormat
 	np.MergeMode = np.DefaultMergeMode(gh)
 	if req.MergeMode != "" && req.MergeMode != np.MergeMode {
 		np.MergeMode, np.MergeModeSet = req.MergeMode, true
 	}
 	return np, nil
 }
+
+// setNewProjectDefaults sets the settings every new project starts with,
+// however it is made (added, adopted or linked from a hub); the caller then
+// sets its own.
+func setNewProjectDefaults(p *model.Project) {
+	p.MaxAutoFixes = model.DefaultMaxAutoFixes
+	p.MaxParallel = model.DefaultMaxParallel
+	p.TagFormat = release.DefaultFormat
+}
+
+// checkAgent checks that name is empty (the default agent) or a known
+// provider, and returns it cleaned.
+func checkAgent(name string) (string, error) {
+	n, ok := model.CleanAgent(name)
+	if !ok || n != "" && !agentKnown(n) {
+		return "", fmt.Errorf("%w: agent must be one of %s", errBadRequest, strings.Join(agent.ProviderNames(), ", "))
+	}
+	return n, nil
+}
+
+// agentKnown reports whether name is one of agent.ProviderNames.
+func agentKnown(name string) bool { return slices.Contains(agent.ProviderNames(), name) }
 
 // createHubProject creates a project on the hub, which keeps none on its
 // own disk: the remote and the labels of the runners that clone it.
@@ -627,9 +647,9 @@ func (sv *service) normalizeProjectUpdate(ctx context.Context, req *projectUpdat
 		}
 	}
 	if req.Agent != nil {
-		name, ok := model.CleanAgent(*req.Agent)
-		if !ok || name != "" && !slices.Contains(agent.ProviderNames(), name) {
-			return fmt.Errorf("%w: agent must be one of %s", errBadRequest, strings.Join(agent.ProviderNames(), ", "))
+		name, err := checkAgent(*req.Agent)
+		if err != nil {
+			return err
 		}
 		*req.Agent = name
 	}
@@ -639,7 +659,7 @@ func (sv *service) normalizeProjectUpdate(ctx context.Context, req *projectUpdat
 			return fmt.Errorf("%w: agent_fallback takes up to %d agents of %s", errBadRequest, model.MaxAgentFallback, strings.Join(agent.ProviderNames(), ", "))
 		}
 		for _, n := range names {
-			if !slices.Contains(agent.ProviderNames(), n) {
+			if !agentKnown(n) {
 				return fmt.Errorf("%w: agent_fallback: agent must be one of %s", errBadRequest, strings.Join(agent.ProviderNames(), ", "))
 			}
 		}
@@ -694,8 +714,7 @@ func (sv *service) normalizeProjectUpdate(ctx context.Context, req *projectUpdat
 		}
 	}
 	if req.Icon != nil && *req.Icon != "" {
-		uid, name, _ := strings.Cut(*req.Icon, "/")
-		if a, err := sv.findUpload(uid); err != nil || a.Name != name || !strings.HasPrefix(a.Type, "image/") {
+		if _, err := sv.iconUpload(*req.Icon); err != nil {
 			return fmt.Errorf("%w: icon must be an uploaded image", errBadRequest)
 		}
 	}

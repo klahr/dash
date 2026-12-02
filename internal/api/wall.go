@@ -325,10 +325,9 @@ func (s *Server) wallIcon(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	id, name, _ := strings.Cut(p.Icon, "/")
-	a, err := s.as(c).findUpload(id)
-	if err != nil || a.Name != name || !strings.HasPrefix(a.Type, "image/") {
-		writeErr(w, store.ErrNotFound)
+	a, err := s.as(c).iconUpload(p.Icon)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 	serveUpload(w, r, a)

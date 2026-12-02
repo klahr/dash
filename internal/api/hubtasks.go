@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/fsutil"
@@ -25,7 +24,6 @@ import (
 	"github.com/klahr/dash/internal/hub"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/perm"
-	"github.com/klahr/dash/internal/release"
 	"github.com/klahr/dash/internal/scan"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
@@ -474,7 +472,8 @@ func (s *Server) storeHubProject(ctx context.Context, sv *service, id, hpid stri
 		p, err := sv.data.UpdateProject(id, func(x *model.Project) error { link(x); return nil })
 		return p, http.StatusOK, err
 	}
-	np := model.Project{ID: id, Name: req.Name, Path: place.Path, MaxAutoFixes: model.DefaultMaxAutoFixes, TagFormat: release.DefaultFormat}
+	np := model.Project{ID: id, Name: req.Name, Path: place.Path}
+	setNewProjectDefaults(&np)
 	link(&np)
 	p, err := sv.data.CreateProject(np)
 	return p, http.StatusCreated, err
@@ -760,7 +759,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 	// The agent it runs with: the project's, or the one the hub fell back
 	// to (model.Project.AgentFallback).
 	runWith, ok := model.CleanAgent(req.Agent)
-	if !ok || runWith != "" && !slices.Contains(agent.ProviderNames(), runWith) {
+	if !ok || runWith != "" && !agentKnown(runWith) {
 		writeErr(w, fmt.Errorf("%w: this runner can't run agent %q", errBadRequest, req.Agent))
 		return
 	}

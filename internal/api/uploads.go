@@ -142,6 +142,17 @@ func (sv *service) attachments(ids []string) ([]model.Attachment, error) {
 	return out, nil
 }
 
+// iconUpload is the image upload icon (a model.Project.Icon) names, or
+// store.ErrNotFound when there is none.
+func (sv *service) iconUpload(icon string) (model.Attachment, error) {
+	id, name, _ := model.SplitIcon(icon)
+	a, err := sv.findUpload(id)
+	if err != nil || a.Name != name || !strings.HasPrefix(a.Type, "image/") {
+		return model.Attachment{}, store.ErrNotFound
+	}
+	return a, nil
+}
+
 // findUpload is the caller's org's upload id.
 func (sv *service) findUpload(id string) (model.Attachment, error) {
 	s := sv.s

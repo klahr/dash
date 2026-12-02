@@ -177,7 +177,7 @@ func (m *MergeQueue) cleanupFiles() CleanupReport {
 		used[id] = true
 	}
 	for _, p := range m.Store.ListProjects() {
-		if id, _, ok := strings.Cut(p.Icon, "/"); ok {
+		if id, _, ok := model.SplitIcon(p.Icon); ok {
 			used[id] = true
 		}
 	}

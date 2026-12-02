@@ -1232,10 +1232,9 @@ func (s *Server) planningProjectIcon(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, name, _ := strings.Cut(p.Icon, "/")
-	a, err := sv.findUpload(id)
-	if err != nil || a.Name != name || !strings.HasPrefix(a.Type, "image/") {
-		writeErr(w, store.ErrNotFound)
+	a, err := sv.iconUpload(p.Icon)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 	serveUpload(w, r, a)
