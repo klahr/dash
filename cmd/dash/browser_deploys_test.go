@@ -83,6 +83,15 @@ func TestBrowserDeploys(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(dir, name+".png"), png, 0o644)
 		}
 	}
+	// closeDeploy closes the deploy's pane with its button, once the pane is
+	// done sliding in: a click while it slides presses the button and lets go
+	// beside it, which is no click.
+	closeDeploy := func(what string) {
+		t.Helper()
+		b.waitJS(what+": the pane slid in", `!document.querySelector("#deploy-detail").getAnimations().length`)
+		b.do(what, chromedp.Click(chromedp.ID("dd-close")))
+		b.waitJS(what+": closed", `document.querySelector("#deploy-detail").hidden`)
+	}
 
 	b.until("open History", `document.querySelector("#view-history.active")`,
 		chromedp.Click(chromedp.CSS(`.nav [data-view=history]`)))
@@ -166,8 +175,7 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("its log says it rolled back", `document.querySelector("#dd-log").textContent.includes("staging rollback=1")`)
 	b.waitJS("no rollback to the commit just rolled back", `!document.querySelector("#dd-actions").textContent.includes("Roll back") && !document.querySelector('#env-cards [data-env="staging"] .env-rollback')`)
 	shot("deploy-rollback-pane-wide")
-	b.do("close the pane", chromedp.Click(chromedp.ID("dd-close")))
-	b.waitJS("close the pane: closed", `document.querySelector("#deploy-detail").hidden`)
+	closeDeploy("close the pane")
 	// History → Commits: the commit is marked live in both, and its pane lists
 	// its deploys, each opening over the pipeline.
 	b.until("History → Commits", `document.querySelector("#view-history.active")`,
@@ -178,8 +186,7 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("its deploys", `document.querySelectorAll("#cd-facts .commit-deploys button").length === 3`)
 	b.until("open one over the pipeline", `document.querySelector("#view-releases.active") && !document.querySelector("#release-detail").hidden && !document.querySelector("#deploy-detail").hidden && location.pathname.includes("/deploys/")`,
 		chromedp.Click(chromedp.CSS(`#cd-facts .commit-deploys button`)))
-	b.do("close the pane", chromedp.Click(chromedp.ID("dd-close")))
-	b.waitJS("close the pane: closed", `document.querySelector("#deploy-detail").hidden`)
+	closeDeploy("close the pane")
 
 	// Deploy's picker shows each tag's release build, kept up to date while
 	// one builds, with a link to its runs; deploying a tag whose build
@@ -225,8 +232,7 @@ func TestBrowserDeploys(t *testing.T) {
 	b.until("ask to cancel it", `document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.CSS(`#dd-actions [data-act=cancel]`)))
 	b.until("cancel it", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
 	b.waitJS("it no longer waits", `!document.querySelector("#deploy-list li .status.d-waiting_build")`)
-	b.do("close its pane", chromedp.Click(chromedp.ID("dd-close")))
-	b.waitJS("close its pane: closed", `document.querySelector("#deploy-detail").hidden`)
+	closeDeploy("close its pane")
 	// The toasts this left (under the pointer, so held) would cover the list on the phone below.
 	b.until("dismiss the toasts", `!document.querySelector(".toast")`, chromedp.Click(chromedp.CSS(`.toast .toast-close`)))
 
@@ -249,6 +255,9 @@ func TestBrowserDeploys(t *testing.T) {
 		t.Fatalf("origin's 1.1.1 is %s, want %s", got, third)
 	}
 	b.waitJS("staging live at the new tag", stagingLiveAt("1.1.1", third)+` && `+stagingIdle)
+	// Its toast (held while the pointer is on it) would cover the list on the phone below.
+	b.run("dismiss the toasts", `document.querySelectorAll("#toasts .toast-close").forEach((x) => x.click()); true`)
+	b.waitJS("dismiss the toasts: gone", `!document.querySelector(".toast")`)
 
 	// On a phone: the panes cover the page, with Back.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
@@ -258,8 +267,7 @@ func TestBrowserDeploys(t *testing.T) {
 		chromedp.Click(chromedp.CSS(`#deploy-list li .deploy-open`)))
 	b.waitJS("full screen with Back", `document.querySelector("#deploy-detail").getBoundingClientRect().width >= 389 && document.querySelector("#dd-close").getAttribute("aria-label") === "Back"`)
 	shot("deploy-pane-narrow")
-	b.do("go back", chromedp.Click(chromedp.ID("dd-close")))
-	b.waitJS("go back: closed", `document.querySelector("#deploy-detail").hidden`)
+	closeDeploy("go back")
 	// (One click: the pipeline's own Back lies under it while it slides away.)
 	b.waitJS("the pipeline, full screen with Back", `(() => { const r = document.querySelector("#release-detail").getBoundingClientRect(); return !document.querySelector("#release-detail").hidden && r.left <= 0 && r.width >= innerWidth - 1 && document.querySelector("#rd-close").getAttribute("aria-label") === "Back"; })()`)
 	b.waitJS("the strip fits the phone", `(() => { const s = document.querySelector("#rd-strip"); return s.scrollWidth <= s.clientWidth + 1 && [...s.querySelectorAll("button")].every((e) => e.getBoundingClientRect().right <= innerWidth); })()`)
