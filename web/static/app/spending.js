@@ -1,4 +1,4 @@
-import { $, h, money, timeLocale } from "./dom.js";
+import { $, browserZone, h, money, timeLocale } from "./dom.js";
 import { api } from "./api.js";
 import { attempt } from "./dialogs.js";
 import { state } from "./state.js";
@@ -12,7 +12,6 @@ import { openSettings } from "./settings.js";
 // holds the project's tasks back (project.spend_hold).
 
 const SVG = "http://www.w3.org/2000/svg";
-const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
 const capText = (n) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 // showSpending fills the caps' fields from project p.

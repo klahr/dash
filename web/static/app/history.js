@@ -1,6 +1,6 @@
 import { graphLayout, graphTips, newestCommit, reachable } from "../graphlayout.js";
 import { latestOnly } from "../commitnav.js";
-import { $, $$, dateTimeText, debounce, fill, h, ib, ico, plural } from "./dom.js";
+import { $, $$, dateTimeText, debounce, factRow, fill, h, ib, ico, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
 import { busy, copy, fail, toast } from "./dialogs.js";
@@ -373,11 +373,10 @@ function renderCommit() {
     hist.byHash.get(sha)?.short || sha.slice(0, 7));
   const sameCommitter = d && d.committer.name === d.author.name && d.committer.email === d.author.email;
   fill($("#cd-facts"), ...(d ? [
-    h("dt", {}, "Author"), h("dd", {}, person(d.author), " · ", when(d.author)),
-    sameCommitter ? null : h("dt", {}, "Committer"),
-    sameCommitter ? null : h("dd", {}, person(d.committer), " · ", when(d.committer)),
-    h("dt", {}, d.parents.length > 1 ? "Parents" : "Parent"),
-    h("dd", {}, d.parents.length ? d.parents.flatMap((sha, i) => [i ? " " : null, parent(sha)]) : "None (the first commit)"),
+    ...factRow("Author", person(d.author), " · ", when(d.author)),
+    ...(sameCommitter ? [] : factRow("Committer", person(d.committer), " · ", when(d.committer))),
+    ...factRow(d.parents.length > 1 ? "Parents" : "Parent",
+      d.parents.length ? d.parents.flatMap((sha, i) => [i ? " " : null, parent(sha)]) : "None (the first commit)"),
     ...deployFacts(d.hash || cp.sha),
   ] : []));
   const head = $("#cd-files-head");

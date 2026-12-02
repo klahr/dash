@@ -1,4 +1,4 @@
-import { $, $$, dateTimeText, debounce, fill, followTail, h, ib, ico, plural, setLabel } from "./dom.js";
+import { $, $$, dateTimeText, debounce, factRow, fill, followTail, h, ib, ico, plural, setLabel } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, openSheet, toast } from "./dialogs.js";
 import { detailPane } from "./detailpane.js";
@@ -965,28 +965,27 @@ function renderDeploy() {
   renderDeployActions(d);
   $("#dd-error").hidden = !(dp.error || d.error);
   $("#dd-error").textContent = dp.error || d.error || "";
-  const row = (label, ...value) => [h("dt", {}, label), h("dd", {}, ...value)];
   const prev = d.prev_deploy ? h("button", { type: "button", class: "link", onclick: () => openDeploy(d.prev_deploy).catch(fail) }, short(d.prev_commit)) : null;
   fill($("#dd-facts"), ...[
-    d.commit || d.subject ? row("Commit", h("code", { title: d.commit || "" }, commitLabel(d)), " ", d.subject || "") : null,
-    prev ? row("Replaces", prev, d.commits ? h("span", { class: "hint" }, ` · ${plural(d.commits, "commit")} since`) : null) : null,
-    d.version ? row("Version", h("code", {}, d.version)) : null,
-    d.artifact ? row("Artifact", h("code", {}, d.artifact)) : null,
-    d.url ? row("URL", h("a", { href: d.url, target: "_blank", rel: "noopener" }, d.url)) : null,
-    d.runner ? row("Ran on", d.runner) : null,
-    d.exit_code != null ? row("Exit code", String(d.exit_code)) : null,
-    d.promoted_from ? row("Promoted from", d.promoted_env || "", " ", openLink(d.promoted_from)) : null,
-    d.status === "waiting_build" ? row("Release build", dp.build?.id === d.id ? buildBadge(dp.build.build) : h("span", { class: "hint" }, "…"),
+    d.commit || d.subject ? factRow("Commit", h("code", { title: d.commit || "" }, commitLabel(d)), " ", d.subject || "") : null,
+    prev ? factRow("Replaces", prev, d.commits ? h("span", { class: "hint" }, ` · ${plural(d.commits, "commit")} since`) : null) : null,
+    d.version ? factRow("Version", h("code", {}, d.version)) : null,
+    d.artifact ? factRow("Artifact", h("code", {}, d.artifact)) : null,
+    d.url ? factRow("URL", h("a", { href: d.url, target: "_blank", rel: "noopener" }, d.url)) : null,
+    d.runner ? factRow("Ran on", d.runner) : null,
+    d.exit_code != null ? factRow("Exit code", String(d.exit_code)) : null,
+    d.promoted_from ? factRow("Promoted from", d.promoted_env || "", " ", openLink(d.promoted_from)) : null,
+    d.status === "waiting_build" ? factRow("Release build", dp.build?.id === d.id ? buildBadge(dp.build.build) : h("span", { class: "hint" }, "…"),
       h("span", { class: "hint" }, " · it deploys once this passes")) : null,
-    d.needs_approval && !d.approval ? row("Needs approval", `from ${ROLE_WORD[d.needs_approval] ? `one of the ${ROLE_WORD[d.needs_approval]}` : d.needs_approval}`) : null,
-    d.approval ? row(d.approval.approved ? "Approved by" : "Rejected by", d.approval.by_name || "someone", " ",
+    d.needs_approval && !d.approval ? factRow("Needs approval", `from ${ROLE_WORD[d.needs_approval] ? `one of the ${ROLE_WORD[d.needs_approval]}` : d.needs_approval}`) : null,
+    d.approval ? factRow(d.approval.approved ? "Approved by" : "Rejected by", d.approval.by_name || "someone", " ",
       h("span", { class: "hint", title: dateTimeText(d.approval.at) }, agoText(d.approval.at)), d.approval.note ? ` · ${d.approval.note}` : "") : null,
-    d.tests_passed ? row("Tests", "passed on this commit") : null,
-    d.rollback_of ? row("Rolls back", openLink(d.rollback_of)) : null,
-    d.rolled_back_by ? row("Rolled back by", openLink(d.rolled_back_by)) : null,
+    d.tests_passed ? factRow("Tests", "passed on this commit") : null,
+    d.rollback_of ? factRow("Rolls back", openLink(d.rollback_of)) : null,
+    d.rolled_back_by ? factRow("Rolled back by", openLink(d.rolled_back_by)) : null,
     (d.trigger === "merge" || d.trigger === "agent") && d.trigger_ref && d.trigger_ref !== "chat"
-      ? row(d.trigger === "merge" ? "Merged task" : "For task", h("button", { type: "button", class: "link", onclick: () => openDetail(d.trigger_ref).catch(fail) }, "Open the task")) : null,
-    d.fix_task ? row("Fix", h("button", { type: "button", class: "link", onclick: () => openDetail(d.fix_task).catch(fail) }, `Fix failed deploy to ${d.environment}`)) : null,
+      ? factRow(d.trigger === "merge" ? "Merged task" : "For task", h("button", { type: "button", class: "link", onclick: () => openDetail(d.trigger_ref).catch(fail) }, "Open the task")) : null,
+    d.fix_task ? factRow("Fix", h("button", { type: "button", class: "link", onclick: () => openDetail(d.fix_task).catch(fail) }, `Fix failed deploy to ${d.environment}`)) : null,
   ].filter(Boolean).flat());
   renderPhases(d);
   renderChecks(d);

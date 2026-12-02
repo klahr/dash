@@ -1,4 +1,4 @@
-import { $, $$, dateText, debounce, docsLink, extLink, fill, h, ib, sizeText } from "./dom.js";
+import { $, $$, browserZone, dateText, debounce, docsLink, extLink, factRow, fill, h, ib, sizeText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, fail, toast } from "./dialogs.js";
 import { checked, fieldError, saveField, saveQueue } from "./autosave.js";
@@ -244,7 +244,6 @@ const cleanEnvs = (list) => list.map((e) => ({
 }));
 const TRIGGER_OPTS = [["manual", "No, only when someone deploys"], ["merge", "On each merge to the default branch"], ["release", "On each release tag"]];
 const ROLE_OPTS = [["member", "Members"], ["admin", "Admins"], ["owner", "Owners"]];
-const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
 
 // envDrafts keeps, per project, environments left unfinished when the sheet
 // closed, to open with again.
@@ -359,7 +358,7 @@ function envPolicy(e, field) {
     h("input", { value: f.note || "", placeholder: "why, e.g. weekend", "aria-label": "Why", class: "env-freeze-note", oninput: (ev) => { f.note = ev.target.value; } }),
     ib({ type: "button", class: "btn small ghost", title: "Remove this freeze window", "aria-label": "Remove this freeze window", onclick: () => { e.freezes.splice(i, 1); drawFreezes(); saveEnvs(); } }, "x", ""))));
   drawFreezes();
-  const zone = h("input", { value: e.time_zone || "", placeholder: browserZone() || "UTC", spellcheck: false, autocomplete: "off", oninput: (ev) => { e.time_zone = ev.target.value; } });
+  const zone = h("input", { value: e.time_zone || "", placeholder: browserZone(), spellcheck: false, autocomplete: "off", oninput: (ev) => { e.time_zone = ev.target.value; } });
   return h("fieldset", { class: "env-checks env-policy" },
     h("legend", {}, "Who and when ", h("em", {}, "the hub enforces these")),
     h("div", { class: "env-check-row env-role-row" },
@@ -670,7 +669,7 @@ const FIELDS = {
   },
   close_no_changes: { read: (f) => f.close_no_changes.checked },
   // On: the zone it is on in already, else this browser's; off: "".
-  clear_merged_zone: { read: (f) => (f.clear_merged_zone.checked ? sheetProject().clear_merged_zone || browserZone() || "UTC" : "") },
+  clear_merged_zone: { read: (f) => (f.clear_merged_zone.checked ? sheetProject().clear_merged_zone || browserZone() : "") },
   merge_mode: { read: (f) => f.merge_mode.value },
   merge_method: { read: (f) => f.merge_method.value },
   merge_batch: { read: (f) => Math.min(10, Math.max(1, Math.round(Number(f.merge_batch.value) || 1))) },
@@ -875,30 +874,29 @@ function renderRepoInfo(p, res) {
     g.is_fork && h("span", { class: "scope-tag" }, "fork"),
     g.is_template && h("span", { class: "scope-tag" }, "template"),
   ];
-  const row = (label, ...value) => [h("dt", {}, label), h("dd", {}, ...value)];
   const on = (x) => (x ? "on" : "off");
   const rel = g.latest_release;
   const facts = [
-    row("License", g.license ? (LICENSE_NAMES[g.license.key] || g.license.name || g.license.key) : h("span", { class: "hint" }, "None found")),
-    row("Latest release", rel
+    factRow("License", g.license ? (LICENSE_NAMES[g.license.key] || g.license.name || g.license.key) : h("span", { class: "hint" }, "None found")),
+    factRow("Latest release", rel
       ? [ext(rel.url, rel.tag), rel.name && rel.name !== rel.tag ? ` “${rel.name}”` : "", isSet(rel.published_at) ? h("span", { class: "hint" }, ` · ${dateText(rel.published_at)}`) : null]
       : h("span", { class: "hint" }, "No GitHub release")),
-    res.latest_tag && res.latest_tag !== rel?.tag ? row("Latest tag", h("code", {}, res.latest_tag), h("span", { class: "hint" }, " in this clone")) : null,
-    g.default_branch ? row("Default branch", h("code", {}, g.default_branch)) : null,
-    g.language ? row("Language", g.language) : null,
-    g.parent ? row("Forked from", ext(`https://github.com/${g.parent}`, g.parent)) : null,
-    row("Activity", `★ ${g.stars} · ${g.forks} forks · ${g.watchers} watching`),
-    row("Open", ext(`${g.url}/issues`, `${g.open_issues} issues`), " · ", ext(`${g.url}/pulls`, `${g.open_prs} pull requests`)),
-    isSet(g.pushed_at) ? row("Last push", agoText(g.pushed_at)) : null,
-    isSet(g.created_at) ? row("Created", dateText(g.created_at)) : null,
-    g.disk_kb ? row("Size", sizeText(g.disk_kb * 1024)) : null,
-    g.viewer_permission ? row("Your access", g.viewer_permission.toLowerCase()) : null,
+    res.latest_tag && res.latest_tag !== rel?.tag ? factRow("Latest tag", h("code", {}, res.latest_tag), h("span", { class: "hint" }, " in this clone")) : null,
+    g.default_branch ? factRow("Default branch", h("code", {}, g.default_branch)) : null,
+    g.language ? factRow("Language", g.language) : null,
+    g.parent ? factRow("Forked from", ext(`https://github.com/${g.parent}`, g.parent)) : null,
+    factRow("Activity", `★ ${g.stars} · ${g.forks} forks · ${g.watchers} watching`),
+    factRow("Open", ext(`${g.url}/issues`, `${g.open_issues} issues`), " · ", ext(`${g.url}/pulls`, `${g.open_prs} pull requests`)),
+    isSet(g.pushed_at) ? factRow("Last push", agoText(g.pushed_at)) : null,
+    isSet(g.created_at) ? factRow("Created", dateText(g.created_at)) : null,
+    g.disk_kb ? factRow("Size", sizeText(g.disk_kb * 1024)) : null,
+    g.viewer_permission ? factRow("Your access", g.viewer_permission.toLowerCase()) : null,
   ];
   const methods = [g.squash_merge && "squash", g.merge_commit && "merge commit", g.rebase_merge && "rebase"].filter(Boolean);
   const settings = [
-    row("Pull request merges", methods.length ? methods.join(", ") : "none allowed"),
-    row("Delete branch on merge", on(g.delete_branch_on_merge)),
-    row("Features", Object.entries({ Issues: g.has_issues, Wiki: g.has_wiki, Discussions: g.has_discussions, Projects: g.has_projects })
+    factRow("Pull request merges", methods.length ? methods.join(", ") : "none allowed"),
+    factRow("Delete branch on merge", on(g.delete_branch_on_merge)),
+    factRow("Features", Object.entries({ Issues: g.has_issues, Wiki: g.has_wiki, Discussions: g.has_discussions, Projects: g.has_projects })
       .map(([k, v]) => `${k} ${on(v)}`).join(" · ")),
   ];
   // Things that trip Dash up, from the repository's settings.

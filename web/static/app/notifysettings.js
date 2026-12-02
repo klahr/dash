@@ -1,4 +1,4 @@
-import { $, dateTimeText, fill, h } from "./dom.js";
+import { $, browserZone, dateTimeText, fill, h } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, busy, toast } from "./dialogs.js";
 import { fieldError, saveField, saveQueue } from "./autosave.js";
@@ -30,7 +30,6 @@ const PUSH_LABELS = {
 // Card news (card.activity) is its own setting, not one of the push events.
 const CARDS_LABEL = "Planning: you're mentioned or added to a card";
 const INCLUDE = ["issues", "review", "failed", "merged", "goals", "builds"];
-const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const hookName = (w) => w.name || (() => { try { return new URL(w.url).host; } catch { return w.url; } })();
 const form = $("#notify-form");
 let view = null; // the last GET/PUT answer

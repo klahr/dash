@@ -1,7 +1,7 @@
 import { renderMarkdown } from "../editor.js";
 import { stepCommit } from "../commitnav.js";
 import { KIND_LABEL, applyEvent, deployToCheck, needKey, nextKey, sortNeeds, waitedText } from "../needslogic.js";
-import { $, dateTimeText, fill, h } from "./dom.js";
+import { $, dateTimeText, factRow, fill, h } from "./dom.js";
 import { api } from "./api.js";
 import { fail } from "./dialogs.js";
 import { statusLabel, state } from "./state.js";
@@ -370,16 +370,15 @@ function renderDeployNeed(n) {
   $("#nd-error").textContent = why;
   fill($("#nd-checks"));
   $("#nd-prompt-wrap").hidden = $("#nd-diff-wrap").hidden = true;
-  const row = (label, ...value) => [h("dt", {}, label), h("dd", {}, ...value)];
   const role = ROLE_WORD[d.needs_approval];
   fill($("#nd-deploy"), ...[
-    p ? row("Project", projectName(p)) : null,
-    row("Environment", d.environment),
-    row(d.tag ? "Release" : "Commit", h("code", { title: d.commit || d.ref || "" }, commitLabel(d) || "the tip of the branch"), d.subject ? ` ${d.subject}` : ""),
-    d.promote ? row("Promoted from", d.promoted_env || "another environment") : null,
-    d.prev_commit ? row("Replaces", h("code", {}, d.prev_commit.slice(0, 7))) : null,
-    row("Requested", startedBy(d) || "by Dash", " ", h("span", { class: "hint", title: dateTimeText(d.created_at) }, agoText(d.created_at))),
-    role ? row("Needs approval", `from one of the ${role}`) : null,
+    p ? factRow("Project", projectName(p)) : null,
+    factRow("Environment", d.environment),
+    factRow(d.tag ? "Release" : "Commit", h("code", { title: d.commit || d.ref || "" }, commitLabel(d) || "the tip of the branch"), d.subject ? ` ${d.subject}` : ""),
+    d.promote ? factRow("Promoted from", d.promoted_env || "another environment") : null,
+    d.prev_commit ? factRow("Replaces", h("code", {}, d.prev_commit.slice(0, 7))) : null,
+    factRow("Requested", startedBy(d) || "by Dash", " ", h("span", { class: "hint", title: dateTimeText(d.created_at) }, agoText(d.created_at))),
+    role ? factRow("Needs approval", `from one of the ${role}`) : null,
   ].filter(Boolean).flat());
   $("#nd-deploy").hidden = false;
 }

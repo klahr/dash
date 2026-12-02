@@ -32,6 +32,8 @@ export function applyClockPref() {
   } catch { timeLocale = serverTimeLocale; }
 }
 applyClockPref();
+// browserZone is the browser's IANA time zone, "UTC" when it has none.
+export const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 // Times and dates as the UI shows them. All use timeLocale, so they follow
 // the server's locale and the "Time format" setting.
 export const clockTime = (iso) => new Date(iso).toLocaleTimeString(timeLocale, { hour: "2-digit", minute: "2-digit" });
@@ -142,6 +144,9 @@ export const h = (tag, props = {}, ...kids) => {
   el.append(...kids.flat().filter((k) => k != null && k !== false));
   return el;
 };
+// factRow is one fact of a dl: its dt label and a dd holding value. It
+// returns the pair, for spreading (or flattening) into the dl.
+export const factRow = (label, ...value) => [h("dt", {}, label), h("dd", {}, ...value)];
 // fill replaces el's children like replaceChildren, but skips null/false kids
 // the way h() does (replaceChildren would print them as "null"/"false").
 export const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));

@@ -1792,26 +1792,14 @@ async function depSheet(c) {
     seen.add(x.id);
     return (x.depends_on || []).some((id) => id === c.id || (byID.has(id) && waits(byID.get(id), seen)));
   };
-  const q = h("input", { type: "search", placeholder: "Filter cards", "aria-label": "Filter", autocomplete: "off" });
-  const list = h("ul", { class: "pl-pick" });
-  let picked = null;
-  const render = () => {
-    const f = q.value.trim().toLowerCase();
-    const shown = cards.filter((x) => x.id !== c.id && (!f || x.title.toLowerCase().includes(f))).slice(0, 100);
-    fill(list, ...(shown.length ? shown.map((x) => {
-      const why = has.has(x.id) ? "added" : waits(x) ? "depends on this card" : "";
-      return h("li", {},
-        h("button", { type: "button", class: "pl-pick-item", disabled: !!why, onclick: (e) => { picked = x; e.currentTarget.closest("dialog").close("ok"); } },
-          ico(has.has(x.id) ? "check" : "plan"),
-          h("span", { class: "pl-link-main" }, h("span", { class: "pl-link-title" }, x.title),
-            h("span", { class: "pl-link-sub" }, [many ? x.board_name : "", COLUMN_TITLE[x.column], x.project_name, why].filter(Boolean).join(" · ")))));
-    }) : [h("li", { class: "hint" }, cards.length > 1 ? "No card matches." : "There are no other cards yet.")]));
-  };
-  q.addEventListener("input", render);
-  render();
-  const done = sheet("Depends on", [q, list], null);
-  q.focus();
-  await done;
+  const why = (x) => (has.has(x.id) ? "added" : waits(x) ? "depends on this card" : "");
+  const picked = await pickSheet({
+    title: "Depends on", items: cards, placeholder: "Filter cards",
+    hidden: (x) => x.id === c.id, disabled: (x) => !!why(x),
+    icon: (x) => (has.has(x.id) ? "check" : "plan"),
+    sub: (x) => [many ? x.board_name : "", COLUMN_TITLE[x.column], x.project_name, why(x)].filter(Boolean).join(" · "),
+    empty: (all) => (all.length > 1 ? "No card matches." : "There are no other cards yet."),
+  });
   if (!picked) return;
   const id = c.id;
   const v = await call("PATCH", cardAPI(id), { depends_on: [...has, picked.id] });
@@ -1833,6 +1821,39 @@ function sheet(title, kids, ok, icon = "check") {
   const { form, closed } = openSheet({ title, cls: "pl-sheet", body: kids,
     footer: ok ? ib({ class: "btn primary", value: "ok" }, icon, ok) : null });
   return closed.then((v) => (v === "ok" ? new FormData(form) : null));
+}
+
+// pickSheet shows a sheet that lists items, filtered by title as you type
+// (the first 100 shown), and resolves to the one picked (null when
+// cancelled). items is a list, or a promise of one ("Loading…" until it
+// comes). hidden leaves an item out, disabled shows it but it can't be
+// picked; icon, label and sub give a row's icon, title and the line under
+// it; empty(all) is the hint when nothing is shown.
+async function pickSheet({ title, items, placeholder = "Filter by title", hidden = () => false, disabled = () => false,
+  icon, label = (x) => x.title, sub, empty }) {
+  const q = h("input", { type: "search", placeholder, "aria-label": "Filter", autocomplete: "off" });
+  const list = h("ul", { class: "pl-pick" }, h("li", { class: "hint" }, "Loading…"));
+  let all = null;
+  let picked = null;
+  const render = () => {
+    if (!all) return;
+    const f = q.value.trim().toLowerCase();
+    const shown = all.filter((x) => !hidden(x) && (!f || (x.title || "").toLowerCase().includes(f))).slice(0, 100);
+    fill(list, ...(shown.length ? shown.map((x) => h("li", {},
+      h("button", { type: "button", class: "pl-pick-item", disabled: disabled(x), onclick: (e) => { picked = x; e.currentTarget.closest("dialog").close("ok"); } },
+        ico(icon(x)),
+        h("span", { class: "pl-link-main" }, h("span", { class: "pl-link-title" }, label(x)),
+          h("span", { class: "pl-link-sub" }, sub(x))))))
+      : [h("li", { class: "hint" }, empty(all))]));
+  };
+  q.addEventListener("input", render);
+  const done = sheet(title, [q, list], null);
+  const got = (xs) => { all = xs; render(); };
+  if (Array.isArray(items)) got(items);
+  else items.then(got).catch(fail);
+  q.focus();
+  await done;
+  return picked;
 }
 
 // startSheet asks for the project, whether to make a task or a goal, and
@@ -1922,26 +1943,16 @@ async function startSheet(c, prev = null) {
 // linkExistingSheet lists the org's tasks and goals (of the card's project
 // first) to link one to the card (members).
 async function linkExistingSheet(c) {
-  const q = h("input", { type: "search", placeholder: "Filter by title", "aria-label": "Filter", autocomplete: "off" });
-  const list = h("ul", { class: "pl-pick" }, h("li", { class: "hint" }, "Loading…"));
-  let items = [];
-  let picked = null;
   const linked = new Set((c.links || []).map((l) => `${l.kind}:${l.id}`));
-  const render = () => {
-    const f = q.value.trim().toLowerCase();
-    const shown = items.filter((x) => !linked.has(`${x.kind}:${x.id}`) && (!f || x.title.toLowerCase().includes(f))).slice(0, 100);
-    fill(list, ...(shown.length ? shown.map((x) => h("li", {},
-      h("button", { type: "button", class: "pl-pick-item", onclick: (e) => { picked = x; e.currentTarget.closest("dialog").close("ok"); } },
-        ico(x.kind === "goal" ? "target" : "checks"),
-        h("span", { class: "pl-link-main" }, h("span", { class: "pl-link-title" }, x.title || "(untitled)"),
-          h("span", { class: "pl-link-sub" }, `${x.kind === "goal" ? "Goal" : "Task"} in ${x.project} · ${x.state}`)))))
-      : [h("li", { class: "hint" }, items.length ? "Nothing matches." : "No tasks or goals yet.")]));
-  };
-  q.addEventListener("input", render);
-  const done = sheet("Link existing work", [q, list], null);
-  call("GET", `/api/planning/work${c.project_id ? `?project=${encodeURIComponent(c.project_id)}` : ""}`).then((xs) => { items = xs; render(); }).catch(fail);
-  q.focus();
-  await done;
+  const picked = await pickSheet({
+    title: "Link existing work",
+    items: call("GET", `/api/planning/work${c.project_id ? `?project=${encodeURIComponent(c.project_id)}` : ""}`),
+    hidden: (x) => linked.has(`${x.kind}:${x.id}`),
+    icon: (x) => (x.kind === "goal" ? "target" : "checks"),
+    label: (x) => x.title || "(untitled)",
+    sub: (x) => `${x.kind === "goal" ? "Goal" : "Task"} in ${x.project} · ${x.state}`,
+    empty: (all) => (all.length ? "Nothing matches." : "No tasks or goals yet."),
+  });
   if (!picked) return;
   const v = await call("POST", cardAPI(c.id, "/links"), { kind: picked.kind, id: picked.id });
   if (pl.open === c.id) { pl.detail = { ...pl.detail, ...v }; renderCard(); }
@@ -1954,24 +1965,13 @@ export async function linkToCard(kind, id) {
   const [cards, linked] = await Promise.all([call("GET", cardAPI("", "?board=all")), call("GET", `/api/planning/linked/${kind}/${encodeURIComponent(id)}`)]);
   const many = new Set(cards.map((c) => c.board_id)).size > 1;
   const on = new Set(linked.map((c) => c.id));
-  const q = h("input", { type: "search", placeholder: "Filter cards", "aria-label": "Filter", autocomplete: "off" });
-  const list = h("ul", { class: "pl-pick" });
-  let picked = null;
-  const render = () => {
-    const f = q.value.trim().toLowerCase();
-    const shown = cards.filter((c) => !f || c.title.toLowerCase().includes(f)).slice(0, 100);
-    fill(list, ...(shown.length ? shown.map((c) => h("li", {},
-      h("button", { type: "button", class: "pl-pick-item", disabled: on.has(c.id), onclick: (e) => { picked = c; e.currentTarget.closest("dialog").close("ok"); } },
-        ico(on.has(c.id) ? "check" : "plan"),
-        h("span", { class: "pl-link-main" }, h("span", { class: "pl-link-title" }, c.title),
-          h("span", { class: "pl-link-sub" }, [many ? c.board_name : "", COLUMN_TITLE[c.column], c.project_name, on.has(c.id) ? "linked" : ""].filter(Boolean).join(" · "))))))
-      : [h("li", { class: "hint" }, cards.length ? "No card matches." : "No cards yet.")]));
-  };
-  q.addEventListener("input", render);
-  render();
-  const done = sheet(`Link this ${kind} to a card`, [q, list], null);
-  q.focus();
-  await done;
+  const picked = await pickSheet({
+    title: `Link this ${kind} to a card`, items: cards, placeholder: "Filter cards",
+    disabled: (c) => on.has(c.id),
+    icon: (c) => (on.has(c.id) ? "check" : "plan"),
+    sub: (c) => [many ? c.board_name : "", COLUMN_TITLE[c.column], c.project_name, on.has(c.id) ? "linked" : ""].filter(Boolean).join(" · "),
+    empty: (all) => (all.length ? "No card matches." : "No cards yet."),
+  });
   if (!picked) return;
   await call("POST", cardAPI(picked.id, "/links"), { kind, id });
   toast(`Linked to “${picked.title}”`, { tone: "ok" });

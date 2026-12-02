@@ -1,4 +1,4 @@
-import { $, $$, enterSubmits, h, ib, ico, plural, setLabel, dateTimeText } from "./dom.js";
+import { $, $$, enterSubmits, factRow, h, ib, ico, plural, setLabel, dateTimeText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, fail, railOf, toast } from "./dialogs.js";
 import { renderMarkdown } from "../editor.js";
@@ -723,12 +723,11 @@ async function loadLaunch() {
 
 function renderLaunch() {
   const v = pl.launch, r = pl.repo;
-  const row = (k, val) => [h("dt", {}, k), h("dd", {}, val)];
   $("#plan-summary").replaceChildren(
-    ...row("Project", r?.name || pl.cur.name || "—"),
-    ...row("Repository", r ? r.what : "—"),
-    ...row("Runner", r?.runner || "—"),
-    ...row("Goal", v ? v.goal.title : "…"));
+    ...factRow("Project", r?.name || pl.cur.name || "—"),
+    ...factRow("Repository", r ? r.what : "—"),
+    ...factRow("Runner", r?.runner || "—"),
+    ...factRow("Goal", v ? v.goal.title : "…"));
   briefMD($("#plan-launch-brief"), v?.brief || "", "…");
   briefMD($("#plan-launch-claude"), v?.claude_md || "", "…");
 }
@@ -745,10 +744,9 @@ async function launch() {
 
 function renderStart() {
   const p = pl.cur;
-  const row = (k, val) => [h("dt", {}, k), h("dd", {}, val)];
   $("#plan-start-summary").replaceChildren(
-    ...row("Project", projectName(p.project_id)),
-    ...row("Card", p.card_id ? (pl.feature?.card?.title || p.name || "its card") : "a new card, in Ideas"));
+    ...factRow("Project", projectName(p.project_id)),
+    ...factRow("Card", p.card_id ? (pl.feature?.card?.title || p.name || "its card") : "a new card, in Ideas"));
   for (const r of $$("input[name=plan-start]")) r.checked = r.value === pl.start;
 }
 for (const r of $$("input[name=plan-start]")) {

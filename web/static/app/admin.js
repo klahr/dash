@@ -1,4 +1,4 @@
-import { $, avatar, dateText, dateTimeText, debounce, fill, h, ico, plural } from "./dom.js";
+import { $, avatar, dateText, dateTimeText, debounce, factRow, fill, h, ico, plural } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, openSheet, railOf, toast } from "./dialogs.js";
 import { askPassword } from "./myaccount.js";
@@ -255,13 +255,13 @@ function renderUser({ user: u, events }, orgs) {
       h("h3", { tabindex: "-1" }, avatar(u, "member-avatar"), u.username)),
     h("div", { class: "admin-tags" }, ...userTags(u)),
     h("dl", { class: "admin-facts" },
-      h("dt", {}, "Email"), h("dd", {}, u.email || "None"),
-      h("dt", {}, "Status"), h("dd", {}, status),
-      h("dt", {}, "Signs in with"), h("dd", {}, signInText(u)),
-      h("dt", {}, "Two-factor"), h("dd", {}, u.totp_enabled ? "On" : "Off"),
-      h("dt", {}, "Platform admin"), h("dd", {}, u.is_platform_admin ? "Yes" : "No"),
-      h("dt", {}, "Created"), h("dd", {}, dateTimeText(u.created)),
-      h("dt", {}, "Last sign-in"), h("dd", {}, u.last_login ? dateTimeText(u.last_login) : "None recorded")),
+      ...factRow("Email", u.email || "None"),
+      ...factRow("Status", status),
+      ...factRow("Signs in with", signInText(u)),
+      ...factRow("Two-factor", u.totp_enabled ? "On" : "Off"),
+      ...factRow("Platform admin", u.is_platform_admin ? "Yes" : "No"),
+      ...factRow("Created", dateTimeText(u.created)),
+      ...factRow("Last sign-in", u.last_login ? dateTimeText(u.last_login) : "None recorded")),
     h("h4", { class: "section-head" }, "Help them sign in"),
     self ? h("p", { class: "hint" }, "That's you: use Account for your own account.") : null,
     h("div", { class: "admin-actions" },
@@ -416,9 +416,9 @@ function renderOrg({ org: o, members }) {
     h("div", { class: "admin-detail-head" }, backButton("orgs"), h("h3", { tabindex: "-1" }, o.name)),
     h("div", { class: "admin-tags" }, o.personal ? tag("Personal workspace") : null, o.default ? tag("Default", "accent") : null, o.subscribed ? tag("Subscribed", "ok") : null),
     h("dl", { class: "admin-facts" },
-      h("dt", {}, "Members"), h("dd", {}, String(o.member_count)),
-      h("dt", {}, "Projects"), h("dd", {}, String(o.project_count)),
-      h("dt", {}, "Created"), h("dd", {}, dateTimeText(o.created))),
+      ...factRow("Members", String(o.member_count)),
+      ...factRow("Projects", String(o.project_count)),
+      ...factRow("Created", dateTimeText(o.created))),
     h("h4", { class: "section-head" }, "Name"),
     h("div", { class: "org-invite" }, name, h("button", { class: "btn", type: "button", onclick: attempt(() => {
       const n = name.value.trim();
