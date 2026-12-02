@@ -8,8 +8,9 @@ Give each project a color, so you see at a glance which one is open.
 2. Under **Project color**, pick a swatch, or the last one to choose any other color.
    **None** takes the color away.
 
-The color marks the line under the top bar, the project's dot and icon, and the browser's
-toolbar on a phone.
+The color marks the line under the top bar, the project's icon, and the browser's
+toolbar on a phone. The project's dot shows in the project picker, the chat tabs and the
+Goals page, not in the top bar.
 
 ## Buttons and highlights
 
@@ -22,7 +23,7 @@ Dash adjusts the color so it reads on the dark page:
 - A dark color is lightened until it stands out from the page and the cards (at least 3:1).
 - Text on a filled button stays readable (at least 4.5:1).
 
-Turn the setting off to keep the color on the top bar, dot and icon only. Buttons then use
+Turn the setting off to keep the color on the top bar, icon and dots only. Buttons then use
 Dash's default blue.
 
 The default brand color is used when no project is open, for a project without a color, and

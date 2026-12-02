@@ -272,7 +272,7 @@ function renderProjectBranch() {
 export function renderProjectHeader() {
   // On the all-projects board the header names it, not the open task's project.
   const p = brandedProject();
-  $("#project-name").replaceChildren(...(state.all ? [ico("grid"), "All projects"] : p ? [projectDot(p), p.name].filter(Boolean) : ["No project"]));
+  $("#project-name").replaceChildren(...(state.all ? [ico("grid"), "All projects"] : p ? [p.name] : ["No project"]));
   renderBrand();
   renderTitle();
   // The project's own color marks the top bar (and the phone's browser chrome).
