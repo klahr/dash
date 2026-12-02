@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -197,6 +198,56 @@ func TestWallAggregates(t *testing.T) {
 	}
 	if _, code := getWallJSON(t, h, "/api/wall?project="+theirs.ID); code != http.StatusNotFound {
 		t.Errorf("another org's project: %d", code)
+	}
+}
+
+// Only a finding that is still a draft waits for a person: once it is queued,
+// running or merging it is being handled, and in review or failed it has its
+// own row in Needs a human.
+func TestWallOpenIssuesOnlyDrafts(t *testing.T) {
+	parallel(t)
+
+	s, web := wallServer(t)
+	h := loginAs(t, s.Routes(), "u", "p")
+	out, err := raw(s).ReportFinding(model.Issue{ProjectID: web.ID, Title: "SQL injection", Type: model.IssueVuln, Severity: model.SevCritical, Details: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Todo.Status != model.StatusDraft {
+		t.Fatalf("a finding is a %s, not a draft", out.Todo.Status)
+	}
+	issues := func(want int, name string) {
+		t.Helper()
+		d, code := getWallJSON(t, h, "/api/wall")
+		if code != http.StatusOK {
+			t.Fatalf("%s: GET /api/wall: %d", name, code)
+		}
+		if d.Issues.Open != want || d.Issues.Severity["critical"] != want || len(d.Issues.Top) != want {
+			t.Errorf("%s: issues %+v, want %d", name, d.Issues, want)
+		}
+		warned := slices.Contains(d.Status.Reasons, "1 open issue")
+		if warned != (want == 1) {
+			t.Errorf("%s: status %+v", name, d.Status)
+		}
+	}
+	issues(1, "draft")
+	move := func(id string, st model.TodoStatus) {
+		t.Helper()
+		if _, err := raw(s).UpdateTodo(id, func(x *model.Todo) error { x.Status = st; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		issues(0, string(st))
+	}
+	for _, st := range []model.TodoStatus{model.StatusQueued, model.StatusInProgress, model.StatusReview, model.StatusMerging} {
+		move(out.Todo.ID, st)
+	}
+	failed, err := raw(s).ReportFinding(model.Issue{ProjectID: web.ID, Title: "Open redirect", Type: model.IssueVuln, Severity: model.SevCritical, Details: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issues(1, "second draft")
+	for _, st := range []model.TodoStatus{model.StatusQueued, model.StatusInProgress, model.StatusFailed} {
+		move(failed.Todo.ID, st)
 	}
 }
 

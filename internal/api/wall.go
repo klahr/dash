@@ -947,10 +947,13 @@ func wallDuration(d time.Duration) string {
 }
 
 // wallOpenIssues fills in the open issues: tasks made from reported issues
-// that aren't merged, one pass over the store for the whole org, most
-// severe first.
+// that are still drafts, waiting for a person to queue them, one pass over
+// the store for the whole org, most severe first. A queued, running or
+// merging finding is already being handled, and one in review or failed has
+// its own row in Needs a human, so neither counts here.
 func wallOpenIssues(d *wallData, data *store.OrgStore, byProject map[string]model.Project, privacy bool) {
-	open := data.OpenFindings(func(id string) bool { _, ok := byProject[id]; return ok })
+	open := slices.DeleteFunc(data.OpenFindings(func(id string) bool { _, ok := byProject[id]; return ok }),
+		func(t model.Todo) bool { return t.Status != model.StatusDraft })
 	for _, t := range open {
 		d.Issues.Severity[string(t.Finding.Severity())]++
 	}

@@ -13,7 +13,8 @@ From top to bottom:
   A pill beside it says when the queue is paused, or runs extra slots to catch up.
 - **Running now**: a card per running task (below).
 - **Needs a human**: reviews (oldest first), failed tasks and open issues (the tasks made from
-  reported problems that aren't merged yet), each with who should act and how long it has waited.
+  reported problems that are still drafts, waiting for someone to queue them; once queued they show
+  in the queue or Running, and in review or failed they get their own row), each with who should act and how long it has waited.
 - **Runners**, and **Today**: merges, spend, first-try merges and lines landed, and **Just
   landed**, the last five merges with their time.
 
