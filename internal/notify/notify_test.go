@@ -16,6 +16,7 @@ import (
 
 	"github.com/klahr/dash/internal/ci"
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/hooksig"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/perm"
 	"github.com/klahr/dash/internal/store"
@@ -39,16 +40,16 @@ func TestJSONPayloadAndSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(req.Body)
-	if err := Verify(body, req.Header.Get(SignatureHeaderName), "whsec_abc", t0.Add(time.Minute), 5*time.Minute); err != nil {
+	if err := hooksig.Verify(body, req.Header.Get(SignatureHeaderName), "whsec_abc", t0.Add(time.Minute), 5*time.Minute); err != nil {
 		t.Fatalf("signature: %v (%s)", err, req.Header.Get(SignatureHeaderName))
 	}
-	if err := Verify(body, req.Header.Get(SignatureHeaderName), "other", t0, 5*time.Minute); err == nil {
+	if err := hooksig.Verify(body, req.Header.Get(SignatureHeaderName), "other", t0, 5*time.Minute); err == nil {
 		t.Fatal("verified with the wrong secret")
 	}
-	if err := Verify(append(body, ' '), req.Header.Get(SignatureHeaderName), "whsec_abc", t0, 5*time.Minute); err == nil {
+	if err := hooksig.Verify(append(body, ' '), req.Header.Get(SignatureHeaderName), "whsec_abc", t0, 5*time.Minute); err == nil {
 		t.Fatal("verified a changed body")
 	}
-	if err := Verify(body, req.Header.Get(SignatureHeaderName), "whsec_abc", t0.Add(time.Hour), 5*time.Minute); err == nil {
+	if err := hooksig.Verify(body, req.Header.Get(SignatureHeaderName), "whsec_abc", t0.Add(time.Hour), 5*time.Minute); err == nil {
 		t.Fatal("verified a stale timestamp")
 	}
 	if want := "t=" + strconv.FormatInt(t0.Unix(), 10) + ",v1="; !strings.HasPrefix(req.Header.Get(SignatureHeaderName), want) {
@@ -388,7 +389,7 @@ func TestEventsAndFiltering(t *testing.T) {
 	if b.Build.Branch != "main" || b.Build.URL != "https://github.com/x/runs/1" {
 		t.Fatalf("build payload %s", all.bodies[4])
 	}
-	if err := Verify([]byte(all.bodies[0]), all.got[0].Header.Get(SignatureHeaderName), "s", t0, time.Minute); err != nil {
+	if err := hooksig.Verify([]byte(all.bodies[0]), all.got[0].Header.Get(SignatureHeaderName), "s", t0, time.Minute); err != nil {
 		t.Fatalf("delivered signature: %v", err)
 	}
 }

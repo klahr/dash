@@ -218,7 +218,8 @@ Dash-Signature: t=1794139200,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff
 
 `v1` is the hex HMAC-SHA256 of `<t>.<raw request body>` with the secret. Recompute it,
 compare in constant time, and refuse requests whose `t` is more than a few minutes from now.
-In Go, `notify.Verify(body, header, secret, time.Now(), 5*time.Minute)` does all of this.
+For an example in Go, see `Verify` in [`internal/hooksig`](../internal/hooksig/hooksig.go); copy
+it into your receiver, since Go code outside Dash can't import an `internal` package.
 
 Admin events have no `project`. `backup.*` events have `"backup": {"path", "failures", "since"}`,
 and `backup.failed` says in `message` why it failed. `user.signup` events have

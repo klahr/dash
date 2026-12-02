@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klahr/dash/internal/hooksig"
 	"github.com/klahr/dash/internal/mail"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
@@ -516,7 +517,7 @@ func TestSummaryFormats(t *testing.T) {
 	if p0["id"] != "p0" || p0["name"] != "Project 0" || it["kind"] != "issue" || it["severity"] != "high" || it["url"] == "" || it["title"] == "" {
 		t.Fatalf("json project %v", p0)
 	}
-	if err := Verify(body, req.Header.Get(SignatureHeaderName), "whsec_x", t0, time.Minute); err != nil {
+	if err := hooksig.Verify(body, req.Header.Get(SignatureHeaderName), "whsec_x", t0, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 
