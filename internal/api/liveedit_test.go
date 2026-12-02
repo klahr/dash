@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -404,6 +405,108 @@ func TestLiveExecRequest(t *testing.T) {
 		if !slices.Contains(req.DeniedTools, tool) {
 			t.Errorf("%s not denied", tool)
 		}
+	}
+}
+
+// The limits on what a live edit may be asked: an instruction, not too
+// long, a few pictures, each an image and not too large. A refused ask
+// never starts a run, on a Dash without runners (the task's route), on the
+// hub (liveAskFor) and on a runner sent pictures by its hub (startLiveEdit),
+// and leaves no picture folder behind.
+func TestLiveEditRefusesWhatItCantRun(t *testing.T) {
+	rr := newReleaseRepo(t, "")
+	rr.s.UploadRoot = t.TempDir()
+	wt := filepath.Join(t.TempDir(), "wt")
+	rgit(t, rr.repo, "worktree", "add", "-q", "-b", "dash/todo-1", wt, "main")
+	ed := &fakeEditor{css: "green\n"}
+	rr.s.LiveExec = ed
+	td, err := raw(rr.s).CreateTodo(model.Todo{ProjectID: rr.p.ID, Title: "t", Prompt: "p",
+		Worktree: &model.Worktree{Path: wt, Branch: "dash/todo-1", BaseBranch: "main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []model.TodoStatus{model.StatusQueued, model.StatusInProgress, model.StatusReview} {
+		if _, err := raw(rr.s).UpdateTodo(td.ID, func(x *model.Todo) error { x.Status = st; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upload := func(name, body string) model.Attachment {
+		t.Helper()
+		w := send(rr.owner, "POST", "/api/uploads?name="+name, body)
+		var a model.Attachment
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &a) != nil {
+			t.Fatalf("upload %s: %d %s", name, w.Code, w.Body)
+		}
+		return a
+	}
+	text := upload("notes.txt", "not a picture")
+	ids := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = text.ID
+		}
+		return out
+	}
+	body := func(instruction string, atts []string) string {
+		b, _ := json.Marshal(liveAsk{Instruction: instruction, Attachments: atts})
+		return string(b)
+	}
+	cases := []struct {
+		name, body, want string
+	}{
+		{"blank", body("  ", nil), "say what to change"},
+		{"too long", body(strings.Repeat("x", maxLiveInstruction+1), nil), "keep the request under"},
+		{"too many pictures", body("x", ids(maxLivePictures+1)), "at most"},
+		{"not a picture", body("x", ids(1)), "isn't a picture"},
+		{"unknown upload", body("x", []string{"0123456789ab"}), "unknown attachment"},
+	}
+	live := "/api/todos/" + td.ID + "/live/ask"
+	for _, c := range cases {
+		if w := send(rr.owner, "POST", live, c.body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("%s, on a Dash without runners: %d %s, want 400 %q", c.name, w.Code, w.Body, c.want)
+		}
+	}
+
+	// The hub reads the ask the same way before sending it to a runner.
+	owner := testOwner(t, rr.s)
+	sv := rr.s.as(Caller{User: owner.User, Org: owner.Org})
+	for _, c := range cases {
+		r := httptest.NewRequest("POST", live, strings.NewReader(c.body))
+		r.Header.Set("Content-Type", "application/json")
+		if _, err := sv.liveAskFor(r, rr.p); !errors.Is(err, errBadRequest) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s, on the hub: %v, want %q", c.name, err, c.want)
+		}
+	}
+	if err := livePictureOK(model.Attachment{Name: "huge.png", Type: "image/png", Size: maxLivePicture + 1}); !errors.Is(err, errBadRequest) {
+		t.Errorf("a picture too large: %v", err)
+	}
+	if err := livePictureOK(model.Attachment{Name: "ok.png", Type: "image/png", Size: maxLivePicture}); err != nil {
+		t.Errorf("a picture of the largest size: %v", err)
+	}
+
+	// A runner sent a picture too large by its hub: refused, its folder
+	// gone (found by the first picture, written before the second is
+	// refused: other tests may have folders of their own there).
+	tg := liveTarget{key: todoLiveKey(td.ID), p: rr.p, dir: wt, restart: func(bool) error { return nil }}
+	marker := []byte("png of " + t.Name() + " " + td.ID)
+	pics := []livePicture{{ID: "a", Name: "a.png", Data: marker}, {ID: "b", Name: "b.png", Data: make([]byte, maxLivePicture+1)}}
+	if err := rr.s.startLiveEdit(context.Background(), tg, liveAsk{Instruction: "x", Pictures: pics}); !errors.Is(err, errBadRequest) || !strings.Contains(err.Error(), "too large") {
+		t.Errorf("a picture too large from the hub: %v", err)
+	}
+	if err := rr.s.startLiveEdit(context.Background(), tg, liveAsk{Instruction: "x", Pictures: make([]livePicture, maxLivePictures), Attachments: []string{"x"}}); !errors.Is(err, errBadRequest) {
+		t.Errorf("too many pictures and attachments from the hub: %v", err)
+	}
+	left, _ := filepath.Glob(filepath.Join(os.TempDir(), "dash-live-pics-*", "drawing-1.png"))
+	for _, f := range left {
+		if b, _ := os.ReadFile(f); string(b) == string(marker) {
+			t.Errorf("the refused pictures' folder is left behind: %s", filepath.Dir(f))
+		}
+	}
+
+	ed.mu.Lock()
+	defer ed.mu.Unlock()
+	if len(ed.reqs) != 0 {
+		t.Errorf("a refused ask ran Claude %d times", len(ed.reqs))
 	}
 }
 

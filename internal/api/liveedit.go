@@ -329,8 +329,8 @@ func (sv *service) liveAskFor(r *http.Request, p model.Project) (liveAsk, error)
 	}
 	req.Pictures = nil
 	for _, a := range atts {
-		if !strings.HasPrefix(a.Type, "image/") || a.Size > maxLivePicture {
-			return req, fmt.Errorf("%w: %s isn't a picture Claude can look at", errBadRequest, a.Name)
+		if err := livePictureOK(a); err != nil {
+			return req, err
 		}
 		b, err := os.ReadFile(a.Path)
 		if err != nil {
@@ -340,6 +340,15 @@ func (sv *service) liveAskFor(r *http.Request, p model.Project) (liveAsk, error)
 	}
 	req.Model, req.Restart = liveModel(p, ""), p.LiveEditRestart
 	return req, nil
+}
+
+// livePictureOK refuses an upload an edit run can't be given: one that
+// isn't an image, or is too large.
+func livePictureOK(a model.Attachment) error {
+	if !strings.HasPrefix(a.Type, "image/") || a.Size > maxLivePicture {
+		return fmt.Errorf("%w: %s isn't a picture Claude can look at", errBadRequest, a.Name)
+	}
+	return nil
 }
 
 // commitTryLive is a commit preview's Commit…: the runner rebases the
@@ -687,6 +696,9 @@ func (s *Server) startLiveEdit(ctx context.Context, tg liveTarget, req liveAsk) 
 			return err
 		}
 		for _, a := range atts {
+			if err := livePictureOK(a); err != nil {
+				return err
+			}
 			pics = append(pics, a.Path)
 			ids = append(ids, a.ID)
 		}
