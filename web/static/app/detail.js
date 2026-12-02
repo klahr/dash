@@ -342,6 +342,8 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
       if (approvable(t)) {
         btns.push(b("check", "Approve", attempt(async () => {
           if (await whileBusy(t, waitsOnGitHub(t) ? "Pushing…" : "Merging…", () => api("POST", `/api/todos/${t.id}/approve`, null, prefix)) === BUSY) return;
+          // Approved: the task pane it was approved in closes (if it still shows t).
+          if (taskPane && state.detail === t.id) closeDetail();
           toast(waitsOnGitHub(t) ? "Pushing the pull request again" : "Approved — merging");
         }), "review grow"));
       } else if (canMergePR(t)) {
