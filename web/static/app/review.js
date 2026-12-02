@@ -369,8 +369,10 @@ export function cardProgress(t) {
 }
 
 // setViewed marks file of task t viewed (or not): the file folds (or
-// unfolds) at once, and the server's answer follows.
+// unfolds) at once, and the server's answer follows. It starts from the
+// task as it is now: a Viewed box keeps the task its diff was drawn with.
 const setViewed = attempt(async (t, file, viewed) => {
+  t = state.todos.get(t.id) || t;
   if (viewed) state.diffOpen.delete(file);
   else state.diffOpen.add(file);
   const f = (t.review_files || []).find((x) => x.path === file);
