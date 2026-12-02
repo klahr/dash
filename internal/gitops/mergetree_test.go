@@ -120,6 +120,7 @@ func TestMergeConflictsOldGit(t *testing.T) {
 	}{
 		{"unknown option", "echo 'usage: git merge-tree [--write-tree] [<options>] <branch1> <branch2>' >&2; exit 129", nil, true, true},
 		{"usage, another exit code", "echo 'usage: git merge-tree <base-tree> <branch1> <branch2>' >&2; exit 128", nil, true, true},
+		{"unknown option, no usage", "echo \"error: unknown option \\`merge-base'\" >&2; exit 128", nil, true, true},
 		{"missing commit", "echo 'fatal: not a valid object name no-such-branch' >&2; exit 1", nil, false, true},
 		{"another failure", "echo 'fatal: not a git repository' >&2; exit 128", nil, false, true},
 		{"conflicts", "printf '19f49650a2bb98e1f3cbcbd5b85f2579ae07e44e\\000a.go\\000'; exit 1", []string{"a.go"}, false, false},
