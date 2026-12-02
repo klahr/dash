@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -74,6 +75,10 @@ type ExecRequest struct {
 	// dollars, as Dash estimates it from the tokens the agent reports
 	// (internal/spend): a task's spending cap stops the run with it.
 	OnCost func(usd float64)
+	// Contain, if set, is called on the agent's command before it starts,
+	// after its process group is set: it puts the run in the task's
+	// cgroup, with its memory limit (memlimit.Group.Contain).
+	Contain func(*exec.Cmd)
 }
 
 // ExecResult describes a finished run.

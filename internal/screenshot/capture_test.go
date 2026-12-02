@@ -188,7 +188,9 @@ func TestCaptureBeforeAndAfter(t *testing.T) {
 		}
 		t.Skip("needs Chrome or Chromium (set DASH_TEST_CHROME)")
 	}
-	if _, err := exec.LookPath("python3"); err != nil {
+	// Run it, not just look it up: Windows has a python3.exe on its PATH
+	// that only offers to install Python from the Microsoft Store.
+	if err := exec.Command("python3", "--version").Run(); err != nil {
 		t.Skip("needs python3 for a static server")
 	}
 	ctx := context.Background()

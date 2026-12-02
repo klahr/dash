@@ -146,7 +146,7 @@ func startAgent(ctx context.Context, s agentStart, req ExecRequest, emit func(mo
 	cmd.Env = agentEnv(s.Env, s.Sandbox, req.Dir)
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	p := &agentProc{cmd: cmd, stderrDone: make(chan struct{}), git: guardGit(len(s.Sandbox) > 0, req.Dir)}
-	stdout, stderr, err := startGroup(cmd)
+	stdout, stderr, err := startGroup(cmd, req.Contain)
 	if err != nil {
 		return nil, err
 	}
@@ -169,10 +169,14 @@ func agentEnv(env []string, sandbox []string, dir string) []string {
 }
 
 // startGroup starts an agent's cmd in its own process group (SIGTERM, then
-// a kill 10s later) and returns pipes for its stdout and stderr. Set
-// cmd.Stdin, or take its pipe, first.
-func startGroup(cmd *exec.Cmd) (stdout, stderr io.ReadCloser, err error) {
+// a kill 10s later) and returns pipes for its stdout and stderr. contain,
+// if set, puts it in a cgroup too (ExecRequest.Contain). Set cmd.Stdin, or
+// take its pipe, first.
+func startGroup(cmd *exec.Cmd, contain func(*exec.Cmd)) (stdout, stderr io.ReadCloser, err error) {
 	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
+	if contain != nil {
+		contain(cmd)
+	}
 	if stdout, err = cmd.StdoutPipe(); err != nil {
 		return nil, nil, err
 	}

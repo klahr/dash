@@ -29,6 +29,7 @@ runners (see [Whose work a runner does](#whose-work-a-runner-does)).
 - [Projects of a runner's own](#projects-of-a-runners-own): adding them, goals, the API
 - [What a runner lets the hub do](#what-a-runner-lets-the-hub-do)
 - [Disk space on a runner](#disk-space-on-a-runner)
+- [Task memory](#task-memory): a memory limit for each task
 - [When a runner goes offline](#when-a-runner-goes-offline)
 - [Previews](#previews)
 
@@ -387,7 +388,7 @@ Without the script (or to build from source), the dialog's **Manual** tab has th
    own service around `dash runner`, see [Run as a service](service.md)).
 
 A runner takes the same flags as `dash`, and its own: the flags about running work (`-projects`,
-`-parallel`, `-claude`, `-claude-args`, `-codex`, `-codex-args`, `-gemini`, `-gemini-args`, `-claude-acp`, `-claude-acp-args`, `-claude-sandbox`, `-chat`, `-editor`, …) only matter to a runner; the hub
+`-parallel`, `-claude`, `-claude-args`, `-codex`, `-codex-args`, `-gemini`, `-gemini-args`, `-claude-acp`, `-claude-acp-args`, `-claude-sandbox`, `-task-memory`, `-chat`, `-editor`, …) only matter to a runner; the hub
 accepts them, logs a warning that it ignores them, and leaves them out of `dash -h`. It doesn't
 listen on a port of its own unless you pass `-addr` (then it also needs `DASH_USERNAME` and
 `DASH_PASSWORD`, like a normal Dash).
@@ -1265,6 +1266,39 @@ go clean -cache
 ```
 
 Then check the other large folders the runner's page lists.
+
+## Task memory
+
+On Linux, a runner started by `dash runner install` runs each task in a cgroup of its own with a
+memory limit: the agent, and every command it runs (builds, tests). The project's setup and test
+commands get one each too. All tasks together share the same limit. When a task uses more, the
+kernel kills that task's processes, not the runner and the other tasks on it. The task fails
+with the reason, for example "killed: out of memory, limit 46.5 GB". A test command over the
+limit fails the checks with the same reason.
+
+The limit is 75% of the computer's RAM. To change it, set `DASH_TASK_MEMORY` in `runner.env` in
+the runner's data directory, then reinstall the service:
+
+```sh
+echo 'DASH_TASK_MEMORY=50%' >> ~/.local/share/dash-runner/runner.env
+dash runner install
+```
+
+Give a share of the RAM (`50%`), a size (`48G`, `512M`), or `off` for no limit. The
+`-task-memory` flag sets it too.
+
+Run `dash runner install` again on a runner installed before this setting existed: the service
+needs `Delegate=yes` (to make the cgroups) and `OOMPolicy=continue` (so a task's OOM doesn't
+stop the runner). The runner's log says at start whether the limit is on, and why not:
+
+```sh
+journalctl --user -u dash-runner | grep -i "memory limit"
+```
+
+The limit is off on macOS and Windows, on a runner started by hand rather than as a service, and
+where the user's systemd doesn't delegate the memory controller. Tasks then run as before.
+
+Processes a task left running in the background are killed when its run ends.
 
 ## When a runner goes offline
 

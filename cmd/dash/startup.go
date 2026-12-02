@@ -37,6 +37,7 @@ import (
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/mail"
 	"github.com/klahr/dash/internal/mcptools"
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/metrics"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/notify"
@@ -89,6 +90,7 @@ type options struct {
 	geminiBin, geminiArgs            string
 	claudeACPBin, claudeACPArgs      string
 	claudeSandbox                    string
+	taskMemory                       string
 	signCommits                      bool
 	chatBackend, chatTools           string
 	chatAllow                        []string
@@ -169,6 +171,8 @@ func parseFlags(args []string, runnerMode bool) *options {
 	f.StringVar(&o.claudeACPArgs, "claude-acp-args", "", "extra flags for `claude-agent-acp` (space separated) in task runs")
 	f.StringVar(&o.claudeSandbox, "claude-sandbox", "",
 		"a command (space separated) that runs Claude for tasks and scans, given claude and its flags, e.g. a script that runs it as a user with fewer rights or in a container (default $DASH_CLAUDE_SANDBOX; see docs/sandbox.md)")
+	f.StringVar(&o.taskMemory, "task-memory", "",
+		"memory limit of each task's processes (and all tasks' together), as a share of RAM (75%), a size (48G) or off; a task over it is killed and fails, the runner keeps running; Linux, in the service dash runner install sets up (default $"+memlimit.Env+", else "+memlimit.Default+"; see docs/several-computers.md#task-memory)")
 	f.BoolVar(&o.signCommits, "sign-commits", false, "GPG/SSH-sign commits Dash makes (needs a non-interactive signing agent)")
 	f.StringVar(&o.chatBackend, "chat", "claude-code",
 		"chat backend: claude-code (uses the claude CLI login, e.g. a subscription) or api (Anthropic API key)")
@@ -281,6 +285,7 @@ func (o *options) resolveEnv() {
 	o.metricsAddr = envOr(o.metricsAddr, "DASH_METRICS_ADDR")
 	o.githubProtocol = envOr(o.githubProtocol, "DASH_GITHUB_PROTOCOL")
 	o.claudeSandbox = envOr(o.claudeSandbox, "DASH_CLAUDE_SANDBOX")
+	o.taskMemory = envOr(o.taskMemory, memlimit.Env)
 	// Branding (docs/branding.md).
 	o.brandName = envOr(o.brandName, "DASH_BRAND_NAME")
 	o.sourceURL = envOr(o.sourceURL, "DASH_SOURCE_URL")
@@ -721,6 +726,9 @@ func (a *app) newQueue() {
 	}
 	if sb := o.sandbox(); len(sb) > 0 && o.runnerMode {
 		slog.Info("Claude runs tasks and scans in a sandbox", "command", strings.Join(sb, " "))
+	}
+	if o.runnerMode {
+		setupTaskMemory(o.taskMemory)
 	}
 	a.todos = queue.NewTodoEngine(&queue.TodoEngine{
 		Store:        st,
@@ -1625,4 +1633,16 @@ func detectHardware(ctx context.Context) func() *model.Hardware {
 			return nil
 		}
 	}
+}
+
+// setupTaskMemory puts the runner's task runs in cgroups with the memory
+// limit spec (-task-memory), where the system allows it (memlimit.Setup
+// logs whether it does). A spec it can't read is the default, logged.
+func setupTaskMemory(spec string) {
+	sp, err := memlimit.Parse(spec)
+	if err != nil {
+		slog.Error("using the default task memory limit", "default", memlimit.Default, "err", err)
+		sp, _ = memlimit.Parse("")
+	}
+	_, _ = memlimit.Setup(sp)
 }

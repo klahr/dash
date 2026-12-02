@@ -137,6 +137,9 @@ func SystemdUnitFile(bin string, args []string, path string) []byte {
 	}
 	b.WriteString("ExecStart=" + strings.Join(words, " ") + "\n")
 	b.WriteString("Restart=on-failure\nRestartSec=10\n")
+	b.WriteString("# The runner puts each task in a cgroup of its own with a memory limit (-task-memory),\n" +
+		"# itself in another: a task killed for using too much memory doesn't stop the runner.\n" +
+		"Delegate=yes\nOOMPolicy=continue\n")
 	fmt.Fprintf(&b, "# A revoked runner exits %d: it needs a new code, not a restart.\nRestartPreventExitStatus=%d\n", ExitRevoked, ExitRevoked)
 	fmt.Fprintf(&b, "# An updated runner exits %d: Restart=on-failure starts the new binary.\n", ExitUpdated)
 	b.WriteString("\n[Install]\nWantedBy=default.target\n")

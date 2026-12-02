@@ -317,7 +317,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	var stderr stderrTail
 	started := time.Now()
 	proc, err := startACP(ctx, acpStart{
-		Name: name, Args: args, Dir: req.Dir, Env: env,
+		Name: name, Args: args, Dir: req.Dir, Env: env, Contain: req.Contain,
 		OnUpdate: func(u acpUpdate) {
 			mu.Lock()
 			defer mu.Unlock()

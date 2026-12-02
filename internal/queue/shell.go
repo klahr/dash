@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/localrun"
+	"github.com/klahr/dash/internal/memlimit"
 )
 
 const tailLines = 200
@@ -22,7 +23,8 @@ const maxShellLine = 4 << 20
 // runShell runs command with bash in dir, in its own process group, streaming
 // each output line to emit. env is its environment (nil: this process's,
 // with CI=1). It returns the exit code and the last lines of output. err is
-// only set when the command could not run or timed out.
+// only set when the command could not run, timed out or was killed for
+// using more memory than the runner allows.
 func runShell(ctx context.Context, dir, command string, timeout time.Duration, env []string, emit func(string)) (exit int, tail string, err error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -39,6 +41,11 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 		cmd.Env = localrun.Environ("CI=1")
 	}
 	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
+	// In a cgroup of its own with the runner's memory limit: a test that
+	// eats the RAM is killed, not the runner (internal/memlimit).
+	mem := memlimit.New("shell")
+	defer mem.Close()
+	mem.Contain(cmd)
 
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
@@ -74,6 +81,9 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 			return -1, tail, errors.New("timed out after " + timeout.String())
 		}
 		return -1, tail, ctx.Err()
+	}
+	if err := mem.Err(); err != nil {
+		return -1, tail, err
 	}
 	code, ok := localrun.ExitStatus(werr)
 	if !ok {

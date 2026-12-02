@@ -20,6 +20,7 @@ import (
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/mcptools"
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/perm"
 	"github.com/klahr/dash/internal/screenshot"
@@ -1433,6 +1434,12 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 	capUSD := model.TaskCap(p, *t)
 	capWatch := e.capWatch(*t, p, capUSD, stop)
 	req.OnCost = capWatch.seen
+	// And a memory limit: the run's processes (the agent and the tests it
+	// runs) go in a cgroup of their own, which the kernel kills as a whole
+	// when they use too much, instead of the runner (internal/memlimit).
+	mem := memlimit.New(t.ID)
+	defer mem.Close()
+	req.Contain = mem.Contain
 
 	stat.At = time.Now()
 	res, err := exec.Run(runCtx, req, emit)
@@ -1454,6 +1461,9 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 	stat.Seconds = max(1, int(time.Since(stat.At).Seconds()))
 	overCap := capWatch.over.Load() && ctx.Err() == nil
 	switch {
+	case mem.OOMKilled():
+		err = mem.Err()
+		log("✖ " + err.Error())
 	case overCap:
 		err = errors.New(model.TaskCapError(capUSD))
 	case overTime.Load() && ctx.Err() == nil:

@@ -233,6 +233,8 @@ type acpStart struct {
 	Stderr func(io.Reader)
 	// OnOther gets each line of its output that isn't JSON-RPC.
 	OnOther func(string)
+	// Contain, if set, puts the agent in a cgroup (ExecRequest.Contain).
+	Contain func(*exec.Cmd)
 }
 
 // startACP starts the agent in its own process group and initializes it,
@@ -251,7 +253,7 @@ func startACP(ctx context.Context, s acpStart) (*acpProc, error) {
 		kill()
 		return nil, err
 	}
-	stdout, stderr, err := startGroup(cmd)
+	stdout, stderr, err := startGroup(cmd, s.Contain)
 	if err != nil {
 		kill()
 		return nil, err
