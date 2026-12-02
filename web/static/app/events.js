@@ -177,7 +177,7 @@ function onEvent(ev, m = { name: "" }) {
   const where = projectName(state.all ? allProject(ev.project_id) : state.project);
   if (!cards) elsewhere(ev, m);
   if (m.local) onNeedsEvent(ev); // Needs you: tasks to review, failures and requests of every project
-  if (m.local) onReleasesEvent(ev); // Releases: every project's builds and deploys
+  if (m.local) onReleasesEvent(ev, m); // Releases: every project's builds and deploys, the top bar's count
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
   if (ev.type.startsWith("planning.")) { if (m.local) onPlanningEvent(ev); return; }
   switch (ev.type) {
@@ -244,7 +244,7 @@ function onEvent(ev, m = { name: "" }) {
       if (mine) onGoalDeleted(ev.data?.id);
       break;
     case "deploy.updated":
-      if (mine) onDeployEvent(ev);
+      onDeployEvent(ev, m); // the pipeline's project's, or the open project's (History's markers)
       if (mine && ev.data?.status === "live") { refreshGraph(); forgetLive(ev.project_id); } // History's markers, tasks' "Live in"
       break;
     case "scan.run":

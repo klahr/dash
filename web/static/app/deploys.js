@@ -8,7 +8,8 @@ import { agoText } from "../time.js";
 import { duration } from "./activity.js";
 import { detailBackground, openDetail } from "./detail.js";
 import { openSettings } from "./settings.js";
-import { changed, linkTo } from "./routes.js";
+import { changed, href, linkTo } from "./routes.js";
+import { go } from "./router.js";
 import { openRelease } from "./releases.js";
 import { releaseDeploysTo, releaseFields, releaseWarnings } from "./releaseform.js";
 import { refreshGraph } from "./history.js";
@@ -17,12 +18,17 @@ import { ROLE_WORD, acceptsUntagged, envBlocked, envChains } from "../deploypick
 import { popMenu } from "./popmenu.js";
 
 // ------------------------------------------------------------------ deploys
-// History → Deploys: one card per environment of the project (what is live
+// The Environments section of a project's pipeline on Releases
+// (releasesview.js): one card per environment of the project (what is live
 // there, since when, how far it is ahead of the others, what is on its way)
-// and the deploys, newest first. A deploy opens in a pane beside the list
-// (full screen with Back on a phone), like a History commit; Esc closes it.
+// and the deploys, newest first. A deploy opens in a pane over the pipeline
+// (full screen with Back on a phone); Esc closes it, back to the pipeline.
 // The project's own scripts do the deploying, on a runner; Dash records
 // what is live where (docs/deploys.md).
+//
+// dp is one project's: the pipeline's while its pane is open (dp.pane is
+// that project's key then), else the open project's, whose deploys History
+// marks on its commits.
 export const DEPLOY_STATUS = {
   queued: "Queued", building: "Building", deploying: "Deploying", verifying: "Verifying",
   live: "Live", failed: "Failed", rolled_back: "Rolled back", superseded: "Replaced",
@@ -47,7 +53,8 @@ export function startedBy(d) {
 const CHECK = { health: "Health check", verify: "Verify command", soak: "Soak" };
 
 export const dp = {
-  project: null, // the project the page is of
+  project: null, // the project the deploys are of
+  pane: "",      // projectKey of the project whose pipeline shows them, "" while none does
   envs: [],      // its environments, as GET /environments has them
   envsAt: 0,     // when they were read (Date.now()); 0 not yet, or changed since
   list: [],      // its deploys, newest first, without their logs
@@ -69,21 +76,25 @@ export const commitLabel = (d) => {
   return d.tag ? (c && d.tag !== c ? `${d.tag} (${c})` : d.tag) : c;
 };
 
-// loadDeploys reads the project's environments and deploys. Reads overlap
-// (each deploy.updated refreshes History, which reads them again): an answer
-// older than one already taken is dropped, and the deploy.updated events
-// seen while a read was on its way are replayed over its answer.
+// loadDeploys reads project p's environments and deploys (the open
+// project's by default). Reads overlap (each deploy.updated refreshes
+// History, which reads them again): an answer older than one already taken
+// is dropped, and the deploy.updated events seen while a read was on its
+// way are replayed over its answer. While the pipeline shows a project,
+// only its are taken.
 let deploysSeq = 0, deploysTaken = 0;
-export async function loadDeploys() {
-  const p = state.project;
-  if (!p) return resetDeploys();
+// wanted says the deploys of p are the ones to keep now.
+const wanted = (p) => projectKey(p) === (dp.pane || projectKey(state.project));
+export async function loadDeploys(p = state.project) {
+  if (!p || !wanted(p)) return;
   const seq = ++deploysSeq;
   const { data: [envs, list], seen } = await latest(() => Promise.all([
     readEnvs(p),
     api("GET", `/api/projects/${p.id}/deploys`, null, p.prefix || ""),
   ]));
-  if (projectKey(state.project) !== projectKey(p) || seq < deploysTaken) return;
+  if (!wanted(p) || seq < deploysTaken) return;
   deploysTaken = seq;
+  if (projectKey(dp.project) !== projectKey(p)) closeDeploy();
   takeEnvs(p, envs);
   dp.list = list || [];
   for (const { ev, m } of seen) {
@@ -94,14 +105,36 @@ export async function loadDeploys() {
   if (dp.open && !dp.list.some((d) => d.id === dp.open)) closeDeploy();
 }
 
-// refreshDeploys reads the environments and deploys again when History →
-// Deploys shows: Project settings → Deploy changed the environments.
+// refreshDeploys reads the environments and deploys again when the
+// pipeline shows them: Project settings → Deploy changed the environments.
 export function refreshDeploys() {
-  dp.envsAt = 0; // the Builds sheet reads them again too
-  if (state.view === "deploys" && state.project) loadDeploys().catch(() => {});
+  dp.envsAt = 0; // Deploy… on a build reads them again too
+  if (dp.pane && dp.project) loadDeploys(dp.project).catch(() => {});
 }
 
+// deploysPane says the pipeline shows project p's environments and deploys
+// (null: its pane closed): they are read, and kept while it shows them.
+export function deploysPane(p) {
+  const key = p ? projectKey(p) : "";
+  if (!p) { closeDeploy(); dp.pane = ""; return; }
+  const same = dp.pane === key;
+  dp.pane = key;
+  if (projectKey(dp.project) !== key) {
+    closeDeploy();
+    dp.project = p;
+    dp.envs = [];
+    dp.envsAt = 0;
+    dp.list = [];
+    dp.loaded = false;
+  }
+  renderDeploys();
+  if (!same || !dp.loaded) return loadDeploys(p);
+}
+
+// resetDeploys forgets the deploys read (another project opened), unless
+// the pipeline shows them.
 export function resetDeploys() {
+  if (dp.pane) return;
   closeDeploy();
   dp.project = state.project;
   dp.envs = [];
@@ -111,9 +144,9 @@ export function resetDeploys() {
   renderDeploys();
 }
 
-// History → Deploys and the Builds sheet share the environments (dp.envs):
-// a read already on its way is waited for, not made again, and the Builds
-// sheet takes one made a moment ago as it is. fresh reads them again
+// The cards and Deploy… on a build share the environments (dp.envs): a
+// read already on its way is waited for, not made again, and Deploy…
+// takes one made a moment ago as it is. fresh reads them again
 // whatever is on its way: after a change (a deploy approved, one stopped).
 const ENVS_FRESH_MS = 30000;
 let envsRead = null; // { key, promise } while a read is on its way
@@ -133,14 +166,13 @@ function takeEnvs(p, envs) {
   dp.envsAt = Date.now();
 }
 
-// deployEnvs is the current project's environments, read unless they were
-// a moment ago (the Builds sheet's Deploy…). Empty for a project that has none.
-export async function deployEnvs() {
-  const p = state.project;
+// deployEnvs is project p's environments, read unless they were a moment
+// ago (Deploy… on a build). Empty for a project that has none.
+async function deployEnvs(p) {
   if (!p?.environments?.length) return [];
   if (projectKey(dp.project) === projectKey(p) && dp.envsAt && Date.now() - dp.envsAt < ENVS_FRESH_MS) return dp.envs;
   const envs = await readEnvs(p);
-  if (projectKey(state.project) !== projectKey(p)) return [];
+  if (!wanted(p)) return envs;
   if (projectKey(dp.project) !== projectKey(p)) {
     // The deploys read before are another project's.
     dp.list = [];
@@ -151,18 +183,15 @@ export async function deployEnvs() {
   return envs;
 }
 
-// ------------------------------------------------------------------ the page
+// ------------------------------------------------------------------ the section
 export function renderDeploys() {
-  const p = state.project;
+  const p = dp.project;
   const none = !p || (dp.loaded && !dp.envs.length);
   $("#deploy-empty").hidden = !none;
-  $("#deploy-empty-title").textContent = p ? "No environments yet" : "No project";
-  fill($("#deploy-empty-text"), p
-    ? ["An environment is a place the project is deployed to, such as production or staging, with the script that deploys it. Add one in ",
-      h("button", { type: "button", class: "link inline", onclick: () => openDeploySettings() }, "Project settings → Deploy"), "."]
-    : "Select a project to see its deploys.");
+  $("#deploy-empty-title").textContent = "No environments yet";
+  fill($("#deploy-empty-text"), p ? ["An environment is a place the project is deployed to, such as production or staging, with the script that deploys it. Add one in ",
+    h("button", { type: "button", class: "link inline", onclick: () => openDeploySettings() }, "Project settings → Deploy"), "."] : "");
   $("#deploy-settings").hidden = !p;
-  $("#view-deploys .deploys-title").hidden = !dp.envs.length;
   renderChain();
   renderEnvCards();
   renderList();
@@ -182,7 +211,7 @@ function chainSource(chain) {
 }
 
 // renderChain shows the environments in the order Promote follows, with
-// the version live on each (History → Deploys, above the cards).
+// the version live on each (above the cards).
 function renderChain() {
   const box = $("#env-chain");
   const chains = envChains(dp.envs);
@@ -196,9 +225,18 @@ function renderChain() {
     chainSource(chain))));
 }
 
+// openDeploySettings opens Project settings → Deploy of the deploys'
+// project: over the pipeline when it is the open project, else that
+// project's own pipeline opens with it.
 function openDeploySettings() {
-  openSettings();
-  $('#settings-sheet .rail-item[data-rail="deploy"]')?.click();
+  const p = dp.project;
+  if (!p) return;
+  if (!state.all && projectKey(state.project) === projectKey(p)) {
+    openSettings();
+    $('#settings-sheet .rail-item[data-rail="deploy"]')?.click();
+    return;
+  }
+  go(href({ view: "releases", relOne: true, relOpen: p.id, sheet: "settings", section: "deploy" }, p)).catch(fail);
 }
 
 // An environment's card: what is live, what is on its way, Deploy and
@@ -331,7 +369,7 @@ async function rollBack(env, of, to) {
 
 // deployTo queues a deploy of commit (named tag, if it has one); one whose
 // environment needs an approval waits for it.
-export async function deployTo(env, commit, { project = dp.project || state.project, tag = "", build = null } = {}) {
+export async function deployTo(env, commit, { project = dp.project, tag = "", build = null } = {}) {
   const d = await postDeploy(project, { environment: env, commit }, { tag, build });
   if (!d) return null;
   if (dp.project?.id === project.id) queued(d, `Deploy of ${tag ? `${tag} (${short(commit)})` : short(commit)} to ${env}`);
@@ -340,7 +378,7 @@ export async function deployTo(env, commit, { project = dp.project || state.proj
 }
 
 // postDeploy is every deploy started by hand (Deploy…, Deploy to…, Promote,
-// Deploy again, the Builds sheet's Deploy…): POST …/deploys with body. The
+// Deploy again, Deploy… on a build): POST …/deploys with body. The
 // server looks at the release build of what it deploys, as a release
 // trigger does: one that still runs or failed is refused (code
 // "release_build") until the body says what to do, so this asks (askBuild)
@@ -425,7 +463,7 @@ async function askBuild(tag, build, env) {
     h("p", {}, "Release build ", buildBadge(build)),
     failed
       ? h("p", {}, `The release workflows of ${what}${failedRuns.length ? ` (${failedRuns.join(", ")})` : ""} failed on GitHub Actions, so what it publishes (an image, a package) may be missing or broken. Deploy it only if you mean to.`)
-      : h("p", {}, `The release workflows of ${what} haven't finished on GitHub Actions, so what it publishes (an image, a package) may not be there yet. Wait, and it deploys to ${env} once the build passes (and not if it fails); the deploy shows as waiting on History → Deploys meanwhile.`),
+      : h("p", {}, `The release workflows of ${what} haven't finished on GitHub Actions, so what it publishes (an image, a package) may not be there yet. Wait, and it deploys to ${env} once the build passes (and not if it fails); the deploy shows as waiting on Releases meanwhile.`),
     runs);
   const footer = failed
     ? [h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Don't deploy"),
@@ -443,11 +481,12 @@ async function askBuild(tag, build, env) {
 // subject }): a picker of the project's environments (those the caller may
 // not deploy to, and those that deploy release tags only when c has none,
 // are there but unavailable, with why), then a confirmation that names c's
-// release tag, or says it has none. With the Builds sheet's Deploy…, the
-// only places to deploy any commit. With env (from the Builds sheet, where
-// the environment was picked already) it goes straight to the confirmation.
-export async function deployCommit(c, { env: chosen = "", tags: known = null } = {}) {
-  const p = state.project;
+// release tag, or says it has none. With Deploy… on a build, the only
+// places to deploy any commit. With env (Deploy… on a build, where the
+// environment was picked already) it goes straight to the confirmation.
+// project is the commit's (History's: the open one).
+export async function deployCommit(c, { env: chosen = "", tags: known = null, project = state.project } = {}) {
+  const p = project;
   if (!p) return;
   if (chosen) {
     const tags = known || await api("GET", `/api/projects/${p.id}/deploys/tags?commit=${encodeURIComponent(c.sha)}`, null, p.prefix || "");
@@ -478,7 +517,7 @@ export async function deployCommit(c, { env: chosen = "", tags: known = null } =
   const first = (envs || []).findIndex((e) => !why(e));
   fill(body,
     h("p", {}, tag ? ["Release ", h("strong", {}, tag), " ", h("code", {}, short(sha)), c.subject ? ` ${c.subject}` : "", tags.commit_build ? buildBadge(tags.commit_build) : ""]
-      : [h("code", {}, short(sha)), ` isn't tagged${c.subject ? ` (${c.subject})` : ""}. Deploy a release tag from History → Deploys when you can.`]),
+      : [h("code", {}, short(sha)), ` isn't tagged${c.subject ? ` (${c.subject})` : ""}. Deploy a release tag from Releases when you can.`]),
     envs?.length ? h("fieldset", { class: "field choice" }, h("legend", {}, "Environment"),
       ...envs.map((e, i) => h("label", { class: "radio" },
         h("input", { type: "radio", name: "env", value: e.name, disabled: why(e) ? true : null, checked: i === first ? true : null }),
@@ -522,10 +561,10 @@ async function confirmCommit(p, c, env, tags) {
 // tag deploys to is listed, and the button names them (Tag 1.4.1 · deploys
 // to staging, production): tagging is project-wide.
 // Only those who may tag (owners, admins) can make one; the others are
-// told so, and pick a tag or promote. tag (the Builds sheet's Deploy…) is
-// the release tag chosen to begin with, when the picker lists it.
+// told so, and pick a tag or promote. tag (Deploy… on a build) is the
+// release tag chosen to begin with, when the picker lists it.
 async function pickTag(e, { tag: want = "" } = {}) {
-  const p = dp.project || state.project;
+  const p = dp.project;
   const body = h("div", { class: "tag-pick" }, h("p", { class: "hint" }, "Fetching release tags…"));
   const ok = ib({ class: "btn primary release-push", value: "ok", disabled: true }, "rocket", "Deploy");
   const { dialog, form, closed } = openSheet({ title: `Deploy to ${e.name}`, body: [body], footer: ok });
@@ -596,7 +635,10 @@ function noTagsYet(p, res, dialog) {
     h("p", {}, `${p.name} has no release tags yet${res.format ? ` (tag format ${res.format})` : ""}. Deploys ship release tags: tag one first.`),
     h("p", {}, ib({ type: "button", class: "btn small", onclick: () => {
       dialog.close();
-      openRelease({ sha: "", short: branch, subject: `the tip of origin/${branch}` }).catch(fail);
+      // The pipeline's Release section tags the branch's tip.
+      const sec = document.getElementById("rd-release");
+      if (dp.pane && sec && !sec.hidden) { sec.scrollIntoView({ block: "start", behavior: "smooth" }); sec.querySelector("input:checked, input, button")?.focus({ preventScroll: true }); }
+      else openRelease({ sha: "", short: branch, subject: `the tip of origin/${branch}` }, { project: p }).catch(fail);
     } }, "tag", "Tag release…")),
     h("p", { class: "hint" }, "To deploy a commit that isn't tagged, open it in History and choose Deploy to…."),
   ];
@@ -695,21 +737,20 @@ async function submitPick(p, e, res, offer, v) {
   if (t) await deployTo(e.name, t.commit, { project: p, tag: t.tag, build: t.build });
 }
 
-// deployFromBuilds is Deploy… in the Builds sheet: on the release whose
-// build passed (target { tag, sha }), or on the newest commit whose every
-// workflow passed (target { sha, subject }, which may have a release tag).
-// It drops a menu of the project's environments down from anchor; those
-// the caller can't deploy to now (their role, a freeze, release tags only
-// for an untagged commit) are there but greyed, with why, as on History →
-// Deploys' cards. A release tag opens Deploy's picker for the picked
-// environment with the tag chosen; an untagged commit, the confirmation
-// History's Deploy to… asks. An untagged commit is offered a release of
-// it too: the only way on where no environment takes untagged commits.
-// With one environment it can deploy to, it goes straight there. The
-// server checks the role, freezes and approvals again either way.
-export async function deployFromBuilds(anchor, target) {
-  const p = state.project;
-  const envs = await deployEnvs();
+// deployFromBuilds is Deploy… on a build in project p's pipeline: on the
+// release whose build passed (target { tag, sha }), or on the newest commit
+// whose every workflow passed (target { sha, subject }, which may have a
+// release tag). It drops a menu of the project's environments down from
+// anchor; those the caller can't deploy to now (their role, a freeze,
+// release tags only for an untagged commit) are there but greyed, with why,
+// as on the environment cards. A release tag opens Deploy's picker for the
+// picked environment with the tag chosen; an untagged commit, the
+// confirmation History's Deploy to… asks. An untagged commit is offered a
+// release of it too: the only way on where no environment takes untagged
+// commits. With one environment it can deploy to, it goes straight there.
+// The server checks the role, freezes and approvals again either way.
+export async function deployFromBuilds(anchor, target, p) {
+  const envs = await deployEnvs(p);
   if (!envs.length) throw new Error("The project has no environments. Add one in Project settings → Deploy.");
   let tag = target.tag || "", tags = null;
   if (!tag) {
@@ -719,11 +760,11 @@ export async function deployFromBuilds(anchor, target) {
   const sha = tags?.commit || target.sha;
   const c = { sha, short: short(sha), subject: target.subject || "" };
   const why = (e) => envBlocked(e, { tagged: !!tag });
-  const go = (e) => tag ? pickTag(e, { tag }) : deployCommit(c, { env: e.name, tags });
-  if (envs.length === 1 && !why(envs[0])) return go(envs[0]);
+  const to = (e) => tag ? pickTag(e, { tag }) : deployCommit(c, { env: e.name, tags, project: p });
+  if (envs.length === 1 && !why(envs[0])) return to(envs[0]);
   const approval = (e) => e.policy?.needs?.some((n) => n.startsWith("approval")) ? "needs an approval" : "";
-  const choices = envs.map((e) => ["rocket", e.name, () => go(e), { disabled: !!why(e), note: why(e) || approval(e) }]);
-  const release = tag ? [] : [["tag", "Tag a release first…", () => openRelease(c),
+  const choices = envs.map((e) => ["rocket", e.name, () => to(e), { disabled: !!why(e), note: why(e) || approval(e) }]);
+  const release = tag ? [] : [["tag", "Tag a release first…", () => openRelease(c, { project: p }),
     { note: acceptsUntagged(envs) ? "" : "No environment deploys untagged commits" }]];
   return popMenu(anchor, [choices, release], { heading: tag ? `Deploy ${tag} to` : `Deploy ${c.short} to` });
 }
@@ -783,8 +824,8 @@ function queued(d, what) {
 }
 
 // promoteTo deploys what is live on from (its commit and artifact) to to,
-// with no build, in project (History → Deploys' project by default).
-async function promoteTo(from, to, live, { project = dp.project || state.project } = {}) {
+// with no build, in project (the deploys' project by default).
+async function promoteTo(from, to, live, { project = dp.project } = {}) {
   if (!await ask({ title: `Promote ${short(live.commit)} to ${to}?`,
     body: `What is live on ${from}${live.subject ? `, “${live.subject}”` : ""}, is deployed to ${to} as it is: ${live.artifact ? `its artifact ${live.artifact} goes in $DASH_ARTIFACT` : "no artifact was recorded, so the deploy command gets only the commit"}, and the build command doesn't run.`,
     ok: "Promote" })) return;
@@ -833,7 +874,7 @@ export async function decide(d, approve, { prefix: pre = prefix(), onDecided = n
   const x = await api("POST", `/api/deploys/${d.id}/${approve ? "approve" : "reject"}`, body, pre);
   toast(approve ? `Deploy to ${d.environment} approved` : `Deploy to ${d.environment} rejected`);
   onDecided?.(x);
-  // History → Deploys shows it when it is of the project there.
+  // The pipeline shows it when it is of the project there.
   if (dp.project?.id !== x.project_id || (dp.project?.prefix || "") !== pre) return;
   mergeDeploy(x);
   loadEnvs().catch(() => {});
@@ -842,17 +883,19 @@ export async function decide(d, approve, { prefix: pre = prefix(), onDecided = n
 // ------------------------------------------------------------------ live updates
 // deploy.updated carries the deploy without its log: the list takes it, the
 // environments are read again, and the open deploy's log with it.
+// Any project's events come here (events.js): only the deploys' project's
+// are taken.
 let detailTimer = 0;
-const reloadEnvs = debounce(() => state.view === "deploys" && loadEnvs().catch(() => {}), 300);
-export function onDeployEvent(ev) {
+const reloadEnvs = debounce(() => dp.pane && loadEnvs().catch(() => {}), 300);
+export function onDeployEvent(ev, m) {
   const d = ev.data;
-  if (!d?.id || dp.project?.id !== d.project_id) return;
+  if (!d?.id || !eventFor(dp.project, ev, m)) return;
   const was = dp.list.find((x) => x.id === d.id)?.status;
   if (was && was !== "failed" && d.status === "failed" && !d.cancelled) {
     toast(d.error || "", { tone: "error", head: `${d.rollback ? "Rollback" : "Deploy"} to ${d.environment} failed`, action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
   }
   mergeDeploy(d);
-  refreshGraph(); // History → Commits marks the commits deploys shipped (when it shows)
+  if (projectKey(dp.project) === projectKey(state.project)) refreshGraph(); // History marks the commits deploys shipped (when it shows)
   reloadEnvs();
   // Another deploy to the same environment may change what the open one offers (Roll back).
   if (dp.open && (dp.open === d.id || dp.detail?.environment === d.environment)) {
@@ -886,9 +929,10 @@ async function loadEnvs() {
 }
 
 // ------------------------------------------------------------------ the deploy pane
+// Over the pipeline's pane: on a phone the pipeline is under it too.
 const deployPane = detailPane({
   pane: () => $("#deploy-detail"),
-  background: () => detailBackground(),
+  background: () => [...detailBackground(), $("#release-detail")],
   isOpen: () => !!dp.open,
   rowFor: (id) => $(`#deploy-list li[data-id="${id}"] .deploy-open`),
   onViewport: () => renderDeploy(),
@@ -936,7 +980,7 @@ async function loadDeploy(id) {
 }
 
 export function closeDeploy() {
-  if (!state.deployOpen) return;
+  if (!dp.open) return;
   clearTimeout(pollTimer);
   clearTimeout(detailTimer);
   const id = dp.open;
@@ -954,15 +998,6 @@ function markSelected() {
     $(".deploy-open", li)?.toggleAttribute("aria-current", on);
     if (on) li.scrollIntoView({ block: "nearest" });
   }
-}
-
-// j/k on History → Deploys: the next or previous deploy, opened.
-export function stepDeploy(n) {
-  const ids = $$("#deploy-list li").map((li) => li.dataset.id);
-  if (!ids.length) return;
-  const i = ids.indexOf(dp.open);
-  const next = ids[Math.max(0, Math.min(ids.length - 1, i < 0 ? (n > 0 ? 0 : ids.length - 1) : i + n))];
-  if (next && next !== dp.open) openDeploy(next).catch(fail);
 }
 
 function renderDeploy() {
@@ -1067,7 +1102,7 @@ function renderDeployActions(d) {
   const running = ACTIVE.includes(d.status);
   const pol = dp.envs.find((e) => e.name === d.environment)?.policy;
   const el = $("#dd-actions");
-  const key = JSON.stringify([d.id, d.status, d.environment, d.commit, d.tag, d.rollback_target, pol?.can_approve, pol?.can_deploy, state.project?.id]);
+  const key = JSON.stringify([d.id, d.status, d.environment, d.commit, d.tag, d.rollback_target, pol?.can_approve, pol?.can_deploy, projectKey(dp.project)]);
   if (el.actionsKey === key) return;
   el.actionsKey = key;
   const focused = el.contains(document.activeElement) ? document.activeElement.dataset.act : "";
@@ -1077,7 +1112,7 @@ function renderDeployActions(d) {
     running ? btn("stop", "stop", "Stop", () => stopDeploy(d), "btn small danger", "Stop its script on the runner") : null,
     d.rollback_target ? rollbackButton(d.environment, d.id, d.rollback_target) : null,
     !running && !PENDING.includes(d.status) && d.commit && pol?.can_deploy ? btn("again", "redo", "Deploy again", () => deployAgain(d), "btn small", `Deploy ${commitLabel(d)} to ${d.environment} again`) : null,
-    btn("link", "link", "Copy link", () => copy(linkTo({ view: "deploys", deploy: d.id }, state.project), "Link copied"), "btn small", "Copy a link that opens this deploy"));
+    btn("link", "link", "Copy link", () => copy(linkTo({ view: "releases", relOne: true, relOpen: dp.project.id, deploy: d.id }, dp.project), "Link copied"), "btn small", "Copy a link that opens this deploy"));
   if (focused) $(`[data-act="${focused}"]`, el)?.focus({ preventScroll: true });
 }
 

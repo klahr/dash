@@ -77,8 +77,7 @@ A project has four pages in the sidebar. **Needs you** and **Planning** are acro
   draft onto another to group them, and each scan run's drafts get one. **⋮ → Scans…** runs and
   sets up the scans.
 - **Goals**: bigger pieces of work, each planned and reviewed by a coordinator.
-- **History**: **Commits** (the default branch, with what was deployed where) and **Deploys**
-  (the environments: deploy, promote, roll back).
+- **History**: the commits on the default branch, with what was deployed where.
 - **Code**: **Files** (browse and edit the default branch) and **Shell** (a terminal).
 - **Needs you**: what waits on you in every project, oldest first.
 
@@ -110,7 +109,7 @@ Using Dash:
 - [Scans](docs/scans.md): their findings, and problems Claude reports, become tagged drafts on the Board
 - [Task boards](docs/boards.md)
 - [All projects](docs/all-projects.md): every project's tasks on one board
-- [Releases](docs/releases.md#the-releases-page): every project's builds, releases and deploys on one page
+- [Releases](docs/releases.md#the-releases-page): every project's builds, releases and deploys on one page, and each project's [pipeline](docs/releases.md#the-pipeline): build, release, environments
 - [Project color](docs/project-color.md): the top bar, and buttons and highlights
 - [Status](docs/status.md): the top bar's status icon and what it lists
 - [Notifications](docs/notifications.md)

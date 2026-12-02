@@ -23,7 +23,7 @@ import { openConnector } from "./wallview.js";
 import { toggleNotifications } from "./notifications.js";
 import { renderUsage } from "./usage.js";
 import { openStatus } from "./status.js";
-import { openCI } from "./actions.js";
+import { openBuilds } from "./actions.js";
 import { openSettings } from "./settings.js";
 import { activeChat, toggleChatPane, togglePin } from "./chatpane.js";
 import { openShell } from "./terminal.js";
@@ -121,7 +121,7 @@ export function scroller() {
 
 // Where Ctrl-d/u (and Ctrl-f/b on a Mac) scroll: an open task and the pages
 // whose keys handle them (palette.js). Elsewhere they stay the browser's.
-export const ctrlScrolls = () => !!state.detail || (state.view === "board" ? !!(state.project || state.all) : ["history", "goals", "deploys", "needs", "releases"].includes(state.view));
+export const ctrlScrolls = () => !!state.detail || (state.view === "board" ? !!(state.project || state.all) : ["history", "goals", "needs", "releases"].includes(state.view));
 
 export function scrollBy(el, how, n) {
   const page = el.clientHeight || innerHeight;
@@ -252,7 +252,7 @@ export async function runCommand(line) {
       await api("POST", `/api/projects/${need().id}/todos`, { prompt: arg, enqueue: true });
       return toast("Added to queue");
     case "cleanup": case "clean": need(); return cleanup();
-    case "ci": case "builds": return openCI();
+    case "ci": case "builds": return openBuilds();
     case "push": need(); return pushDone();
     case "pause": case "resume":
       state.usage = await api("POST", `/api/queue/${name}`);
@@ -286,7 +286,7 @@ export async function runCommand(line) {
 // openKeys opens the Keyboard sheet at the keys of what is shown: the open
 // task, else the page (the Shell at a commit is the Shell; Files has no keys
 // of its own, so it starts at Everywhere).
-const KEY_AREA = { board: "board", run: "shell", try: "shell", history: "history", goals: "goals", deploys: "deploys", needs: "needs", releases: "releases", planning: "planning" };
+const KEY_AREA = { board: "board", run: "shell", try: "shell", history: "history", goals: "goals", needs: "needs", releases: "releases", planning: "planning" };
 export function openKeys() {
   const d = $("#keys-sheet");
   d.showModal();

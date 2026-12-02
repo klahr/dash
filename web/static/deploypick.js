@@ -1,4 +1,4 @@
-// What the Builds sheet offers to deploy, and where (app/actions.js,
+// What Deploy… on a build offers to deploy, and where (app/pipeline.js,
 // app/deploys.js). It reads only run and environment records and imports
 // nothing, so Node tests can load it.
 
@@ -30,7 +30,7 @@ function buildState(runs) {
 }
 
 // deployableCommit is the newest commit in runs whose every workflow
-// passed: the one the Builds sheet offers Deploy… on ("" none).
+// passed: the one the pipeline's Build offers Deploy… on ("" none).
 export function deployableCommit(runs) {
   return commitBuilds(runs).find((c) => c.state === "passed")?.sha || "";
 }

@@ -27,7 +27,9 @@ A project that had a **Deploy command** before environments now has one environm
 
 ## Deploy
 
-Open **History** in the sidebar and pick its **Deploys** tab (`gd`). Each environment has a card:
+Open the project's pipeline on **Releases**: click the project's row on **Releases**, press `gd`, or
+choose **Releases →** in **History**. Its **Environments** section has a card for each
+environment:
 
 - what is live there, since when, and its version. A deploy of a release tag shows the tag and
   its commit, such as `1.4.0 (a1b2c3d4)`;
@@ -58,7 +60,7 @@ If you pick a tag whose build failed or is still running, Dash asks first. See
 ### A release whose build isn't done or failed
 
 Every deploy you start yourself checks the release build of what it deploys: **Deploy…**,
-**Deploy to…** in **History**, **Promote**, **Deploy again** and **Deploy…** in **Builds**. It is
+**Deploy to…** in **History**, **Promote**, **Deploy again** and **Deploy…** under **Build**. It is
 the same rule as [Wait for the release build](#wait-for-the-release-build), whatever that setting
 says:
 
@@ -99,7 +101,7 @@ picker only lists the tags.
 ### Promote first
 
 The environments form a chain, in the order **Promote** follows (such as `staging` → `production`).
-**History → Deploys** shows the chain above the cards, with the version live on each, such as
+The **Environments** section shows the chain above the cards, with the version live on each, such as
 `staging 1.4.1 → production 1.4.0`. **Promote** sends a release one step along it. The hint below
 says where the order comes from:
 
@@ -119,10 +121,10 @@ So the usual path is: tag once on `staging`, then promote to `production`.
 Only the org's owners and admins can tag a release. Others who may deploy still see the tags and
 **Promote**, with a note on why they can't make a release. Dash checks this on the server too.
 
-With no release tag yet and nothing to tag, the picker offers **Tag release…**, which tags the tip
-of the default branch as origin has it (see [Tag a release](github.md#tag-a-release)). Release tags
-are the tags in the project's tag format. **Tag release…** in **History** still tags any older
-commit.
+With no release tag yet and nothing to tag, the picker offers **Tag release…**, which goes to the
+pipeline's **Release** section: it tags the tip of the default branch as origin has it (see
+[Tag a release](github.md#tag-a-release)). Release tags are the tags in the project's tag format.
+**Tag release…** in **History** still tags any older commit.
 
 **Deploy again** in a deploy's pane deploys that deploy's commit again. When **Deploy…** is greyed
 out, the card says why: your role, or a freeze. A requirement the tag doesn't meet refuses the
@@ -134,12 +136,12 @@ To deploy a commit that isn't a release, open it in **History** and press **Depl
 pane. Pick an environment. An environment you may not deploy to, or one that only deploys release
 tags while the commit has none, is listed as unavailable, with the reason. Dash then asks you to
 confirm. For a tagged commit it names the tag ("Deploy 1.4.0 (a1b2c3d4) to production?"). For an
-untagged one it says so: "a1b2c3d4 isn't tagged; deploy it to production anyway?". This and
-**Builds** are the only places in the app to deploy an untagged commit.
+untagged one it says so: "a1b2c3d4 isn't tagged; deploy it to production anyway?". This and the
+pipeline's **Build** section are the only places in the app to deploy an untagged commit.
 
-### Deploy from Builds
+### Deploy from a build
 
-The **Builds** sheet has a **Deploy…** button on the **Release** block when its build passed, and
+The pipeline's **Build** section has a **Deploy…** button on the **Release** block when its build passed, and
 on the newest commit on the default branch whose every workflow passed. Press it and pick an
 environment. An environment you may not deploy to, or one that is frozen, is greyed out with the
 reason. A release opens the **Deploy to <environment>** picker with its tag chosen. An untagged
@@ -155,8 +157,9 @@ deploys the very same build.
 
 One deploy runs at a time per environment. The others wait in the queue in order.
 
-Below the cards are the deploys, newest first. A deploy opens in a pane beside the list (full
-screen with **Back** on a phone; `Esc` closes it, `j`/`k` step through the list). The pane shows:
+Below the cards are the deploys, newest first. A deploy opens in a pane over the pipeline (full
+screen with **Back** on a phone). Close it with the X, or `Esc`, to go back to the pipeline. Its
+address is `/p/<project>/deploys/<id>`. The pane shows:
 
 - the commit, with its release tag when it has one (`1.4.0 (a1b2c3d4)`), and the deploy it
   replaced;
@@ -228,8 +231,8 @@ each merge and `production` on each release tag, with **Live on first** set to `
 ### Settings that keep a trigger from deploying
 
 Some settings together mean the trigger never deploys. Dash still saves them. **Project settings →
-Deploy** shows a warning beside the setting as soon as you choose it, and the environment's card in
-**History → Deploys** says the same:
+Deploy** shows a warning beside the setting as soon as you choose it, and the environment's card on
+**Releases** says the same:
 
 - **On each merge** with **Deploys: release tags only**: a merged commit has no release tag, so
   merges deploy nothing. Untick **Deploys: release tags only**, or deploy **On each release tag**.
@@ -341,8 +344,8 @@ Dash works out from its deploy records what each environment runs, so it shows:
 
 - in **History → Commits**, a marker with the environment's name on the commit each environment
   runs, and on other commits a marker for each environment they were deployed to, with how that
-  deploy went (failed, rolled back…). An open commit lists its deploys; click one to open it on
-  **History → Deploys**;
+  deploy went (failed, rolled back…). An open commit lists its deploys; click one to open it over
+  the project's pipeline on **Releases**;
 - on a merged task, **Live in production since 4 Nov 2026** (production when it is live there,
   else the environment furthest along; point at it to see all of them);
 - on a [planning card](planning.md#status), the same once all its work is live.

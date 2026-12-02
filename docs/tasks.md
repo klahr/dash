@@ -368,8 +368,8 @@ project's board.
 
 For a deploy, the pane shows its project, environment, release or commit, and who asked for it.
 During a freeze, or while a requirement isn't met, it says why **Approve** is refused for now;
-you can still **Reject** it. Click **Open deploy** (the arrow at the top) to open it on its
-project's **History → Deploys**.
+you can still **Reject** it. Click **Open on Releases** (the arrow at the top, or the line in
+the pane) to open it over its project's pipeline on [Releases](releases.md#the-pipeline).
 
 On a hub, the list covers the hub's projects. Projects on another computer of the hub (which
 only platform admins see) aren't in it.

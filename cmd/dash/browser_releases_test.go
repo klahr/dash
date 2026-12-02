@@ -16,11 +16,13 @@ import (
 // The Releases page: a row per project with its build, unreleased commits,
 // a column per environment (the union, in chain order) and the next step's
 // button; a CI-only project's environment cells stay empty. The Projects
-// filter is the All projects board's. A row opens a pane beside the list
-// (its URL names it; Esc closes it), full screen with Back on a phone, where
-// the rows collapse to the project, the build, a line of environments and
-// the button. GET /api/releases is answered here (the page's own fetch is
-// wrapped): the projects have no GitHub builds or deploys to summarize.
+// filter is the All projects board's. A row opens its pipeline in a pane
+// beside the list (its URL names it; Esc closes it): the strip of its steps,
+// each going to its section. Full screen with Back on a phone, where the
+// rows collapse to the project, the build, a line of environments and the
+// button. The top bar counts the failing builds, and opens Releases. GET
+// /api/releases is answered here (the page's own fetch is wrapped): the
+// projects have no GitHub builds or deploys to summarize.
 func TestBrowserReleasesPage(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -67,7 +69,8 @@ func TestBrowserReleasesPage(t *testing.T) {
 	}))
 	b.signIn(h)
 	b.do("a wide screen", chromedp.EmulateViewport(1440, 900))
-	b.until("open Releases", `document.querySelector("#view-releases.active")`, chromedp.Click(chromedp.CSS(`.nav > [data-view=releases]`)))
+	b.waitJS("the top bar counts the failing build", `!document.querySelector("#top-builds").hidden && document.querySelector("#top-builds").textContent === "1 failing"`)
+	b.until("it opens Releases", `document.querySelector("#view-releases.active")`, chromedp.Click(chromedp.ID("top-builds")))
 	b.waitJS("the switch over", `!document.getAnimations().some((a) => a.effect?.pseudoElement?.startsWith("::view-transition"))`)
 	b.waitJS("the URL", `location.pathname === "/releases"`)
 	rows := `[...document.querySelectorAll("#releases-table tbody tr")]`
@@ -81,8 +84,8 @@ func TestBrowserReleasesPage(t *testing.T) {
 	shot(b, "releases-wide")
 
 	// The … menu has the rest.
-	b.until("open …", `!!document.querySelector(".pop-menu, [role=menu]")`, chromedp.Click(chromedp.CSS(`#releases-table tbody tr .rel-more`)))
-	b.waitJS("its choices", `[...document.querySelectorAll("[role=menu] [role^=menuitem]")].map((e) => e.textContent).join("|").includes("Promote 1.4.1 to production")`)
+	b.until("open …, with its choices", `[...document.querySelectorAll(".pop-menu [role^=menuitem]")].map((e) => e.textContent).join("|").includes("Promote 1.4.1 to production")`,
+		chromedp.Click(chromedp.CSS(`#releases-table tbody tr .rel-more`)))
 	shot(b, "releases-menu")
 	b.do("close it", chromedp.KeyEvent(kb.Escape))
 
@@ -92,6 +95,9 @@ func TestBrowserReleasesPage(t *testing.T) {
 	b.waitJS("its URL", fmt.Sprintf(`location.pathname === %q`, "/releases/"+app))
 	b.waitJS("the list beside the pane", `document.querySelector("#releases-table").getBoundingClientRect().right <= document.querySelector("#release-detail").getBoundingClientRect().left + 1`)
 	b.waitJS("an X", `document.querySelector("#rd-close").getAttribute("aria-label") === "Close"`)
+	b.waitJS("the strip", `(() => { const t = [...document.querySelectorAll("#rd-strip button")].map((e) => e.textContent).join(" → ");
+		return t.startsWith("main (3 new) → 1.4.0") && t.endsWith("staging live → production 2 behind"); })()`)
+	b.waitJS("the Environments section", `!document.querySelector("#rd-envs").hidden`)
 	shot(b, "releases-pane")
 	if _, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.activeElement?.blur(), true`)); err != nil {
 		t.Fatal(err)

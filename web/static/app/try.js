@@ -14,7 +14,7 @@ import { agoText } from "../time.js";
 import { pane, renderTryBack, toggleChatPane } from "./chatpane.js";
 import { ensureShell, procTerminal, runTests, serverRunning, testStatus, toggleServer } from "./terminal.js";
 import { pushDone, pushStatus } from "./board.js";
-import { buildStatus, openCI } from "./actions.js";
+import { buildStatus, openBuilds } from "./actions.js";
 import { previewOnRunner, renderPreviewNav, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
 import { runnerTone } from "./runners.js";
 
@@ -209,7 +209,7 @@ function actionRows() {
   return [
     t && ["check", t.label, runTests, { note: t.note, tone: t.state, keys: "T", title: t.title }],
     push && ["push", push.label, pushDone, { disabled: !push.n, keys: ":push", title: push.title }],
-    b && ["checks", "Builds…", openCI, { note: b.note, tone: b.state, keys: ":ci", title: "GitHub Actions on the default branch" }],
+    b && ["checks", "Builds…", openBuilds, { note: b.note, tone: b.state, keys: ":ci", title: "GitHub Actions on the default branch, on the project's pipeline on Releases" }],
   ].filter(Boolean);
 }
 

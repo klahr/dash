@@ -12,7 +12,6 @@ import { closeCommit, loadGraph } from "./history.js";
 import { loadFiles } from "./files.js";
 import { openScans } from "./scans.js";
 import { closeGoal, loadGoals } from "./goals.js";
-import { closeDeploy, loadDeploys } from "./deploys.js";
 import { closeCard, planningShown } from "./planning.js";
 import { closeNeed, needsShown } from "./needs.js";
 import { closeReleaseRow, releasesShown } from "./releasesview.js";
@@ -27,16 +26,15 @@ import { projectKey } from "./events.js";
 // project's preview runs: commitpreview.js) and Needs you, Releases and
 // Planning, across projects (Releases also of one project: releasesview.js).
 // Some have tabs, each a view of its own (state.view, its URL in routes.js):
-//   History  Commits (view "history") and Deploys ("deploys")
 //   Code     Files ("files") and Shell; the Shell tab has two places, main
 //            ("run") and a commit ("try", Try's old name and link), both
 //            #view-run
 // Scans, once a page, are the Scans sheet (scans.js), each run's drafts
 // grouped under a parent task on the Board; "scans" still opens there, for old links and keys.
+// History's Deploys tab ("deploys") is the projects' pipelines on Releases now.
 // (Function declarations: modules in an import cycle call into nav.js before it runs.)
 export function navView(name) {
   if (name === "files" || name === "run" || name === "try") return "code";
-  if (name === "deploys") return "history";
   return name;
 }
 // tabOf is the page tab view name shows under (the Shell tab for both its places).
@@ -53,6 +51,7 @@ function codeTab() { return store.get(CODE_TAB) === "run" ? "run" : "files"; }
 function resolve(name) {
   if (name === "code") return codeTab();
   if (name === "scans") return "board";
+  if (name === "deploys") return "releases";
   return name;
 }
 
@@ -71,7 +70,7 @@ export function showView(name, { now = false, replace = false } = {}) {
 }
 
 // The views a project can open in (projectView), and the pages the nav has.
-const PROJECT_VIEWS_OK = ["board", "goals", "history", "deploys", "files", "run"];
+const PROJECT_VIEWS_OK = ["board", "goals", "history", "files", "run"];
 
 // Each project remembers the view it was last shown in (localStorage), so
 // switching projects returns to it (projects.js: selectProject). Planning is
@@ -118,8 +117,6 @@ function applyView(name, mode = "push") {
   else closeCommit();
   if (name === "goals") loadGoals().catch(fail);
   else closeGoal();
-  if (name === "deploys" && state.project) loadDeploys().catch(fail);
-  else closeDeploy();
   if (name === "planning") planningShown();
   else closeCard();
   if (name === "needs") needsShown();

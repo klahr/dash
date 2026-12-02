@@ -23,7 +23,7 @@ Each row says what is going on, and its button goes to where you fix it:
 | **Disk space**        | runners nearly out of disk space                                 | the runner in **Runners**                 |
 | **GitHub sync**       | the default branch can't sync with GitHub                        | the **Shell**                             |
 | **Origin**            | the default branch is ahead of or behind origin's                | **Fetch now**                             |
-| **GitHub rate limit** | GitHub's rate limit paused Dash's polls ([GitHub](github.md#rate-limits)) | **Builds**                       |
+| **GitHub rate limit** | GitHub's rate limit paused Dash's polls ([GitHub](github.md#rate-limits)) | **Builds** (the pipeline on **Releases**) |
 | **Checkouts**         | runners' checkouts left behind origin, each with **Pull**        | **Pull**                                  |
 | **Merge queue**       | tasks waiting to land ([merge queue](merge-queue.md))            | the **Board**                             |
 | **Previews (n)**      | running [previews](previews.md), on every computer               | the previews, with **Stop all**           |

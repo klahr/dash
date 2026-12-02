@@ -8,6 +8,8 @@
 
 - Click **Releases** in the sidebar, under **Organization**. On a phone it is in the menu.
 - Or press <kbd>g</kbd> <kbd>r</kbd>.
+- Or click the build count in the top bar, such as **1 failing**. It shows while a project's build
+  on the default branch fails or runs.
 - Or open `/releases`, for example `https://dash.example.com/releases`. One project's row is at
   `/p/<project>/releases`.
 
@@ -35,19 +37,77 @@ Each row has one button for the next step:
 | Button                   | When                                          | Does |
 |--------------------------|-----------------------------------------------|------|
 | **Ask Claude to fix it** | the build failed                              | queues a task for Claude to find out why and fix it |
-| **Approve x.y.z**        | a deploy waits for your approval              | approves it, as in **History → Deploys** |
+| **Approve x.y.z**        | a deploy waits for your approval              | approves it, as an environment's **Approve** does |
 | **Promote x.y.z**        | an environment is behind the one before it    | deploys what is live there, as an environment's **Promote** does |
-| **New release**          | the build passed and there are unreleased commits | opens **Tag release…** on the tip of the default branch |
+| **New release**          | the build passed and there are unreleased commits | opens the project's pipeline at **Release** |
 
 The **…** beside it has the rest: **Retry failed jobs** or **Re-run build**, the build on
 GitHub, other approvals and promotions, **New release…**, and **Deploy…**, which opens the
-project's **History → Deploys**.
+project's pipeline at **Environments**.
 
-### Open a project
+## The pipeline
 
-Click a row to open the project's pane beside the list (full screen on a phone). Close it with
-the X, or <kbd>Esc</kbd>. On the page, <kbd>j</kbd> and <kbd>k</kbd> move between the rows and
-<kbd>Enter</kbd> opens one.
+Click a row to open the project's pipeline in a pane beside the list (full screen on a phone,
+with **Back**). Close it with the X, or <kbd>Esc</kbd>. On the page, <kbd>j</kbd> and <kbd>k</kbd>
+move between the rows and <kbd>Enter</kbd> opens one.
+
+You also get there from:
+
+- <kbd>g</kbd> <kbd>d</kbd>, or `:ci`, for the open project.
+- **Builds…** in the **▾** menu beside **Run**, and the ring on the project in the sidebar while a
+  build runs.
+- **Releases →** in **History**.
+- A deploy waiting for approval on **Needs you**: **Open on Releases**.
+
+Its address is `/p/<project>/releases/pipeline`, or `/releases/<project>` from every project's
+page.
+
+### The strip
+
+The top of the pane shows the steps from commit to production, for example:
+
+`main (3 new) → 1.4.0 built → staging live → production 1 behind`
+
+- `main (3 new)`: the default branch, and its commits since the last release tag. Its dot is the
+  build's color.
+- `1.4.0 built`: the last release tag, and how its release build went (**building**, **built** or
+  **build failed**).
+- One step per environment, in promote order: **live**, **1 behind**, **awaiting approval**,
+  **deploying** or **failed**.
+
+Click a step to go to its section.
+
+### Build
+
+The default branch's builds on GitHub Actions, newest first:
+
+- A running build shows a bar and how long it has left, from how long its workflow usually takes.
+- **Ask Claude to fix it** queues a task to find out why the build failed and fix it.
+- **Retry failed jobs** runs the failed jobs again on GitHub; **Re-run build** runs a build that
+  passed again.
+- **Check now** reads the builds from GitHub now.
+- **Deploy…** on the newest commit that passed, and on a release whose build passed. See
+  [Deploy from a build](deploys.md#deploy-from-a-build).
+
+This section shows for a project with a GitHub repository. See [GitHub](github.md#builds).
+
+### Release
+
+Tag the tip of the default branch: pick **Patch**, **Minor** or **Major** (or type another
+version), edit the notes, and press **Tag … and push**. Warnings say when to wait, such as a
+failed build or tasks still running. The section lists the environments that deploy the tag on
+their own, and the button names them. This is the main place to tag a release. See
+[Tag a release](github.md#tag-a-release).
+
+To tag an older commit, open it in **History** and choose **Tag release…**.
+
+### Environments
+
+A card per environment: what is live there, **Deploy…**, **Promote**, **Roll back** and
+**Approve**. Below them are the deploys, newest first. Click one to open it, with its log, in a
+pane over the pipeline. Close it to go back to the pipeline. See [Deploys](deploys.md#deploy).
+
+**Settings…** opens **Project settings → Deploy**.
 
 ### Show and hide projects
 

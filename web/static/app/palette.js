@@ -29,7 +29,7 @@ import { openConnector } from "./wallview.js";
 import { openAccount } from "./accountsheet.js";
 import { notifyOn, toggleNotifications } from "./notifications.js";
 import { renderUsage } from "./usage.js";
-import { openCI } from "./actions.js";
+import { openBuilds } from "./actions.js";
 import { openClaudeStatus } from "./claudestatus.js";
 import { openStatus } from "./status.js";
 import { openSettings } from "./settings.js";
@@ -40,10 +40,10 @@ import { attached, openShell, shellBlocked, startProc, techFor, term } from "./t
 import { closeCommit, commitScroller, moveCommit, refreshHistory, stepCommitFile } from "./history.js";
 import { hideCommitPreview, previewingCommit, runWindowOpen } from "./commitpreview.js";
 import { closeGoal, goalsOn, gp, openGoalSheet, stepGoal } from "./goals.js";
-import { closeDeploy, dp, stepDeploy } from "./deploys.js";
+import { closeDeploy, dp } from "./deploys.js";
 import { cardOpen, closeCard } from "./planning.js";
 import { closeNeed, needsScroller, openSelected, openedPerm, stepNeed } from "./needs.js";
-import { closeReleaseRow, openSelectedRelease, releaseOpen, releasesScroller, showReleases, stepRelease } from "./releasesview.js";
+import { closeReleaseRow, openPipeline, openSelectedRelease, releaseOpen, releasesScroller, showReleases, stepRelease } from "./releasesview.js";
 import { focusTry, openTry } from "./try.js";
 import { startVoiceMode } from "./voicemode.js";
 import { BOUND, CTRL_KEYS, VIEWS, ctrlScrolls, openKeys, cursorTodo, enterKey, isTyping, keys, laneCount, laneSkipped, laneTodos, moveCursor, openCommandLine, openDialog, permKey, runCommand, scrollBy, scroller, setMode, stepLane, todoKey } from "./vim.js";
@@ -105,14 +105,14 @@ function paletteCommands() {
     p && ["Project settings", "settings", openSettings, ":settings", "configure commands"],
     p?.run_command && [serve.label || "Run in checkout", serve.icon || "play", () => startProc({ kind: "web", preset: "run" }), "R", `run web server checkout ${serve.icon || ""}`],
     p?.test_command && ["Run tests", "check", () => startProc({ kind: "task", preset: "test" }), "T", "test"],
-    ["History: Deploys", "rocket", go("deploys"), "gd", "deploys deploy environments production staging live release ship promote rollback"],
-    p?.environments?.length && [deploy.label || "Deploy", deploy.icon || "rocket", go("deploys"), "D", `release ship environment `],
+    p && ["Pipeline: environments and deploys", "rocket", () => openPipeline(p, { at: "envs" }), "gd", "deploys deploy environments production staging live release ship promote rollback releases pipeline"],
+    p?.environments?.length && [deploy.label || "Deploy", deploy.icon || "rocket", () => openPipeline(p, { at: "envs" }), "D", `release ship environment `],
     p && !shellBlocked(p) && ["Open a shell", "terminal", () => openShell(), "!", "terminal pty"],
     p && state.unpushed > 0 && ["Push merged work", "push", pushDone, ":push", "git"],
     p && [p.paused ? "Resume this project" : "Pause this project", p.paused ? "play" : "pause", toggleProjectPause, "", "pause stop hold tasks"],
     p && ["Clean up leftovers", "broom", cleanup, ":cleanup", "clean worktrees branches logs uploads disk"],
     p && ["Delete project…", "trash", openDeleteProject, "", "remove repo clone github"],
-    ["Builds", "checks", openCI, ":ci", "ci github actions"],
+    p && ["Builds", "checks", openBuilds, ":ci", "ci github actions pipeline releases retry"],
     (state.claudeStatus?.enabled || state.me?.user?.is_platform_admin) && ["Claude status", "spark", openClaudeStatus, "", "status.claude.com incidents outage down degraded webhook"],
     ["Status", "alert", openStatus, ":status", "health live connection origin runners previews merge queue rate limit billing sync checkouts"],
     ["Claude usage", "clock", () => { renderUsage(); $("#usage-sheet").showModal(); }, ":usage", "limits"],
@@ -411,7 +411,7 @@ async function handleNormal(k, n, hadCount) {
     case "gs": return showView("run");
     case "gh": return showView("history");
     case "go": return showView("goals");
-    case "gd": return showView("deploys");
+    case "gd": return state.project && !state.all ? openPipeline(state.project, { at: "envs" }) : showReleases();
     case "gf": return showView("files");
     case "gp": return showView("planning");
     case "gi": return showView("needs");
@@ -527,7 +527,7 @@ async function handleNormal(k, n, hadCount) {
           await api("DELETE", `/api/processes/${cur.id}`); toast("Stopping"); return;
         case "R": return startProc({ kind: "web", preset: "run" });
         case "T": return startProc({ kind: "task", preset: "test" });
-        case "D": return showView("deploys");
+        case "D": return openPipeline(state.project, { at: "envs" });
         case "!": return openShell();
       }
       return;
@@ -575,13 +575,6 @@ async function handleNormal(k, n, hadCount) {
         case "Enter": case " ": return openSelectedRelease();
       }
       if (["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"].includes(k)) return scrollBy(releasesScroller() || scroller(), k, n);
-      return;
-    case "deploys":
-      switch (k) {
-        case "j": case "ArrowDown": return stepDeploy(n);
-        case "k": case "ArrowUp": return stepDeploy(-n);
-      }
-      if (["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"].includes(k)) return scrollBy(dp.open ? $("#dd-body") : scroller(), k, n);
       return;
   }
 }

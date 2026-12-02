@@ -71,7 +71,6 @@ function current() {
     if (state.detail) r.task = state.detail;
     else if (state.view === "goals" && gp.open) r.goal = gp.open;
     else if (state.view === "history" && cp.sha) r.sha = cp.sha;
-    else if (state.view === "deploys" && dp.open) r.deploy = dp.open;
     r.pvMax = previewMaxed();
   }
   // The sheet on top, if several are open (Runners can open over Settings).
@@ -113,7 +112,7 @@ export async function start({ moved = false } = {}) {
   if (s.ready || s.starting) return;
   s.starting = true;
   const named = initial.named && !moved;
-  const shut = { task: null, goal: null, sha: null, card: null, need: null, relOpen: null, sheet: null, section: null, pvMax: false };
+  const shut = { task: null, goal: null, sha: null, card: null, need: null, relOpen: null, deploy: null, sheet: null, section: null, pvMax: false };
   // A link to something open (a task, goal, commit, card, sheet): its page
   // without it goes under it, so Back (a phone's too) closes it in Dash.
   // Before it opens: a Back while it loads must not leave Dash.
@@ -236,15 +235,6 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
       }
     } else if (gp.open) closeGoal();
 
-    if (r.deploy) {
-      if (dp.open !== r.deploy) {
-        if (!dp.loaded || dp.project?.id !== state.project?.id) await loadDeploys().catch(() => {});
-        if (stale()) return false;
-        if (dp.list.some((d) => d.id === r.deploy)) { await openDeploy(r.deploy); if (stale()) return false; }
-        else missing.push("deploy");
-      }
-    } else if (dp.open) closeDeploy();
-
     if (r.sha) {
       if (cp.sha !== r.sha) {
         await selectCommit(r.sha);
@@ -274,9 +264,20 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
       if (releaseOpen() !== r.relOpen) {
         const opened = await openReleaseRow(r.relOpen);
         if (stale()) return false;
-        if (!opened) { closeReleaseRow(); missing.push("project"); }
+        // One project's page says why it has no pipeline (nothing to release).
+        if (!opened) { closeReleaseRow(); if (!r.relOne) missing.push("project"); }
       }
     } else if (releaseOpen()) closeReleaseRow();
+
+    // A deploy opens over its project's pipeline (deploys.js reads them for it).
+    if (r.deploy && releaseOpen()) {
+      if (dp.open !== r.deploy) {
+        if (!dp.loaded) await loadDeploys(dp.project).catch(() => {});
+        if (stale()) return false;
+        if (dp.list.some((d) => d.id === r.deploy)) { await openDeploy(r.deploy); if (stale()) return false; }
+        else missing.push("deploy");
+      }
+    } else if (dp.open) closeDeploy();
 
     if (r.card) {
       if (cardId() !== r.card) {

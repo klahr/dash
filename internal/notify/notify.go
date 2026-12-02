@@ -754,7 +754,7 @@ func (n *Notifier) goalURL(projectID, goalID string) string {
 	return o + applink.Goal(projectID, goalID)
 }
 
-// deployURL opens the deploy on the project's Deploys page.
+// deployURL opens the deploy over the project's pipeline on Releases.
 func (n *Notifier) deployURL(projectID, deployID string) string {
 	o := n.origin(projectID)
 	if o == "" {

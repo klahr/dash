@@ -139,7 +139,7 @@ itself with `setsid` (most daemons) isn't reached and keeps running.
   says **Testing 1:23** while it runs (click it to see the output), then **passed** or **failed**.
 - **Push** (`:push`) pushes the commits waiting on the default branch, for a project that pushes to
   GitHub directly. It says how many wait.
-- **Builds…** (`:ci`) opens the builds sheet and says how the latest build went. See
+- **Builds…** (`:ci`) opens the project's pipeline on **Releases** and says how the latest build went. See
   [Builds](github.md#builds).
 
 A dot on **▾** says one of them needs a look: red when the last test run or build failed, pulsing

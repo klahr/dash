@@ -6,20 +6,20 @@
 // the same paths in the browser; keep the two in step.
 //
 //	/p/{project}                     the project's board
-//	/p/{project}/{view}              board, goals, history, deploys (History's Deploys tab),
-//	                                 code (Code's Files tab), shell and try (Code's Shell tab,
-//	                                 at main and at a commit), preview (a web project's
-//	                                 running preview; the app falls back to the project's
-//	                                 page when none runs), releases (Releases of that
-//	                                 one project)
+//	/p/{project}/{view}              board, goals, history, code (Code's Files tab), shell
+//	                                 and try (Code's Shell tab, at main and at a commit),
+//	                                 preview (a web project's running preview; the app falls
+//	                                 back to the project's page when none runs), releases
+//	                                 (Releases of that one project)
 //	/p/{project}/files, /run         Code's Files and Shell tabs (their old addresses)
+//	/p/{project}/deploys             its pipeline on Releases (History's old Deploys tab)
 //	/p/{project}/scans               the board, with the Scans sheet (Scans' old page)
 //	/p/{project}/checklist           the board (an old view's address, kept for bookmarks)
 //	/p/{project}/issues              the board (issues are draft tasks there now)
 //	/p/{project}/tasks/{id}          a task, open over the board
 //	/p/{project}/goals/{id}          a goal, open on Goals
 //	/p/{project}/history/{sha}       a commit, open on History
-//	/p/{project}/deploys/{id}        a deploy, open on Deploys
+//	/p/{project}/deploys/{id}        a deploy, open over its pipeline on Releases
 //	/p/{project}/issues/{id}         the draft task an issue became, over the board
 //	/p/{project}/releases/pipeline   its pipeline, open on its Releases
 //	/planning                        Planning (the org's)
@@ -30,6 +30,7 @@
 //	/all/tasks/{id}                  a task, open over it
 //	/releases                        Releases: every project's builds, releases and deploys
 //	/releases/{project}              a project's pipeline, open on it
+//	/releases/{project}/deploys/{id} a deploy, open over that pipeline
 //
 // {project} is the project's id for a project of this Dash, or
 // {id}@{computer} for one on another computer of a hub (platform admins).
@@ -43,13 +44,13 @@ import (
 // Views are the project views a path may name.
 var Views = map[string]bool{
 	"board": true, "code": true, "shell": true, "try": true,
-	"history": true, "goals": true, "deploys": true, "preview": true, "releases": true,
+	"history": true, "goals": true, "preview": true, "releases": true,
 }
 
 // oldViews are views Dash no longer has, or old names of views. Their paths
 // still serve the app's page, which opens the place they moved to (the
 // board, Code's tabs, the Scans sheet), so old links still work.
-var oldViews = map[string]bool{"checklist": true, "issues": true, "scans": true, "files": true, "run": true}
+var oldViews = map[string]bool{"checklist": true, "issues": true, "scans": true, "files": true, "run": true, "deploys": true}
 
 // items are the kinds of thing /p/{project}/{kind}/{id} opens.
 var items = map[string]bool{"tasks": true, "goals": true, "history": true, "issues": true, "deploys": true}
@@ -78,8 +79,15 @@ func Is(path string) bool {
 	if id, ok := strings.CutPrefix(path, "/needs/"); ok {
 		return !strings.Contains(id, "/") && segment(id)
 	}
-	if id, ok := strings.CutPrefix(path, "/releases/"); ok {
-		return !strings.Contains(id, "/") && segment(id)
+	if rest, ok := strings.CutPrefix(path, "/releases/"); ok {
+		parts := strings.Split(rest, "/")
+		switch len(parts) {
+		case 1:
+			return segment(parts[0])
+		case 3:
+			return segment(parts[0]) && parts[1] == "deploys" && segment(parts[2])
+		}
+		return false
 	}
 	if id, ok := strings.CutPrefix(path, "/all/tasks/"); ok {
 		return !strings.Contains(id, "/") && segment(id)

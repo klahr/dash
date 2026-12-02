@@ -1,5 +1,5 @@
 // How far a running GitHub Actions build has got, from how long the same
-// workflow's earlier successful runs took (the Builds sheet's progress bars).
+// workflow's earlier successful runs took (the pipeline's Build progress bars).
 // It reads only the run records, and imports only eta.js, so Node tests can load it.
 import { SAMPLES, etaText, typicalOf } from "./eta.js";
 

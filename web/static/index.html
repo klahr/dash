@@ -48,6 +48,10 @@
         <button type="button" class="run-pick" id="run-pick" aria-label="Run, tests, push and builds" title="Run, tests, push and builds" aria-haspopup="menu" aria-expanded="false" data-icon="down"></button>
         <a class="run-at" id="run-at" hidden></a>
       </div>
+      <!-- Builds (app/releasesview.js): how many projects' default-branch builds fail or run
+           ("1 failing", "2 running"), from Releases' summary; it opens Releases. Hidden while
+           none does. -->
+      <button class="top-builds" id="top-builds" type="button" hidden><span class="top-builds-dot" aria-hidden="true"></span><span class="top-builds-text"></span></button>
       <!-- Status (app/status.js): quiet while all is well, a dot coloured by the worst thing that
            needs you, and a popover (#status-pop) with every status and where to fix it. -->
       <button class="icon-btn status-btn" id="status-btn" type="button" data-tone="ok" data-live="off" aria-haspopup="dialog" aria-expanded="false" aria-controls="status-pop" aria-label="Status" title="Status">
@@ -57,7 +61,7 @@
       <button class="icon-btn" id="palette-open" type="button" aria-label="Search everything" title="Search everything (Ctrl-k)" aria-haspopup="dialog" data-icon="palette"></button>
       <!-- The ⋮ menu: Chat and Voice commands first (each with its shortcut), then managing
            the project (only with one open), in groups: its setup, its queue, then deleting it.
-           Running things are elsewhere: Run in the top bar, Deploy on History → Deploys, Run
+           Running things are elsewhere: Run in the top bar, Deploy on Releases, Run
            tests, Push and Builds… in Run's ▾ menu; status is the top bar's status icon.
            Its badge is the chat's (renderChatBadge), on a desktop. -->
       <details class="foot-menu top-menu" id="project-menu">
@@ -142,10 +146,10 @@
         </div>
         <!-- The pages that don't fit the bottom nav: in the menu drawer on a phone, and in the
              side rail on desktop (style.css orders them among the nav's buttons). History has
-             the commits and the deploys (its Deploys tab); Code the files (Files tab) and a
+             the commits (deploys are on Releases); Code the files (Files tab) and a
              terminal (Shell tab), and app/nav.js opens the tab shown last. -->
         <div class="menu-views nav-views" role="group" aria-label="More sections">
-          <button class="menu-view" data-view="history" type="button" title="History: commits and deploys (gh, gd)">
+          <button class="menu-view" data-view="history" type="button" title="History: the commits (gh)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 9c0 4 10 2 10 7M7 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="7" cy="6" r="2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></svg>
             <span>History</span>
           </button>
@@ -305,13 +309,14 @@
       </section>
 
       <!-- History → Commits: git graph of the default branch, each commit with the deploys
-           that shipped it (app/history.js) -->
+           that shipped it (app/history.js); Releases has the environments and deploys -->
       <section class="view" id="view-history" aria-label="History: Commits">
         <header class="page-head history-head">
           <h2 class="sr-only">History</h2>
           <nav class="page-tabs" aria-label="History">
             <button type="button" data-tab="history" aria-current="page">Commits</button>
-            <button type="button" data-tab="deploys">Deploys</button>
+            <!-- Deploys moved to Releases: the project's pipeline (app/releasesview.js) -->
+            <button type="button" class="page-tab-link" id="history-releases" title="Environments and deploys are on Releases">Releases<span aria-hidden="true"> →</span></button>
           </nav>
           <!-- Refresh: fetch origin now (with a remote) and redraw the graph (app/history.js) -->
           <button class="icon-btn graph-refresh" id="graph-refresh" type="button" aria-label="Refresh" title="Refresh (r)" data-icon="reload"></button>
@@ -339,29 +344,6 @@
           </header>
           <ul class="goal-list" id="goal-list"></ul>
           <div class="empty" id="goal-empty"><p class="empty-title" id="goal-empty-title">No goals yet</p><button class="btn primary" type="button" id="goal-empty-new" data-icon="plus">New goal…</button></div>
-        </div>
-      </section>
-
-      <!-- History → Deploys: a card per environment (what is live where) and the deploys; a
-           deploy opens in #deploy-detail beside the list (app/deploys.js) -->
-      <section class="view" id="view-deploys" aria-label="History: Deploys">
-        <header class="page-head history-head">
-          <h2 class="sr-only">History</h2>
-          <nav class="page-tabs" aria-label="History">
-            <button type="button" data-tab="history">Commits</button>
-            <button type="button" data-tab="deploys" aria-current="page">Deploys</button>
-          </nav>
-        </header>
-        <div class="page deploys">
-          <header class="cl-head">
-            <h3 class="cl-title deploys-title">Environments</h3>
-            <button class="btn small" type="button" id="deploy-settings" data-icon="settings" title="Project settings → Deploy">Settings…</button>
-          </header>
-          <div class="env-chain" id="env-chain" hidden></div>
-          <ul class="env-cards" id="env-cards" aria-label="Environments"></ul>
-          <h3 class="commit-files-head" id="deploy-list-head" hidden>Deploys</h3>
-          <ul class="deploy-list" id="deploy-list" aria-labelledby="deploy-list-head"></ul>
-          <div class="empty" id="deploy-empty" hidden><p class="empty-title" id="deploy-empty-title">No environments yet</p><p id="deploy-empty-text"></p></div>
         </div>
       </section>
 
@@ -765,8 +747,9 @@
         </section>
       </div>
     </aside>
-    <!-- A deploy: beside the Deploys list on desktop, full screen with Back on a phone (like a
-         History commit). What it deployed, what it replaced, its phases, what it shipped, its log. -->
+    <!-- A deploy: over its project's pipeline on Releases (beside the list on desktop, full screen
+         with Back on a phone); closing it shows the pipeline again. What it deployed, what it
+         replaced, its phases, what it shipped, its log (app/deploys.js). -->
     <aside class="detail deploy-detail" id="deploy-detail" hidden aria-labelledby="dd-title">
       <header class="detail-head">
         <button class="icon-btn pane-close" id="dd-close" type="button" aria-label="Close" title="Close (Esc)"></button>
@@ -801,8 +784,12 @@
          a History commit). What it is and where, the task pane's buttons or the request's card,
          then the task, why it failed, its tests and its changes; for a deploy awaiting approval,
          Approve and Reject and what it deploys (app/needs.js). -->
-    <!-- A project's row of Releases: beside the list on desktop, full screen with Back on a phone.
-         For now a summary of the row and its buttons; the pipeline comes here (app/releasesview.js). -->
+    <!-- A project's pipeline on Releases: beside the list on desktop, full screen with Back on a
+         phone (app/releasesview.js). The strip of its steps (each scrolls to its section), then
+         Build (the default branch's runs, Retry, Ask Claude to fix it: app/pipeline.js), Release
+         (tag the branch's tip: app/releases.js, app/releaseform.js) and Environments (a card each,
+         Deploy, Promote, Roll back, Approve, then the deploys: app/deploys.js). A deploy opens in
+         #deploy-detail over it. -->
     <aside class="detail release-detail" id="release-detail" hidden aria-labelledby="rd-title">
       <header class="detail-head">
         <button class="icon-btn pane-close" id="rd-close" type="button" aria-label="Close" title="Close (Esc)"></button>
@@ -813,9 +800,50 @@
         </div>
       </header>
       <div class="detail-body" id="rd-body">
-        <dl class="commit-facts" id="rd-facts"></dl>
-        <p class="hint">Deploy, roll back and every deploy's log are in the project's History → Deploys.</p>
-        <button class="btn small" id="rd-deploys" type="button" data-icon="rocket">Open History → Deploys</button>
+        <ol class="pipe-strip" id="rd-strip" aria-label="Pipeline"></ol>
+        <section class="pipe-section" id="rd-build" aria-labelledby="rd-build-head">
+          <header class="pipe-head">
+            <h3 class="commit-files-head" id="rd-build-head">Build</h3>
+            <button class="btn small" type="button" id="ci-refresh" data-icon="redo">Check now</button>
+          </header>
+          <p class="hint" id="ci-summary"></p>
+          <p class="hint ci-limit" id="ci-limit" hidden></p>
+          <p class="hint ci-hook" id="ci-hook" hidden></p>
+          <div class="pipe-actions" id="ci-actions">
+            <button class="btn small primary" type="button" id="ci-investigate" hidden data-icon="spark">Ask Claude to fix it</button>
+            <button class="btn small" type="button" id="ci-retry" hidden data-icon="redo"><span class="label">Retry build</span></button>
+          </div>
+          <div class="ci-release" id="ci-release" hidden></div>
+          <ul class="runs" id="ci-runs"></ul>
+        </section>
+        <section class="pipe-section" id="rd-release" aria-labelledby="rd-release-head">
+          <h3 class="commit-files-head" id="rd-release-head">Release</h3>
+          <form class="pipe-release" id="rr-form">
+            <p class="hint" id="rr-commit"></p>
+            <p class="hint" id="rr-loading">Fetching tags from origin…</p>
+            <div id="rr-body" hidden>
+              <ul class="release-warnings" id="rr-warnings"></ul>
+              <!-- Version and notes: app/releaseform.js, as in Tag release and Deploy's picker -->
+              <div id="rr-fields"></div>
+              <div class="release-deploys-to" id="rr-deploys-to" aria-live="polite" hidden></div>
+              <p class="hint">Pushing the tag starts the repository's release workflow.</p>
+              <div class="pipe-actions">
+                <button class="btn primary release-push" type="submit" id="rr-ok" data-icon="tag" disabled>Tag and push</button>
+              </div>
+            </div>
+          </form>
+        </section>
+        <section class="pipe-section" id="rd-envs" aria-labelledby="rd-envs-head">
+          <header class="pipe-head">
+            <h3 class="commit-files-head" id="rd-envs-head">Environments</h3>
+            <button class="btn small" type="button" id="deploy-settings" data-icon="settings" title="Project settings → Deploy">Settings…</button>
+          </header>
+          <div class="env-chain" id="env-chain" hidden></div>
+          <ul class="env-cards" id="env-cards" aria-label="Environments"></ul>
+          <h3 class="commit-files-head" id="deploy-list-head" hidden>Deploys</h3>
+          <ul class="deploy-list" id="deploy-list" aria-labelledby="deploy-list-head"></ul>
+          <div class="empty" id="deploy-empty" hidden><p class="empty-title" id="deploy-empty-title">No environments yet</p><p id="deploy-empty-text"></p></div>
+        </section>
       </div>
     </aside>
     <aside class="detail need-detail" id="need-detail" hidden aria-labelledby="nd-title">
@@ -1263,23 +1291,6 @@
         <label class="field inline" id="pace-max-row"><span>Most tasks at once when behind</span><input type="number" id="pace-max" min="1" max="64" step="1" inputmode="numeric"></label>
         <label class="field inline" id="pace-boost-row" hidden><span>Task boost when behind</span><select id="pace-boost"><option value="1.5">1.5× usual</option><option value="2">2× usual</option><option value="3">3× usual</option><option value="4">4× usual</option></select></label>
       </section>
-    </form>
-  </dialog>
-
-  <!-- GitHub Actions -->
-  <dialog class="sheet" id="ci-sheet" aria-labelledby="ci-title">
-    <form method="dialog">
-      <header class="sheet-head"><h2 id="ci-title" tabindex="-1" autofocus>Builds</h2><button class="icon-btn" value="cancel" aria-label="Close" data-icon="x"></button></header>
-      <p class="hint" id="ci-summary"></p>
-      <p class="hint ci-limit" id="ci-limit" hidden></p>
-      <p class="hint ci-hook" id="ci-hook" hidden></p>
-      <div class="ci-release" id="ci-release" hidden></div>
-      <ul class="runs" id="ci-runs"></ul>
-      <footer class="sheet-actions">
-        <button class="btn" type="button" id="ci-refresh" data-icon="redo">Check now</button>
-        <button class="btn" type="button" id="ci-retry" hidden data-icon="redo"><span class="label">Retry build</span></button>
-        <button class="btn primary" type="button" id="ci-investigate" hidden data-icon="spark">Ask Claude to fix it</button>
-      </footer>
     </form>
   </dialog>
 
@@ -2110,7 +2121,6 @@
           <button type="button" class="rail-item" data-rail="needs">Needs you</button>
           <button type="button" class="rail-item" data-rail="releases">Releases</button>
           <button type="button" class="rail-item" data-rail="planning">Planning</button>
-          <button type="button" class="rail-item" data-rail="deploys">History → Deploys</button>
           <button type="button" class="rail-item" data-rail="chat">Chat</button>
           <button type="button" class="rail-item" data-rail="forms">Forms</button>
           <button type="button" class="rail-item" data-rail="commands">Commands</button>
@@ -2145,7 +2155,7 @@
                 <tr><th scope="row"><kbd>gn</kbd></th><td>Scans, over the Board</td></tr>
                 <tr><th scope="row"><kbd>go</kbd></th><td>Goals</td></tr>
                 <tr><th scope="row"><kbd>gh</kbd></th><td>History → Commits</td></tr>
-                <tr><th scope="row"><kbd>gd</kbd></th><td>History → Deploys</td></tr>
+                <tr><th scope="row"><kbd>gd</kbd></th><td>The project's pipeline on Releases: its environments and deploys</td></tr>
                 <tr><th scope="row"><kbd>gf</kbd></th><td>Code → Files</td></tr>
                 <tr><th scope="row"><kbd>gs</kbd></th><td>Code → Shell</td></tr>
                 <tr><th scope="row"><kbd>gw</kbd></th><td>Preview: the running preview, or what can run</td></tr>
@@ -2242,7 +2252,7 @@
                 <tr><th scope="row"><kbd>x</kbd></th><td>Stop what runs in it (main)</td></tr>
                 <tr><th scope="row"><kbd>R</kbd></th><td>Run the server</td></tr>
                 <tr><th scope="row"><kbd>T</kbd></th><td>Run the tests</td></tr>
-                <tr><th scope="row"><kbd>D</kbd></th><td>Open History → Deploys, to deploy to an environment</td></tr>
+                <tr><th scope="row"><kbd>D</kbd></th><td>Open the project's pipeline on Releases, to deploy to an environment</td></tr>
                 <tr><th scope="row"><kbd>!</kbd></th><td>A new shell</td></tr>
               </tbody>
             </table>
@@ -2290,7 +2300,7 @@
                 <tr><th scope="row"><kbd>j</kbd> <kbd>k</kbd></th><td>Next / previous project (also <kbd>↓</kbd>/<kbd>↑</kbd>); with one open, open that one</td></tr>
                 <tr><th scope="row"><kbd>gg</kbd> <kbd>G</kbd></th><td>First / last project</td></tr>
                 <tr><th scope="row"><kbd>Enter</kbd></th><td>Open its pipeline</td></tr>
-                <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close it</td></tr>
+                <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close the open deploy, else the pipeline</td></tr>
               </tbody>
             </table>
           </section>
@@ -2302,15 +2312,6 @@
                 <tr><th scope="row"><kbd>Alt</kbd> <kbd>←</kbd> <kbd>→</kbd></th><td>Move the focused card to the column beside</td></tr>
                 <tr><th scope="row"><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></th><td>Move the focused card up or down its column</td></tr>
                 <tr><th scope="row"><kbd>Esc</kbd></th><td>Close the card, or clear the search</td></tr>
-              </tbody>
-            </table>
-          </section>
-          <section class="rail-section" data-section="deploys">
-            <table class="keys-table">
-              <caption class="sr-only">History → Deploys</caption>
-              <tbody>
-                <tr><th scope="row"><kbd>j</kbd> <kbd>k</kbd></th><td>Open the next / previous deploy (also <kbd>↓</kbd>/<kbd>↑</kbd>)</td></tr>
-                <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close it</td></tr>
               </tbody>
             </table>
           </section>
@@ -2353,7 +2354,7 @@
                 <tr><th scope="row"><code>:run cmd</code> <code>:shell</code></th><td>Run a command / open Code → Shell</td></tr>
                 <tr><th scope="row"><code>:try</code></th><td>Code → Shell at a commit</td></tr>
                 <tr><th scope="row"><code>:push</code></th><td>Push merged work</td></tr>
-                <tr><th scope="row"><code>:ci</code></th><td>Builds</td></tr>
+                <tr><th scope="row"><code>:ci</code></th><td>The project's builds, on Releases</td></tr>
                 <tr><th scope="row"><code>:cleanup</code></th><td>Clean up leftovers</td></tr>
                 <tr><th scope="row"><code>:pause</code> <code>:resume</code></th><td>The whole queue, every project (platform admins)</td></tr>
                 <tr><th scope="row"><code>:usage</code></th><td>Claude usage</td></tr>

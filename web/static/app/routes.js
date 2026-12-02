@@ -7,18 +7,19 @@
 // The scheme (the server serves the app at each path: internal/applink):
 //
 //   /                              no place named: the last view and project (localStorage)
-//   /p/{project}/{view}            a project's page: board, goals, history, deploys (History's
-//                                  Deploys tab), code (Code's Files tab), shell (Code's Shell
-//                                  tab, at main), try (the Shell tab at a commit) and
-//                                  preview (a web project's running preview: the project's
-//                                  page when none runs, commitpreview.js);
+//   /p/{project}/{view}            a project's page: board, goals, history, code (Code's
+//                                  Files tab), shell (Code's Shell tab, at main), try (the
+//                                  Shell tab at a commit) and preview (a web project's running
+//                                  preview: the project's page when none runs, commitpreview.js);
 //                                  /p/{project} is its board. Older links still open, at the
 //                                  new place: files (code), run (shell), scans (the board with
-//                                  the Scans sheet: ?sheet=scans), checklist and issues (the board)
+//                                  the Scans sheet: ?sheet=scans), checklist and issues (the
+//                                  board), deploys (History's old Deploys tab: its pipeline on
+//                                  Releases)
 //   /p/{project}/tasks/{id}        a task, open (over the board, after a reload)
 //   /p/{project}/goals/{id}        a goal, open on Goals
 //   /p/{project}/history/{sha}     a commit, open on History
-//   /p/{project}/deploys/{id}      a deploy, open on Deploys
+//   /p/{project}/deploys/{id}      a deploy, open over its pipeline on the project's Releases
 //   /p/{project}/issues/{id}       the draft task an issue became (from before issues
 //                                  were drafts), open over the board
 //   /planning                      Planning (the org's, not one project's)
@@ -30,6 +31,7 @@
 //   /releases                      Releases: every project's builds, releases and
 //                                  deploys (releasesview.js), with the Projects filter
 //   /releases/{project}            a project's pipeline, open beside it
+//   /releases/{project}/deploys/{id} a deploy, open over that pipeline
 //   /p/{project}/releases          Releases of that one project
 //   /p/{project}/releases/pipeline its pipeline, open beside it
 //
@@ -51,19 +53,19 @@
 // Older links, /?project=<id>&task=<id> (also goal=, issue=), still open.
 
 // VIEWS are the app's views (state.view), as router.js and nav.js name them.
-// Code's tabs are views files and run (and try), History's history and
-// deploys; their paths are in VIEW_PATH where they differ.
-export const VIEWS = ["board", "run", "try", "history", "goals", "deploys", "files", "preview", "planning", "needs", "releases"];
+// Code's tabs are views files and run (and try); their paths are in
+// VIEW_PATH where they differ.
+export const VIEWS = ["board", "run", "try", "history", "goals", "files", "preview", "planning", "needs", "releases"];
 // ACROSS are the views of no one project: their URLs name none.
 export const ACROSS = ["planning", "needs"];
 export const SHEETS = ["settings", "account", "org", "runners", "scans"];
 const VIEW_PATH = { files: "code", run: "shell" };
 const PATH_VIEW = { code: "files", shell: "run" };
 const ITEMS = { tasks: "task", goals: "goal", history: "sha", issues: "issue", deploys: "deploy" };
-const ITEM_VIEW = { task: "board", goal: "goals", sha: "history", issue: "board", deploy: "deploys" };
+const ITEM_VIEW = { task: "board", goal: "goals", sha: "history", issue: "board", deploy: "releases" };
 // OLD_VIEWS are views Dash no longer has, and the view their links open
-// (with a sheet over it, for scans).
-const OLD_VIEWS = { checklist: { view: "board" }, issues: { view: "board" }, scans: { view: "board", sheet: "scans" } };
+// (with a sheet over it, for scans; the project's pipeline, for deploys).
+const OLD_VIEWS = { checklist: { view: "board" }, issues: { view: "board" }, scans: { view: "board", sheet: "scans" }, deploys: { view: "releases", pipeline: true } };
 
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
 const enc = encodeURIComponent;
@@ -93,7 +95,7 @@ export function findProject(list, ref) {
 //     relOne, relOpen, plBoard, plProject, plTags, plTarget, plMine, sheet, section, pvMax, named }
 // all is the all-projects board (its project is null). relOne is Releases of
 // one project (the route's), relOpen the project whose pipeline is open there
-// (its id; with relOne, the route's project's).
+// (its id; with relOne, the route's project's), deploy a deploy open over it.
 // named is false for a plain / (no place in it: the saved one applies). A
 // path that isn't the app's parses as / with named false.
 export function parse(loc) {
@@ -122,10 +124,11 @@ export function parse(loc) {
     r.need = parts[1] || null;
     return r;
   }
-  if (parts[0] === "releases" && (parts.length === 1 || (parts.length === 2 && parts[1]))) {
+  if (parts[0] === "releases" && (parts.length === 1 || (parts.length === 2 && parts[1]) || (parts.length === 4 && parts[1] && parts[2] === "deploys" && parts[3]))) {
     r.named = true;
     r.view = "releases";
     r.relOpen = parts[1] || null;
+    r.deploy = parts[3] || null;
     return r;
   }
   if (parts[0] === "all" && (parts.length === 1 || (parts.length === 3 && parts[1] === "tasks" && parts[2]))) {
@@ -150,11 +153,14 @@ export function parse(loc) {
       const old = OLD_VIEWS[parts[2]];
       r.view = old.view;
       if (old.sheet && !r.sheet) { r.sheet = old.sheet; r.section = null; }
+      if (old.pipeline) { r.relOne = true; r.relOpen = r.project.id; }
     }
     else if (parts.length === 4 && ITEMS[parts[2]] && parts[3]) {
       const k = ITEMS[parts[2]];
       r[k] = parts[3];
       r.view = ITEM_VIEW[k];
+      // A deploy opens over its project's pipeline.
+      if (k === "deploy") { r.relOne = true; r.relOpen = r.project.id; }
     } else { r.project = null; r.named = false; }
     return r;
   }
@@ -185,8 +191,8 @@ export function href(r, p) {
   } else if (r.view === "needs") {
     path = "/needs" + (r.need ? `/${enc(r.need)}` : "");
   } else if (r.view === "releases") {
-    if (r.relOne && p) path = `/p/${projectSegment(p)}/releases${r.relOpen ? "/pipeline" : ""}`;
-    else path = "/releases" + (r.relOpen ? `/${enc(r.relOpen)}` : "");
+    if (r.relOne && p) path = r.relOpen && r.deploy ? `/p/${projectSegment(p)}/deploys/${enc(r.deploy)}` : `/p/${projectSegment(p)}/releases${r.relOpen ? "/pipeline" : ""}`;
+    else path = "/releases" + (r.relOpen ? `/${enc(r.relOpen)}${r.deploy ? `/deploys/${enc(r.deploy)}` : ""}` : "");
   } else if (r.all) {
     path = "/all" + (r.task ? `/tasks/${enc(r.task)}` : "");
   } else if (p) {
@@ -215,7 +221,7 @@ export function place(url) {
   const u = new URL(url, "http://x");
   const parts = u.pathname.split("/");
   const item = (parts[1] === "p" && parts.length === 5) || (parts[1] === "planning" && parts.length === 4) || (parts[1] === "needs" && parts.length === 3) ||
-    (parts[1] === "all" && parts.length === 4) || (parts[1] === "releases" && parts.length === 3);
+    (parts[1] === "all" && parts.length === 4) || (parts[1] === "releases" && (parts.length === 3 || parts.length === 5));
   return (item ? parts.slice(0, -1).join("/") + "/*" : u.pathname) + "?" + (u.searchParams.get("sheet") || "") + (u.searchParams.get("preview") === "max" ? "&max" : "");
 }
 

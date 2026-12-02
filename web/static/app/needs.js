@@ -17,6 +17,7 @@ import { changed, href } from "./routes.js";
 import { go } from "./router.js";
 import { showView } from "./nav.js";
 import { approveButtons, commitLabel, startedBy } from "./deploys.js";
+import { openPipeline } from "./releasesview.js";
 import { ROLE_WORD } from "../deploypick.js";
 import { agoText } from "../time.js";
 
@@ -259,11 +260,8 @@ export function closeNeed() {
 $("#nd-close").addEventListener("click", closeNeed);
 $("#nd-open").addEventListener("click", () => {
   const n = openedNeed(), p = n && projectOf(n);
-  if (n?.deploy && p) {
-    showView("deploys", { now: true });
-    go(href({ view: "deploys", deploy: n.deploy.id }, p)).catch(fail);
-    return;
-  }
+  // A deploy: over its project's pipeline on Releases.
+  if (n?.deploy && p) { openPipeline(p, { deploy: n.deploy.id }).catch(fail); return; }
   if (!n?.todo || !p) return;
   // On the Board: a task opened from here would open over this page.
   showView("board", { now: true });
@@ -342,7 +340,7 @@ export function renderNeed() {
 }
 
 // renderDeployNeed draws a deploy awaiting approval: where it goes, what it
-// deploys, who asked, and Approve and Reject (History → Deploys' own: the
+// deploys, who asked, and Approve and Reject (the pipeline's own: the
 // server listed it only for one who may approve it; it checks again). Why
 // Approve is refused now (a freeze) shows above.
 function renderDeployNeed(n) {
@@ -353,8 +351,8 @@ function renderDeployNeed(n) {
     p ? h("span", { class: "need-project" }, projectDot(p), projectName(p)) : null,
     h("span", { title: dateTimeText(n.since) }, `waiting ${waitedText(n.since)}`));
   $("#nd-open").hidden = !p;
-  $("#nd-open").setAttribute("aria-label", "Open deploy");
-  $("#nd-open").title = "Open the deploy in its project";
+  $("#nd-open").setAttribute("aria-label", "Open on Releases");
+  $("#nd-open").title = "Open the deploy on its project's pipeline, on Releases";
   const actions = $("#nd-actions");
   // Rebuilt only when the deploy changes: a button busy() disabled stays so.
   const key = JSON.stringify([d.id, d.status, d.commit, d.tag]);
@@ -374,6 +372,7 @@ function renderDeployNeed(n) {
   fill($("#nd-deploy"), ...[
     p ? factRow("Project", projectName(p)) : null,
     factRow("Environment", d.environment),
+    p ? factRow("Pipeline", h("button", { type: "button", class: "link", onclick: () => openPipeline(p, { deploy: d.id }).catch(fail) }, "Open on Releases")) : null,
     factRow(d.tag ? "Release" : "Commit", h("code", { title: d.commit || d.ref || "" }, commitLabel(d) || "the tip of the branch"), d.subject ? ` ${d.subject}` : ""),
     d.promote ? factRow("Promoted from", d.promoted_env || "another environment") : null,
     d.prev_commit ? factRow("Replaces", h("code", {}, d.prev_commit.slice(0, 7))) : null,

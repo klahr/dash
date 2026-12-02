@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildText, envColumns, envStateText, envSummary, nextLabel, unreleasedText } from "./static/releaselogic.js";
+import { buildText, buildsTotal, envColumns, envStateText, envSummary, nextLabel, pipelineSteps, unreleasedText } from "./static/releaselogic.js";
 
 const envs = (...names) => ({ environments: names.map((name) => ({ name })) });
 const now = Date.parse("2026-12-02T12:00:00Z");
@@ -60,4 +60,29 @@ test("the row's main button", () => {
   assert.equal(nextLabel({ kind: "promote", version: "1.4.1" }), "Promote 1.4.1");
   assert.equal(nextLabel({ kind: "release" }), "New release");
   assert.equal(nextLabel({ kind: "none" }), "");
+});
+
+test("the pipeline strip", () => {
+  const row = {
+    branch: "main", build: { state: "passed" }, unreleased: { tag: "1.4.0", commits: 3 },
+    environments: [
+      { name: "staging", state: "up_to_date" },
+      { name: "production", state: "behind", from: "staging", behind: 1 },
+    ],
+  };
+  const text = (steps) => steps.map((s) => s.text).join(" → ");
+  assert.equal(text(pipelineSteps(row, { tag: "1.4.0", state: "published" })), "main (3 new) → 1.4.0 built → staging live → production 1 behind");
+  assert.deepEqual(pipelineSteps(row).map((s) => s.key), ["build", "release", "env:staging", "env:production"]);
+  assert.equal(pipelineSteps(row, { tag: "1.3.0", state: "failed" })[1].text, "1.4.0");
+  assert.equal(pipelineSteps(row, { tag: "1.4.0", state: "failed" })[1].tone, "bad");
+  assert.equal(text(pipelineSteps({ branch: "main", build: { state: "failed" }, unreleased: { commits: 0 }, environments: [] })), "main → no release yet");
+  assert.equal(pipelineSteps({ branch: "main", build: { state: "failed" }, environments: [] })[0].tone, "bad");
+  assert.equal(text(pipelineSteps({ environments: [{ name: "prod", state: "awaiting_approval" }] })), "prod awaiting approval");
+});
+
+test("the top bar's builds total", () => {
+  assert.deepEqual(buildsTotal([]), { failing: 0, running: 0, text: "" });
+  const rows = [{ build: { state: "failed" } }, { build: { state: "running" } }, { build: { state: "passed" } }, {}];
+  assert.equal(buildsTotal(rows).text, "1 failing · 1 running");
+  assert.equal(buildsTotal([{ build: { state: "failed" } }]).text, "1 failing");
 });

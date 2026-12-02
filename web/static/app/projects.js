@@ -35,7 +35,7 @@ import { closeCommit, loadGraph, renderGraph } from "./history.js";
 import { closeCommitPreview } from "./commitpreview.js";
 import { loadFiles, renderFile, renderFileTree } from "./files.js";
 import { loadScans, resetScans } from "./scans.js";
-import { loadDeploys, resetDeploys } from "./deploys.js";
+import { resetDeploys } from "./deploys.js";
 import { gp, loadGoals, resetGoals, showGoal } from "./goals.js";
 import { planner } from "./planner.js";
 import { resetCursor } from "./vim.js";
@@ -45,7 +45,7 @@ import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed } from "./menu
 import { ALL_KEY, allProject, loadAllTodos } from "./allboard.js";
 import { loadPeople } from "./people.js";
 import { isStarred, loadStars, othersOpen, setOthersOpen, setStar, starsOn } from "./stars.js";
-import { renderReleases } from "./releasesview.js";
+import { refreshPipeline, renderReleases, startReleases } from "./releasesview.js";
 
 // ------------------------------------------------------------------ projects
 let allKeys = ""; // the projects the all-projects board was read for (loadProjects)
@@ -90,7 +90,7 @@ async function readProjects() {
     allKeys = state.projects.map(projectKey).sort().join();
     renderProjectHeader();
     renderProjectList();
-    if (first) startRouter({ moved: !state.all }).catch(fail);
+    if (first) { startRouter({ moved: !state.all }).catch(fail); startReleases(); }
     return;
   }
   // The first time, the project the page's URL names wins (routes.js); the
@@ -111,7 +111,7 @@ async function readProjects() {
   renderProjectList();
   // Another project picked while selectProject loaded next: the router
   // mustn't switch back to the one the URL names.
-  if (first) startRouter({ moved: projectKey(state.project) !== projectKey(next) }).catch(fail);
+  if (first) { startRouter({ moved: projectKey(state.project) !== projectKey(next) }).catch(fail); startReleases(); }
 }
 
 
@@ -160,7 +160,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   renderChatPane();
   resetScans();
   resetGoals();
-  resetDeploys(); // closes the old project's deploy pane; its Deploy…, Promote and Roll back act on dp.project
+  resetDeploys(); // the old project's deploys go, unless Releases shows their pipeline
   loadTry().catch(() => {});
   // After the resets: a view shown here loads its own data for p (nav.js),
   // so History and Files aren't loaded twice below. (Goals are: a caller
@@ -175,7 +175,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   // Planning is the hub's: it follows a hub project, not a runner's.
   if (follow && p && !p.prefix) followProject(p.id);
   if (!p) { state.perms = []; renderBoard(); renderProcs(); renderPerms(); renderGraph(null); renderFileTree(); renderFile(); return; }
-  await Promise.all([loadTodos(), loadGoals(), loadProcs(), loadPerms(), loadCI(), shows("history") && loadGraph(), shows("files") && loadFiles(), shows("deploys") && loadDeploys().catch(fail), loadScans().catch(() => {})]);
+  await Promise.all([loadTodos(), loadGoals(), loadProcs(), loadPerms(), loadCI(), shows("history") && loadGraph(), shows("files") && loadFiles(), loadScans().catch(() => {})]);
 }
 
 // The sheets of one project, which close when another (or All projects) opens.
@@ -244,7 +244,7 @@ export function refreshProject() {
   if (!state.project) return Promise.resolve();
   const shows = (v) => state.view === v;
   return Promise.all([loadTodos(), loadGoals(), loadPerms(), loadCI(), loadScans().catch(() => {}),
-    shows("history") && loadGraph(), shows("deploys") && loadDeploys().catch(fail)]);
+    shows("history") && loadGraph(), refreshPipeline()]);
 }
 
 async function loadPerms() {

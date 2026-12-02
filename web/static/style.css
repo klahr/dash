@@ -1040,12 +1040,13 @@ button.shot-img { cursor: crosshair; }
 .page-tabs button { min-height: 30px; padding: 0 14px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font-size: var(--fs-s); font-weight: 600; }
 .page-tabs button:hover { color: var(--text); }
 .page-tabs button[aria-current="page"] { background: var(--raised); color: var(--text); }
+/* History's Releases →: a link to the project's pipeline, in the old Deploys tab's place. */
+.page-tabs .page-tab-link { color: var(--brand); font-weight: 500; }
 @media (pointer: coarse) { .page-tabs button { min-height: 36px; } }
 .page-head { display: flex; align-items: center; gap: 8px; padding: 10px var(--pad-x) 0; }
 .graph-refresh { margin-left: auto; }
 @media (pointer: fine) { .graph-refresh { width: 36px; height: 36px; } }
 .graph-refresh[aria-busy="true"] svg { animation: spin .8s linear infinite; }.code-head { flex: none; }
-.deploys .cl-head .deploys-title { font-family: var(--ui); font-size: var(--fs-l); }
 
 /* ---------- run ---------- */
 #view-run.active { display: flex; flex-direction: column; height: var(--view-h); background: var(--term-bg); }
@@ -2854,6 +2855,8 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .brand { width: calc(var(--side-w) - 80px); flex: none; }
   .project-picker { flex: 0 1 auto; }
   .topbar .status-btn { margin-left: auto; }
+  .topbar .top-builds:not([hidden]) { margin-left: auto; }
+  .topbar .top-builds:not([hidden]) + .status-btn { margin-left: 0; }
   .project-switch { min-height: 36px; }
   /* The brand already names the active project; the switch only shows its computer, if any. */
   .topbar:has(.brand.is-project) .project-switch .project-name { display: none; }
@@ -2948,8 +2951,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .statusline { left: var(--side-w); bottom: 0; }
   .graph { max-width: 1100px; padding: 16px 32px; }
   /* History's tabs keep to the left, where the graph starts, on both of them. */
-  :is(#view-history, #view-deploys) .page-head { padding: 16px 32px 0; }
-  #view-deploys .page.deploys { box-sizing: border-box; margin-left: 0; padding-inline: 32px; }
+  #view-history .page-head { padding: 16px 32px 0; }
   .chat-log { padding: 24px 32px; }
   .composer { padding: 14px 32px 20px; }
 
@@ -3041,6 +3043,8 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .app.chat-open .toasts { right: calc(var(--chat-pane-w) + 28px); }
   /* Nor over the task's pane beside the board (its Approve, Close…): left of it. */
   .app.detail-beside .toasts { right: calc(var(--detail-beside-w) + 28px); }
+  /* Nor over a project's pipeline beside Releases (its Deploy…, Approve…): left of it. */
+  .app.release-pane:has(#view-releases.active) .toasts { right: calc(var(--detail-beside-w) + 28px); }
   .app.detail-beside.chat-open .toasts { right: calc(max(var(--detail-beside-w), var(--chat-pane-w)) + 28px); }
   .sheet > .toasts { right: 28px; }
 
@@ -3066,10 +3070,9 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .goal-detail { right: var(--goal-chat); width: var(--goal-pane-w); }
   #view-goals { margin-right: var(--goal-shift); }
   .app.goal-open #view-goals { margin-right: calc(var(--goal-pane-w) + var(--goal-shift)); }
-  /* A deploy's pane lies beside the Deploys page the same way (app/deploys.js). */
-  .deploy-detail { width: min(820px, calc((100vw - var(--side-w)) * .58)); }
-  .chat-pinned.chat-open .deploy-detail { width: min(820px, calc((100vw - var(--side-w) - var(--chat-pane-w)) * .58)); }
-  .app:has(#deploy-detail:not([hidden])) .page.deploys { margin-left: 0; max-width: min(860px, calc(100% - min(820px, 58%))); }
+  /* A deploy's pane lies over its project's pipeline, in the same place (app/deploys.js):
+     closing it shows the pipeline again. */
+  .deploy-detail { width: var(--detail-beside-w); }
   /* A planning card's pane lies beside the board (app/planning.js), as a task's pane lies
      beside the Board (.detail-beside, the same width): the board narrows to the room left of
      it (app/planning.js marks its root .card-open), the card opened marked and scrolled into sight. Headed like the goal's pane, its close
@@ -3554,6 +3557,20 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .checkout-behind > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .checkout-behind .hint { display: block; font-size: var(--fs-xs); }
 .checkout-behind button { flex: none; min-height: 28px; padding: 0 10px; }
+
+/* ---- builds: the top bar's count of builds that fail or run, across projects (app/releasesview.js) ---- */
+.top-builds {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line)); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--c) 10%, transparent); color: var(--text); font-size: var(--fs-s); font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.top-builds[hidden] { display: none; }
+.top-builds[data-tone="bad"] { --c: var(--failed); }
+.top-builds[data-tone="running"] { --c: var(--running); }
+.top-builds:hover { background: color-mix(in srgb, var(--c) 18%, transparent); }
+.top-builds-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.top-builds[data-tone="running"] .top-builds-dot { animation: rel-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .top-builds-dot { animation: none !important; } }
 
 /* ---- status: the top bar's icon and its popover (app/status.js) ---- */
 /* Quiet while all is well; a dot, coloured by the worst row, when something needs the user. */
@@ -4430,9 +4447,41 @@ a.rel-build-state:hover > :last-child { text-decoration: underline; }
 .release-detail { z-index: 34; } /* under a task opened over it, and the task's scrim */
 .release-detail .release-actions { flex-basis: 100%; gap: 8px; }
 .release-detail .release-actions[hidden] { display: none; }
-.release-detail .rd-env .rel-version { display: inline; margin-right: 8px; }
-.release-detail .rd-env .rel-state { display: inline; }
-.release-detail .rd-env .rel-state::before { content: "· "; color: var(--faint); }
+/* The pipeline (app/releasesview.js): the strip of its steps, each a button to its section
+   (main (3 new) → 1.4.0 built → staging live → production 1 behind), then Build, Release and
+   Environments. */
+.pipe-strip { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
+.pipe-strip[hidden] { display: none; }
+.pipe-step { display: flex; align-items: center; min-width: 0; }
+.pipe-step + .pipe-step::before { content: "→"; margin: 0 6px; color: var(--faint); }
+.pipe-step > button {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text);
+  font: inherit; font-size: var(--fs-s); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; text-align: left;
+}
+.pipe-step > button:hover { border-color: var(--c, var(--brand)); }
+@media (pointer: coarse) { .pipe-step > button { min-height: 36px; } }
+.pipe-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); }
+.pipe-step.t-ok { --c: var(--merged); }
+.pipe-step.t-running, .pipe-step.t-warn { --c: var(--running); }
+.pipe-step.t-wait { --c: var(--accent2); }
+.pipe-step.t-bad { --c: var(--failed); }
+.pipe-section { padding: var(--sp-3) 0 var(--sp-4); border-top: 1px solid var(--line); scroll-margin-top: 4px; border-radius: var(--r-s); }
+.pipe-section[hidden] { display: none; }
+.pipe-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pipe-head > h3 { margin: 0; }
+.pipe-head > .btn { margin-left: auto; }
+.pipe-head > .btn[hidden] { display: none; }
+.pipe-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.pipe-actions:not(:has(button:not([hidden]))) { display: none; }
+.pipe-section #ci-summary { margin-top: 0; }
+.pipe-section .runs { margin-top: 4px; }
+.pipe-release #rr-commit { margin-top: 0; }
+.pipe-section .env-card { scroll-margin-top: 4px; }
+/* A step clicked: its section lights up a moment. */
+.pipe-flash { animation: pipe-flash 1.4s var(--ease); }
+@keyframes pipe-flash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 35%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .pipe-flash { animation: none; } }
 .need-detail .need-actions { flex-basis: 100%; gap: 8px; }
 .need-detail .need-actions[hidden] { display: none; }
 .need-perm { margin-bottom: var(--sp-4); }
@@ -4446,10 +4495,9 @@ a.rel-build-state:hover > :last-child { text-decoration: underline; }
 .need-diff .diff-lines div[data-ln]:hover { outline: 0; }
 
 /* ---------- deploys ----------
-   The Deploys page (a .page like Goals): a card per environment, what is live
-   there and its Deploy button, then the deploys, newest first. One opens in
-   #deploy-detail, beside the page on a desktop and full screen on a phone. */
-.deploys .cl-head #deploy-settings { margin-left: auto; }
+   The Environments section of a project's pipeline on Releases: a card per
+   environment, what is live there and its Deploy button, then the deploys,
+   newest first. One opens in #deploy-detail over the pipeline. */
 .d-queued { --c: var(--accent); }
 .d-building, .d-deploying, .d-verifying { --c: var(--running); }
 .d-live { --c: var(--merged); }
@@ -4523,7 +4571,7 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .deploy-env { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .deploy-subject { flex: 1 1 12em; min-width: 0; }
 .deploy-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--fs-s); }
-.deploy-detail { z-index: 34; } /* under a task opened from what it shipped */
+.deploy-detail { z-index: 35; } /* over the pipeline it opened from; under a task opened from what it shipped */
 /* The phases in columns (name, when, how long), however long the longest name. */
 .deploy-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content max-content 1fr; gap: 4px 10px; align-items: baseline; font-size: var(--fs-s); }
 .deploy-phase { display: contents; }

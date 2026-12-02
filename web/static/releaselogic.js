@@ -92,6 +92,57 @@ export function envSummary(row, now = Date.now()) {
   }).join(" · ");
 }
 
+// envStep is an environment's state in the pipeline strip, after its
+// name: "staging live", "production 1 behind".
+function envStep(e) {
+  switch (e.state) {
+    case "up_to_date": return "live";
+    case "behind": return e.behind != null ? `${e.behind} behind` : "behind";
+    case "awaiting_approval": return "awaiting approval";
+    case "deploying": return "deploying";
+    case "waiting_build": return "waiting for build";
+    case "failed": return "failed";
+    default: return "nothing live";
+  }
+}
+
+// RELEASE_STEP says how the latest release tag's build went, in the strip.
+const RELEASE_STEP = { published: ["built", "ok"], building: ["building", "running"], failed: ["build failed", "bad"], no_build: ["pushed", ""] };
+
+// pipelineSteps are the pipeline strip's steps for row (a summary), left to
+// right: the default branch and its commits not released yet (toned by its
+// build), the latest release tag and how its build went (rel: the
+// project's CI status's release, if known), then each environment. Each is
+// { key, text, tone }: key "build", "release" or "env:<name>".
+export function pipelineSteps(row, rel = null) {
+  const steps = [];
+  const b = row.build, u = row.unreleased;
+  const branch = row.branch || "main";
+  const n = u?.commits;
+  const buildTone = { passed: "ok", failed: "bad", running: "running" }[b?.state] || "";
+  if (b || u) steps.push({ key: "build", text: n ? `${branch} (${n} new)` : branch, tone: buildTone });
+  const tag = u?.tag || "";
+  if (tag) {
+    const [word, tone] = rel?.tag === tag ? RELEASE_STEP[rel.state] || ["", ""] : ["", ""];
+    steps.push({ key: "release", text: word ? `${tag} ${word}` : tag, tone });
+  } else if (u) steps.push({ key: "release", text: "no release yet", tone: "" });
+  for (const e of row.environments || []) steps.push({ key: `env:${e.name}`, text: `${e.name} ${envStep(e)}`, tone: ENV_TONE[e.state] || "" });
+  return steps;
+}
+
+// buildsTotal counts the rows' default-branch builds that failed and that
+// run, for the top bar: { failing, running, text } with text "1 failing",
+// "2 running", "1 failing · 1 running", or "" when none do.
+export function buildsTotal(rows) {
+  let failing = 0, running = 0;
+  for (const r of rows || []) {
+    if (r.build?.state === "failed") failing++;
+    else if (r.build?.state === "running") running++;
+  }
+  const text = [failing ? `${failing} failing` : "", running ? `${running} running` : ""].filter(Boolean).join(" · ");
+  return { failing, running, text };
+}
+
 // NEXT_LABEL is the row's main button, by next_action's kind.
 export function nextLabel(next) {
   switch (next?.kind) {

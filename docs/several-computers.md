@@ -659,7 +659,7 @@ every one of these labels, as well as the labels the project runs on. Below the 
 that would deploy show as you pick, with a warning when none of them has the environment's secrets
 file (`~/.dash/env/<environment>.env`, see [Secrets](deploys.md#secrets)).
 
-- **Deploy** (on **History → Deploys**) goes to an online runner with those labels that works for
+- **Deploy** (on **Releases**) goes to an online runner with those labels that works for
   you. If none has them, the deploy fails with "no runner of this project has the labels …
   deploys on"; if all of them are offline, it fails and names them. It never runs elsewhere.
 - A runner without the labels refuses to deploy there even when asked: the hub holds that

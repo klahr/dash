@@ -10,7 +10,8 @@ import { baseBranch, projectKey } from "./events.js";
 import { detailBackground } from "./detail.js";
 import { diffImages, diffLines, isDiffImage, parseDiff } from "./drawmode.js";
 import { openRelease } from "./releases.js";
-import { DEPLOY_STATUS, deployCommit, dp, loadDeploys, openDeploy } from "./deploys.js";
+import { DEPLOY_STATUS, deployCommit, dp, loadDeploys } from "./deploys.js";
+import { openPipeline } from "./releasesview.js";
 import { showView } from "./nav.js";
 import { changed } from "./routes.js";
 import { agoText } from "../time.js";
@@ -22,8 +23,9 @@ import { PV_LABEL } from "./preview.js";
 // ------------------------------------------------------------------ history
 // History → Commits: the default branch's commit graph, a dot per commit on
 // coloured lanes, as GUI git clients draw it, each commit with the
-// environments it is live in and the other deploys that shipped it. Its
-// Deploys tab is deploys.js's.
+// environments it is live in and the other deploys that shipped it. The
+// environments and deploys themselves are on the project's pipeline on
+// Releases (releasesview.js, deploys.js): History's Releases → opens it.
 let graphSeq = 0; // only the latest load draws: an older one can land after a Refresh
 export async function loadGraph() {
   const seq = ++graphSeq;
@@ -60,7 +62,7 @@ function liveRefs(hash) {
     h("span", { class: "sr-only" }, "Live in "), e.environment));
 }
 
-// deploysOf are the deploys of commit hash, newest first (the Deploys tab's
+// deploysOf are the deploys of commit hash, newest first (deploys.js's
 // list, when it is this project's).
 function deploysOf(hash) {
   if (!hash || dp.project?.id !== state.project?.id) return [];
@@ -86,11 +88,14 @@ function deployRefs(hash) {
   return out;
 }
 
-// showDeploy opens deploy id on History's Deploys tab.
-async function showDeploy(id) {
-  showView("deploys", { now: true });
-  await openDeploy(id);
-}
+// showDeploy opens deploy id over the project's pipeline on Releases.
+const showDeploy = (id) => openPipeline(state.project, { deploy: id });
+
+// Releases → in History's tabs: the project's pipeline.
+$("#history-releases").addEventListener("click", () => {
+  if (state.project && !state.all) openPipeline(state.project).catch(fail);
+  else showView("releases");
+});
 
 // On Preview too: the Run's window's New commit · Update and the page's latest commit read the graph.
 export const refreshGraph = debounce(() => (state.view === "history" || state.view === "preview") && loadGraph().catch(() => {}), 800);
@@ -401,13 +406,13 @@ function renderCommit() {
   cp.listFocus = false;
 }
 
-// deployFacts list the commit's deploys, each opening on History → Deploys
+// deployFacts list the commit's deploys, each opening over the pipeline on Releases
 // (where Promote and Roll back are).
 function deployFacts(hash) {
   const list = deploysOf(hash);
   if (!list.length) return [];
   return [h("dt", {}, list.length > 1 ? "Deploys" : "Deploy"), h("dd", { class: "commit-deploys" }, ...list.map((x) =>
-    h("button", { type: "button", class: "link inline", title: `Open the ${x.rollback ? "rollback" : "deploy"} on History → Deploys`, onclick: () => showDeploy(x.id).catch(fail) },
+    h("button", { type: "button", class: "link inline", title: `Open the ${x.rollback ? "rollback" : "deploy"} on Releases`, onclick: () => showDeploy(x.id).catch(fail) },
       h("span", { class: `status d-${x.status}` }, DEPLOY_STATUS[x.status] || x.status), ` ${x.environment} · ${agoText(x.created_at)}`)))];
 }
 

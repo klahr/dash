@@ -208,16 +208,19 @@ When the project is on GitHub, Dash follows the GitHub Actions runs on the defau
 
 - **Running**: a small pulsing ring shows beside the project's name in the sidebar. Hover it to
   see the branch ("Build running on main"), and click it to open the builds.
+- **Running or failing, in any project**: the top bar counts them, such as **1 failing** or
+  **2 running**. Click it to open [Releases](releases.md).
 - **Passing**: nothing shows.
 - **Failing**: the **▾** beside **Run** in the header gets a red dot, and **Builds…** in its menu
   says **Build failing**, in red.
 
 **Builds…**, in the **▾** menu beside **Run**, says how the latest build went (**Build passing**,
-**Build running**, in yellow, **Build failing**) and opens the builds sheet (`:ci` does too): the latest runs,
-**Re-run build**, and after a failure **Retry failed jobs** and **Ask Claude to fix it**.
+**Build running**, in yellow, **Build failing**) and opens the project's pipeline on
+[Releases](releases.md#build) at **Build** (`:ci` does too): the latest runs, **Re-run build**,
+and after a failure **Retry failed jobs** and **Ask Claude to fix it**.
 
-A running build in the sheet has a progress bar and says how long it has left ("about 3m left").
-The estimate is the median time of the workflow's last 10 successful runs: those the sheet lists,
+A running build there has a progress bar and says how long it has left ("about 3m left").
+The estimate is the median time of the workflow's last 10 successful runs: those listed,
 and those of the last 5 release builds before the one building now. So a workflow that runs only
 on release tags gets a bar from the second release on. With no successful run to go by, there is
 no bar. A build that takes longer than that says
@@ -276,6 +279,10 @@ gh auth login
 
 ## Tag a release
 
+The main place to tag is the **Release** section of the project's pipeline on
+[Releases](releases.md#release): it tags the tip of the default branch, with the same choices as
+below. To tag an older commit, use **History**.
+
 In **History → Commits** (the commit graph of the branch tasks land on), click a commit (or move to it with
 `j`/`k`) to open it in a pane beside the graph (full screen on a phone): its whole message, author
 and committer, parents, and the files it changed, each with its diff. The pane's head has
@@ -298,13 +305,13 @@ need an approval, or named `production`) called out. The button names them too, 
 1.4.1 · deploys to staging, production**. With none, it says **Tag 1.4.1 · nothing deploys**: the
 tag is only pushed.
 
-To tag the tip of the default branch and deploy it in one step, use **Deploy…** on **History → Deploys** instead
+To tag the tip of the default branch and deploy it in one step, use **Deploy…** on an environment's card on **Releases** instead
 (see [Tag a new release from the picker](deploys.md#tag-a-new-release-from-the-picker)). Use
 **Tag release…** in History to tag an older commit.
 
 When the project is on GitHub, Dash then follows the workflow runs the tag started: the
 project's row in the sidebar shows the pulsing ring ("Building v1.2.3"), **Builds…** in the **Run ▾** menu says
-**Release v1.2.3 failed** for a failed release, and the **Builds** sheet shows it building, published (with a link
+**Release v1.2.3 failed** for a failed release, and the pipeline's **Build** section shows it building, published (with a link
 to the GitHub release) or failed, with **Ask Claude to fix it** for a failure.
 Without a webhook, Dash checks the build every 15 seconds. On a hub with a working
 [GitHub webhook](github-webhooks.md), GitHub tells Dash and it checks only every 3 minutes.
@@ -316,7 +323,7 @@ and pushes the tag, and the hub follows its build.
 Dash also follows release tags pushed outside it (from a terminal, on GitHub, or by an agent's
 `git push`). With each build check it looks at the latest runs that pushes started. A run for a
 tag in the project's [tag format](#tag-format) is a release build. The newest such tag shows in
-**Builds** like one Dash pushed.
+the pipeline's **Build** section like one Dash pushed.
 
 Dash saves each release tag's build state: building, published, failed, or no workflow started,
 with its runs. After a restart it shows the latest release again and goes on following a build

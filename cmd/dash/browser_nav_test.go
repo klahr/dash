@@ -33,7 +33,7 @@ func TestBrowserNavigation(t *testing.T) {
 		return sep?.textContent === "Organization"
 			&& els.map((e) => e.dataset.view || "|").join() === "board,goals,history,code,preview,|,needs,releases,planning";
 	})()`)
-	// The sidebar has no Actions: Run tests, Push and Builds… are in Run's ▾ menu, Deploy on the Deploys page.
+	// The sidebar has no Actions: Run tests, Push and Builds… are in Run's ▾ menu, Deploy on Releases.
 	b.waitJS("no Actions in the sidebar", `document.querySelector("#run-split") && !document.querySelector("#quick-actions, #quick-test, #push-main, #pm-builds")`)
 	b.until("open Run's ▾", `document.querySelector(".pop-menu") && document.querySelector("#run-pick").getAttribute("aria-expanded") === "true"`,
 		chromedp.Click(chromedp.ID("run-pick")))
@@ -47,7 +47,7 @@ func TestBrowserNavigation(t *testing.T) {
 	b.waitJS("no Checklist", `!document.querySelector("#view-checklist, [data-view=checklist]")`)
 
 	// Old links open where their pages moved: Scans' the Scans sheet over the
-	// board, Files' Code → Files, Deploys' History → Deploys.
+	// board, Files' Code → Files, Deploys' the project's Releases.
 	b.do("open Scans' old link", chromedp.Navigate(h.base+"/p/"+pid+"/scans"))
 	b.waitJS("the Scans sheet over the board", `document.querySelector("#scans-sheet").open && document.querySelector("#view-board.active")
 		&& location.pathname === "/p/`+pid+`/board" && new URLSearchParams(location.search).get("sheet") === "scans"`)
@@ -63,12 +63,12 @@ func TestBrowserNavigation(t *testing.T) {
 	b.waitJS("Code → Files", `document.querySelector("#view-files.active") && location.pathname === "/p/`+pid+`/code"
 		&& document.querySelector('.nav [data-view=code]').getAttribute("aria-current") === "page"
 		&& document.querySelector('#view-files .page-tabs [data-tab=files]').getAttribute("aria-current") === "page"`)
+	// (The app's project has nothing to release: its Releases page says so.)
 	b.do("open Deploys' old link", chromedp.Navigate(h.base+"/p/"+pid+"/deploys"))
-	b.waitJS("History → Deploys", `document.querySelector("#view-deploys.active")
-		&& document.querySelector('.nav [data-view=history]').getAttribute("aria-current") === "page"
-		&& document.querySelector('#view-deploys .page-tabs [data-tab=deploys]').getAttribute("aria-current") === "page"`)
-	b.until("its Commits tab", `document.querySelector("#view-history.active") && location.pathname === "/p/`+pid+`/history"`,
-		chromedp.Click(chromedp.CSS(`#view-deploys .page-tabs [data-tab=history]`)))
+	b.waitJS("the project's Releases", `document.querySelector("#view-releases.active") && location.pathname === "/p/`+pid+`/releases"
+		&& document.querySelector('.nav [data-view=releases]').getAttribute("aria-current") === "page" && !document.querySelector("#view-deploys")`)
+	b.until("open History", `document.querySelector("#view-history.active")`, chromedp.Click(chromedp.CSS(`.nav [data-view=history]`)))
+	b.waitJS("no Deploys tab: Releases in its place", `!document.querySelector(".page-tabs [data-tab=deploys]") && document.querySelector("#history-releases")?.offsetWidth > 0`)
 
 	// Keys: gn opens Scans, gs Code → Shell (no gS any more).
 	b.run("leave any field", `document.activeElement?.blur(); true`)
@@ -158,7 +158,7 @@ func TestBrowserNavigation(t *testing.T) {
 		chromedp.Click(chromedp.CSS(`.menu-view[data-view=code]`)))
 	b.waitJS("its tabs fit", `[...document.querySelectorAll(".view.active .page-tabs button")].every((e) => e.offsetWidth > 0 && e.getBoundingClientRect().right <= innerWidth)`)
 	b.openDrawer("")
-	b.until("History from the drawer, its tabs", `document.querySelector("#view-history.active .page-tabs [data-tab=deploys]")?.offsetWidth > 0`,
+	b.until("History from the drawer, its tabs", `document.querySelector("#view-history.active .page-tabs #history-releases")?.getBoundingClientRect().right <= innerWidth`,
 		chromedp.Click(chromedp.CSS(`.menu-view[data-view=history]`)))
 	// On All projects the drawer has the same pages: each opens a project first.
 	b.do("open All projects", chromedp.Navigate(h.base+"/all"))

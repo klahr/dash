@@ -73,6 +73,7 @@ import "./app/pushsub.js";
 import "./app/review.js";
 import "./app/needs.js";
 import "./app/releasesview.js";
+import "./app/pipeline.js";
 import "./app/allboard.js";
 import "./app/runstats.js";
 import { loadUsage, renderUsage } from "./app/usage.js";
