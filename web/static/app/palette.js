@@ -164,7 +164,12 @@ function paletteResults(raw) {
   }
   if (q && !mode && state.project) {
     out.push(
-      { kind: "Action", label: `New task: ${q}`, icon: "plus", run: () => { openTodoForm(); $("#todo-form").prompt.value = q; promptEditor.render(); draft.changed(); } },
+      { kind: "Action", label: `New task: ${q}`, icon: "plus", run: () => {
+        openTodoForm();
+        const f = $("#todo-form"), kept = f.prompt.value.trim(); // a restored draft stays; the query goes after it
+        f.prompt.value = kept ? `${kept}\n\n${q}` : q;
+        promptEditor.render(); draft.changed();
+      } },
       { kind: "Action", label: `Ask the project chat: ${q}`, icon: "comment", run: () => { const c = projectChatFor(state.project).chat; askChat(c.input, c.input.form, q, () => toggleChatPane(true, "project")); } },
     );
   }

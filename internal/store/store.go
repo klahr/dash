@@ -103,6 +103,10 @@ type Store struct {
 	// sealer seals the secrets kept in the database (secrets.go); nil
 	// without a key. Set before serving (SetSealer).
 	sealer SecretSealer
+	// lastTodoAt is the newest CreatedAt createTodo gave (under mu): the
+	// next is after it, so tasks made in a row sort in the order made even
+	// where the clock reads the same twice (Windows).
+	lastTodoAt time.Time
 
 	// planLinks indexes the planning cards' links by what they link to
 	// (linkKey), so a change to a linked task or goal is announced to
@@ -533,6 +537,10 @@ func (s *Store) createTodo(t model.Todo, status model.TodoStatus) (model.Todo, e
 	t.ID = NewID()
 	t.Status = status
 	t.CreatedAt = time.Now()
+	if !t.CreatedAt.After(s.lastTodoAt) {
+		t.CreatedAt = s.lastTodoAt.Add(time.Microsecond)
+	}
+	s.lastTodoAt = t.CreatedAt
 	t.UpdatedAt = t.CreatedAt
 	t.DependsOn = model.UniqueIDs(t.DependsOn)
 	t.BuildsOn = strings.TrimSpace(t.BuildsOn)

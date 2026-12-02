@@ -116,8 +116,15 @@ export async function openFile(path) {
   // Only the last file asked for opens: a slow answer for one clicked before
   // doesn't replace it (and what is typed in it).
   const seq = s.openSeq = (s.openSeq || 0) + 1;
+  const typed = s.text;
   const res = await api("GET", `/api/projects/${p.id}/file?path=${encodeURIComponent(path)}${isLocal ? "&local=1" : ""}`, null, p.prefix || "");
   if (s.openSeq !== seq) return;
+  // Typing went on in the open file while this one loaded: ask again before
+  // those new edits are replaced.
+  if (fileDirty(s) && s.text !== typed) {
+    if (!(await ask({ title: `Discard your changes to ${s.path}?`, ok: "Discard", danger: true }))) return;
+    if (s.openSeq !== seq) return;
+  }
   const text = res.content ?? "";
   Object.assign(s, { path, isLocal, isNew: false, blob: res.blob, original: text, text, size: res.size, saved: false,
     note: res.binary ? "binary" : res.too_large ? "large" : "" });

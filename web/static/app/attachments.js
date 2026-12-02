@@ -118,6 +118,22 @@ export function attachBox(el, textarea, onChange = () => {}, { zone = el.closest
       const done = mine.items.length;
       return settle(mine).then(() => mine.items.slice(done));
     },
+    pending: () => g.pending,
+    // join adds the files that carried (a carry() kept earlier, n uploads)
+    // answers once they are done; until then they show as under way, and
+    // settled(), take() and carry() wait for them as for the box's own.
+    join(carried, n = 1) {
+      const mine = g, gone = () => mine !== g && !mine.kept;
+      mine.pending += n;
+      render();
+      mine.busy = mine.busy.then(async () => {
+        const files = await carried;
+        if (gone()) return;
+        mine.items.push(...files);
+        mine.pending -= n;
+        if (mine === g) { if (files.length) onChange(); render(); }
+      });
+    },
     pick: () => input.click(),
   };
 }

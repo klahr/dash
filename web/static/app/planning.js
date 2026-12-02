@@ -514,16 +514,21 @@ function editBoard(id) {
     const name = input.value.trim();
     if (!name || name === b?.name) { end(id || ""); return; }
     input.readOnly = true;
+    let v;
     try {
-      const v = b ? await call("PATCH", boardAPI(b.id), { name }) : await call("POST", boardAPI(), { name });
-      pl.boardEdit = null;
-      if (!b) { toast(`Board “${v.name}” added`); saveBoard(v.id); changed("replace"); }
-      await loadPlanning();
-      $(`#pl-boards .pl-board-tab[data-board="${v.id}"]`)?.focus();
+      v = b ? await call("PATCH", boardAPI(b.id), { name }) : await call("POST", boardAPI(), { name });
     } catch (e) {
+      // Not saved: the name stays in the box, to try again or Esc.
       fail(e);
-      end(id || "");
+      done = false;
+      input.readOnly = false;
+      if (pl.boardEdit?.input === input) input.focus();
+      return;
     }
+    pl.boardEdit = null;
+    if (!b) { toast(`Board “${v.name}” added`); saveBoard(v.id); changed("replace"); }
+    try { await loadPlanning(); } catch (e) { fail(e); renderBoards(); }
+    $(`#pl-boards .pl-board-tab[data-board="${v.id}"]`)?.focus();
   };
   input.addEventListener("input", () => { input.size = Math.max(8, input.value.length + 2); placeBoardEdit(); });
   input.addEventListener("keydown", (e) => {

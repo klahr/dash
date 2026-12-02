@@ -377,9 +377,10 @@ function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue,
     c.autoGrow();
     att.reset();
     // While Claude answers, the message (or /clear, which starts a new chat) waits its turn.
-    if (command && (!c.current || command !== commands.clear)) { c.endEdit(); return command(); }
+    // A command sent while editing puts back what the composer had before the edit.
+    if (command && (!c.current || command !== commands.clear)) { c.endEdit(true); return command(); }
     if (c.current) return queue.push({ q, files });
-    if (!files.length && c.shellOn() && c.isShell(q)) { c.endEdit(); return c.shell.run(q); }
+    if (!files.length && c.shellOn() && c.isShell(q)) { c.endEdit(true); return c.shell.run(q); }
     c.editing ? c.resend(q, files) : c.send(q, files);
   }));
   // sendInMode sends the composer through mode m's own send (Rework).
@@ -473,7 +474,17 @@ function chatTurns(c, { stale, onState }) {
   // is left to finish on its own socket.
   function reset(saved = []) {
     if (c.current) { c.ws = null; finish(); }
-    c.endEdit();
+    // An edit under way ends: the draft from before it comes back, with the
+    // edited text (now a new message to send, or not) after it.
+    if (c.editing) {
+      const edited = c.input.value.trim(), files = c.att.items();
+      c.endEdit(true);
+      if (edited || files.length) {
+        c.input.value = [c.input.value.trim(), edited].filter(Boolean).join("\n\n");
+        c.att.set([...c.att.items(), ...files]);
+        c.autoGrow();
+      }
+    }
     c.suggest();
     c.recall.end();
     c.history = [...saved];
@@ -910,7 +921,8 @@ function chatEdits(c, edit) {
 
   function startEdit(m) {
     if (c.current || lastTurn()?.q !== m) return;
-    c.editing ||= { draft: input.value, files: att.items() };
+    // Uploads still under way are kept too: they join the draft once it is put back.
+    if (!c.editing) { const n = att.pending(); c.editing = { draft: input.value, files: att.items(), late: n ? att.carry() : null, n }; }
     c.editing.m = m;
     unmark();
     c.nodes.get(m)?.classList.add("editing");
@@ -927,7 +939,7 @@ function chatEdits(c, edit) {
   }
   const endEdit = c.endEdit = (restore = false) => {
     if (!c.editing) return;
-    const { draft, files } = c.editing;
+    const { draft, files, late, n } = c.editing;
     c.editing = null;
     unmark();
     form.classList.remove("editing");
@@ -935,6 +947,7 @@ function chatEdits(c, edit) {
     if (!restore) return;
     input.value = draft;
     att.reset(files);
+    if (late) att.join(late, n);
     c.autoGrow();
     c.busyButton();
   };
@@ -950,9 +963,10 @@ function chatEdits(c, edit) {
     for (const x of c.history.splice(c.history.lastIndexOf(m))) c.nodes.get(x)?.remove();
   };
   // A turn that changed meanwhile (a note added, say) isn't replaced: the message goes as a new one.
+  // What the composer had before the edit comes back once it is sent.
   c.resend = (q, files) => {
     const m = c.editing?.m;
-    endEdit();
+    endEdit(true);
     if (!m || lastTurn()?.q !== m) return c.send(q, files);
     takeBack(m);
     c.send(q, files, true);
