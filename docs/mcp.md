@@ -99,8 +99,9 @@ sends it only to that one of the project's runners),
 `queue_todo` (a draft, or a failed task to retry, when you ask for it to run; with `start_now`
 also a queued task, when you ask to start it now despite the weekly pace), `stop_todo` and
 `restart_todo` (see below), `update_todo` (title, prompt, priority, or
-`clear_priority` to unset it, dependencies, `builds_on`, `run_on` or `tags`; the prompt, `builds_on` and `run_on` only while the task is a draft, queued or failed), `delete_todo` (only
-draft, queued or failed tasks, when you ask to remove one), `combine_todos`, `group_todos` and
+`clear_priority` to unset it, dependencies, `builds_on`, `run_on`, `tags` or `parent_id`; the prompt, `builds_on` and `run_on` only while the task is a draft, queued or failed), `delete_todo` (only
+draft, queued or failed tasks, when you ask to remove one), `combine_todos`, `group_todos`,
+`group_under_parent` and
 `get_project`, `update_project` (see [Project settings and combining drafts](#project-settings-and-combining-drafts)), `create_release`,
 `report_issue` (see [Tags and reported problems](#tags-and-reported-problems)), the
 [goal tools](#goals), the [planning tools](#planning), the [deploy tools](#deploys) and
@@ -198,8 +199,36 @@ status except running or merging.
 - `group_todos(todos)` proposes how to sort many drafts of one project into groups of related
   drafts, like **Group & combine** on the board. It changes nothing: it returns the groups (a
   name and the drafts' ids, the most severe first), the drafts that fit in no group, and `by`
-  (`claude`, or `rules` when Claude wasn't available). Claude shows you the groups, then calls
-  `combine_todos` once per group when you agree.
+  (`claude`, or `rules` when Claude wasn't available). Claude shows you the groups, then, when
+  you agree, calls `combine_todos` once per group, or `group_under_parent` to keep each group's
+  drafts as separate tasks under one parent card. It asks which you want when it isn't clear.
+- `group_under_parent(todos, parent, title)` puts drafts under a [parent task](tasks.md#parent-tasks):
+  an existing one (`parent`) or a new one (`title`, default the first draft's title). A draft in
+  another parent moves. It returns the parent.
+
+### Parent tasks
+
+A parent task groups tasks on the Board and never runs. It has `kind` `"parent"`; its tasks have
+its id in `parent_id`. `list_todos` and `get_todo` show both. `create_todo` and `update_todo`
+take `parent_id`: `update_todo` with `""` takes a task out of its parent. Only drafts move into a
+parent. The REST API:
+
+- `POST /api/projects/{id}/parents` with `{"title", "prompt", "ids": [...]}` makes a parent,
+  with the drafts `ids` in it.
+- `POST /api/projects/{id}/todos/group-into` with `{"ids": [...], "parent_id"}` puts drafts in
+  that parent, or with `{"ids": [...], "title"}` (two or more) in a new one. It answers the parent.
+- `PUT /api/todos/{id}/parent` with `{"parent_id": "…"}` sets a task's parent; `""` clears it.
+  A parent left with one task goes.
+- `GET /api/todos/{id}/children` answers `{"parent", "status", "children"}`. `status` has
+  `children`, `counts` (by status), `severity` (the worst) and `summary`, e.g.
+  `"3 drafts · 1 running · 2 done"`.
+- `POST /api/todos/{id}/queue-all` queues the parent's drafts: `{"queued": [...], "errors": [...]}`.
+- `POST /api/todos/{id}/ungroup` takes every task out and deletes the parent.
+- `DELETE /api/todos/{id}` on a parent ungroups its tasks; with `?children=delete` it deletes
+  its tasks that aren't merged too. It refuses, before deleting any, when one is running or
+  merging.
+- Queueing a parent is refused with `400`. A parent closes by itself (`status` `merged`) once
+  all its tasks are merged or deleted.
 
 ### Task priority
 

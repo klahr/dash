@@ -124,7 +124,7 @@ func TestChatArgsBoard(t *testing.T) {
 	if got := allowed(ro); !slices.Equal(got, []string{"mcp__dash_board__list_projects", "mcp__dash_board__list_todos",
 		"mcp__dash_board__get_todo", "mcp__dash_board__create_todo", "mcp__dash_board__queue_todo",
 		"mcp__dash_board__stop_todo", "mcp__dash_board__restart_todo", "mcp__dash_board__update_todo", "mcp__dash_board__delete_todo",
-		"mcp__dash_board__combine_todos", "mcp__dash_board__group_todos", "mcp__dash_board__get_project", "mcp__dash_board__update_project",
+		"mcp__dash_board__combine_todos", "mcp__dash_board__group_todos", "mcp__dash_board__group_under_parent", "mcp__dash_board__get_project", "mcp__dash_board__update_project",
 		"mcp__dash_board__report_issue", "mcp__dash_board__read_try_terminal",
 		"mcp__dash_board__list_goals", "mcp__dash_board__get_goal", "mcp__dash_board__create_goal", "mcp__dash_board__update_goal",
 		"mcp__dash_board__pause_goal", "mcp__dash_board__resume_goal", "mcp__dash_board__stop_goal",

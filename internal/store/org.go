@@ -427,3 +427,37 @@ func (o *OrgStore) DeleteScanTemplate(projectID, name string, keepSettings bool)
 	}
 	return o.s.DeleteScanTemplate(projectID, name, keepSettings)
 }
+
+// ---- parent tasks ----
+
+// Children is Store.Children for one of the org's parents.
+func (o *OrgStore) Children(id string) ([]model.Todo, error) {
+	if !o.ownsTodo(id) {
+		return nil, ErrNotFound
+	}
+	return o.s.Children(id), nil
+}
+
+// GroupTodos is Store.GroupTodos within the org.
+func (o *OrgStore) GroupTodos(pid, parentID, title string, ids []string) (model.Todo, error) {
+	if !o.ownsProject(pid) {
+		return model.Todo{}, ErrNotFound
+	}
+	return o.s.GroupTodos(pid, parentID, title, ids)
+}
+
+// SetParent is Store.SetParent for the org's tasks.
+func (o *OrgStore) SetParent(id, parentID string) (model.Todo, error) {
+	if !o.ownsTodo(id) || (parentID != "" && !o.ownsTodo(parentID)) {
+		return model.Todo{}, ErrNotFound
+	}
+	return o.s.SetParent(id, parentID)
+}
+
+// Ungroup is Store.Ungroup for the org's parents.
+func (o *OrgStore) Ungroup(id string) error {
+	if !o.ownsTodo(id) {
+		return ErrNotFound
+	}
+	return o.s.Ungroup(id)
+}

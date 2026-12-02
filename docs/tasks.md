@@ -93,8 +93,8 @@ The board's columns follow a task: *Drafts*, *Queued*, *Running*, *Review*, *Mer
 - **New task** is at the top right of the board. On a phone it is the **+** button.
 - The magnifier at the top searches the cards' titles and instructions as you type.
   <kbd>Esc</kbd> clears it.
-- The filters show beside it once there is something to filter: **Mine**, **From scans (N)** and
-  **Tag**, a list of the project's tags with a box each.
+- The filters show beside it once there is something to filter: **Mine** and **Tag**, a list of
+  the project's tags with a box each.
 - The **–** button in a column's head minimizes the column to a thin strip. Click the strip to
   open it again.
 - Click a card to open the task in a pane beside the board. The card stays marked; click another
@@ -102,6 +102,44 @@ The board's columns follow a task: *Drafts*, *Queued*, *Running*, *Review*, *Mer
   the task opens full screen, with **Back** at the top left.
 - **All projects**, at the top of the project switcher, shows every project's tasks on one
   board. See [All projects](all-projects.md).
+
+## Parent tasks
+
+A parent task groups related tasks under one card in *Drafts*. It never runs: it has no worktree,
+branch, diff or review, only a title and an optional description.
+
+- Its card shows the title, how many tasks it holds, their worst severity, and their status in
+  words, e.g. "3 drafts · 1 running · 2 done".
+- Click the card, or its chevron, to open it. Its drafts show under it, indented. Each works like
+  any draft: open, edit, queue, delete. Click again to close it. Dash remembers which parents are
+  open on this device; a new parent starts closed.
+- A task that leaves *Drafts* (queued, running, done) is a card of its own in its column, with a
+  small **in <parent>** label. Click the label to show the parent.
+- A search or tag that matches a task inside a closed parent opens the parent, so the match shows.
+- A parent closes by itself once all its tasks are merged or deleted.
+- **⋯** on the card has **Queue all** (its drafts), **Combine…** ([Group & combine](#group--combine)
+  on its drafts), **Rename**, **Add description…**, **Ungroup** (its tasks stand on their own,
+  the parent goes) and **Delete all…**. **Delete all…** asks whether to delete its tasks too, or
+  only the group.
+- One level only: a parent can't be inside another parent. A goal's tasks can have a parent too.
+
+Each scan run puts the drafts it adds under a parent of its own, named after the scan and the
+day, e.g. "Scan security, Dec 2". See [Scans](scans.md#findings-on-the-board).
+
+### Drag to group
+
+Drag a draft onto the middle of another draft's card to group them. The card you would drop on
+is highlighted instead of a gap.
+
+- Onto a draft with no parent: a new parent holds both, named after that draft. Type a new name
+  right away and press <kbd>Enter</kbd>, or <kbd>Esc</kbd> to keep it.
+- Onto a parent, or onto a task in one: the dragged draft joins that parent.
+- Drop it near the top or bottom edge of a card to move it between cards, as before. Dropped
+  among an open parent's tasks, it joins that parent.
+- Drag a task out of its parent's list, anywhere else in *Drafts*, to take it out. A parent left
+  with one task goes, and that task stands on its own.
+- On a phone, long-press a card to drag it.
+- Only drafts group by dragging. Dropping on a card in another column moves the card as usual.
 
 ## Tags
 
@@ -128,8 +166,8 @@ its severity and its source (`scan:<scan name>` or `reported`).
 - Deleting such a draft deletes it for good. Dash keeps nothing of it: if a scan or Claude
   reports the problem again, it adds a new draft.
 - A problem that comes back after its task was merged gets a new draft that names that task.
-- Drafts from scans below `high` severity show only under the **From scans (N)** chip, which
-  shows only the tasks scans added. **⋮ → Scans…** opens the scans.
+- A scan run's new drafts are grouped under a parent task of the run (see
+  [Parent tasks](#parent-tasks)). **⋮ → Scans…** opens the scans.
 - To combine drafts into one, pick two or more and click **Combine**. See [Queue it](#queue-it)
   for how to pick drafts.
 - To turn many drafts into a few tasks, use **Group & combine** instead. See
@@ -166,9 +204,11 @@ group of related drafts.
 3. Check the groups. Move a draft to another group, to **New group** or to **No group** with the
    menu beside it. Drop a group with its **×**: its drafts stay as they are.
 4. Click **Combine N groups**. Each group becomes one task, the most severe draft keeping its
-   place. A toast says what the drafts became, e.g. "40 drafts → 10 tasks".
+   place. A toast says what the drafts became, e.g. "40 drafts → 10 tasks". Or click **Keep N
+   groups** to keep each group's drafts as separate tasks under one
+   [parent task](#parent-tasks), named after the group.
 
-Nothing is combined before you click **Combine N groups**, and combining can't be undone.
+Nothing changes before you click one of them, and combining can't be undone.
 
 The task moves to *Queued*, then *Running* as soon as Claude starts on it in its own worktree.
 Open the card to follow along. If Claude needs permission for something, Dash asks you.
@@ -393,6 +433,7 @@ at the bottom). While you drag, each column you can drop on says what the drop d
   **Undo** for a few seconds before anything happens.
 - On *Merged*: **Approve** (or **Close** a task with no changes), with **Undo** as on the card.
 - In the same column: change the order.
+- In *Drafts*, onto the middle of another draft: group them. See [Drag to group](#drag-to-group).
 
 When the columns don't fit the window, the board scrolls sideways and its edge is shaded.
 

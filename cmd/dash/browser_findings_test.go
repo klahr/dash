@@ -9,8 +9,8 @@ import (
 	"github.com/chromedp/chromedp/kb"
 )
 
-// Reported issues are drafts on the Board: From scans (N) shows only what
-// scans added, and scans' drafts below high show only there; cards show severity with its report count and tags (a tag filters
+// Reported issues are drafts on the Board, every one of them (no From scans
+// filter hides the quiet ones); cards show severity with its report count and tags (a tag filters
 // the Board), drafts can be picked and merged, a task's tags are edited in
 // its pane, and old links to Issues open the Board. On a wide screen and a
 // phone's.
@@ -40,8 +40,8 @@ func TestBrowserFindingDrafts(t *testing.T) {
 	b.signIn(h)
 	b.waitCard(high, "draft")
 	b.waitCard(plain.ID, "draft")
-	b.waitJS("the scans' low drafts hidden, From scans (3)", fmt.Sprintf(`!document.querySelector(%q) && !document.querySelector(%q) &&
-		document.querySelector("#tag-filter .scan-filter")?.textContent === "From scans (3)" && !document.querySelector("#board-filters").hidden`, cardSel(low1), cardSel(low2)))
+	b.waitJS("the scans' low drafts shown, no From scans", fmt.Sprintf(`!!document.querySelector(%q) && !!document.querySelector(%q) &&
+		!document.querySelector("#tag-filter .scan-filter") && !document.querySelector("#board-filters").hidden`, cardSel(low1), cardSel(low2)))
 	b.waitJS("the high draft's severity with its reports, and tags", fmt.Sprintf(`(() => {
 		const c = document.querySelector(%q);
 		const tags = [...c.querySelectorAll(".todo-tags .tag-chip")].map((e) => e.textContent);
@@ -50,13 +50,6 @@ func TestBrowserFindingDrafts(t *testing.T) {
 			tags.includes("security") && tags.includes("scan:security") &&
 			[...c.querySelectorAll(".tag-chip.hued")].some((e) => e.textContent === "security" && e.style.getPropertyValue("--tag-h") !== "");
 	})()`, cardSel(high)))
-	scanFilter := func(on bool, expr string) {
-		b.until(fmt.Sprintf("From scans %v", on), fmt.Sprintf(`%s && document.querySelector("#tag-filter .scan-filter").getAttribute("aria-pressed") === "%v"`, expr, on),
-			chromedp.Click(chromedp.CSS(`#tag-filter .scan-filter`)))
-	}
-	scanFilter(true, fmt.Sprintf(`!!document.querySelector(%q) && !!document.querySelector(%q) && !!document.querySelector(%q) && !document.querySelector(%q)`, cardSel(low1), cardSel(low2), cardSel(high), cardSel(plain.ID)))
-	scanFilter(false, fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q)`, cardSel(plain.ID), cardSel(low1)))
-
 	// A tag on a card filters the Board by it.
 	b.until("filter by backend", fmt.Sprintf(`!document.querySelector(%q) && !!document.querySelector(%q) && /backend/.test(document.querySelector("#tag-filter .tag-active.hued")?.textContent)`, cardSel(high), cardSel(plain.ID)),
 		chromedp.Click(chromedp.CSS(cardSel(plain.ID)+` .todo-tags .tag-chip`)))
@@ -80,7 +73,6 @@ func TestBrowserFindingDrafts(t *testing.T) {
 	still := func() {
 		b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
 	}
-	scanFilter(true, fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q)`, cardSel(low1), cardSel(plain.ID)))
 	still()
 	b.until("pick a low draft", `document.querySelector("#combine-bar")?.offsetWidth > 0 && /1 selected/.test(document.querySelector("#combine-bar").textContent) && !document.querySelector("#combine-bar .combine")`,
 		chromedp.Click(chromedp.CSS(cardSel(low1)+` .todo-pick input`)))
@@ -114,7 +106,7 @@ func TestBrowserFindingDrafts(t *testing.T) {
 	b.do("reload", chromedp.Reload())
 	b.waitJS("the board", `document.querySelector("#project-name")?.textContent === "app"`)
 	b.until("the drafts lane", `document.querySelector('#board .col[data-lane="draft"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="draft"]`)))
-	b.waitJS("From scans (2) on a phone", `document.querySelector("#tag-filter .scan-filter")?.offsetWidth > 0 && document.querySelector("#tag-filter .scan-filter").textContent === "From scans (2)"`)
+	b.waitJS("no From scans on a phone", `!document.querySelector("#tag-filter .scan-filter")`)
 	b.waitJS("no pick box or Queue before Select", fmt.Sprintf(`getComputedStyle(document.querySelector(%q)).visibility === "hidden"`, cardSel(high)+" .draft-actions"))
 	b.until("Select shows them", fmt.Sprintf(`(() => { const s = getComputedStyle(document.querySelector(%q)); return s.visibility === "visible" && s.opacity === "1"; })() && /0 selected/.test(document.querySelector("#combine-bar").textContent)`, cardSel(high)+" .todo-pick"),
 		chromedp.Click(chromedp.CSS(`#board .col[data-lane="draft"] .select-drafts`)))

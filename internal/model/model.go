@@ -545,6 +545,14 @@ type Todo struct {
 	// GoalID is the goal whose coordinator made the task (empty: none).
 	// Its events (entered review, failed, merged) wake that coordinator.
 	GoalID string `json:"goal_id,omitempty"`
+	// Kind is what sort of task it is: "" a task Claude works on, or
+	// KindParent, a parent that groups tasks on the Board and never runs.
+	Kind string `json:"kind,omitempty"`
+	// ParentID is the parent task (Kind KindParent) the task is grouped
+	// under on the Board (empty: none). It is separate from GoalID: a
+	// goal's tasks may have a parent too. One level only: a parent has no
+	// parent. See parent.go.
+	ParentID string `json:"parent_id,omitempty"`
 	// GoalNote is the coordinator's short review note on the task's
 	// changes, for the Changes tab (empty: none).
 	GoalNote *GoalNote `json:"goal_note,omitempty"`

@@ -31,7 +31,8 @@ import { goalChip, renderGoalFilter, showAllGoals, waitingGoals } from "./goals.
 import { creator, mineOn, multiMember, myID, people, setMine } from "./people.js";
 import { isQuestion } from "./chatparts.js";
 import { groupAllBtn } from "./groupcombine.js";
-import { boardFilter, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
+import { boardFilter, filtering, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
+import { inParent, isParent, nested, parentCard, parentOf, parentOpen } from "./parents.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
 import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, rowFolded, shownProjects, swimHead, swimRows } from "./allboard.js";
@@ -174,17 +175,41 @@ const isOld = (t) => t.status === "merged" && Date.now() - new Date(t.finished_a
 
 // laneItems is the board's tasks by lane, as shown: only the goal filtered
 // to, if any, only the user's own with Mine on, and only those the tag
-// filter and From scans let through (all: every task, as the review count
-// and priorities need).
+// filter and search let through. Drafts hold parent tasks (parents.js),
+// each followed by its draft children while it is open, so a child is a row
+// of its own for the keyboard and the drag. all: every task, as the review
+// count and priorities need, without parents.
 export function laneItems(all = false) {
   const out = Object.fromEntries(LANES.map((l) => [l.key, []]));
   const mine = mineOn() && myID();
+  const passes = (t) => {
+    if (!state.showOld && isOld(t)) return false;
+    if (!all && state.all && !allShows(t.project_id)) return false; // the Projects filter (allboard.js)
+    if (!all && state.goalFilter && t.goal_id !== state.goalFilter) return false;
+    if (!all && mine && t.created_by !== mine) return false;
+    return true;
+  };
+  const kids = new Map(); // a parent's id → its draft children shown
+  const opened = new Set(); // parents a filter match inside opens
+  const parents = [];
   for (const x of state.todos.values()) {
     const t = shownTodo(x);
-    if (!state.showOld && isOld(t)) continue;
-    if (!all && state.all && !allShows(t.project_id)) continue; // the Projects filter (allboard.js)
-    if (!all && state.goalFilter && t.goal_id !== state.goalFilter) continue;
-    if (!all && mine && t.created_by !== mine) continue;
+    if (isParent(t)) {
+      // A closed parent (all its tasks done) is off the board.
+      if (!all && t.status === "draft") parents.push(t);
+      continue;
+    }
+    if (!passes(t)) continue;
+    const p = nested(t) ? parentOf(t) : null;
+    if (!all && p) {
+      // A child shows when it matches the filters, or its parent does.
+      const hit = onBoard(t);
+      if (!hit && !onBoard(p)) continue;
+      if (!kids.has(p.id)) kids.set(p.id, []);
+      kids.get(p.id).push(t);
+      if (hit && filtering()) opened.add(p.id);
+      continue;
+    }
     if (!all && !onBoard(t)) continue;
     const lane = LANES.find((l) => l.statuses.includes(t.status));
     if (lane) out[lane.key].push(t);
@@ -192,8 +217,32 @@ export function laneItems(all = false) {
   for (const k in out) {
     out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : k === "merging" ? byMergeQueue : byPriority);
   }
+  if (all) return out;
+  // A parent sits in Drafts where its first child would; one with no
+  // child shown is shown only while it matches the filters itself (and
+  // nothing filters to a goal or the user's own tasks).
+  const lead = new Map();
+  const tops = [...out.draft];
+  for (const p of parents) {
+    const list = (kids.get(p.id) || []).sort(byPriority);
+    if (!list.length && (!onBoard(p) || state.goalFilter || mine || (state.all && !allShows(p.project_id)))) continue;
+    lead.set(p.id, list[0] || p);
+    tops.push(p);
+  }
+  tops.sort((a, b) => byPriority(lead.get(a.id) || a, lead.get(b.id) || b));
+  out.draft = tops.flatMap((t) => (lead.has(t.id) && (parentOpen(t.id) || opened.has(t.id)) ? [t, ...(kids.get(t.id) || [])] : [t]));
+  forcedOpen = opened;
   return out;
 }
+
+// forcedOpen are the parents laneItems last showed open because a child
+// matched the filters.
+let forcedOpen = new Set();
+
+// laneCount is how many tasks lane list has, as its head counts them: a
+// parent counts as the tasks in it.
+const laneCount = (key, list) => (key === "draft" ? list.filter((t) => !isParent(t) && !nested(t)).length
+  + list.filter(isParent).reduce((n, p) => n + [...state.todos.values()].filter((t) => t.parent_id === p.id && t.status === "draft").length, 0) : list.length);
 
 export function renderBoard() {
   if (drag.active) return; // don't rebuild under the user's finger; we re-render on drop
@@ -434,9 +483,9 @@ function renderLaneTabs(items, rows = 1) {
   $("#lane-tabs").replaceChildren(...LANES.map((l) => h("button", {
     type: "button", role: "tab", id: `lane-tab-${l.key}`, "aria-controls": Array.from({ length: Math.max(rows, 1) }, (_, gi) => laneId(l.key, gi)).join(" "),
     class: `lane-tab s-${l.key === "done" ? "merged" : l.key}`, "data-lane": l.key, hidden: laneHidden(l.key),
-    "aria-selected": String(state.lane === l.key), tabindex: state.lane === l.key ? "0" : "-1", "data-count": items[l.key].length,
+    "aria-selected": String(state.lane === l.key), tabindex: state.lane === l.key ? "0" : "-1", "data-count": laneCount(l.key, items[l.key]),
     onclick: () => { state.lane = l.key; renderBoard(); },
-  }, l.label, h("span", { class: "n" }, items[l.key].length))));
+  }, l.label, h("span", { class: "n" }, laneCount(l.key, items[l.key])))));
   if (tabFocus) $(`#lane-tab-${tabFocus}`)?.focus();
 }
 
@@ -450,31 +499,50 @@ function laneColumn(l, li, items, gi = 0) {
   const collapsed = state.collapsed.has(l.key);
   // Drafts' Select and Group, and Delete merged, act in one project.
   const one = !state.all;
+  const n = laneCount(l.key, items);
+  const tasks = items.filter((t) => !isParent(t)); // what Select and Group & combine take
   return h("section", {
     "data-lane": l.key, hidden: laneHidden(l.key), id: laneId(l.key, gi), role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
     class: `col s-${l.key === "done" ? "merged" : l.key}${state.lane === l.key ? " active" : ""}${keys.active && keys.cur.lane === li ? " cursor" : ""}${collapsed ? " collapsed" : ""}`,
   },
   collapsed ? h("button", {
-    type: "button", class: "col-strip", "aria-expanded": "false", "aria-label": `${l.label}, ${items.length}: expand`,
+    type: "button", class: "col-strip", "aria-expanded": "false", "aria-label": `${l.label}, ${n}: expand`,
     title: `Expand ${l.label}`, onclick: () => toggleCollapsed(l.key),
-  }, h("span", { class: "n" }, items.length), h("span", { class: "col-label" }, l.label)) : null,
+  }, h("span", { class: "n" }, n), h("span", { class: "col-label" }, l.label)) : null,
   h("header", { class: "col-head" },
-    h("span", { class: "col-label" }, l.label), h("span", { class: "n" }, items.length),
+    h("span", { class: "col-label" }, l.label), h("span", { class: "n" }, n),
     ib({ class: "icon-btn col-toggle", title: `Minimize ${l.label}`, "aria-label": `Minimize ${l.label}`, onclick: () => toggleCollapsed(l.key) }, "minimize")),
   h("div", { class: "col-body" },
     l.key === "done" ? pushBar() : null,
-    items.length ? h("ol", { class: "cards" }, items.map((t, ri) => h("li", {}, todoRow(t, li, mixedIndex?.get(t.id) ?? ri)))) : null,
-    l.key === "draft" && one ? selectBtn(items) : null,
-    l.key === "draft" && one ? groupAllBtn(items) : null,
+    items.length ? h("ol", { class: "cards" }, items.map((t, ri) => cardItem(t, li, mixedIndex?.get(t.id) ?? ri, items[ri + 1]))) : null,
+    l.key === "draft" && one ? selectBtn(tasks) : null,
+    l.key === "draft" && one ? groupAllBtn(tasks) : null,
     l.key === "done" && !gi ? oldToggle() : null,
     l.key === "done" && !gi ? olderNote() : null,
     l.key === "done" && one ? clearDoneBtn() : null));
 }
 
+// cardItem is the list item of task t's card, the ri-th of lane li: a
+// parent's card (open: data-open, its children's items following with
+// data-parent, the last one data-last), or a task's. next is the item
+// after it, to mark the last child.
+function cardItem(t, li, ri, next) {
+  const atCursor = keys.active && keys.cur.lane === li && keys.cur.row === ri;
+  if (isParent(t)) {
+    const forced = forcedOpen.has(t.id);
+    const cls = `${atCursor ? " cursor" : ""}${state.all ? cardClass(t).cls : ""}`;
+    return h("li", { class: "parent-item", "data-id": t.id, "data-open": parentOpen(t.id) || forced ? "true" : null }, parentCard(t, cls, forced));
+  }
+  if (nested(t)) {
+    const last = !next || next.parent_id !== t.parent_id || isParent(next);
+    return h("li", { class: `child-item${last ? " last" : ""}`, "data-id": t.id, "data-parent": t.parent_id }, todoRow(t, li, ri));
+  }
+  return h("li", { "data-id": t.id }, todoRow(t, li, ri));
+}
+
 // The Board's badge: what waits on you, and Needs you's count.
 function renderReviewBadge() {
   // What needs you counts every task, whatever the board is filtered to.
-  // (Always a filter: drafts from scans below high show only under From scans.)
   const every = laneItems(true);
   updateNeedsYou(every);
 
@@ -1082,7 +1150,7 @@ export function todoRow(t, li = -1, ri = -1) {
       h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t)), projectLabel(t)),
       h("span", { class: subClass }, sub),
       linkRow(t),
-      tagRow(t, [prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
+      tagRow(t, [inParent(t), prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
       goalChip(t)),
     // A draft's Queue and pick box: on hover or focus, the box on every draft while picking.
     t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), state.all ? null : pickBox(t)) : null,

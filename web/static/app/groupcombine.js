@@ -40,10 +40,12 @@ function openProposal(p, ids, pid) {
   const list = h("ol", { class: "group-list", "aria-label": "Proposed groups" });
   const hint = h("p", { class: "hint group-hint" });
   const go = h("button", { class: "btn primary group-go", value: "combine" }, "Combine");
+  // Keep as groups: each group's drafts stay separate tasks, under one parent card (parents.js).
+  const keep = h("button", { class: "btn group-keep", value: "keep", title: "Keep each group's drafts as separate tasks, under one parent card on the Board" }, "Keep as groups");
   const { dialog, form } = openSheet({
     title: "Group & combine", small: false, cls: "group-sheet",
     body: [hint, list],
-    footer: [h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Cancel"), go],
+    footer: [h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Cancel"), keep, go],
   });
   guardDiscard(dialog, form, () => edited, "Drop these groups?");
 
@@ -92,7 +94,7 @@ function openProposal(p, ids, pid) {
     hint.textContent = (p.by === "rules"
       ? `Sorted by file and rule (Claude wasn't available): ${plural(groups.length, "group")}.`
       : `Claude proposes ${plural(groups.length, "group")}.`) +
-      ` ${plural(into, "draft")} would become ${plural(into - ready().reduce((s, g) => s + g.ids.length, 0) + n, "task")}. Move drafts or drop a group; nothing is combined until you click Combine.`;
+      ` ${plural(into, "draft")} would become ${plural(into - ready().reduce((s, g) => s + g.ids.length, 0) + n, "task")}. Move drafts or drop a group; nothing changes until you click Combine, or Keep as groups to keep each group's drafts as tasks under one parent.`;
     fill(list,
       ...groups.map((g, i) => h("li", { class: "group-card" },
         h("div", { class: "group-head" },
@@ -107,11 +109,26 @@ function openProposal(p, ids, pid) {
         h("ul", { class: "group-drafts" }, ...alone.map((id) => draftRow(id, "none")))) : null);
     go.textContent = `Combine ${plural(n, "group")}`;
     go.disabled = !n;
+    keep.textContent = `Keep ${plural(n, "group")}`;
+    keep.disabled = !n;
   };
   render();
   go.focus();
 
   form.addEventListener("submit", (e) => {
+    if (e.submitter === keep) {
+      e.preventDefault();
+      attempt(() => busy(keep, async () => {
+        const send = ready();
+        for (const g of send) await api("POST", `/api/projects/${pid}/todos/group-into`, { ids: g.ids, title: g.name });
+        for (const g of send) for (const id of g.ids) picked.delete(id);
+        edited = false;
+        dialog.close("keep");
+        renderBoard();
+        toast(`Grouped ${plural(send.reduce((s, g) => s + g.ids.length, 0), "draft")} under ${plural(send.length, "parent")}`, { tone: "ok", icon: "box" });
+      }, { label: "Grouping…" }))();
+      return;
+    }
     if (e.submitter !== go) return;
     e.preventDefault(); // stays open until they are combined
     attempt(() => busy(go, async () => {

@@ -1125,6 +1125,8 @@ func (s *Server) createTodo(w http.ResponseWriter, r *http.Request) {
 		Model       string            `json:"model"`       // claude --model; empty: the default
 		RunOn       string            `json:"run_on"`      // a runner id, on a hub; empty: any of the project's
 		Tags        []string          `json:"tags"`        // short labels
+		ParentID    string            `json:"parent_id"`   // the parent task it is grouped under
+		Kind        string            `json:"kind"`        // "parent": a parent task, which never runs
 	}
 	sv, ok := s.service(w, r)
 	if !ok {
@@ -1146,6 +1148,7 @@ func (s *Server) createTodo(w http.ResponseWriter, r *http.Request) {
 	t, err := sv.addTodo(model.Todo{
 		ProjectID: r.PathValue("pid"), Title: req.Title, Prompt: req.Prompt, Priority: req.Priority.Value,
 		Attachments: atts, DependsOn: req.DependsOn, BuildsOn: req.BuildsOn, Model: req.Model, RunOn: req.RunOn, Tags: req.Tags,
+		ParentID: req.ParentID, Kind: req.Kind,
 	}, req.Enqueue)
 	if err != nil {
 		writeErr(w, err)
@@ -1217,18 +1220,34 @@ func (s *Server) duplicateTodo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if src.IsParent() {
+		writeErr(w, fmt.Errorf("%w: a parent can't be duplicated", errBadRequest))
+		return
+	}
 	title := src.Title
 	if title != "" {
 		title += " (copy)"
 	}
 	t, err := sv.data.CreateTodo(model.Todo{ProjectID: src.ProjectID, CreatedBy: sv.c.author(), Title: title, Prompt: src.Prompt,
 		Priority: src.Priority, Attachments: src.Attachments, Edits: src.Edits, DependsOn: src.DependsOn, BuildsOn: src.BuildsOn, Model: src.Model, RunOn: src.RunOn,
-		Tags: src.Tags})
+		Tags: src.Tags, ParentID: openParent(sv, src.ParentID)})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, t)
+}
+
+// openParent is parentID when it is an open parent (a copy of its child
+// goes under it too), else "".
+func openParent(sv *service, parentID string) string {
+	if parentID == "" {
+		return ""
+	}
+	if p, err := sv.data.GetTodo(parentID); err == nil && p.IsParent() && p.Status == model.StatusDraft {
+		return parentID
+	}
+	return ""
 }
 
 // openTodo opens the todo's worktree in the configured editor on the Dash machine.
@@ -1293,6 +1312,7 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 		Model       *string           `json:"model"`       // "" goes back to the default
 		RunOn       *string           `json:"run_on"`      // a runner id; "" runs on any of the project's
 		Tags        *[]string         `json:"tags"`        // replaces the tags; [] clears them
+		ParentID    *string           `json:"parent_id"`   // a parent task; "" takes it out of its parent
 	}
 	sv, ok := s.service(w, r)
 	if !ok {
@@ -1313,7 +1333,7 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := sv.editTodo(r.PathValue("tid"), mcptools.TodoUpdate{
 		Title: req.Title, Prompt: req.Prompt, DependsOn: req.DependsOn, BuildsOn: req.BuildsOn, Model: req.Model, RunOn: req.RunOn, Tags: req.Tags,
-		Priority: req.Priority.Value, ClearPriority: req.Priority.Set && req.Priority.Value == nil,
+		ParentID: req.ParentID, Priority: req.Priority.Value, ClearPriority: req.Priority.Set && req.Priority.Value == nil,
 	}, atts)
 	if err != nil {
 		writeErr(w, err)
@@ -1322,12 +1342,21 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+// deleteTodo deletes a task. A parent's children stand alone again, or
+// with ?children=delete are deleted with it (see removeParent).
 func (s *Server) deleteTodo(w http.ResponseWriter, r *http.Request) {
 	sv, ok := s.service(w, r)
 	if !ok {
 		return
 	}
-	if err := sv.removeTodo(r.Context(), r.PathValue("tid")); err != nil {
+	id := r.PathValue("tid")
+	var err error
+	if t, gerr := sv.data.GetTodo(id); gerr == nil && t.IsParent() {
+		err = sv.removeParent(r.Context(), id, r.URL.Query().Get("children") == "delete")
+	} else {
+		err = sv.removeTodo(r.Context(), id)
+	}
+	if err != nil {
 		writeErr(w, err)
 		return
 	}

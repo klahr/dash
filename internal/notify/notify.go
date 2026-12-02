@@ -595,6 +595,9 @@ func (n *Notifier) classify(ev model.Event) (Notification, bool) {
 		if !ok {
 			return Notification{}, false
 		}
+		if t.IsParent() {
+			return Notification{}, false // a parent closing on its own isn't news: its tasks were
+		}
 		prev, known := n.status[t.ID]
 		n.status[t.ID] = t.Status
 		if !known || prev == t.Status {

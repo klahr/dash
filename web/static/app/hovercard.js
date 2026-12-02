@@ -68,6 +68,7 @@ export const hoverCard = {
   open(card) {
     if (drag.active || drag.pending || !card.matches(":hover") || card.querySelector(CARD_CTRL_HOVER)) return;
     if (document.body.classList.contains("picking")) return;
+    if (card.matches(".parent-card")) return; // a parent's card shows all it has (parents.js)
     this.close();
     const r = card.getBoundingClientRect();
     const w = Math.max(r.width, Math.min(HOVER_W, innerWidth - 2 * HOVER_MARGIN));

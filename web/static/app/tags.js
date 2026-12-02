@@ -14,8 +14,8 @@ import { groupAndCombine } from "./groupcombine.js";
 // Tasks carry short tags. A draft made from a reported issue (a scan's
 // finding, Claude's report_issue) has its type, severity and source as tags,
 // and its issues in t.finding. Here: the tags on cards and in a task's pane,
-// the Board's filters (From scans (N): only what scans added; the tags filtered to),
-// and picking drafts to Combine.
+// the Board's tag filter, and picking drafts to Combine. A scan run's drafts
+// are grouped under a parent task of the run's (parents.js).
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 const sevRank = (s) => { const i = SEVERITIES.indexOf(s); return i < 0 ? SEVERITIES.length : i; };
@@ -38,17 +38,11 @@ function tagLook(x) {
 }
 
 const hasTag = (t, tag) => (t.tags || []).some((x) => x.toLowerCase() === tag.toLowerCase());
-const fromScan = (t) => (t.tags || []).some((x) => x.toLowerCase().startsWith("scan:"));
-
-// quietDraft: a draft a scan added for an issue below high. The Board shows
-// those only under From scans, so a scan's volume doesn't bury the rest.
-export const quietDraft = (t) => t.status === "draft" && !!t.finding && fromScan(t) && sevRank(worstSeverity(t)) > 1;
 
 // boardFilter is the Board's tag filter (the tags picked: a task with any of
-// them shows) and whether it shows only the tasks scans added (From scans,
-// quiet drafts included), for the project open (both reset when another
-// project opens). q is what the board's search holds (also reset with the project).
-export const boardFilter = { project: null, tags: [], showScans: false, q: "" };
+// them shows), for the project open (reset when another project opens). q is
+// what the board's search holds (also reset with the project).
+export const boardFilter = { project: null, tags: [], q: "" };
 
 function sameProject() {
   // On the all-projects board, opening a task (its project) keeps the filters.
@@ -56,10 +50,13 @@ function sameProject() {
   if (boardFilter.project === id) return;
   boardFilter.project = id;
   boardFilter.tags = [];
-  boardFilter.showScans = false;
   boardFilter.q = "";
   picked.clear();
 }
+
+// filtering reports whether the search or the tag filter narrows the
+// Board: a parent with a match inside then opens to show it.
+export const filtering = () => { sameProject(); return !!boardFilter.q.trim() || boardFilter.tags.length > 0; };
 
 // matchesSearch: whether every word of the board's search is in t's title or instructions.
 function matchesSearch(t) {
@@ -80,17 +77,7 @@ export function setSearch(q) {
 // onBoard reports whether the Board shows t under its filters.
 export function onBoard(t) {
   sameProject();
-  if (!tagged(t)) return false;
-  if (!matchesSearch(t)) return false;
-  return boardFilter.showScans ? fromScan(t) : !quietDraft(t);
-}
-
-// setScanFilter turns From scans on or off (on: true, off: false, else the other way).
-export function setScanFilter(on = !boardFilter.showScans) {
-  sameProject();
-  boardFilter.showScans = on;
-  state.lane = null;
-  renderBoard();
+  return tagged(t) && matchesSearch(t);
 }
 
 // tagged: whether t has one of the tags picked (or none is picked).
@@ -120,22 +107,13 @@ function tagMenu(anchor) {
   }, { heading: "Tags" });
 }
 
-// renderTagFilter fills the filter bar's tag part: From scans (N), while
-// scans added drafts (or it is on); then each tag filtered to, which a press
-// takes off; and Tags, a menu of the project's tags with a box each. It
-// reports whether there is anything to show.
+// renderTagFilter fills the filter bar's tag part: each tag filtered to,
+// which a press takes off; and Tags, a menu of the project's tags with a box
+// each. It reports whether there is anything to show.
 export function renderTagFilter() {
   sameProject();
   const el = $("#tag-filter");
-  const all = [...state.todos.values()];
-  const drafts = all.filter((t) => t.status === "draft" && fromScan(t) && tagged(t)).length;
   const kids = [];
-  if (state.project && (drafts || boardFilter.showScans)) {
-    kids.push(h("button", {
-      type: "button", class: "filter-chip scan-filter", "aria-pressed": String(boardFilter.showScans),
-      onclick: () => setScanFilter(),
-    }, ico("bug"), `From scans (${drafts})`));
-  }
   for (const x of boardFilter.tags) {
     const look = tagLook(x);
     kids.push(h("button", { type: "button", class: `filter-chip tag-active${look.style ? " hued" : ""}`, style: look.style, "aria-pressed": "true", "aria-label": `Tag ${x}: take it off the filter`, onclick: () => setTagFilter(x, false) },
@@ -218,6 +196,9 @@ export function startPicking() {
   renderBoard();
 }
 
+// picking reports whether drafts are picked, or Select was clicked.
+export const picking = () => picked.size > 0 || selecting;
+
 export function clearPicked() {
   if (!picked.size && !selecting) return;
   picked.clear();
@@ -238,7 +219,7 @@ export function renderCombineBar() {
   document.body.classList.toggle("picking", on);
   bar.hidden = !on;
   if (!on) { bar.replaceChildren(); return; }
-  const drafts = laneItems().draft;
+  const drafts = laneItems().draft.filter((t) => t.kind !== "parent");
   bar.replaceChildren(...[h("span", { class: "combine-count" }, `${n} selected`),
     drafts.some((t) => !picked.has(t.id)) ? h("button", { type: "button", class: "link select-all", onclick: () => { for (const t of drafts) picked.add(t.id); renderBoard(); } }, "Select all") : null,
     n ? h("button", { type: "button", class: `btn small${n > 1 ? "" : " primary"} queue-picked`, onclick: attempt(queuePicked) }, ico("queue"), "Queue") : null,
@@ -272,16 +253,16 @@ async function combinePicked() {
   toast(title(t), { tone: "ok", icon: "box", head: `Combined ${plural(ids.length, "draft")}`, action: { label: "Open", run: () => openDetail(t.id) } });
 }
 
-// pickDrafts picks the drafts among ids (a scan run's new ones), showing
-// the quiet ones too, so they can be combined or looked through on the Board.
+// pickDrafts picks the drafts among ids (a scan run's new ones), opening
+// the parents they are in, so they can be combined or looked through on the Board.
 export function pickDrafts(ids) {
   sameProject();
   picked.clear();
   for (const id of ids) {
     const t = state.todos.get(id);
-    if (t?.status !== "draft") continue;
+    if (t?.status !== "draft" || t.kind === "parent") continue;
     picked.add(id);
-    if (quietDraft(t)) boardFilter.showScans = true;
+    if (t.parent_id) state.revealed.add(t.parent_id); // its parent opens (parents.js)
   }
   boardFilter.tags = [];
   state.lane = "draft";

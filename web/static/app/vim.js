@@ -31,6 +31,7 @@ import { openTry } from "./try.js";
 import { clearPriority, nextPriority } from "./dnd.js";
 import { isQuestion, isSettingsChange } from "./chatparts.js";
 import { deleteBody } from "./tags.js";
+import { deleteParent, isParent, queueAll, renameOnCard } from "./parents.js";
 
 // ------------------------------------------------------------------ vim keys
 // Normal mode is the default; typing in a field or the terminal is insert
@@ -135,6 +136,11 @@ export function enterKey(t) {
 
 // Actions on a todo; shared by the board cursor and the open detail view.
 export async function todoKey(t, k) {
+  // A parent never runs: s queues its drafts, e renames it, dd asks what to delete.
+  if (isParent(t)) {
+    const act = { s: () => queueAll(t), e: () => renameOnCard(t.id), dd: () => deleteParent(t) }[k];
+    return act ? act() : false;
+  }
   const post = (verb, body, msg) => api("POST", `/api/todos/${t.id}/${verb}`, body).then(() => toast(msg));
   switch (k) {
     case "s": return post("enqueue", null, "Added to queue");

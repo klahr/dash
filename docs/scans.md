@@ -7,8 +7,8 @@ queue.
 
 Scans add their findings to the **Board**:
 
-- **From scans (N)** above the board shows only the tasks scans added. Click it again to show
-  every task. It shows once scans have added drafts.
+- Each run puts the drafts it adds under one [parent task](tasks.md#parent-tasks), named after
+  the scan and the day, e.g. "Scan security, Dec 2". Click its card to open it.
 - **⋮ → Scans…** in the top bar opens the **Scans** sheet: each scan, **Run now**, its schedule
   and settings, and **Create custom scan…**. `gn` opens it too.
 
@@ -360,8 +360,10 @@ lower one.
 
 To keep the Board usable when scans find a lot:
 
-- Drafts from scans with severity `critical` or `high` show on the Board. Lower ones show only
-  under **From scans (N)** above the board. Click it to see every task scans added.
+- A run's drafts are under its parent task, closed until you open it. The parent's card shows
+  how many drafts it holds and their worst severity. The drafts keep their `scan:<name>`,
+  severity and type tags.
+- A draft a run only reports again stays where it is. A run that adds no new draft adds no parent.
 - Click a tag on a card to show only tasks with that tag. Remove the filter with its chip.
 - Pick two or more drafts (tick their boxes, or **Select** at the foot of *Drafts*) and click
   **Combine** to make them one draft. It keeps all their

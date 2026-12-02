@@ -508,7 +508,7 @@ func (b board) CreateTodo(projectID string, t mcptools.NewTodo) (model.Todo, err
 	}
 	return b.sv.addTodo(model.Todo{
 		ProjectID: projectID, Title: t.Title, Prompt: t.Prompt, Priority: t.Priority,
-		DependsOn: t.DependsOn, BuildsOn: t.BuildsOn, Model: t.Model, RunOn: t.RunOn, Tags: t.Tags,
+		DependsOn: t.DependsOn, BuildsOn: t.BuildsOn, Model: t.Model, RunOn: t.RunOn, Tags: t.Tags, ParentID: t.ParentID,
 	}, t.Enqueue)
 }
 
@@ -659,6 +659,22 @@ func (b board) CombineTodos(ids []string) (model.Todo, error) {
 		return model.Todo{}, err
 	}
 	return b.sv.combineTodos(first.ProjectID, ids)
+}
+
+// ParentTodos puts drafts under a parent, new or existing, for
+// group_under_parent.
+func (b board) ParentTodos(ids []string, parentID, title string) (model.Todo, error) {
+	if err := b.sv.writable(); err != nil {
+		return model.Todo{}, err
+	}
+	if len(ids) == 0 {
+		return model.Todo{}, fmt.Errorf("%w: choose the tasks to group", store.ErrBadParent)
+	}
+	first, err := b.Todo(ids[0])
+	if err != nil {
+		return model.Todo{}, err
+	}
+	return b.sv.data.GroupTodos(first.ProjectID, strings.TrimSpace(parentID), title, ids)
 }
 
 // GroupTodos proposes how to group drafts of one project for Group &

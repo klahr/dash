@@ -30,8 +30,8 @@ import { projectKey } from "./events.js";
 //   Code     Files ("files") and Shell; the Shell tab has two places, main
 //            ("run") and a commit ("try", Try's old name and link), both
 //            #view-run
-// Scans, once a page, are the Board's From scans filter and the Scans sheet
-// (scans.js); "scans" still opens there, for old links and keys.
+// Scans, once a page, are the Scans sheet (scans.js), each run's drafts
+// grouped under a parent task on the Board; "scans" still opens there, for old links and keys.
 // (Function declarations: modules in an import cycle call into nav.js before it runs.)
 export function navView(name) {
   if (name === "files" || name === "run" || name === "try") return "code";

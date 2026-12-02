@@ -539,6 +539,13 @@ func (s *Store) createTodo(t model.Todo, status model.TodoStatus) (model.Todo, e
 	if err := s.checkDepsLocked(t); err != nil {
 		return t, err
 	}
+	t.ParentID = strings.TrimSpace(t.ParentID)
+	if err := s.checkParentLocked(t); err != nil {
+		return t, err
+	}
+	if t.IsParent() && status != model.StatusDraft {
+		return t, fmt.Errorf("%w: a parent never runs, so it can't be queued", ErrBadParent)
+	}
 	t.RunOnNote = ""
 	s.recheckRunOnLocked(nil, &t) // a copy's runner may not take its new owner's work
 	s.data.Todos[t.ID] = &t
@@ -619,8 +626,19 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 	if cp.Status != t.Status && t.Reviewing {
 		return *t, ErrReviewing
 	}
+	if cp.Status != t.Status && t.IsParent() {
+		return *t, fmt.Errorf("%w: a parent never runs; queue or change its tasks instead", ErrBadParent)
+	}
 	if cp.Status != t.Status && !model.CanTransition(t.Status, cp.Status) {
 		return *t, model.ErrInvalidTransition{From: t.Status, To: cp.Status}
+	}
+	cp.Kind = t.Kind // set when it is created, never changed
+	if cp.ParentID != t.ParentID {
+		cp.ParentID = strings.TrimSpace(cp.ParentID)
+		cp.ID, cp.ProjectID = t.ID, t.ProjectID
+		if err := s.checkParentLocked(cp); err != nil {
+			return *t, err
+		}
 	}
 	if !slices.Equal(cp.DependsOn, t.DependsOn) || cp.BuildsOn != t.BuildsOn {
 		cp.DependsOn = model.UniqueIDs(cp.DependsOn)
@@ -656,6 +674,9 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 		metrics.TasksFailed.Inc()
 	}
 	s.emit(model.EvTodoUpdated, cp.ProjectID, cp.ID, cp)
+	if cp.Status != t.Status || cp.ParentID != t.ParentID {
+		s.settleParentsLocked(t.ParentID, cp.ParentID) // a child merged, or left
+	}
 	return cp, nil
 }
 
@@ -698,16 +719,20 @@ func (s *Store) DeleteTodo(id string) (model.Todo, error) {
 	delete(s.data.Todos, id)
 	delete(s.data.TodoChats, id)
 	// Forget the deleted todo in the dependencies of others, and in those
-	// building on it (they start fresh, with their full prompt).
+	// building on it (they start fresh, with their full prompt). A deleted
+	// parent's children stand alone again.
 	var changed []*model.Todo
 	for oid, o := range s.data.Todos {
-		if i := slices.Index(o.DependsOn, id); i >= 0 || o.BuildsOn == id {
+		if i := slices.Index(o.DependsOn, id); i >= 0 || o.BuildsOn == id || o.ParentID == id {
 			cp := clone(*o)
 			if i >= 0 {
 				cp.DependsOn = slices.Delete(cp.DependsOn, i, i+1)
 			}
 			if cp.BuildsOn == id {
 				cp.BuildsOn = ""
+			}
+			if cp.ParentID == id {
+				cp.ParentID = ""
 			}
 			cp.UpdatedAt = time.Now()
 			s.data.Todos[oid] = &cp
@@ -735,6 +760,7 @@ func (s *Store) DeleteTodo(id string) (model.Todo, error) {
 	for _, o := range changed {
 		s.emit(model.EvTodoUpdated, o.ProjectID, o.ID, *o)
 	}
+	s.settleParentsLocked(t.ParentID) // its last open child gone, it closes
 	return *t, nil
 }
 

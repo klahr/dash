@@ -92,6 +92,7 @@ import "./app/deploys.js";
 import "./app/planning.js";
 import "./app/planningview.js";
 import "./app/popmenu.js";
+import "./app/parents.js";
 import "./app/terminal.js";
 import "./app/try.js";
 import "./app/commitpreview.js";

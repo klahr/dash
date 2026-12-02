@@ -674,9 +674,11 @@ func (r *Runner) fullPass(projectID string, t Template, run model.ScanRun, asked
 // Record files a run's findings as draft tasks on the project's Board, by
 // fingerprint: one a task has already bumps that task, one a merged task
 // had fixed comes back as a new draft
-// (store.Store.ReportFindings). It returns the run with its counts.
+// (store.Store.ReportFindingsUnder). The drafts the run adds go under one
+// parent task for the run (RunParentTitle). It returns the run with its
+// counts.
 func Record(st *store.Store, run model.ScanRun, issues []model.Issue) (model.ScanRun, error) {
-	counts, outcomes, err := st.ReportFindings(run.ProjectID, "scan:"+run.Scan, issues)
+	counts, outcomes, err := st.ReportFindingsUnder(run.ProjectID, "scan:"+run.Scan, RunParentTitle(run), issues)
 	if err != nil {
 		return run, err
 	}
@@ -701,6 +703,16 @@ func Record(st *store.Store, run model.ScanRun, issues []model.Issue) (model.Sca
 	}
 	run.Urgent = run.Critical + run.High
 	return run, nil
+}
+
+// RunParentTitle is the title of the parent task a scan run's new drafts
+// go under: the scan's name and the day it ran.
+func RunParentTitle(run model.ScanRun) string {
+	at := run.StartedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return fmt.Sprintf("Scan %s, %s", run.Scan, at.Format("Jan 2"))
 }
 
 // maxKnown is how many issues a scan's prompt lists as reported before.

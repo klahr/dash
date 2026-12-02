@@ -209,6 +209,16 @@ func (s *Server) adminOnly(w http.ResponseWriter, r *http.Request) bool {
 // addTodo creates a draft, or queues it when enqueue is set, and names it if untitled.
 func (sv *service) addTodo(t model.Todo, enqueue bool) (model.Todo, error) {
 	t.CreatedBy = sv.c.author()
+	if t.IsParent() {
+		// A parent never runs: only its title and description count.
+		if enqueue {
+			return t, fmt.Errorf("%w: a parent never runs, so it can't be queued", store.ErrBadParent)
+		}
+		t.Model, t.RunOn, t.DependsOn, t.BuildsOn, t.Attachments, t.Edits, t.ParentID = "", "", nil, "", nil, nil, ""
+		if strings.TrimSpace(t.Title) == "" {
+			t.Title = model.ParentTitle(t)
+		}
+	}
 	m, err := model.CleanModel(t.Model)
 	if err != nil {
 		return t, fmt.Errorf("%w: %v", errBadRequest, err)
@@ -575,6 +585,11 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 	})
 	if err != nil {
 		return t, err
+	}
+	if u.ParentID != nil && strings.TrimSpace(*u.ParentID) != t.ParentID {
+		if t, err = sv.data.SetParent(id, strings.TrimSpace(*u.ParentID)); err != nil {
+			return t, err
+		}
 	}
 	sv.s.Todos.Kick() // priority or dependencies may have changed
 	return t, nil

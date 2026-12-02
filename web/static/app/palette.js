@@ -7,7 +7,6 @@ import { ask, attempt, toast } from "./dialogs.js";
 import { draft, promptEditor } from "./todoform.js";
 import { LANES, STATUS_LABEL, statusLabel, cp, hist, state } from "./state.js";
 import { navView, showView } from "./nav.js";
-import { boardFilter, setScanFilter } from "./tags.js";
 import { baseBranch, projectKey } from "./events.js";
 import { cleanup, grouped, loadProjects, toggleStar, notifyLabel, openDeleteProject, openNewProject, openPlanner, openProjects, projectWhere, selectAll, selectProject, setPicker, stepProject, toggleProjectPause } from "./projects.js";
 import { menuOpen, setMenu, setSideCollapsed, sideCollapsed } from "./menudrawer.js";
@@ -16,6 +15,8 @@ import { pushDone } from "./board.js";
 import { byPriority, title } from "./branches.js";
 import { openQuickAdd, openTodoForm } from "./todos.js";
 import { closeDetail, openDetail } from "./detail.js";
+import { parentKey } from "./parents.js";
+import { clearPicked, picking } from "./tags.js";
 import { hidePreview, previewMaxed, pv, setPreviewMax, togglePreviewMax } from "./preview.js";
 import { draw, renderPane, startDraw } from "./drawmode.js";
 import { closePopMenu } from "./popmenu.js";
@@ -84,7 +85,6 @@ function paletteCommands() {
     ["Board", "flag", go("board"), "gb", "view lanes"],
     p && multiMember() && [mineOn() ? "Show everyone's tasks" : "Show only my tasks", "users", () => runCommand("mine"), ":mine", "mine my own created by me filter board"],
     p && ["Scans", "scan", go("scans"), "gn", "scan security review dependency audit schedule cron run board"],
-    p && [boardFilter.showScans ? "Show every task" : "Show only tasks from scans", "bug", () => { closeDetail(); showView("board"); setScanFilter(); }, "", "from scans filter board drafts findings issues"],
     ["Toggle chat", "comment", () => toggleChatPane(), "gc", "chat open close claude ask project general"],
     ["Start voice mode", "mic", startVoiceMode, "gv", "voice hands-free speak listen dictate microphone talk"],
     [pane.pinned ? "Unpin chat" : "Pin chat", "pin", togglePin, ":pin", "pin unpin chat overlay dock"],
@@ -420,6 +420,8 @@ async function handleNormal(k, n, hadCount) {
       break;
     case "Escape": case "q":
       if (menuOpen()) return setMenu(false);
+      // Picked drafts first (tags.js has the same key; whichever runs first clears them).
+      if (k === "Escape" && state.view === "board" && !state.detail && picking()) return clearPicked();
       // First out of maximized, then the pane; not while Draw takes its snapshot.
       if (previewMaxed()) return draw.busy ? undefined : setPreviewMax(false);
       if (k === "Escape" && pane.open && paneOverlays()) return toggleChatPane(false);
@@ -488,6 +490,7 @@ async function handleNormal(k, n, hadCount) {
           // only shows it: what it was on may have moved.
           if (!keys.active) return moveCursor(lane, row);
           const t = cursorTodo();
+          if (parentKey(t)) return; // a parent opens or closes (parents.js)
           if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
           if (t) return openDetail(t.id);
           return;

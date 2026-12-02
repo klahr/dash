@@ -10,6 +10,7 @@ import { hoverCard } from "./hovercard.js";
 import { dropBefore } from "./glide.js";
 import { reworkTodo } from "./drawmode.js";
 import { crossDrop, grouping } from "./allboard.js";
+import { groupOnto, isParent, moveToParent, nested } from "./parents.js";
 
 // The queue is one order across projects: the queue takes the first queued
 // task that may start, of any project (queue/todo.go's nextQueued walks every
@@ -25,6 +26,12 @@ const rowOf = (el) => (grouping() ? el?.closest(".swimlane")?.dataset.project ||
 // ------------------------------------------------------------------ drag & drop
 // Drag a card to another lane to act on it, or within a lane to reorder
 // (the mechanics are carddrag.js's). Lane tabs are drop targets on phones.
+//
+// In Drafts a draft also groups (parents.js): let go over the middle of
+// another draft's card (GROUP_EDGE keeps its top and bottom for the gap)
+// and the two go under one parent, or the draft joins the parent that card
+// is in, or is. A gap among an open parent's children puts the draft in that
+// parent; a child's gap anywhere else in Drafts takes it out.
 
 // What dropping a todo of a status into a lane does (null = not allowed).
 function dropAction(t, lane) {
@@ -54,18 +61,29 @@ function dropAction(t, lane) {
 // sameDrop reports whether two drop actions do the same thing.
 const sameDrop = (a, b) => a.kind === b.kind && a.verb === b.verb && a.drop === b.drop && a.status === b.status;
 
-// What is dragged is the task; target is where it would drop: { lane, action, index }.
+// What is dragged is the task; target is where it would drop: { lane, action, index },
+// in Drafts with parent (the parent the gap is in, "" none), or { group: id }
+// to group with the card id.
 let target = null;
+
+// GROUP_EDGE is the share of a card's height, at its top and at its bottom,
+// that places the gap; between them the card is a group target.
+const GROUP_EDGE = 0.25;
 export const drag = makeCardDrag({
   item: ".todo[data-id]", li: ".cards > li", list: ".cards", ghost: "drag-ghost", slot: "drop-slot",
   slotHeight: (r) => Math.max(r.height - 8, 24), // its margins make up the rest
-  pick: (card) => state.todos.get(card.dataset.id) || null,
+  pick: (card) => { const t = state.todos.get(card.dataset.id); return t && !isParent(t) ? t : null; },
   start() { hoverCard.close(); markTargets(); showDropBar(); },
   move: moveDrag,
   drop: () => {
     const to = target;
     if (to?.cross) { crossDrop(drag.data, to.cross); return null; }
     if (!to) return null;
+    if (to.group) {
+      const t = state.todos.get(drag.data.id), onto = state.todos.get(to.group);
+      if (!t || t.status !== "draft" || !onto || onto.status !== "draft") return null;
+      return () => groupOnto(t, onto).catch((e) => { renderBoard(); fail(e); });
+    }
     // drag.data is the task as it was picked up, and the board isn't drawn
     // during a drag: act on the task as it is now, and only if the drop still
     // does what the lane said (a queued card a runner took meanwhile isn't
@@ -79,7 +97,7 @@ export const drag = makeCardDrag({
     target = null;
     const bar = $("#drop-bar");
     if (bar) leave(bar, "leaving", () => bar.remove(), 160);
-    $$(".drop-ok, .drop-no, .drop-over").forEach((el) => el.classList.remove("drop-ok", "drop-no", "drop-over"));
+    $$(".drop-ok, .drop-no, .drop-over, .group-over").forEach((el) => el.classList.remove("drop-ok", "drop-no", "drop-over", "group-over"));
     $$(".drop-label").forEach((el) => el.remove());
   },
   abort: () => renderBoard(),
@@ -117,6 +135,9 @@ function markTargets() {
 }
 
 function moveDrag(x, y) {
+  // A group target is marked again below if the pointer is still over one.
+  $$(".group-over").forEach((el) => el.classList.remove("group-over"));
+  drag.slot?.classList.remove("quiet");
   const under = document.elementFromPoint(x, y);
   const laneEl = under?.closest(".drop-zone[data-lane], .col[data-lane], .lane-tab[data-lane]");
   const lane = laneEl?.dataset.lane || null;
@@ -133,13 +154,50 @@ function moveDrag(x, y) {
   const col = laneEl.classList.contains("col") ? laneEl : null;
   const list = col?.querySelector(".cards") || null;
   if (!col || laneEl.matches(".col:not(.active)") && !desktop.matches) { drag.place(null); return; }
+  // Over the middle of a draft: group with it. The gap stays where it was,
+  // hidden, so the cards don't move under the pointer.
+  const onto = lane === "draft" ? groupTarget(under, y) : null;
+  if (onto) {
+    drag.slot?.classList.add("quiet");
+    onto.classList.add("group-over");
+    target = { group: onto.dataset.id };
+    return;
+  }
   // Measured where the cards rest, not mid-glide, so the gap doesn't flicker.
   const items = list ? [...list.children].filter((li) => li !== drag.slot && li !== drag.li) : [];
   const before = dropBefore(items, y);
   target.index = before ? items.indexOf(before) : items.length;
+  if (lane === "draft" && drag.data.status === "draft") target.parent = gapParent(items, target.index);
   const body = col.querySelector(".col-body");
   if (list) drag.place(list, before);
   else if (body) drag.place(body, body.firstChild);
+}
+
+// groupTarget is the card under the pointer (at height y) that a dragged
+// draft would group with, or null: another draft (or a parent) of its
+// project, other than its own parent and the children beside it, with the
+// pointer in its middle.
+function groupTarget(under, y) {
+  const d = drag.data;
+  if (d.status !== "draft" || isParent(d)) return null;
+  const card = under?.closest(".col[data-lane=draft] .todo[data-id]");
+  if (!card || card === drag.card) return null;
+  const t = state.todos.get(card.dataset.id);
+  if (!t || t.status !== "draft" || t.project_id !== d.project_id) return null;
+  if (isParent(t) ? d.parent_id === t.id : d.parent_id && nested(t) && t.parent_id === d.parent_id) return null;
+  const r = card.getBoundingClientRect();
+  const edge = r.height * GROUP_EDGE;
+  return y > r.top + edge && y < r.bottom - edge ? card : null;
+}
+
+// gapParent is the parent a gap at index among items (Drafts' list items,
+// not the dragged one's) is in: among its children, or right under its
+// card while open. "" for none.
+function gapParent(items, index) {
+  const next = items[index], prev = items[index - 1];
+  if (next?.dataset.parent) return next.dataset.parent;
+  if (prev?.matches(".parent-item[data-open]")) return prev.dataset.id;
+  return "";
 }
 
 async function endDrag(t, target) {
@@ -147,6 +205,8 @@ async function endDrag(t, target) {
   try {
     if (target.action.kind === "reorder") {
       await reorder(t, target.lane, target.index, true);
+      // Dropped into a parent's children, or out of them.
+      if ("parent" in target && (t.parent_id || "") !== target.parent) await moveToParent(state.todos.get(t.id) || t, target.parent);
     } else if (target.action.kind === "rework") {
       renderBoard();
       // reworkTodo sends the reviewer's draft diff comments with the note.
@@ -187,10 +247,13 @@ async function endDrag(t, target) {
 async function reorder(t, laneKey, index, inLane = false) {
   if (!Number.isFinite(index)) return; // dropped on a lane tab: no position
   // In Group by project, among the cards of t's row: its project's.
-  const all = laneItems()[laneKey].filter((x) => !grouping() || x.project_id === t.project_id);
+  const shown = laneItems()[laneKey].filter((x) => !grouping() || x.project_id === t.project_id);
   // The card sits where it was dropped (carddrag.js): a drop that changes
   // nothing still renders, to glide it back to its place in the order.
-  if (inLane && all.findIndex((x) => x.id === t.id) === index) { renderBoard(); return; }
+  if (inLane && shown.findIndex((x) => x.id === t.id) === index) { renderBoard(); return; }
+  // Parents (Drafts) have no priority of their own: counted out.
+  index = shown.filter((x) => x.id !== t.id).slice(0, index).filter((x) => !isParent(x)).length;
+  const all = shown.filter((x) => !isParent(x));
   const prio = all.filter((x) => x.id !== t.id && hasPriority(x));
   const k = prio.length;
   let changes; // [task, new priority (null: none)]

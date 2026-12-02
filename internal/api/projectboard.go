@@ -354,6 +354,21 @@ func (pb projectBoard) CombineTodos(ids []string) (model.Todo, error) {
 	return pb.b.CombineTodos(ids)
 }
 
+// ParentTodos groups drafts of the run's project only.
+func (pb projectBoard) ParentTodos(ids []string, parentID, title string) (model.Todo, error) {
+	for _, id := range ids {
+		if _, err := pb.todo(id); err != nil {
+			return model.Todo{}, err
+		}
+	}
+	if parentID != "" {
+		if _, err := pb.todo(parentID); err != nil {
+			return model.Todo{}, err
+		}
+	}
+	return pb.b.ParentTodos(ids, parentID, title)
+}
+
 // GroupTodos proposes groups of drafts of the run's project only.
 func (pb projectBoard) GroupTodos(ids []string) (model.GroupProposal, error) {
 	for _, id := range ids {

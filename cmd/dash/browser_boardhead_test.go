@@ -36,7 +36,7 @@ func TestBrowserBoardHeaderAndPane(t *testing.T) {
 	b.waitCard(beta.ID, "draft")
 
 	// One row: the filters (Tag: the task reported an issue, a tagged draft), no
-	// From scans at zero, no Scans…, New task in the header; empty columns say nothing.
+	// From scans (gone: a scan's drafts are under a parent task), no Scans…, New task in the header; empty columns say nothing.
 	b.waitJS("a one-row header with New task", `(() => {
 		const head = document.querySelector("#board-head"), r = head.getBoundingClientRect(), fab = document.querySelector("#new-todo").getBoundingClientRect();
 		const f = document.querySelector("#board-filters").getBoundingClientRect();

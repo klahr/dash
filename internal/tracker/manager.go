@@ -437,6 +437,9 @@ func (m *Manager) Apply(ctx context.Context, projectID string, next ProjectConfi
 	exported := 0
 	if export {
 		for _, t := range m.Store.ListTodos(projectID, exportable...) {
+			if t.IsParent() {
+				continue // a parent only groups cards on Dash's own Board
+			}
 			if err := m.Store.PutTrackerLink(model.TrackerLink{TodoID: t.ID, ProjectID: projectID, Ref: Ref{Provider: next.Backend}, Pending: true}); err != nil {
 				return next, err
 			}

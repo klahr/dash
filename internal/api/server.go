@@ -391,6 +391,12 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/projects/{pid}/todos/merge", s.mergeTodos)
 	// Group & combine: groups of related drafts proposed, then combined (groups.go).
 	mux.HandleFunc("POST /api/projects/{pid}/todos/group", s.proposeGroups)
+	mux.HandleFunc("POST /api/projects/{pid}/todos/group-into", s.groupInto) // parent tasks (parents.go)
+	mux.HandleFunc("POST /api/projects/{pid}/parents", s.createParent)
+	mux.HandleFunc("GET /api/todos/{tid}/children", s.listChildren)
+	mux.HandleFunc("PUT /api/todos/{tid}/parent", s.setParent)
+	mux.HandleFunc("POST /api/todos/{tid}/queue-all", s.queueAll)
+	mux.HandleFunc("POST /api/todos/{tid}/ungroup", s.ungroupParent)
 	mux.HandleFunc("POST /api/projects/{pid}/todos/combine-groups", s.combineGroups)
 
 	// Goals: a coordinator plans and dispatches tasks towards each
@@ -764,7 +770,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = http.StatusForbidden
 	case errors.Is(err, errConflict):
 		code = http.StatusConflict
-	case errors.Is(err, errBadRequest), errors.Is(err, store.ErrBadDependency), errors.Is(err, store.ErrBadIssue), errors.Is(err, store.ErrBadMerge), errors.Is(err, store.ErrBadMember), errors.Is(err, store.ErrTooManyFiles), errors.Is(err, store.ErrBadPlanningBoard),
+	case errors.Is(err, errBadRequest), errors.Is(err, store.ErrBadDependency), errors.Is(err, store.ErrBadParent), errors.Is(err, store.ErrBadIssue), errors.Is(err, store.ErrBadMerge), errors.Is(err, store.ErrBadMember), errors.Is(err, store.ErrTooManyFiles), errors.Is(err, store.ErrBadPlanningBoard),
 		errors.Is(err, preview.ErrNoRunCommand), errors.Is(err, preview.ErrNotInReview), errors.Is(err, preview.ErrNotTerminal):
 		code = http.StatusBadRequest
 	}

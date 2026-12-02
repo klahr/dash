@@ -88,6 +88,9 @@ func (sv *service) groupDrafts(pid string, ids []string) ([]agent.GroupDraft, er
 		if t.Status != model.StatusDraft {
 			return nil, fmt.Errorf("%w: %q is %s; only drafts can be combined", store.ErrBadMerge, t.Title, t.Status)
 		}
+		if t.IsParent() {
+			return nil, fmt.Errorf("%w: %q is a parent; combine its tasks instead", store.ErrBadMerge, t.Title)
+		}
 		out = append(out, agent.GroupDraftOf(t))
 	}
 	return out, nil

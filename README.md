@@ -73,7 +73,8 @@ details: test commands, priorities, follow-up tasks, pacing and pausing.
 
 A project has four pages in the sidebar. **Needs you** and **Planning** are across projects:
 
-- **Board**: the tasks. **From scans** shows the drafts scans added; **⋮ → Scans…** runs and
+- **Board**: the tasks. Related drafts group under a parent card that opens and closes: drag a
+  draft onto another to group them, and each scan run's drafts get one. **⋮ → Scans…** runs and
   sets up the scans.
 - **Goals**: bigger pieces of work, each planned and reviewed by a coordinator.
 - **History**: **Commits** (the default branch, with what was deployed where) and **Deploys**

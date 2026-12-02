@@ -1,0 +1,118 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+)
+
+// A parent task groups drafts under one card in Drafts that opens and
+// closes (remembered across a reload); a search match inside opens it;
+// dropping a draft onto the middle of a child's card puts it in the parent,
+// and dragging a child out of the list takes it out; a child that leaves
+// Drafts is a card of its own, labelled with its parent; the parent's ⋯
+// ungroups. On a wide screen and a phone's.
+func TestBrowserParentTasks(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	api, pid := h.api, h.project.ID
+	draft := func(title string) string {
+		var td struct{ ID string }
+		api.must("POST", "/api/projects/"+pid+"/todos", map[string]any{"title": title, "prompt": "Stay a draft"}, http.StatusCreated, &td)
+		return td.ID
+	}
+	a, b2, c := draft("Alpha zebra"), draft("Beta"), draft("Gamma")
+	var parent struct{ ID string }
+	api.must("POST", "/api/projects/"+pid+"/parents", map[string]any{"title": "Login fixes", "ids": []string{a, b2}}, http.StatusCreated, &parent)
+	parentOf := func(id string) string {
+		var td struct {
+			ParentID string `json:"parent_id"`
+		}
+		api.must("GET", "/api/todos/"+id, nil, http.StatusOK, &td)
+		return td.ParentID
+	}
+
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+	b.waitCard(c, "draft")
+	b.waitJS("the parent's card, closed, its tasks inside it", fmt.Sprintf(`(() => {
+		const p = document.querySelector(%q);
+		return p?.matches(".parent-card:not(.open)") && /2 drafts/.test(p.querySelector(".parent-summary").textContent) &&
+			p.querySelector(".parent-count")?.textContent === "2" && !document.querySelector(%q) && !document.querySelector(%q) &&
+			document.querySelector('#board .col[data-lane=draft] .col-head .n').textContent === "3";
+	})()`, cardSel(parent.ID), cardSel(a), cardSel(b2)))
+	b.until("open it", fmt.Sprintf(`document.querySelector(%q)?.matches(".open") && document.querySelector(%q)?.closest("li.child-item") && document.querySelector(%q)?.closest("li.child-item.last")`,
+		cardSel(parent.ID), cardSel(a), cardSel(b2)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
+	b.do("reload", chromedp.Reload())
+	b.waitJS("still open", fmt.Sprintf(`document.querySelector(%q)?.matches(".open") && !!document.querySelector(%q)`, cardSel(parent.ID), cardSel(a)))
+	b.until("close it", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
+
+	// A search that matches a child opens its parent.
+	b.until("open search", `document.activeElement === document.querySelector("#board-search-input")`, chromedp.Click(chromedp.ID("board-search-open")))
+	b.do("type", chromedp.SendKeys(chromedp.ID("board-search-input"), "zebra"))
+	b.waitJS("the match, its parent open", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q) && !document.querySelector(%q) && document.querySelector(%q)?.matches(".open")`,
+		cardSel(a), cardSel(b2), cardSel(c), cardSel(parent.ID)))
+	b.do("Esc", chromedp.KeyEvent(kb.Escape))
+	b.waitJS("closed again", fmt.Sprintf(`!document.querySelector(%q) && !!document.querySelector(%q)`, cardSel(a), cardSel(c)))
+	b.until("open it again", fmt.Sprintf(`!!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
+	b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
+
+	// Gamma dropped onto the middle of Alpha's card joins the parent.
+	b.run("drag Gamma onto Alpha", dragJS+fmt.Sprintf(`
+		const src = document.querySelector(%q), r = src.getBoundingClientRect();
+		fire("pointerdown", r.left + 60, r.top + 20, src);
+		fire("pointermove", r.left + 70, r.top + 26);
+		const t = document.querySelector(%q).getBoundingClientRect();
+		fire("pointermove", t.left + 80, t.top + t.height / 2);
+		window.e2e = { over: document.querySelector(%q).matches(".group-over"), quiet: !!document.querySelector(".drop-slot.quiet") };
+		fire("pointerup", t.left + 80, t.top + t.height / 2);
+		true`, cardSel(c), cardSel(a), cardSel(a)))
+	b.waitJS("Alpha was the group target, without a gap", `window.e2e.over && window.e2e.quiet`)
+	b.waitJS("Gamma in the parent", fmt.Sprintf(`!!document.querySelector(%q)?.closest("li.child-item") && /3 drafts/.test(document.querySelector(%q).textContent)`, cardSel(c), cardSel(parent.ID)))
+	if got := parentOf(c); got != parent.ID {
+		t.Fatalf("Gamma's parent after the drop: %q, want %q", got, parent.ID)
+	}
+	b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
+
+	// Dragged above the parent's card, out of its list, it leaves it.
+	b.run("drag Gamma out", dragJS+fmt.Sprintf(`
+		const src = document.querySelector(%q), r = src.getBoundingClientRect();
+		fire("pointerdown", r.left + 60, r.top + 20, src);
+		fire("pointermove", r.left + 70, r.top + 26);
+		const top = document.querySelector(%q).getBoundingClientRect();
+		fire("pointermove", top.left + 80, top.top + 3);
+		const slot = document.querySelector('#board .col[data-lane=draft] .cards .drop-slot').getBoundingClientRect();
+		fire("pointerup", slot.left + 80, slot.top + 3);
+		true`, cardSel(c), cardSel(parent.ID)))
+	b.waitJS("Gamma alone again", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q)?.closest("li.child-item") && /2 drafts/.test(document.querySelector(%q).textContent)`,
+		cardSel(c), cardSel(c), cardSel(parent.ID)))
+	if got := parentOf(c); got != "" {
+		t.Fatalf("Gamma's parent after dragging it out: %q", got)
+	}
+
+	// A child that leaves Drafts is a card of its own, labelled with its parent.
+	api.must("POST", "/api/todos/"+b2+"/enqueue", nil, http.StatusOK, nil)
+	b.waitJS("Beta queued, in its parent", fmt.Sprintf(`(() => {
+		const q = document.querySelector('#board .col:not([data-lane=draft]) .todo[data-id=%q]');
+		return /in Login fixes/.test(q?.querySelector(".in-parent")?.textContent || "") && /1 draft · 1 queued|1 draft · 1 running/.test(document.querySelector(%q).textContent);
+	})()`, b2, cardSel(parent.ID)))
+
+	// A phone: the parent's card in Drafts, opening and closing with a tap.
+	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
+	b.until("the drafts lane", `document.querySelector('#board .col[data-lane="draft"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="draft"]`)))
+	b.waitJS("the parent fits the screen", fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()`, cardSel(parent.ID)))
+	b.until("tap closes it", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
+	b.do("a wide screen", chromedp.EmulateReset())
+
+	// ⋯ → Ungroup: its tasks stand alone, the parent goes.
+	b.until("open its menu", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-menu")))
+	b.clickText(".pop-menu [role=menuitem] .menu-label", "Ungroup")
+	b.waitJS("ungrouped", fmt.Sprintf(`!document.querySelector(%q) && !!document.querySelector(%q) && !document.querySelector(".in-parent")`, cardSel(parent.ID), cardSel(a)))
+	if got := parentOf(a); got != "" {
+		t.Fatalf("Alpha's parent after Ungroup: %q", got)
+	}
+}

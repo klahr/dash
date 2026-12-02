@@ -407,6 +407,10 @@ const buildsOnDesc = "Id of an earlier task in the same project to build on: the
 	"Use it for a follow-up to a finished task. It waits queued until that task is merged or failed. If that session can't be found " +
 	"(the task ran on another runner, or its session was deleted), the task starts fresh with its full prompt."
 
+// parentIDDesc describes a task's parent_id to Claude.
+const parentIDDesc = "Id of a parent task (kind parent) in the same project to group the task under on the board. " +
+	"A parent only groups tasks and never runs; see group_under_parent to make one."
+
 // priorityDesc describes a task's priority to Claude.
 const priorityDesc = `A whole number, or a level as the board shows it: "high" (0) or "urgent" (-1). Prioritised tasks run first, lower before higher (0 is a real priority; urgent is below 0, high 0 and up); unprioritised tasks run after all of them, oldest first.`
 
@@ -422,6 +426,7 @@ type NewTodo struct {
 	Model         string   // claude --model: an alias or model id; empty: the default
 	RunOn         string   // on a hub: the id of the project's runner it must run on; empty: any
 	Tags          []string // short labels (see model.CleanTags)
+	ParentID      string   // the parent task to group it under; empty: none
 }
 
 // TodoUpdate changes a task; nil fields stay as they are. ClearPriority
@@ -435,6 +440,7 @@ type TodoUpdate struct {
 	Model         *string   // "" goes back to the default model
 	RunOn         *string   // a runner id; "" runs on any of the project's runners
 	Tags          *[]string // replaces the tags; empty clears them
+	ParentID      *string   // a parent task to group it under; "" takes it out of its parent
 }
 
 // NewRelease is a release to tag: a version ("1.4.0", or a tag in the
@@ -525,7 +531,7 @@ type Options struct {
 var (
 	ReadTools  = []string{"list_projects", "list_todos", "get_todo", "get_project", "read_try_terminal", "list_goals", "get_goal", "list_cards", "get_card", "list_deploys", ShowImageTool}
 	BoardTools = []string{"list_projects", "list_todos", "get_todo", "create_todo", "queue_todo", "stop_todo", "restart_todo", "update_todo", "create_release", "delete_todo",
-		"combine_todos", "group_todos", "get_project", UpdateProjectTool,
+		"combine_todos", "group_todos", ParentTool, "get_project", UpdateProjectTool,
 		"report_issue", "read_try_terminal",
 		"list_goals", "get_goal", "create_goal", "update_goal", "pause_goal", "resume_goal", "stop_goal", "delete_goal", "accept_goal_plan", "reject_goal_plan", "message_goal",
 		"list_cards", "get_card", "create_card", "update_card", "comment_card", "start_card", "link_card",
@@ -543,7 +549,8 @@ var (
 // Tools returns list_projects, list_todos, get_todo, create_todo,
 // queue_todo, stop_todo and restart_todo (when b is a Restarter),
 // update_todo, create_release and delete_todo; combine_todos when b combines
-// drafts (Combiner); group_todos when b groups them (Grouper); get_project and update_project when b changes project
+// drafts (Combiner); group_todos when b groups them (Grouper); group_under_parent
+// when b groups tasks under parents (Parenter); get_project and update_project when b changes project
 // settings (SettingsBoard); the IssueTools; read_try_terminal when
 // b reads Try terminals (TryReader); the goal tools when b manages goals (GoalManager);
 // the planning tools when b has the org's plan (CardBoard); the deploy
@@ -555,6 +562,9 @@ func Tools(b Board, o Options) []Tool {
 	}
 	if g, ok := b.(Grouper); ok {
 		tools = append(tools, GroupTool(g))
+	}
+	if pr, ok := b.(Parenter); ok {
+		tools = append(tools, ParentTodosTool(pr))
 	}
 	if sb, ok := b.(SettingsBoard); ok {
 		tools = append(tools, ChatProjectTools(sb, o)...)
@@ -755,6 +765,7 @@ func listProjectsTool(b Board) Tool {
 func listTodosTool(b Board, o Options, starter StartNower) Tool {
 	pProject, project := projectParam(o)
 	return Tool{"list_todos", "List a project's tasks (id, title, status, tags), optionally filtered by status or tag. " +
+		"A parent task (kind parent) groups tasks on the board and never runs; its children have its id in parent_id. " +
 		"Drafts made from reported problems (scans, report_issue) have tags for their type (bug, security, issue), severity (critical, high, medium, low, info) " +
 		"and source (scan:<name> or reported), and reports, how many times the problem was reported. " +
 		"Tasks merged more than 14 days ago are left out unless status is merged or since is given.", []Param{pProject,
@@ -805,6 +816,8 @@ func listTodosTool(b Board, o Options, starter StartNower) Tool {
 				Tags      []string         `json:"tags,omitempty"`
 				Severity  model.Severity   `json:"severity,omitempty"` // of a task made from reported problems: the worst
 				Reports   int              `json:"reports,omitempty"`  // how many times its problems were reported, when more than once
+				Kind      string           `json:"kind,omitempty"`     // "parent": a parent task, which groups others and never runs
+				ParentID  string           `json:"parent_id,omitempty"`
 			}
 			out := []row{}
 			// The pace holds back every task of a project alike, so it is
@@ -831,7 +844,8 @@ func listTodosTool(b Board, o Options, starter StartNower) Tool {
 					waiting = append(waiting, d.ID)
 				}
 				r := row{ID: t.ID, Title: t.Title, Status: t.Status, Priority: t.Priority, DependsOn: t.DependsOn, BuildsOn: t.BuildsOn,
-					WaitingOn: waiting, Error: t.Error, StartNow: t.StartNow, Tags: t.Tags, Severity: t.Finding.Severity()}
+					WaitingOn: waiting, Error: t.Error, StartNow: t.StartNow, Tags: t.Tags, Severity: t.Finding.Severity(),
+					Kind: t.Kind, ParentID: t.ParentID}
 				if n := t.Finding.Reports(); n > 1 {
 					r.Reports = n
 				}
@@ -853,7 +867,8 @@ func listTodosTool(b Board, o Options, starter StartNower) Tool {
 func getTodoTool(b Board, starter StartNower) Tool {
 	return Tool{"get_todo", "Show a task: prompt, status, tags, dependencies (depends_on), feedback, test results, diff size, pull request, and each Claude run's kind, tokens, turns and cost (run_stats). " +
 		"A task made from reported problems has finding: each problem's fingerprint, severity, file and line, and how many times and by whom it was reported. " +
-		"A queued task that waits for the weekly pace has waiting \"pace\" and pace_reason; start_now is set once the user asked to start it now.", []Param{PTodo},
+		"A queued task that waits for the weekly pace has waiting \"pace\" and pace_reason; start_now is set once the user asked to start it now. " +
+		"parent_id is the parent task it is grouped under; a parent task has kind parent.", []Param{PTodo},
 		func(a Args) (any, error) {
 			if a.Str("todo") == "" {
 				return nil, errors.New("todo is required")
@@ -895,6 +910,7 @@ func createTodoTool(b Board, o Options) Tool {
 		{"model", "string", modelDesc, false},
 		{"run_on", "string", runOnDesc, false},
 		{"tags", "array", tagsDesc, false},
+		{"parent_id", "string", parentIDDesc, false},
 		{"draft", "boolean", draftDesc, false}},
 		func(a Args) (any, error) {
 			p, err := project(b, a)
@@ -912,7 +928,7 @@ func createTodoTool(b Board, o Options) Tool {
 				Title: a.Str("title"), Prompt: a.Str("prompt"),
 				Priority: prio, Enqueue: !a.FlagOr("draft", o.Draft),
 				DependsOn: a.List("depends_on"), BuildsOn: a.Str("builds_on"), Model: a.Str("model"), RunOn: a.Str("run_on"),
-				Tags: a.List("tags"),
+				Tags: a.List("tags"), ParentID: a.Str("parent_id"),
 			})
 		}}
 }
@@ -984,12 +1000,14 @@ func updateTodoTool(b Board) Tool {
 		{"builds_on", "string", buildsOnDesc + " An empty string builds on none. It can only be changed while the task is a draft, queued or failed.", false},
 		{"model", "string", modelDesc + " An empty string goes back to the default; a new model applies from the task's next run.", false},
 		{"run_on", "string", runOnDesc + " An empty string runs it on any of them. It can only be changed while the task is a draft, queued or failed.", false},
-		{"tags", "array", tagsDesc + " Replaces the task's tags; an empty array clears them.", false}},
+		{"tags", "array", tagsDesc + " Replaces the task's tags; an empty array clears them.", false},
+		{"parent_id", "string", parentIDDesc + " An empty string takes it out of its parent (a parent left with one task dissolves). Only drafts move into a parent.", false}},
 		func(a Args) (any, error) {
 			if a.Str("todo") == "" {
 				return nil, errors.New("todo is required")
 			}
-			u := TodoUpdate{Title: a.OptStr("title"), Prompt: a.OptStr("prompt"), DependsOn: a.OptList("depends_on"), BuildsOn: a.OptStr("builds_on"), Model: a.OptStr("model"), RunOn: a.OptStr("run_on"), Tags: a.OptList("tags")}
+			u := TodoUpdate{Title: a.OptStr("title"), Prompt: a.OptStr("prompt"), DependsOn: a.OptList("depends_on"), BuildsOn: a.OptStr("builds_on"), Model: a.OptStr("model"), RunOn: a.OptStr("run_on"), Tags: a.OptList("tags"),
+				ParentID: a.OptStr("parent_id")}
 			if _, ok := a["priority"]; ok {
 				prio, err := a.OptPriority("priority")
 				if err != nil {
@@ -1003,8 +1021,8 @@ func updateTodoTool(b Board) Tool {
 				}
 				u.ClearPriority = true
 			}
-			if u.Title == nil && u.Prompt == nil && u.Priority == nil && !u.ClearPriority && u.DependsOn == nil && u.BuildsOn == nil && u.Model == nil && u.RunOn == nil && u.Tags == nil {
-				return nil, errors.New("nothing to change: pass title, prompt, priority, clear_priority, depends_on, builds_on, model, run_on or tags")
+			if u.Title == nil && u.Prompt == nil && u.Priority == nil && !u.ClearPriority && u.DependsOn == nil && u.BuildsOn == nil && u.Model == nil && u.RunOn == nil && u.Tags == nil && u.ParentID == nil {
+				return nil, errors.New("nothing to change: pass title, prompt, priority, clear_priority, depends_on, builds_on, model, run_on, tags or parent_id")
 			}
 			t, err := b.UpdateTodo(a.Str("todo"), u)
 			if err != nil {
@@ -1024,7 +1042,8 @@ func updateTodoTool(b Board) Tool {
 				Model     string           `json:"model,omitempty"`
 				RunOn     string           `json:"run_on,omitempty"`
 				Tags      []string         `json:"tags,omitempty"`
-			}{t.ID, t.Title, t.Status, t.Priority, deps, t.BuildsOn, t.Model, t.RunOn, t.Tags}, nil
+				ParentID  string           `json:"parent_id,omitempty"`
+			}{t.ID, t.Title, t.Status, t.Priority, deps, t.BuildsOn, t.Model, t.RunOn, t.Tags, t.ParentID}, nil
 		}}
 }
 

@@ -19,8 +19,8 @@ import { renderMarkdown } from "../markdown.js";
 // Preconfigured, read-only reviews of the project (security, code review,
 // dependency audit, dead code, duplication and complexity, or the team's own templates in .dash/scans/) that run on
 // demand or on a schedule and add what they find to the Board as draft
-// tasks (a finding a task already has bumps that task instead). The Board's
-// From scans filter shows what they added; Scans… in the project's ⋮ menu
+// tasks (a finding a task already has bumps that task instead), each run's
+// under a parent task of its own on the Board; Scans… in the project's ⋮ menu
 // (also gn, and Scans' old page's address) opens the Scans sheet, where they
 // are run and set up.
 export const SCAN_KINDS = {
@@ -168,7 +168,7 @@ export function scanTasksChanged(id) {
 }
 
 // showRunTasks shows what a run added: the one draft, or the Board with
-// its drafts that are still drafts picked (and shown, From scans or not).
+// its drafts that are still drafts picked, their parent opened.
 function showRunTasks(run) {
   const ids = runTasks(run).filter((id) => state.todos.has(id));
   const sheet = $("#scans-sheet");

@@ -52,6 +52,17 @@ func (s *Store) ReportFinding(in model.Issue) (FindingOutcome, error) {
 // draft. The batch is all or nothing: if one issue is invalid, none is
 // added.
 func (s *Store) ReportFindings(projectID, source string, in []model.Issue) (model.UpsertCounts, []FindingOutcome, error) {
+	return s.reportFindings(projectID, source, "", in)
+}
+
+// ReportFindingsUnder is ReportFindings for a scan run: the drafts it adds
+// (new and reopened) go under one new parent task titled parentTitle
+// (none when it adds none). Drafts it only bumps stay where they are.
+func (s *Store) ReportFindingsUnder(projectID, source, parentTitle string, in []model.Issue) (model.UpsertCounts, []FindingOutcome, error) {
+	return s.reportFindings(projectID, source, parentTitle, in)
+}
+
+func (s *Store) reportFindings(projectID, source, parentTitle string, in []model.Issue) (model.UpsertCounts, []FindingOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var counts model.UpsertCounts
@@ -90,6 +101,24 @@ func (s *Store) ReportFindings(projectID, source string, in []model.Issue) (mode
 	}
 	if len(order) == 0 {
 		return counts, out, nil
+	}
+	if parentTitle = strings.TrimSpace(parentTitle); parentTitle != "" {
+		var parent *model.Todo
+		for _, o := range out {
+			if o.Result != model.UpsertNew && o.Result != model.UpsertReopened {
+				continue
+			}
+			if parent == nil {
+				parent = &model.Todo{ID: NewID(), ProjectID: projectID, Kind: model.KindParent, Title: parentTitle,
+					Status: model.StatusDraft, CreatedAt: now, UpdatedAt: now}
+				if tag := model.SourceTag(source); tag != "" {
+					parent.Tags = []string{tag}
+				}
+				changed[parent.ID] = parent
+				order = append([]string{parent.ID}, order...)
+			}
+			changed[o.Todo.ID].ParentID = parent.ID
+		}
 	}
 	for _, id := range order {
 		s.data.Todos[id] = changed[id]
@@ -370,6 +399,11 @@ func (s *Store) MergeTodos(ids []string) (model.Todo, error) {
 		s.emit(model.EvTodoUpdated, o.ProjectID, o.ID, *o)
 	}
 	s.emit(model.EvTodoUpdated, into.ProjectID, into.ID, into)
+	var parents []string
+	for _, t := range parts[1:] {
+		parents = append(parents, t.ParentID)
+	}
+	s.settleParentsLocked(parents...)
 	return into, nil
 }
 
@@ -389,6 +423,9 @@ func (s *Store) mergeablePartsLocked(ids []string) ([]*model.Todo, error) {
 		}
 		if t.Status != model.StatusDraft {
 			return nil, fmt.Errorf("%w: %q is %s; only drafts can be merged", ErrBadMerge, t.Title, t.Status)
+		}
+		if t.IsParent() {
+			return nil, fmt.Errorf("%w: %q is a parent; combine its tasks instead", ErrBadMerge, t.Title)
 		}
 		if len(parts) > 0 && t.ProjectID != parts[0].ProjectID {
 			return nil, fmt.Errorf("%w: they are in different projects", ErrBadMerge)

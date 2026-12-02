@@ -1,4 +1,5 @@
 import { renderMarkdown } from "../editor.js";
+import { isParent, showParent } from "./parents.js";
 import { $, $$, dateText, dateTimeText, h, ib, ico, money, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import "./detailpane.js"; // fills and names #d-close, a .pane-close
@@ -63,6 +64,8 @@ function showSelectedCard() {
 
 // pane: "diff" opens it on the changes (the card's Review chip) instead of the timeline.
 export async function openDetail(id, { pane = "timeline" } = {}) {
+  // A parent has no pane: it opens on the board instead (parents.js).
+  if (isParent(state.todos.get(id))) { showParent(id); return; }
   closeCommit();
   focusTaskProject(state.todos.get(id));
   // Opening another task from inside the panel keeps the original opener.

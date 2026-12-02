@@ -28,6 +28,8 @@ export const tryState = {
   pending: null, // { ref, runner }: a commit picked before the Shell page showed it
 };
 export const state = {
+  // revealed: parent tasks opened for the moment (a scan run's drafts picked), not remembered (parents.js).
+  revealed: new Set(),
   projects: [],
   projectsLoaded: false, // the board's empty states wait for the first project list
   project: null,

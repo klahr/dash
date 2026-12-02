@@ -163,8 +163,8 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   loadTry().catch(() => {});
   // After the resets: a view shown here loads its own data for p (nav.js),
   // so History and Files aren't loaded twice below. (Goals are: a caller
-  // may open a goal once this returns. Scans are, for the Board's
-  // From scans.)
+  // may open a goal once this returns. Scans are, for what
+  // the Board's scan drafts came from.)
   // Planning and Needs you are across projects: they stay (a task opened
   // from Needs you opens over it).
   let view = restore && !fromAll && !["planning", "needs"].includes(state.view) ? projectView(p) : null;

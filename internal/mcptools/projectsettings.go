@@ -227,8 +227,9 @@ func GroupTool(g Grouper) Tool {
 	return Tool{"group_todos", "Propose how to sort many draft tasks of one project (e.g. a scan's findings) into groups of related drafts, " +
 		"like Group & combine on the board: drafts that touch the same files or area, or need the same kind of fix, about 2 to 6 per group. " +
 		"It changes nothing. Returns groups (a name and draft ids, the most severe first), the drafts that fit in no group (alone), " +
-		"and by: claude, or rules when Claude wasn't available. Show the user the groups; once they agree, call combine_todos once per group, " +
-		"with its ids in the order given.",
+		"and by: claude, or rules when Claude wasn't available. Show the user the groups; once they agree, either combine each group into one task " +
+		"(combine_todos, with its ids in the order given) or keep it as a group of separate tasks under one parent card (group_under_parent, with the group's name as title). " +
+		"Ask which they want when it isn't clear.",
 		[]Param{{"todos", "array", "Ids of the drafts to sort, two or more, all of one project.", true}},
 		func(a Args) (any, error) {
 			ids := a.List("todos")
@@ -236,5 +237,34 @@ func GroupTool(g Grouper) Tool {
 				return nil, errors.New("give at least two draft ids")
 			}
 			return g.GroupTodos(ids)
+		}}
+}
+
+// ParentTool is the name of the tool that groups tasks under a parent.
+const ParentTool = "group_under_parent"
+
+// Parenter is a Board that groups tasks under parent tasks, for
+// group_under_parent.
+type Parenter interface {
+	// ParentTodos puts drafts ids under parentID, or (parentID "") under a
+	// new parent titled title. It returns the parent.
+	ParentTodos(ids []string, parentID, title string) (model.Todo, error)
+}
+
+// ParentTodosTool returns group_under_parent.
+func ParentTodosTool(p Parenter) Tool {
+	return Tool{ParentTool, "Group draft tasks of one project under one parent card on the board, keeping them as separate tasks: " +
+		"a new parent (give title) or an existing one (give parent). A parent groups tasks and never runs; its status comes from its tasks, " +
+		"and it closes by itself once all of them are merged or deleted. A draft already in another parent moves. " +
+		"Use it to keep related drafts together; use combine_todos instead to make them one task. Returns the parent.",
+		[]Param{{"todos", "array", "Ids of the drafts to group (two or more for a new parent).", true},
+			{"parent", "string", "Id of an existing parent task to add them to.", false},
+			{"title", "string", "Title of the new parent (default: the first draft's title).", false}},
+		func(a Args) (any, error) {
+			ids := a.List("todos")
+			if len(ids) == 0 {
+				return nil, errors.New("give the draft ids to group")
+			}
+			return p.ParentTodos(ids, a.Str("parent"), a.Str("title"))
 		}}
 }
