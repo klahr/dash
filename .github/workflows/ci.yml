@@ -217,6 +217,9 @@ jobs:
         working-directory: deploy
         run: |
           cp docker.env.example .env
+          # DASH_VERSION is required (no floating :latest): the file must refuse to run without it.
+          if docker compose config --quiet 2>/dev/null; then echo "compose ran without DASH_VERSION"; exit 1; fi
+          echo 'DASH_VERSION=1.2.0' >> .env
           docker compose config --quiet
           printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.dns.yml\nCADDY_DNS_PROVIDER=cloudflare\nCADDY_DNS_VERSION=v0.2.4\nDASH_PREVIEW_DOMAIN=preview.dash.example.com\nDASH_ORG_DOMAIN=dash.example.com\n' >> .env
           docker compose config --quiet
