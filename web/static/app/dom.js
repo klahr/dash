@@ -419,16 +419,21 @@ export function setModelField(f, m) {
 // save) sets the width, null for the default, and saves it when save is true;
 // w is already rounded and kept within min and max. The returned function
 // sets the width the same way, so callers can restore a saved one.
-export function resizeHandle(handle, panel, { edge, min, max = Infinity, apply }) {
+// max may be a function, for a limit that follows the window. centred is for
+// a panel centred on the page, which grows on both sides: the width changes
+// by twice the pointer's travel, so the dragged edge stays under the pointer.
+export function resizeHandle(handle, panel, { edge, min, max = Infinity, centred = false, apply }) {
+  const hi = () => Math.max(min, typeof max === "function" ? max() : max);
   handle.setAttribute("aria-valuemin", min);
-  if (max < Infinity) handle.setAttribute("aria-valuemax", max);
   // A screen reader hears where the separator is: the panel's width.
   const value = () => {
     const w = Math.round(panel.getBoundingClientRect().width);
     if (w) handle.setAttribute("aria-valuenow", w);
+    const top = hi();
+    if (top < Infinity) handle.setAttribute("aria-valuemax", Math.round(top));
   };
   const set = (w, save = true) => {
-    apply(w == null ? null : Math.min(max, Math.max(min, Math.round(w))), save);
+    apply(w == null ? null : Math.min(hi(), Math.max(min, Math.round(w))), save);
     value();
   };
   const width = () => panel.getBoundingClientRect().width;
@@ -437,8 +442,10 @@ export function resizeHandle(handle, panel, { edge, min, max = Infinity, apply }
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     handle.classList.add("dragging");
-    const r = panel.getBoundingClientRect();
-    const move = (ev) => set(edge === "left" ? r.right - ev.clientX : ev.clientX - r.left, false);
+    const r = panel.getBoundingClientRect(), x0 = e.clientX;
+    // Centred: both edges move by the pointer's travel, so the grabbed edge stays under it.
+    const from = (x) => centred ? r.width + 2 * (edge === "left" ? x0 - x : x - x0) : edge === "left" ? r.right - x : x - r.left;
+    const move = (ev) => set(from(ev.clientX), false);
     const up = () => {
       handle.removeEventListener("pointermove", move);
       handle.classList.remove("dragging");
@@ -457,7 +464,7 @@ export function resizeHandle(handle, panel, { edge, min, max = Infinity, apply }
     if (!d) return;
     e.preventDefault();
     e.stopPropagation();
-    set(width() + d);
+    set(width() + (centred ? 2 * d : d)); // a centred panel's edge moves by the step
   });
   return set;
 }

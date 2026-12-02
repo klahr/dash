@@ -1,4 +1,5 @@
-import { $, $$, fitHeight, h } from "./dom.js";
+import { $, $$, fitHeight, h, resizeHandle } from "./dom.js";
+import * as store from "./store.js";
 import { api, here } from "./api.js";
 import { ask, attempt, toast } from "./dialogs.js";
 import { buildOnPicker, depPicker, runOnPicker, tagPicker, draft, draftKey, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
@@ -119,6 +120,27 @@ export function openTodoForm(t = null, { pick = false, project = null } = {}) {
   $("#todo-sheet").showModal();
   f.prompt.focus(); // the instructions are the form's main field, and its first
 }
+
+// Desktop: drag either edge of the task form to resize it, like the chat pane.
+// It is centred, so it grows on both sides; the width is kept in this browser.
+const TODO_MIN_W = 480;
+const setTodoWidth = (w, save) => {
+  const sheet = $("#todo-sheet");
+  if (w) sheet.style.setProperty("--todo-w", `${w}px`);
+  else sheet.style.removeProperty("--todo-w");
+  if (save) store.set("dash.todoW", w || null);
+};
+for (const handle of $$("#todo-sheet > .sheet-resize")) {
+  resizeHandle(handle, $("#todo-sheet"), {
+    edge: handle.dataset.edge,
+    centred: true,
+    min: TODO_MIN_W,
+    max: () => innerWidth - 48, // the CSS keeps the same margin when the window shrinks
+    apply: setTodoWidth,
+  });
+}
+const savedTodoW = Number(store.get("dash.todoW"));
+if (savedTodoW) setTodoWidth(Math.max(TODO_MIN_W, Math.round(savedTodoW)), false);
 
 // sheetTitle names a task dialog: "New task in <project>", so it's plain
 // which project the task is filed into (p null: no project named).
