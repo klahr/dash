@@ -1,6 +1,6 @@
 import { renderMarkdown } from "../editor.js";
 import { isParent, showParent } from "./parents.js";
-import { $, $$, dateText, dateTimeText, h, ib, ico, money, plural } from "./dom.js";
+import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import "./detailpane.js"; // fills and names #d-close, a .pane-close
 import { api } from "./api.js";
@@ -30,6 +30,8 @@ import { projectAgent } from "../groups.js";
 import { creator } from "./people.js";
 import { avatar } from "./avatar.js";
 import { changed, linkTo } from "./routes.js";
+import { projectKey } from "./events.js";
+import { selectProject } from "./projects.js";
 import { deleteBody, renderDetailTags, renderFinding } from "./tags.js";
 
 // ------------------------------------------------------------------ detail
@@ -40,8 +42,15 @@ import { deleteBody, renderDetailTags, renderFinding } from "./tags.js";
 // rest of the app is inert while it is open. Closing it returns focus to what
 // opened it.
 let detailOpener = null;
-// A toast's action that opens a task.
-export const openTodo = (id) => ({ label: "Open", run: () => openDetail(id) });
+// A toast's action that opens a task. A toast outlives a switch of project:
+// Open goes back to the task's project (the one shown when the toast came) first.
+export function openTodo(id) {
+  const p = state.all ? allProject(state.todos.get(id)?.project_id) : state.project;
+  return { label: "Open", run: async () => {
+    if (!state.todos.has(id) && p && (state.all || projectKey(p) !== projectKey(state.project))) await selectProject(p);
+    return openDetail(id);
+  } };
+}
 export const detailBackground = () => [".topbar", ".sidebar", ".nav", "main", "#chat-pane"].map((s) => $(s)).filter(Boolean);
 const setDetailModal = (on) => detailBackground().forEach((el) => { el.inert = on; });
 
@@ -64,6 +73,12 @@ function showSelectedCard() {
 
 // pane: "diff" opens it on the changes (the card's Review chip) instead of the timeline.
 export async function openDetail(id, { pane = "timeline" } = {}) {
+  // A task that isn't on this board (another project's, or deleted): the
+  // pane would keep the last task's content, with its buttons acting on it.
+  if (!state.todos.has(id)) {
+    toast("That task isn't on this board: open its project to see it", { tone: "error" });
+    return;
+  }
   // A parent has no pane: it opens on the board instead (parents.js).
   if (isParent(state.todos.get(id))) { showParent(id); return; }
   closeCommit();
@@ -299,7 +314,8 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
     if (await whileBusy(t, VERB_BUSY[verb] || "Working…", () => api("POST", `/api/todos/${t.id}/${verb}`, body, prefix)) === BUSY) return;
     toast(msg);
   });
-  const b = (icon, label, onclick, cls = "") => ib({ class: `btn ${cls}`, onclick }, icon, label);
+  // data-focus: the button's name across redraws (keepFocus), without a count.
+  const b = (icon, label, onclick, cls = "") => ib({ class: `btn ${cls}`, onclick, "data-focus": `${icon}:${label.replace(/ \(\d+\)/, "")}` }, icon, label);
   const rework = attempt(() => reworkTodo(t, "", project));
   // With comments on the diff waiting, Rework sends them: it says how many.
   const comments = ((state.todos.get(t.id) || t).comments || []).length;
@@ -373,8 +389,13 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
   }
   if (busyTodos.has(t.id)) disableWhileBusy(box, btns, busyTodos.get(t.id));
   else box.removeAttribute("aria-busy");
-  box.replaceChildren(...btns.filter(Boolean));
+  // A button pressed from the keyboard keeps the focus through the busy
+  // redraw and the task's update; one that is gone (Queue became Move to
+  // drafts) passes it to the bar's main button, the last.
+  keepFocus(box, barKey, () => box.replaceChildren(...btns.filter(Boolean)),
+    () => [...box.querySelectorAll("button:not(:disabled), a[href]")].at(-1));
 }
+const barKey = (el) => el.dataset.focus || el.textContent.trim();
 
 // What the main button says while post's request for a verb is in flight.
 const VERB_BUSY = { enqueue: "Queueing…", cancel: "Moving…", resume: "Resuming…", pause: "Pausing…", approve: "Merging…", "start-now": "Starting…" };

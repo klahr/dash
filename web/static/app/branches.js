@@ -1,5 +1,5 @@
 import { setStatus } from "./status.js";
-import { $, $$, avatar, dateTimeText, h, ib, ico, plural, rovingKey, searchBox } from "./dom.js";
+import { $, $$, avatar, dateTimeText, focusName, h, ib, ico, keepFocus, plural, rovingKey, searchBox } from "./dom.js";
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
 import { api, here, on } from "./api.js";
@@ -377,27 +377,38 @@ function renderBoardNow() {
     const rows = swimRows(items, state.lane);
     mixedIndex = new Map(Object.values(items).flatMap((list) => list.map((t, i) => [t.id, i])));
     renderLaneTabs(items, rows.length);
-    // A row's head focused before this render keeps the focus in its new one.
-    const headFocus = document.activeElement?.closest?.("#board .swim-toggle") ? document.activeElement.closest(".swimlane")?.dataset.project : null;
     // A collapsed row is its head only: no columns, so no cards to drop on.
-    board.replaceChildren(...rows.map((r, gi) => {
+    keepFocus(board, boardKey, () => board.replaceChildren(...rows.map((r, gi) => {
       const folded = rowFolded(r.p.id), cols = `swim-cols-${gi}`;
       return h("section", {
         class: `swimlane${folded ? " folded" : ""}`, "data-project": r.p.id, style: r.p.color ? `--project: ${r.p.color}` : null, "aria-label": r.p.name,
       }, swimHead(r, cols, (p) => openQuickAdd([], p)),
       h("div", { class: "swim-cols", id: cols, hidden: folded }, folded ? null : LANES.map((l, li) => laneColumn(l, li, r.items[l.key], gi))));
-    }));
-    if (headFocus) [...board.querySelectorAll(".swimlane")].find((s) => s.dataset.project === headFocus)?.querySelector(".swim-toggle").focus();
+    })), boardFallback);
     if (!rows.length) board.append(h("p", { class: "empty-lane hint" }, `Nothing in ${LANES.find((l) => l.key === state.lane)?.label || "this lane"}.`));
   } else {
     mixedIndex = null;
     renderLaneTabs(items);
     // Desktop: a minimized column stays in its place as a thin strip with its
     // name and count (.col-strip), which expands it again.
-    board.replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key])));
+    keepFocus(board, boardKey, () => board.replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key]))), boardFallback);
   }
   $(".lane-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   renderReviewBadge();
+}
+
+// boardKey names a focused control on the board across redraws (keepFocus):
+// a card's by the card's id, the rest by their row (Group by project) and lane.
+function boardKey(el) {
+  const card = el.closest(".todo[data-id]");
+  if (card) return `card:${card.dataset.id}:${el === card ? "" : focusName(el)}`;
+  return `${el.closest(".swimlane")?.dataset.project || ""}:${el.closest("[data-lane]")?.dataset.lane || ""}:${focusName(el)}`;
+}
+// boardFallback: a card's control that is gone (Approve, once merging) passes
+// the focus to the card's title, which opens it.
+function boardFallback(key) {
+  const id = /^card:([^:]*):/.exec(key)?.[1];
+  return id == null ? null : $(`#board .todo[data-id="${CSS.escape(id)}"] .todo-open`);
 }
 
 // renderAllEmpty: the all-projects board with no task to show (allEmpty).

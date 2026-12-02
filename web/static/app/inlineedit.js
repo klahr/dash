@@ -122,6 +122,7 @@ function cancelPrompt() {
   if (dirty) {
     toast("Your edit of the instructions was discarded", { action: { label: "Undo", run: async () => {
       if (state.detail !== id) await openDetail(id);
+      if (state.detail !== id) return; // not on this board any more (openDetail said so)
       editPrompt(text, atts);
     } } });
   }

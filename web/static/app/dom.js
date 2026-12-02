@@ -343,6 +343,39 @@ export const ico = (name) => {
 export const setLabel = (el, name, text) => el.replaceChildren(ico(name), text);
 export const ib = (props, name, ...kids) => h("button", props, ico(name), ...kids);
 
+// keepFocus runs build, which rebuilds what is in box, without losing the
+// keyboard's place: the control focused in box before is focused again in
+// the new content, found by keyOf(el), a key that stays the same across
+// redraws (a card's data-id and the control's name). One that is gone
+// focuses fallback(key), if given. One that comes back disabled (its request
+// in flight) gets the focus back on a later rebuild, once it is enabled,
+// if focus hasn't gone elsewhere meanwhile.
+const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]";
+const focusWanted = new WeakMap(); // box → { key, at }
+export function keepFocus(box, keyOf, build, fallback = null) {
+  const a = document.activeElement;
+  let key = null;
+  if (a && a !== box && box.contains(a)) key = keyOf(a);
+  else if (!a || a === document.body) {
+    const w = focusWanted.get(box);
+    if (w && Date.now() - w.at < 30000) key = w.key;
+  }
+  focusWanted.delete(box);
+  build();
+  if (key == null || !box.isConnected || !box.getClientRects().length) return;
+  const now = document.activeElement;
+  if (now && now !== document.body && !box.contains(now)) return; // build moved it on purpose
+  const el = [...box.querySelectorAll(FOCUSABLE)].find((e) => keyOf(e) === key) || fallback?.(key);
+  if (!el) return;
+  if (el.disabled || el.getAttribute("aria-disabled") === "true") focusWanted.set(box, { key, at: Date.now() });
+  else el.focus({ preventScroll: true });
+}
+
+// focusName names a control for keepFocus within its card or bar: its
+// data-focus, else its tag and first class, and its label for a plain one.
+export const focusName = (el) => el.dataset?.focus
+  || `${el.tagName}.${el.classList[0] || ""}${el.classList.length ? "" : `:${el.getAttribute("aria-label") || el.textContent.trim()}`}`;
+
 // ---- profile pictures (here, not in avatar.js, so planning.html has them)
 // A user's avatar is their picture's version (0 or missing: none). Its URL
 // carries the version, so the browser may keep it for good.
