@@ -106,8 +106,8 @@ export async function previewTodo(t) {
   renderPreview();
   const cur = previewOf(t.id);
   if (cur && cur.state !== "crashed") return;
+  const m = state.project; // the task's project: read before the await, as the user may change project meanwhile
   const p = await api("POST", `/api/todos/${t.id}/preview`);
-  const m = state.project;
   state.previews.set(pvKey(m.machine, t.id), { ...p, machine: m.machine, prefix: m.prefix || "" });
   previewsChanged();
 }

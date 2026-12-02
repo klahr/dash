@@ -115,11 +115,17 @@ function dropped(p, sock, tries) {
 }
 
 export async function startProc(req, show = true) {
-  const p = await api("POST", `/api/projects/${state.project.id}/processes`, { ...req, cols: term.cols, rows: term.rows });
+  const pid = state.project.id, pname = state.project.name;
+  const p = await api("POST", `/api/projects/${pid}/processes`, { ...req, cols: term.cols, rows: term.rows });
   if (req.preset && !req.todo_id) quickStarted.set(`${req.kind}:${req.preset}`, p.id);
   // A runner's checkout of a hub project with uncommitted changes runs them.
   if (p.warning) toast(p.warning, { tone: "paused", head: "Uncommitted changes", ms: 9000 });
   if (!show) return loadProcs();
+  // Another project was opened meanwhile: its terminal isn't this process's.
+  if (state.project?.id !== pid) {
+    toast(p.url ? `Server starting at ${p.url}` : `Started in ${pname}: open it from its Run page`);
+    return loadProcs();
+  }
   closeDetail();
   attach(p);
   showView("run");

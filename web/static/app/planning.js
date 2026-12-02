@@ -1814,8 +1814,7 @@ async function depSheet(c) {
 
 async function unlink(c, l) {
   const v = await call("DELETE", cardAPI(c.id, `/links/${l.kind}/${encodeURIComponent(l.id)}`));
-  pl.detail = { ...pl.detail, ...v };
-  renderCard();
+  if (pl.open === c.id) { pl.detail = { ...pl.detail, ...v }; renderCard(); }
 }
 
 // ---- sheets

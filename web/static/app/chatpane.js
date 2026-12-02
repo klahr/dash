@@ -702,7 +702,8 @@ function pastPlace() {
   if (tab === "general") return { chat, base: "/api/chat", prefix: "" };
   if (isGoalTab(tab)) return null;
   const p = tabProject(tab);
-  return p ? { chat: projectChatFor(p).chat, base: `/api/projects/${p.id}/chat`, prefix: p.prefix || "" } : null;
+  const pc = p && projectChatFor(p);
+  return pc ? { chat: pc.chat, base: `/api/projects/${p.id}/chat`, prefix: p.prefix || "", pc } : null;
 }
 // renderChatHead shows New chat and the clock for the visible chat.
 export function renderChatHead() {
@@ -757,6 +758,13 @@ async function openPast(e, pc) {
   const msgs = await api("POST", `${e.base}/past/${pc.id}/open`, null, e.prefix);
   if (!had) e.chat.past = Math.max(0, e.chat.past - 1);
   setPastList(false);
+  // A turn began meanwhile: resetting would drop its reply. A project chat
+  // loads the server's copy once the turn ends.
+  if (e.chat.busy) {
+    if (e.pc) e.pc.dirty = true;
+    renderChatHead();
+    return;
+  }
   e.chat.reset(msgs);
   renderChatHead();
   if (desktop.matches) e.chat.input.focus();
