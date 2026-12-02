@@ -262,19 +262,7 @@ func (s *Server) countAhead(ctx context.Context, sv *service, p model.Project, e
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var counts []int
-	if s.hub() {
-		run, _, err := sv.projectRunner(ctx, p, "")
-		if err != nil {
-			return
-		}
-		if err := s.fleet().Call(ctx, run.ID, http.MethodPost, deployPath(p.ID, "compare"), pairs, &counts); err != nil {
-			return
-		}
-	} else {
-		counts = s.compareHere(ctx, p, pairs)
-	}
-	for k, n := range counts {
+	for k, n := range s.comparePairs(ctx, sv, p, pairs) {
 		if k >= len(where) || n <= 0 {
 			continue
 		}
@@ -284,6 +272,24 @@ func (s *Server) countAhead(ctx context.Context, sv *service, p model.Project, e
 		}
 		envs[i].Ahead[envs[j].Name] = n
 	}
+}
+
+// comparePairs counts, for each pair, the commits Head has that Base
+// hasn't, asking git where p's code is (-1: it couldn't count that one;
+// nil: it couldn't ask at all).
+func (s *Server) comparePairs(ctx context.Context, sv *service, p model.Project, pairs []commitPair) []int {
+	if !s.hub() {
+		return s.compareHere(ctx, p, pairs)
+	}
+	run, _, err := sv.projectRunner(ctx, p, "")
+	if err != nil {
+		return nil
+	}
+	var counts []int
+	if err := s.fleet().Call(ctx, run.ID, http.MethodPost, deployPath(p.ID, "compare"), pairs, &counts); err != nil {
+		return nil
+	}
+	return counts
 }
 
 // listDeploys handles GET /api/projects/{pid}/deploys?environment=: the

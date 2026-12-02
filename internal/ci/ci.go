@@ -246,6 +246,18 @@ func (w *Watcher) watched(p model.Project) bool {
 	return p.RemoteURL != "" && (w.AnyRemote || strings.Contains(p.RemoteURL, "github.com"))
 }
 
+// Watches reports whether w follows p's builds: p has a GitHub remote.
+func (w *Watcher) Watches(p model.Project) bool { return w.watched(p) }
+
+// HeadRuns are the newest run of each workflow on st.SHA, the commit
+// st.State describes (none when it has none).
+func (st Status) HeadRuns() []gitops.Run {
+	if st.SHA == "" {
+		return nil
+	}
+	return latestPerWorkflow(st.Runs, st.SHA)
+}
+
 // Status returns the last known build status of a project.
 func (w *Watcher) Status(projectID string) Status {
 	w.mu.Lock()

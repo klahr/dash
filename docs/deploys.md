@@ -527,6 +527,23 @@ The hub never sees the values. A runner only tells it which environments it has 
   pushed but the deploy was refused (a requirement it doesn't meet), `deploy_error` says why.
 - `POST /api/deploys/{id}/approve`, and `POST /api/deploys/{id}/reject` with `{"note": ""}`:
   decide on a deploy awaiting approval.
+- `GET /api/releases`: one summary per project you can see, as on the all-projects board.
+  `?hide=<id>,<id>` leaves projects out, as the board's **Projects** filter does. A project with
+  neither builds (a GitHub remote) nor environments is left out. Each has:
+  - `build`: the default branch's build. `state` is `passed`, `failed`, `running` or `none`, with
+    `failed_job`, `at` (when it ended, or started while it runs), `eta` and the run's `url`. No
+    `build` without a GitHub remote.
+  - `unreleased`: `commits` on the default branch since the last release `tag`.
+  - `environments`, in promote-chain order: the `version` live there, `live_since`, and `state`:
+    `up_to_date`, `behind` (`behind` commits behind `from`), `waiting_build`,
+    `awaiting_approval` (`can_approve` says whether you may), `deploying`, `failed` or `none`.
+    `deploy` is the deploy the state is about.
+  - `next_action`: `kind` is `fix_build`, `approve` (`environment`, `deploy`, `version`),
+    `promote` (`version` from `from` to `environment`), `release` (`from` the last tag) or `none`,
+    in that order of precedence.
+
+  It reads only what Dash keeps: the commit counts are made in the background, and are `null`
+  until then. Read it again on the `ci.updated`, `deploy.updated` and `releases.updated` events.
 - `GET /api/projects/{id}/environments/history`: the settings history, newest first.
 - `POST /api/projects/{id}/environments/conflicts` with `{"environments": [...]}`: for each
   environment given (saved or not), the settings that keep its trigger from deploying, as

@@ -1486,6 +1486,7 @@ const (
 	EvGoalUpdated    EventType = "goal.updated"       // a goal was created or changed; Data is the Goal (without its log)
 	EvGoalDeleted    EventType = "goal.deleted"       // a goal was deleted (its tasks stay, without it); Data is the Goal as it was (without its log)
 	EvDeployUpdated  EventType = "deploy.updated"     // a deploy was queued, moved on or finished; Data is the Deploy (without its log)
+	EvReleases       EventType = "releases.updated"   // a project's unreleased commits or how far its environments are behind were counted again (GET /api/releases); no Data
 	EvProjectChat    EventType = "project.chat"       // a user's own chat about a project was saved or cleared, or a turn of it began or ended; Data is {"busy": bool} from a turn, nil from a save. Sent to that user only
 	EvPlanningCard   EventType = "planning.card"      // a planning card was created, changed, moved, commented, linked or deleted; Data is {"card": id, "deleted": bool}
 	EvPlanningWork   EventType = "planning.work"      // a task or goal linked to planning cards changed; Data is {"cards": [ids]}

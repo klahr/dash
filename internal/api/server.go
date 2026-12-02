@@ -193,6 +193,8 @@ type Server struct {
 	deployRuns  deploy.Manager
 	deploysOnce sync.Once
 	deploys     *deployEngine
+	// relCounts are the git counts GET /api/releases shows (releases.go).
+	relCounts releaseCounts
 	// deployStarts remembers what each deploy started here answered, for
 	// a hub that asks again (deploy id → deployStarted).
 	deployStarts sync.Map
@@ -471,7 +473,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/projects/{pid}/ci/investigate", s.investigateCI)
 	mux.HandleFunc("POST /api/projects/{pid}/ci/retry", s.retryCI)
 	mux.HandleFunc("GET /api/projects/{pid}/ci/releases", s.releaseBuilds)
-	mux.HandleFunc("POST "+ci.HookPath, s.githubHook) // public: the repository's webhook secret signs it (auth.publicPath)
+	mux.HandleFunc("GET /api/releases", s.listReleases) // every project's builds, releases and deploys (releases.go)
+	mux.HandleFunc("POST "+ci.HookPath, s.githubHook)   // public: the repository's webhook secret signs it (auth.publicPath)
 
 	// Outgoing notification webhooks (generic JSON, Slack, ntfy)
 	mux.HandleFunc("GET /api/projects/{pid}/webhooks", s.listWebhooks)

@@ -1,0 +1,643 @@
+package api
+
+// Releases: GET /api/releases, one summary per project the caller can see
+// (as the all-projects board, alltodos.go): its default branch's build,
+// the commits not released yet, what is live on each environment, and the
+// one thing to do next. It is read on every change, so it reads only what
+// Dash keeps already: the CI watcher's status (ci.Watcher.Status), the
+// deploys in the store, and the git counts of releaseCounts, which are
+// made in the background, never while a request waits. When they change,
+// a releases.updated event (model.EvReleases) tells the browser to read
+// the summary again; ci.updated and deploy.updated do the same for the
+// rest.
+
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/klahr/dash/internal/auth"
+	"github.com/klahr/dash/internal/ci"
+	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/release"
+)
+
+// Build states in a release summary.
+const (
+	relBuildPassed  = "passed"
+	relBuildFailed  = "failed"
+	relBuildRunning = "running"
+	relBuildNone    = "none"
+)
+
+// Environment states in a release summary, in the order they win when
+// several hold.
+const (
+	relEnvAwaiting  = "awaiting_approval" // a deploy waits for an approval
+	relEnvDeploying = "deploying"         // a deploy is queued or running
+	relEnvWaitBuild = "waiting_build"     // a release tag's deploy waits for its build
+	relEnvFailed    = "failed"            // the newest deploy failed
+	relEnvBehind    = "behind"            // the environment before it in the chain has newer commits live
+	relEnvUpToDate  = "up_to_date"
+	relEnvNone      = "none" // nothing is live, and nothing before it to promote
+)
+
+// Next actions in a release summary, in their order of precedence.
+const (
+	relActFixBuild = "fix_build"
+	relActApprove  = "approve"
+	relActPromote  = "promote"
+	relActRelease  = "release"
+	relActNone     = "none"
+)
+
+// releasesAnswer is GET /api/releases's answer.
+type releasesAnswer struct {
+	Projects []releaseSummary `json:"projects"`
+}
+
+// releaseSummary is a project's row on the Releases page.
+type releaseSummary struct {
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	Branch    string `json:"branch"`
+	// Build is the default branch's build; nil when Dash doesn't follow
+	// the project's builds (no GitHub remote).
+	Build *releaseBuild `json:"build,omitempty"`
+	// Unreleased are the commits on the default branch since the last
+	// release tag; nil without a build to go by.
+	Unreleased *releaseUnreleased `json:"unreleased,omitempty"`
+	// Environments are in promote-chain order: each chain from its first
+	// environment on, then any the chains leave out, in settings order.
+	Environments []releaseEnv `json:"environments"`
+	NextAction   releaseNext  `json:"next_action"`
+}
+
+// releaseBuild is the default branch's build.
+type releaseBuild struct {
+	State string `json:"state"` // passed, failed, running or none
+	SHA   string `json:"sha,omitempty"`
+	// FailedJob names the workflow that failed (the first, when several did).
+	FailedJob string `json:"failed_job,omitempty"`
+	// At is when it finished (passed, failed) or started (running).
+	At *time.Time `json:"at,omitempty"`
+	// ETA is when a running build should end, from how long the same
+	// workflows' earlier successful runs took (as buildeta.js works it
+	// out); nil when there is nothing to go by.
+	ETA *time.Time `json:"eta,omitempty"`
+	URL string     `json:"url,omitempty"` // the run: the failed one, else a running one, else the newest
+}
+
+// releaseUnreleased is what is on the default branch and in no release yet.
+type releaseUnreleased struct {
+	// Tag is the last release tag ("" none yet, or not looked up yet).
+	Tag string `json:"tag,omitempty"`
+	// Commits counts the build's commit's commits since Tag; nil until
+	// counted (the count is made in the background).
+	Commits *int `json:"commits"`
+}
+
+// releaseEnv is an environment in a release summary.
+type releaseEnv struct {
+	Name string `json:"name"`
+	// Version is what is live: the deploy's version, else its release
+	// tag, else its short commit ("" nothing is live).
+	Version   string     `json:"version,omitempty"`
+	Commit    string     `json:"commit,omitempty"`
+	LiveSince *time.Time `json:"live_since,omitempty"`
+	State     string     `json:"state"`
+	// From is the environment before this one in the chain, Behind how
+	// many commits live there aren't live here (state "behind"; nil when
+	// not counted yet).
+	From   string `json:"from,omitempty"`
+	Behind *int   `json:"behind,omitempty"`
+	// Deploy is the deploy the state is about (awaiting, deploying,
+	// waiting for its build, failed), if any.
+	Deploy        string `json:"deploy,omitempty"`
+	DeployVersion string `json:"deploy_version,omitempty"` // what Deploy deploys
+	// CanApprove: the caller may approve Deploy (awaiting_approval).
+	CanApprove bool `json:"can_approve,omitempty"`
+}
+
+// releaseNext is the one action a row suggests.
+type releaseNext struct {
+	Kind        string `json:"kind"`                  // fix_build, approve, promote, release or none
+	Environment string `json:"environment,omitempty"` // approve, promote: where to
+	From        string `json:"from,omitempty"`        // promote: the environment; release: the last release tag
+	Version     string `json:"version,omitempty"`     // approve, promote: what
+	Deploy      string `json:"deploy,omitempty"`      // approve: the deploy
+	URL         string `json:"url,omitempty"`         // fix_build: the failed run
+}
+
+// listReleases is GET /api/releases. ?hide= (ids, comma-separated or
+// repeated) leaves projects out, as the all-projects board's Projects
+// filter does.
+func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
+	sv, ok := s.service(w, r)
+	if !ok {
+		return
+	}
+	hide := map[string]bool{}
+	for _, v := range r.URL.Query()["hide"] {
+		for id := range strings.SplitSeq(v, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				hide[id] = true
+			}
+		}
+	}
+	fromHub, now := auth.FromHub(r.Context()), time.Now()
+	out := releasesAnswer{Projects: []releaseSummary{}}
+	for _, p := range sv.data.ListProjects() {
+		if fromHub && p.LinkedFromHub() || hide[p.ID] {
+			continue
+		}
+		if sum, ok := s.releaseSummaryOf(sv, p, now); ok {
+			out.Projects = append(out.Projects, sum)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// releaseSummaryOf gathers p's summary for sv's caller from what Dash
+// keeps, and asks for its git counts in the background when they are
+// missing or old. False: p has neither builds nor environments.
+func (s *Server) releaseSummaryOf(sv *service, p model.Project, now time.Time) (releaseSummary, bool) {
+	in := releaseInput{Project: p, Now: now, Deploys: map[string][]model.Deploy{}}
+	if s.CI != nil && s.CI.Watches(p) {
+		st := s.CI.Status(p.ID)
+		in.CI = &st
+		in.History = slices.Clone(st.Runs)
+		for _, h := range s.CI.ReleaseHistory(p.ID) {
+			in.History = append(in.History, gitops.Run{ID: h.ID, Workflow: h.Workflow, Status: h.Status, Conclusion: h.Conclusion,
+				CreatedAt: h.CreatedAt, StartedAt: h.StartedAt, UpdatedAt: h.UpdatedAt})
+		}
+	}
+	if in.CI == nil && len(p.Environments) == 0 {
+		return releaseSummary{}, false
+	}
+	for _, d := range sv.data.ListDeploys(p.ID, "") {
+		in.Deploys[d.Environment] = append(in.Deploys[d.Environment], d)
+	}
+	in.MayApprove = func(d model.Deploy) bool {
+		_, err := s.mayDecide(sv.c, p, d, true)
+		return err == nil
+	}
+	sha := ""
+	if in.CI != nil {
+		sha = in.CI.SHA
+	}
+	in.Counts = s.relCounts.get(s, p, sha, livePairs(p, in.Deploys), now)
+	return buildReleaseSummary(in), true
+}
+
+// releaseInput is what a release summary is made from.
+type releaseInput struct {
+	Project model.Project
+	// CI is the default branch's build status; nil: Dash doesn't follow
+	// the project's builds.
+	CI *ci.Status
+	// History are the runs a running build's ETA goes by: CI's and the
+	// past release builds' (in any order).
+	History []gitops.Run
+	// Deploys are each environment's deploys, newest first.
+	Deploys map[string][]model.Deploy
+	// MayApprove says whether the caller may approve d (nil: nobody may).
+	MayApprove func(d model.Deploy) bool
+	Counts     releaseGit
+	Now        time.Time
+}
+
+// releaseGit are the git counts of a project's summary, as far as known.
+type releaseGit struct {
+	Tag      string // the last release tag ("" none, or unknown)
+	TagKnown bool   // Tag was looked up
+	// Since counts the commits of the build's commit since Tag (nil: unknown).
+	Since *int
+	// Pairs maps a commitPair to the commits Head has that Base hasn't.
+	Pairs map[commitPair]int
+}
+
+// buildReleaseSummary makes a project's release summary of in.
+func buildReleaseSummary(in releaseInput) releaseSummary {
+	p := in.Project
+	out := releaseSummary{ProjectID: p.ID, Name: p.Name, Branch: p.DefaultBranch, Environments: []releaseEnv{}}
+	if in.CI != nil {
+		b := summarizeBuild(*in.CI, in.History, in.Now)
+		out.Build = &b
+		if in.CI.SHA != "" {
+			out.Unreleased = &releaseUnreleased{Tag: in.Counts.Tag, Commits: in.Counts.Since}
+		}
+	}
+	live := map[string]*model.Deploy{}
+	for _, e := range p.Environments {
+		live[e.Name] = liveDeployOf(in.Deploys[e.Name])
+	}
+	for _, i := range chainOrder(p.Environments) {
+		e := p.Environments[i]
+		out.Environments = append(out.Environments, envSummary(in, e.Name, promoteSource(p.Environments, i), live))
+	}
+	out.NextAction = nextAction(out)
+	return out
+}
+
+// liveDeployOf is the deploy live among deploys (newest first), if any.
+func liveDeployOf(deploys []model.Deploy) *model.Deploy {
+	for i, d := range deploys {
+		if d.Status == model.DeployLive {
+			return &deploys[i]
+		}
+	}
+	return nil
+}
+
+// versionOf names what deploy d deploys: its version, else its release
+// tag, else its short commit.
+func versionOf(d model.Deploy) string {
+	switch {
+	case d.Version != "":
+		return d.Version
+	case d.Tag != "":
+		return d.Tag
+	case d.Commit != "":
+		return gitops.ShortSHA(d.Commit)
+	}
+	return gitops.ShortSHA(d.Ref)
+}
+
+// envSummary is environment name's row; from is the environment before
+// it in the chain ("" none), live what is live on each.
+func envSummary(in releaseInput, name, from string, live map[string]*model.Deploy) releaseEnv {
+	out := releaseEnv{Name: name, From: from}
+	if l := live[name]; l != nil {
+		out.Version, out.Commit = versionOf(*l), l.Commit
+		if t := l.LiveSince(); !t.IsZero() {
+			out.LiveSince = &t
+		}
+	}
+	var awaiting, active, waiting, failed string
+	finished := false // the newest finished deploy was seen
+	versions := map[string]string{}
+	for _, d := range in.Deploys[name] {
+		versions[d.ID] = versionOf(d)
+		switch {
+		case d.Status == model.DeployAwaiting:
+			// The newest one the caller may approve, else the newest.
+			may := in.MayApprove != nil && in.MayApprove(d)
+			if awaiting == "" || may && !out.CanApprove {
+				awaiting, out.CanApprove = d.ID, may
+			}
+		case d.Status.Active() || d.Status == model.DeployQueued:
+			active = cmp.Or(active, d.ID)
+		case d.Status == model.DeployWaitingBuild:
+			waiting = cmp.Or(waiting, d.ID)
+		case d.Status.Done() && !finished:
+			// Only the newest finished deploy counts: a failure the live
+			// one came after is over. A cancelled one failed no one.
+			finished = true
+			if d.Status == model.DeployFailed && !d.Cancelled {
+				failed = d.ID
+			}
+		}
+	}
+	behind, n := isBehind(in.Counts, live[name], live[from])
+	switch {
+	case awaiting != "":
+		out.State, out.Deploy = relEnvAwaiting, awaiting
+	case active != "":
+		out.State, out.Deploy = relEnvDeploying, active
+	case waiting != "":
+		out.State, out.Deploy = relEnvWaitBuild, waiting
+	case failed != "":
+		out.State, out.Deploy = relEnvFailed, failed
+	case behind:
+		out.State, out.Behind = relEnvBehind, n
+	case live[name] != nil:
+		out.State = relEnvUpToDate
+	default:
+		out.State = relEnvNone
+	}
+	out.DeployVersion = versions[out.Deploy]
+	return out
+}
+
+// isBehind reports whether src (live on the environment before) has
+// commits that cur (live here) hasn't, and how many when counted. With
+// nothing live here, anything live there is ahead. Not counted yet, the
+// newer of the two going live decides.
+func isBehind(counts releaseGit, cur, src *model.Deploy) (bool, *int) {
+	if src == nil || src.Commit == "" {
+		return false, nil
+	}
+	if cur == nil || cur.Commit == "" {
+		return true, nil
+	}
+	if cur.Commit == src.Commit {
+		return false, nil
+	}
+	if n, ok := counts.Pairs[commitPair{Base: cur.Commit, Head: src.Commit}]; ok && n >= 0 {
+		return n > 0, &n
+	}
+	return src.LiveSince().After(cur.LiveSince()), nil
+}
+
+// livePairs are the commit pairs p's summary counts: what is live on each
+// environment against what is live on the one before it in the chain.
+func livePairs(p model.Project, deploys map[string][]model.Deploy) []commitPair {
+	var out []commitPair
+	for i, e := range p.Environments {
+		from := promoteSource(p.Environments, i)
+		cur, src := liveDeployOf(deploys[e.Name]), liveDeployOf(deploys[from])
+		if from != "" && cur != nil && src != nil && gitops.IsSHA(cur.Commit) && gitops.IsSHA(src.Commit) && cur.Commit != src.Commit {
+			out = append(out, commitPair{Base: cur.Commit, Head: src.Commit})
+		}
+	}
+	return out
+}
+
+// chainOrder is the order of envs (indexes) along their promote chains:
+// each chain from its first environment (one nothing promotes to) on, the
+// chains in settings order, then any environment they leave out (a loop).
+func chainOrder(envs []model.Environment) []int {
+	seen := make([]bool, len(envs))
+	var out []int
+	idx := func(name string) int {
+		return slices.IndexFunc(envs, func(e model.Environment) bool { return e.Name == name })
+	}
+	for i := range envs {
+		if seen[i] || promoteSource(envs, i) != "" {
+			continue
+		}
+		for j := i; j >= 0 && !seen[j]; j = idx(promoteTarget(envs, j)) {
+			seen[j] = true
+			out = append(out, j)
+		}
+	}
+	for i := range envs {
+		if !seen[i] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// summarizeBuild is the default branch's build of st at now; history are
+// the runs an ETA goes by.
+func summarizeBuild(st ci.Status, history []gitops.Run, now time.Time) releaseBuild {
+	head := st.HeadRuns()
+	out := releaseBuild{SHA: st.SHA}
+	switch st.State {
+	case ci.Passing:
+		out.State = relBuildPassed
+	case ci.Failing:
+		out.State = relBuildFailed
+	case ci.Running:
+		out.State = relBuildRunning
+	default:
+		// None, or Unknown: gh failed, or the branch wasn't polled yet.
+		out.State, out.SHA = relBuildNone, ""
+		return out
+	}
+	if len(head) > 0 {
+		out.URL = head[0].URL
+	}
+	var ended, started, eta time.Time
+	for _, r := range head {
+		if r.Done() {
+			ended = later(ended, r.UpdatedAt)
+			if r.Failed() && out.FailedJob == "" {
+				out.FailedJob = r.Workflow
+				if out.State == relBuildFailed {
+					out.URL = r.URL
+				}
+			}
+			continue
+		}
+		start := r.StartedAt
+		if start.IsZero() {
+			start = r.CreatedAt
+		}
+		if started.IsZero() || start.Before(started) {
+			started = start
+			if out.State == relBuildRunning {
+				out.URL = r.URL
+			}
+		}
+		if typ := typicalRun(r, history); typ > 0 && !start.IsZero() {
+			eta = later(eta, start.Add(typ))
+		}
+	}
+	at := ended
+	if out.State == relBuildRunning {
+		at = started
+	}
+	if !at.IsZero() {
+		out.At = &at
+	}
+	if out.State == relBuildRunning && !eta.IsZero() {
+		if eta.Before(now) {
+			eta = now // taking longer than usual
+		}
+		out.ETA = &eta
+	}
+	return out
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// buildSamples is how many earlier runs an ETA goes by (eta.js's SAMPLES).
+const buildSamples = 10
+
+// typicalRun is the median time of the newest buildSamples successful
+// runs of r's workflow in history (0: none), as buildeta.js's typicalRun.
+func typicalRun(r gitops.Run, history []gitops.Run) time.Duration {
+	runs := slices.Clone(history)
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
+	seen := map[int64]bool{}
+	var took []time.Duration
+	for _, x := range runs {
+		if len(took) >= buildSamples {
+			break
+		}
+		if x.ID == r.ID || x.Workflow != r.Workflow || seen[x.ID] || !x.Done() || x.Conclusion != "success" || x.StartedAt.IsZero() {
+			continue
+		}
+		seen[x.ID] = true
+		if d := x.UpdatedAt.Sub(x.StartedAt); d > 0 {
+			took = append(took, d)
+		}
+	}
+	if len(took) == 0 {
+		return 0
+	}
+	slices.Sort(took)
+	mid := len(took) / 2
+	if len(took)%2 == 1 {
+		return took[mid]
+	}
+	return (took[mid-1] + took[mid]) / 2
+}
+
+// nextAction is the one thing sum suggests doing, in this order: fix a
+// failed build, approve a deploy the caller may approve, promote to the
+// first environment behind the one before it, release unreleased commits
+// that built.
+func nextAction(sum releaseSummary) releaseNext {
+	if sum.Build != nil && sum.Build.State == relBuildFailed {
+		return releaseNext{Kind: relActFixBuild, URL: sum.Build.URL}
+	}
+	byName := map[string]releaseEnv{}
+	for _, e := range sum.Environments {
+		byName[e.Name] = e
+	}
+	for _, e := range sum.Environments {
+		if e.State == relEnvAwaiting && e.CanApprove {
+			return releaseNext{Kind: relActApprove, Environment: e.Name, Deploy: e.Deploy, Version: e.DeployVersion}
+		}
+	}
+	for _, e := range sum.Environments {
+		if e.State == relEnvBehind {
+			return releaseNext{Kind: relActPromote, Environment: e.Name, From: e.From, Version: byName[e.From].Version}
+		}
+	}
+	if u := sum.Unreleased; u != nil && u.Commits != nil && *u.Commits > 0 && sum.Build.State == relBuildPassed {
+		return releaseNext{Kind: relActRelease, From: u.Tag}
+	}
+	return releaseNext{Kind: relActNone}
+}
+
+// ---- the git counts, made in the background ----
+
+// releaseCountsTTL is how long a project's release tag count is kept
+// before it is counted again (a tag pushed from elsewhere). Counts
+// between two commits never change: they are kept while still asked for.
+const releaseCountsTTL = 5 * time.Minute
+
+// releaseCounts keeps each project's git counts for GET /api/releases.
+type releaseCounts struct {
+	mu   sync.Mutex
+	m    map[string]releaseGitEntry // project id →
+	busy map[string]bool            // projects being counted
+}
+
+type releaseGitEntry struct {
+	key  string // the build's commit and the tag format Tag and Since are of
+	at   time.Time
+	git  releaseGit
+	done bool // Tag and Since were counted for key
+}
+
+// get is what is known of p's counts, for build commit sha and the live
+// pairs; whatever is missing or old is counted in the background, and a
+// releases.updated event says when it changed.
+func (c *releaseCounts) get(s *Server, p model.Project, sha string, pairs []commitPair, now time.Time) releaseGit {
+	key := sha + " " + p.TagFormat
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.m[p.ID]
+	out := releaseGit{Pairs: map[commitPair]int{}}
+	if e.done && e.key == key {
+		out.Tag, out.TagKnown, out.Since = e.git.Tag, e.git.TagKnown, e.git.Since
+	}
+	var missing []commitPair
+	for _, pr := range pairs {
+		if n, ok := e.git.Pairs[pr]; ok {
+			out.Pairs[pr] = n
+		} else {
+			missing = append(missing, pr)
+		}
+	}
+	stale := gitops.IsSHA(sha) && (!e.done || e.key != key || now.Sub(e.at) > releaseCountsTTL)
+	if (stale || len(missing) > 0) && !c.busy[p.ID] && (s.hub() || s.Git != nil) {
+		if c.busy == nil {
+			c.busy = map[string]bool{}
+		}
+		c.busy[p.ID] = true
+		go c.count(s, p, sha, key, pairs, stale)
+	}
+	return out
+}
+
+// count makes p's counts (the tag ones only when tags) and keeps them.
+func (c *releaseCounts) count(s *Server, p model.Project, sha, key string, pairs []commitPair, tags bool) {
+	defer func() {
+		c.mu.Lock()
+		delete(c.busy, p.ID)
+		c.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), tagsTimeout)
+	defer cancel()
+	sv := s.as(Caller{Org: p.OrgID})
+	fresh := releaseGit{Pairs: map[commitPair]int{}}
+	counted := false
+	if tags {
+		format := p.TagFormat
+		if format == "" {
+			format = release.DefaultFormat
+		}
+		if got, err := sv.releaseTagsOf(ctx, p, tagsQuery{Format: format, List: true, Live: sha}); err == nil {
+			counted, fresh.TagKnown = true, true
+			if len(got.Tags) > 0 {
+				t := got.Tags[0] // the highest version
+				fresh.Tag = t.Tag
+				if t.Compared {
+					n := t.Behind // the commits sha has that the tag hasn't
+					fresh.Since = &n
+				}
+			}
+		}
+	}
+	if len(pairs) > 0 {
+		counts := s.comparePairs(ctx, sv, p, pairs)
+		for i, n := range counts {
+			if i < len(pairs) && n >= 0 {
+				fresh.Pairs[pairs[i]] = n
+			}
+		}
+	}
+	c.mu.Lock()
+	if c.m == nil {
+		c.m = map[string]releaseGitEntry{}
+	}
+	old := c.m[p.ID]
+	e := releaseGitEntry{key: old.key, at: old.at, git: releaseGit{Tag: old.git.Tag, TagKnown: old.git.TagKnown, Since: old.git.Since, Pairs: fresh.Pairs}, done: old.done}
+	if counted {
+		e.key, e.at, e.done = key, time.Now(), true
+		e.git.Tag, e.git.TagKnown, e.git.Since = fresh.Tag, fresh.TagKnown, fresh.Since
+	} else if tags {
+		e.at = time.Now() // couldn't count: wait the TTL before trying again
+		if old.key != key {
+			e.key, e.done, e.git.Tag, e.git.TagKnown, e.git.Since = key, true, "", false, nil
+		}
+	}
+	for pr, n := range old.git.Pairs { // keep what was asked again but not counted now
+		if _, ok := e.git.Pairs[pr]; !ok && slices.Contains(pairs, pr) {
+			e.git.Pairs[pr] = n
+		}
+	}
+	changed := e.git.Tag != old.git.Tag || !sameCount(e.git.Since, old.git.Since) || len(e.git.Pairs) != len(old.git.Pairs)
+	for pr, n := range e.git.Pairs {
+		if m, ok := old.git.Pairs[pr]; !ok || m != n {
+			changed = true
+		}
+	}
+	c.m[p.ID] = e
+	c.mu.Unlock()
+	if changed && s.Hub != nil {
+		s.Hub.Publish(model.Event{Type: model.EvReleases, ProjectID: p.ID, OrgID: p.OrgID, Time: time.Now()})
+	}
+}
+
+func sameCount(a, b *int) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}

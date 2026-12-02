@@ -1,0 +1,366 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/klahr/dash/internal/ci"
+	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/model"
+)
+
+const (
+	relA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	relB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+var relNow = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
+// relLive is a deploy of commit to env, live since ago before relNow.
+func relLive(id, env, commit, version string, ago time.Duration) model.Deploy {
+	at := relNow.Add(-ago)
+	return model.Deploy{ID: id, Environment: env, Commit: commit, Version: version, Status: model.DeployLive, CreatedAt: at,
+		Phases: []model.DeployPhase{{Status: model.DeployLive, At: at}}}
+}
+
+// relCI is a CI status of commit relB whose one workflow, "test", ended as conclusion
+// ("" still running).
+func relCI(conclusion string) *ci.Status {
+	r := gitops.Run{ID: 1, Workflow: "test", SHA: relB, URL: "https://github.example.com/run/1", Status: "completed", Conclusion: conclusion,
+		CreatedAt: relNow.Add(-10 * time.Minute), StartedAt: relNow.Add(-10 * time.Minute), UpdatedAt: relNow.Add(-5 * time.Minute)}
+	state := ci.Passing
+	switch conclusion {
+	case "failure":
+		state = ci.Failing
+	case "":
+		r.Status, state = "in_progress", ci.Running
+	}
+	return &ci.Status{State: state, SHA: relB, Runs: []gitops.Run{r}}
+}
+
+// relProject has staging, then production, which needs it live on staging
+// first: listed the other way round, so the chain order shows.
+func relProject() model.Project {
+	return model.Project{ID: "p1", Name: "shop", DefaultBranch: "main", Environments: []model.Environment{
+		{Name: "production", RequireLiveOn: "staging"},
+		{Name: "staging"},
+	}}
+}
+
+func intp(n int) *int { return &n }
+
+// relInput is relProject with staging ahead of production (relB live
+// there, relA on production, 3 commits apart), and 4 unreleased commits.
+func relInput(build *ci.Status) releaseInput {
+	return releaseInput{Project: relProject(), CI: build, Now: relNow,
+		Deploys: map[string][]model.Deploy{
+			"staging":    {relLive("d2", "staging", relB, "1.2.0", time.Hour)},
+			"production": {relLive("d1", "production", relA, "1.1.0", 24*time.Hour)},
+		},
+		Counts: releaseGit{Tag: "1.2.0", TagKnown: true, Since: intp(4), Pairs: map[commitPair]int{{Base: relA, Head: relB}: 3}},
+	}
+}
+
+// awaitOn adds a deploy to env waiting for an approval, which the caller
+// may approve when may.
+func awaitOn(in *releaseInput, env string, may bool) {
+	d := model.Deploy{ID: "d9", Environment: env, Ref: relB, Version: "1.2.0", Status: model.DeployAwaiting, CreatedAt: relNow}
+	in.Deploys[env] = append([]model.Deploy{d}, in.Deploys[env]...)
+	in.MayApprove = func(x model.Deploy) bool { return may && x.ID == d.ID }
+}
+
+func envNamedIn(t *testing.T, sum releaseSummary, name string) releaseEnv {
+	t.Helper()
+	for _, e := range sum.Environments {
+		if e.Name == name {
+			return e
+		}
+	}
+	t.Fatalf("no environment %s in %+v", name, sum.Environments)
+	return releaseEnv{}
+}
+
+// next_action goes, in order: a failed build, an approval the caller may
+// give, a promotion to an environment behind, a release of commits that
+// built; else none.
+func TestReleaseNextActionPrecedence(t *testing.T) {
+	cases := []struct {
+		name  string
+		input func() releaseInput
+		want  releaseNext
+	}{
+		{"failed build first", func() releaseInput {
+			in := relInput(relCI("failure"))
+			awaitOn(&in, "production", true)
+			return in
+		}, releaseNext{Kind: relActFixBuild, URL: "https://github.example.com/run/1"}},
+		{"then an approval", func() releaseInput {
+			in := relInput(relCI("success"))
+			awaitOn(&in, "production", true)
+			return in
+		}, releaseNext{Kind: relActApprove, Environment: "production", Deploy: "d9", Version: "1.2.0"}},
+		{"not one the caller may give", func() releaseInput {
+			in := relInput(relCI("success"))
+			awaitOn(&in, "staging", false)
+			return in
+		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
+		{"then a promotion", func() releaseInput { return relInput(relCI("success")) },
+			releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
+		{"then a release", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "1.2.0", time.Minute)}
+			return in
+		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		{"no release while it builds", func() releaseInput {
+			in := relInput(relCI(""))
+			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "1.2.0", time.Minute)}
+			return in
+		}, releaseNext{Kind: relActNone}},
+		{"nothing unreleased", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "1.2.0", time.Minute)}
+			in.Counts.Since = intp(0)
+			return in
+		}, releaseNext{Kind: relActNone}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := buildReleaseSummary(c.input()).NextAction; got != c.want {
+				t.Errorf("next_action = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+// A project with builds and no environments has a row with none; one
+// with neither has no row (releaseSummaryOf).
+func TestReleaseSummaryCIOnly(t *testing.T) {
+	in := releaseInput{Project: model.Project{ID: "p2", Name: "lib", DefaultBranch: "main"}, CI: relCI("success"), Now: relNow,
+		Counts: releaseGit{Tag: "0.3.0", TagKnown: true, Since: intp(2)}}
+	sum := buildReleaseSummary(in)
+	if sum.Environments == nil || len(sum.Environments) != 0 {
+		t.Errorf("environments = %#v, want an empty list", sum.Environments)
+	}
+	if sum.Build == nil || sum.Build.State != relBuildPassed || sum.Build.At == nil || !sum.Build.At.Equal(relNow.Add(-5*time.Minute)) {
+		t.Errorf("build = %+v, want passed 5 minutes ago", sum.Build)
+	}
+	if sum.Unreleased == nil || sum.Unreleased.Tag != "0.3.0" || sum.Unreleased.Commits == nil || *sum.Unreleased.Commits != 2 {
+		t.Errorf("unreleased = %+v, want 2 since 0.3.0", sum.Unreleased)
+	}
+	if sum.NextAction.Kind != relActRelease {
+		t.Errorf("next_action = %+v, want release", sum.NextAction)
+	}
+	b, _ := json.Marshal(sum)
+	if !strings.Contains(string(b), `"environments":[]`) {
+		t.Errorf("JSON %s: want an empty environments list", b)
+	}
+
+	// Not counted yet: no release suggested, and commits is null.
+	in.Counts = releaseGit{}
+	sum = buildReleaseSummary(in)
+	if sum.Unreleased == nil || sum.Unreleased.Commits != nil || sum.NextAction.Kind != relActNone {
+		t.Errorf("uncounted: unreleased %+v, next %+v", sum.Unreleased, sum.NextAction)
+	}
+}
+
+// An environment behind the one before it in the chain says by how much,
+// once counted; before that, the one that went live later is ahead.
+func TestReleaseSummaryBehind(t *testing.T) {
+	sum := buildReleaseSummary(relInput(relCI("success")))
+	if len(sum.Environments) != 2 || sum.Environments[0].Name != "staging" || sum.Environments[1].Name != "production" {
+		t.Fatalf("environments = %+v, want staging then production", sum.Environments)
+	}
+	st := envNamedIn(t, sum, "staging")
+	if st.State != relEnvUpToDate || st.Version != "1.2.0" || st.LiveSince == nil || !st.LiveSince.Equal(relNow.Add(-time.Hour)) {
+		t.Errorf("staging = %+v, want 1.2.0 up to date, live an hour ago", st)
+	}
+	prod := envNamedIn(t, sum, "production")
+	if prod.State != relEnvBehind || prod.From != "staging" || prod.Behind == nil || *prod.Behind != 3 || prod.Version != "1.1.0" {
+		t.Errorf("production = %+v, want 3 behind staging", prod)
+	}
+
+	in := relInput(relCI("success"))
+	in.Counts.Pairs = nil
+	if prod := envNamedIn(t, buildReleaseSummary(in), "production"); prod.State != relEnvBehind || prod.Behind != nil {
+		t.Errorf("uncounted production = %+v, want behind, by a count not known", prod)
+	}
+	in.Counts.Pairs = map[commitPair]int{{Base: relA, Head: relB}: 0}
+	if prod := envNamedIn(t, buildReleaseSummary(in), "production"); prod.State != relEnvUpToDate {
+		t.Errorf("production with nothing to promote = %+v, want up to date", prod)
+	}
+
+	// Nothing live on production yet: anything on staging is ahead.
+	in = relInput(relCI("success"))
+	delete(in.Deploys, "production")
+	if prod := envNamedIn(t, buildReleaseSummary(in), "production"); prod.State != relEnvBehind || prod.Version != "" {
+		t.Errorf("empty production = %+v, want behind", prod)
+	}
+}
+
+// A deploy awaiting an approval shows on its environment, with whether the
+// caller may approve it; it outweighs the environment being behind.
+func TestReleaseSummaryAwaitingApproval(t *testing.T) {
+	for _, may := range []bool{true, false} {
+		in := relInput(relCI("success"))
+		awaitOn(&in, "production", may)
+		sum := buildReleaseSummary(in)
+		prod := envNamedIn(t, sum, "production")
+		if prod.State != relEnvAwaiting || prod.Deploy != "d9" || prod.DeployVersion != "1.2.0" || prod.CanApprove != may {
+			t.Errorf("may %v: production = %+v", may, prod)
+		}
+		if want := map[bool]string{true: relActApprove, false: relActRelease}[may]; sum.NextAction.Kind != want {
+			// Not theirs to approve, and nothing else behind: what is
+			// left is releasing the 4 unreleased commits.
+			t.Errorf("may %v: next_action = %+v, want %s", may, sum.NextAction, want)
+		}
+	}
+}
+
+// The other states: a deploy running or queued, one waiting for its
+// build, and the newest deploy having failed (but not when cancelled, or
+// when a newer one went live).
+func TestReleaseSummaryEnvStates(t *testing.T) {
+	cases := []struct {
+		name string
+		add  []model.Deploy // to staging, newest first
+		want string
+	}{
+		{"deploying", []model.Deploy{{ID: "x", Status: model.DeployBuilding}}, relEnvDeploying},
+		{"queued", []model.Deploy{{ID: "x", Status: model.DeployQueued}}, relEnvDeploying},
+		{"waiting for its build", []model.Deploy{{ID: "x", Status: model.DeployWaitingBuild}}, relEnvWaitBuild},
+		{"failed", []model.Deploy{{ID: "x", Status: model.DeployFailed}}, relEnvFailed},
+		{"cancelled", []model.Deploy{{ID: "x", Status: model.DeployFailed, Cancelled: true}}, relEnvUpToDate},
+	}
+	for _, c := range cases {
+		in := relInput(relCI("success"))
+		in.Deploys["staging"] = append(c.add, in.Deploys["staging"]...)
+		st := envNamedIn(t, buildReleaseSummary(in), "staging")
+		if st.State != c.want || st.State != relEnvUpToDate && st.Deploy != "x" {
+			t.Errorf("%s: staging = %+v, want %s", c.name, st, c.want)
+		}
+	}
+	in := relInput(relCI("success"))
+	in.Deploys["staging"] = append(in.Deploys["staging"], model.Deploy{ID: "old", Status: model.DeployFailed})
+	if st := envNamedIn(t, buildReleaseSummary(in), "staging"); st.State != relEnvUpToDate {
+		t.Errorf("a failure before the live deploy: staging = %+v, want up to date", st)
+	}
+}
+
+// A running build's ETA goes by the median of the workflow's earlier
+// successful runs; a failed one names the workflow that failed.
+func TestReleaseSummaryBuild(t *testing.T) {
+	st := relCI("")
+	var history []gitops.Run
+	for i, took := range []time.Duration{4, 6, 8} {
+		start := relNow.Add(-time.Duration(i+1) * time.Hour)
+		history = append(history, gitops.Run{ID: int64(10 + i), Workflow: "test", Status: "completed", Conclusion: "success",
+			CreatedAt: start, StartedAt: start, UpdatedAt: start.Add(took * time.Minute)})
+	}
+	history = append(history, gitops.Run{ID: 20, Workflow: "lint", Status: "completed", Conclusion: "success",
+		CreatedAt: relNow.Add(-time.Hour), StartedAt: relNow.Add(-time.Hour), UpdatedAt: relNow})
+	b := summarizeBuild(*st, history, relNow)
+	if b.State != relBuildRunning || b.At == nil || !b.At.Equal(relNow.Add(-10*time.Minute)) {
+		t.Errorf("running build = %+v, want started 10 minutes ago", b)
+	}
+	// Started 10 minutes ago, typically 6: over time, so the ETA is now.
+	if b.ETA == nil || !b.ETA.Equal(relNow) {
+		t.Errorf("ETA = %v, want now", b.ETA)
+	}
+	st.Runs[0].StartedAt = relNow.Add(-2 * time.Minute)
+	if b := summarizeBuild(*st, history, relNow); b.ETA == nil || !b.ETA.Equal(relNow.Add(4*time.Minute)) {
+		t.Errorf("ETA = %v, want in 4 minutes", b.ETA)
+	}
+	if b := summarizeBuild(*st, nil, relNow); b.ETA != nil {
+		t.Errorf("ETA with nothing to go by = %v, want none", b.ETA)
+	}
+
+	if b := summarizeBuild(*relCI("failure"), nil, relNow); b.State != relBuildFailed || b.FailedJob != "test" || b.URL == "" {
+		t.Errorf("failed build = %+v", b)
+	}
+	if b := summarizeBuild(ci.Status{State: ci.Unknown}, nil, relNow); b.State != relBuildNone {
+		t.Errorf("unknown build = %+v, want none", b)
+	}
+}
+
+// GET /api/releases lists the projects with environments (no CI here),
+// leaves out those with neither, and those ?hide= names.
+func TestListReleases(t *testing.T) {
+	s, _, _ := boardServer(t) // "web" and "other": neither builds nor environments
+	h := s.Routes()
+	owner := loggedIn(t, h)
+	org := testOwner(t, s).Org
+	shop, err := raw(s).CreateProject(model.Project{Name: "shop", OrgID: org, DefaultBranch: "main",
+		Environments: []model.Environment{{Name: "staging", DeployCommand: "true"}, {Name: "production", DeployCommand: "true"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(path string) releasesAnswer {
+		t.Helper()
+		w := do(t, owner, http.MethodGet, path, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
+		}
+		var out releasesAnswer
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	got := list("/api/releases")
+	if len(got.Projects) != 1 || got.Projects[0].ProjectID != shop.ID {
+		t.Fatalf("projects = %+v, want shop alone", got.Projects)
+	}
+	p := got.Projects[0]
+	if p.Build != nil || len(p.Environments) != 2 || p.Environments[0].State != relEnvNone || p.NextAction.Kind != relActNone {
+		t.Errorf("shop = %+v", p)
+	}
+	if got := list("/api/releases?hide=x," + shop.ID); len(got.Projects) != 0 {
+		t.Errorf("hidden: projects = %+v, want none", got.Projects)
+	}
+}
+
+// The git counts are made in the background: the first look has none,
+// a later one has the commits since the last release tag and how far
+// apart two live commits are.
+func TestReleaseCountsInBackground(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	s, _, _ := boardServer(t)
+	s.Git = gitops.New(s.Hub)
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	var commits []string
+	for _, f := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.Join(repo, f), []byte(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(t, repo, "add", f)
+		git(t, repo, "commit", "-q", "-m", "add "+f)
+		commits = append(commits, git(t, repo, "rev-parse", "HEAD"))
+	}
+	git(t, repo, "tag", "-a", "1.0.0", "-m", "1.0.0", commits[0])
+	p, err := raw(s).CreateProject(model.Project{Name: "shop", OrgID: testOwner(t, s).Org, Path: repo, DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := commitPair{Base: commits[0], Head: commits[2]}
+	got := s.relCounts.get(s, p, commits[2], []commitPair{pair}, time.Now())
+	deadline := time.Now().Add(10 * time.Second)
+	for got.Since == nil || len(got.Pairs) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("counts = %+v, never counted", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+		got = s.relCounts.get(s, p, commits[2], []commitPair{pair}, time.Now())
+	}
+	if got.Tag != "1.0.0" || *got.Since != 2 || got.Pairs[pair] != 2 {
+		t.Errorf("counts = %+v (since %d), want 2 commits since 1.0.0, and 2 apart", got, *got.Since)
+	}
+}
