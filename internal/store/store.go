@@ -163,13 +163,8 @@ func open(db *sql.DB, path string, pub Publisher) (*Store, error) {
 			return nil, err
 		}
 	}
-	data, err := load(db)
-	if err != nil {
-		return nil, err
-	}
-	s := &Store{db: db, pub: pub, data: data}
-	s.indexOrgsLocked()
-	if err := s.loadPlanLinks(); err != nil {
+	s := &Store{db: db, pub: pub}
+	if err := s.reloadLocked(); err != nil {
 		return nil, err
 	}
 	var projects []*model.Project
@@ -210,7 +205,7 @@ func open(db *sql.DB, path string, pub Publisher) (*Store, error) {
 			runs = append(runs, r)
 		}
 	}
-	err = inTx(db, func(tx *sql.Tx) error {
+	err := inTx(db, func(tx *sql.Tx) error {
 		for _, p := range projects {
 			if err := putProject(tx, p); err != nil {
 				return err
@@ -254,9 +249,8 @@ func (s *Store) writeLocked(fn func(*sql.Tx) error) error {
 	if err == nil {
 		return nil
 	}
-	if data, lerr := load(s.db); lerr == nil {
-		s.data = data
-		s.indexOrgsLocked()
+	if lerr := s.reloadLocked(); lerr != nil {
+		slog.Error("reload after a failed write", "err", lerr)
 	}
 	return err
 }
@@ -286,13 +280,20 @@ func (s *Store) emitTo(org int64, t model.EventType, projectID, todoID string, d
 func (s *Store) reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.reloadLocked()
+}
+
+// reloadLocked replaces memory, and the indexes built from it, with what
+// the database holds. The caller holds the lock. If the load fails, memory
+// is left as it was.
+func (s *Store) reloadLocked() error {
 	data, err := load(s.db)
 	if err != nil {
 		return err
 	}
 	s.data = data
 	s.indexOrgsLocked()
-	return nil
+	return s.loadPlanLinks()
 }
 
 // indexOrgsLocked rebuilds s.orgs from memory.
@@ -533,7 +534,7 @@ func (s *Store) createTodo(t model.Todo, status model.TodoStatus) (model.Todo, e
 	t.Status = status
 	t.CreatedAt = time.Now()
 	t.UpdatedAt = t.CreatedAt
-	t.DependsOn = cleanIDs(t.DependsOn)
+	t.DependsOn = model.UniqueIDs(t.DependsOn)
 	t.BuildsOn = strings.TrimSpace(t.BuildsOn)
 	if err := s.checkDepsLocked(t); err != nil {
 		return t, err
@@ -622,7 +623,7 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 		return *t, model.ErrInvalidTransition{From: t.Status, To: cp.Status}
 	}
 	if !slices.Equal(cp.DependsOn, t.DependsOn) || cp.BuildsOn != t.BuildsOn {
-		cp.DependsOn = cleanIDs(cp.DependsOn)
+		cp.DependsOn = model.UniqueIDs(cp.DependsOn)
 		cp.BuildsOn = strings.TrimSpace(cp.BuildsOn)
 		cp.ID, cp.ProjectID = t.ID, t.ProjectID
 		if err := s.checkDepsLocked(cp); err != nil {
@@ -789,17 +790,6 @@ func waitsFor(t model.Todo) []string {
 		return t.DependsOn
 	}
 	return append(slices.Clip(t.DependsOn), t.BuildsOn)
-}
-
-// cleanIDs trims ids and drops empty ones and duplicates.
-func cleanIDs(ids []string) []string {
-	var out []string
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // ---- Chat ----

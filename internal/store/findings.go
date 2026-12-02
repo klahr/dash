@@ -312,7 +312,7 @@ func (s *Store) MergeTodos(ids []string) (model.Todo, error) {
 		gone[t.ID] = true
 		mergeInto(&into, t)
 	}
-	into.DependsOn = slices.DeleteFunc(cleanIDs(into.DependsOn), func(id string) bool { return gone[id] || id == into.ID })
+	into.DependsOn = slices.DeleteFunc(model.UniqueIDs(into.DependsOn), func(id string) bool { return gone[id] || id == into.ID })
 	if into.BuildsOn != "" && gone[into.BuildsOn] {
 		into.BuildsOn = ""
 	}
@@ -377,7 +377,7 @@ func (s *Store) MergeTodos(ids []string) (model.Todo, error) {
 // there are at least two and that they can be merged: drafts of one
 // project, none of them being reviewed.
 func (s *Store) mergeablePartsLocked(ids []string) ([]*model.Todo, error) {
-	ids = cleanIDs(ids)
+	ids = model.UniqueIDs(ids)
 	if len(ids) < 2 {
 		return nil, fmt.Errorf("%w: choose at least two drafts", ErrBadMerge)
 	}
@@ -472,7 +472,7 @@ func (s *Store) repointDependentsLocked(gone map[string]bool, to string, at time
 			cp.BuildsOn, touched = to, true
 		}
 		if touched {
-			cp.DependsOn = cleanIDs(cp.DependsOn)
+			cp.DependsOn = model.UniqueIDs(cp.DependsOn)
 			cp.UpdatedAt = at
 			others = append(others, &cp)
 		}

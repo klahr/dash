@@ -72,7 +72,7 @@ func (sv *service) proposeGroups(ctx context.Context, pid string, ids []string) 
 // groupDrafts is what grouping reads of drafts ids, once checked that
 // there are two or more, all drafts of project pid.
 func (sv *service) groupDrafts(pid string, ids []string) ([]agent.GroupDraft, error) {
-	ids = uniqueIDs(ids)
+	ids = model.UniqueIDs(ids)
 	if len(ids) < 2 {
 		return nil, fmt.Errorf("%w: choose at least two drafts", store.ErrBadMerge)
 	}
@@ -155,7 +155,7 @@ func (sv *service) combineGroups(pid string, groups []model.DraftGroup) (Combine
 	seen := map[string]bool{}
 	sorted := make([][]string, len(groups))
 	for n, g := range groups {
-		ids := uniqueIDs(g.IDs)
+		ids := model.UniqueIDs(g.IDs)
 		drafts, err := sv.groupDrafts(pid, ids)
 		if err != nil {
 			return out, groupErr(g, n, err)
@@ -192,15 +192,4 @@ func groupErr(g model.DraftGroup, n int, err error) error {
 		name = fmt.Sprintf("group %d", n+1)
 	}
 	return fmt.Errorf("%s: %w", name, err)
-}
-
-// uniqueIDs is ids trimmed, without blanks, each once, in order.
-func uniqueIDs(ids []string) []string {
-	var out []string
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
 }

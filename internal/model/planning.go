@@ -256,14 +256,7 @@ func CleanCard(c *Card) error {
 		c.Members = append(c.Members, c.Owner)
 	}
 	// Each dependency once, in the order given.
-	seenDep := map[string]bool{}
-	deps := []string{}
-	for _, id := range c.DependsOn {
-		if id = strings.TrimSpace(id); id != "" && !seenDep[id] {
-			seenDep[id] = true
-			deps = append(deps, id)
-		}
-	}
+	deps := uniqueIDsOrEmpty(c.DependsOn)
 	if len(deps) > MaxCardDeps {
 		return fmt.Errorf("a card depends on at most %d cards", MaxCardDeps)
 	}

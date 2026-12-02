@@ -570,13 +570,7 @@ func (a *Accounts) DeleteOrg(orgID int64) (DeletedOrg, error) {
 	if err != nil {
 		return DeletedOrg{}, err
 	}
-	data, err := load(a.db)
-	if err != nil {
-		return d, err
-	}
-	a.s.data = data
-	a.s.indexOrgsLocked()
-	return d, nil
+	return d, a.s.reloadLocked()
 }
 
 // UserAuthEvents is the latest sign-in log entries about uid, in any org,

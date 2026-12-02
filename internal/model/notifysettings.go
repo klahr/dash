@@ -248,8 +248,8 @@ func (s *NotifySettings) Normalize() error {
 	if _, err := time.LoadLocation(s.TimeZone); err != nil || strings.EqualFold(s.TimeZone, "local") {
 		return fmt.Errorf("unknown time zone %q", s.TimeZone)
 	}
-	s.Projects = dedupe(s.Projects)
-	s.Webhooks = dedupe(s.Webhooks)
+	s.Projects = uniqueIDsOrEmpty(s.Projects)
+	s.Webhooks = uniqueIDsOrEmpty(s.Webhooks)
 	if s.Include.MinSeverity == "" {
 		s.Include.MinSeverity = SevMedium
 	}
@@ -288,18 +288,6 @@ func (s *NotifySettings) Normalize() error {
 		}
 	}
 	return nil
-}
-
-// dedupe trims ids and drops empty and repeated ones (never nil).
-func dedupe(ids []string) []string {
-	out := []string{}
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id != "" && !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // AdminNotifySettings are a platform admin's choices of admin events

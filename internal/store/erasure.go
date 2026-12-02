@@ -149,13 +149,7 @@ func (a *Accounts) DeleteUser(uid int64) (DeletedAccount, error) {
 	if err != nil {
 		return DeletedAccount{}, err
 	}
-	data, err := load(a.db)
-	if err != nil {
-		return d, err
-	}
-	a.s.data = data
-	a.s.indexOrgsLocked()
-	return d, nil
+	return d, a.s.reloadLocked()
 }
 
 // orgFates lists uid's memberships with what deleting uid would mean for
