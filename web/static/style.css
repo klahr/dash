@@ -4951,7 +4951,8 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
   background: color-mix(in srgb, var(--project, var(--faint)) 9%, var(--bg));
   cursor: pointer; user-select: none; transition: background-color .12s;
 }
-.swim-head:hover { background: color-mix(in srgb, var(--project, var(--faint)) 16%, var(--bg)); }
+/* 11% at most: the count (.n, --muted, 12px) keeps ≥4.5:1 even on a white project's tint. */
+.swim-head:hover { background: color-mix(in srgb, var(--project, var(--faint)) 11%, var(--bg)); }
 .swimlane + .swimlane { margin-top: 12px; }
 .swim-title { flex: 1; min-width: 0; margin: 0; font: inherit; }
 .swim-toggle {
@@ -4963,9 +4964,8 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 .swimlane.folded .swim-toggle > .ico { transform: rotate(-90deg); }
 .swim-head .swim-icon { flex: none; width: 22px; height: 22px; }
 .swim-name { min-width: 0; font-size: var(--fs-m); }
-.swim-head .n { min-width: 0; color: var(--faint); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.swim-head .n { min-width: 0; color: var(--muted); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .swimlane.folded .swim-head { border-bottom-color: transparent; }
-.swimlane.folded .swim-head .n { color: var(--muted); }
 .swim-cols[hidden] { display: none; }
 .swim-new { flex: none; margin-left: auto; width: 32px; height: 32px; }
 @media (prefers-reduced-motion: reduce) { .swim-head, .swim-toggle > .ico { transition: none; } }
