@@ -253,8 +253,10 @@ out to the hub over HTTPS, so they need no open ports, public address or Docker 
    `DASH_USERNAME` and `DASH_PASSWORD` (16 or more random characters, e.g.
    `openssl rand -base64 24`: the hub refuses to start with `change-me`). `DASH_PUBLIC_URL`
    defaults to `https://$DASH_DOMAIN`. Every other setting from [`.env.example`](../.env.example)
-   (SMTP, signup, Stripe, branding) goes in the same file. `DASH_VERSION` pins the image to the
-   release, rather than `latest`.
+   (SMTP, signup, Stripe, branding) goes in the same file. `DASH_VERSION` is required: it pins the
+   image to the release, and `docker compose` refuses to start without it. For an image that
+   can't change under the same tag, add its digest, e.g. `DASH_VERSION=1.2.0@sha256:…` (from
+   `docker buildx imagetools inspect ghcr.io/klahr/dash:1.2.0`).
 4. **Start:**
 
    ```sh

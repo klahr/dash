@@ -17,7 +17,9 @@ name: dash
 
 services:
   dash:
-    image: ${DASH_IMAGE:-ghcr.io/klahr/dash}:${DASH_VERSION:-latest}
+    # Pinned to a release, not `latest`: a moved tag shouldn't reach the hub
+    # unreviewed. Upgrade by changing DASH_VERSION in .env.
+    image: ${DASH_IMAGE:-ghcr.io/klahr/dash}:${DASH_VERSION:?set DASH_VERSION (a release, e.g. 1.2.0) in deploy/.env}
     restart: unless-stopped
     # Every DASH_*, SMTP and STRIPE_* setting in .env reaches the hub.
     env_file: .env
