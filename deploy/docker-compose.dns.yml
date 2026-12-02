@@ -18,4 +18,4 @@ services:
       context: ./caddy
       args:
         CADDY_DNS_PROVIDER: ${CADDY_DNS_PROVIDER}
-        CADDY_DNS_VERSION: ${CADDY_DNS_VERSION:-latest}
+        CADDY_DNS_VERSION: ${CADDY_DNS_VERSION:?set CADDY_DNS_VERSION (the module's release tag) in deploy/.env}

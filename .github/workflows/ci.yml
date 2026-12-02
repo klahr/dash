@@ -218,7 +218,7 @@ jobs:
         run: |
           cp docker.env.example .env
           docker compose config --quiet
-          printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.dns.yml\nCADDY_DNS_PROVIDER=cloudflare\nDASH_PREVIEW_DOMAIN=preview.dash.example.com\nDASH_ORG_DOMAIN=dash.example.com\n' >> .env
+          printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.dns.yml\nCADDY_DNS_PROVIDER=cloudflare\nCADDY_DNS_VERSION=v0.2.4\nDASH_PREVIEW_DOMAIN=preview.dash.example.com\nDASH_ORG_DOMAIN=dash.example.com\n' >> .env
           docker compose config --quiet
 
       - name: Caddyfile is valid

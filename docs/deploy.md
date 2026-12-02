@@ -288,7 +288,8 @@ DASH_ORG_DOMAIN=dash.example.com
 ```
 
 then `docker compose up -d --build`. Set `CADDY_DNS_VERSION` to a release tag of your provider's
-module (see its *Releases* on GitHub): without it, each build takes the newest code. Rebuild
+module (see its *Releases* on GitHub); it is required, so a build never takes whatever release is
+newest. Rebuild
 after changing it. Caddy serves a wildcard site for each domain that is set,
 and only when `CADDY_DNS_PROVIDER` is set too; the hub reads the same two variables. Providers
 whose module takes more than one token (e.g. `route53`) need their own `tls { dns … }` lines:
