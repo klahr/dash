@@ -638,8 +638,8 @@ function renderBoardDot(waiting) {
   const dot = $("#board-dot");
   dot.hidden = !!waiting || (!active.length && (!done || boardRun.seen));
   dot.classList.toggle("done", !active.length && done);
-  // A dot on a phone; on a desktop it says which, in a word.
-  dot.textContent = active.length ? "running" : "all merged";
+  // A dot everywhere; its word is for screen readers ("Board running"), hidden visually.
+  dot.replaceChildren(h("span", { class: "sr-only" }, active.length ? "running" : "all merged"));
   dot.title = active.length ? `${plural(active.length, "task")} running or merging` : "Every task that ran has merged";
 }
 // Whether the board is in front of the user: its view, not under the phone's

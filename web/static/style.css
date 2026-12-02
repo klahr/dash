@@ -270,9 +270,8 @@ textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: 
 .nav .badge.quiet { background: var(--raised); color: var(--text); }
 /* The Board badge: its count on a phone, what waits in words on a desktop (see below). */
 #review-badge .rb-text { display: none; }
-/* The board dot says "running" or "all merged" on a desktop; on a phone it is only a dot. */
-.nav .board-dot { font-size: 0; }
-/* Board tab: a breathing yellow dot while tasks run, a steady green one once they've all merged. */
+/* Board tab: a breathing yellow dot while tasks run, a steady green one once they've all merged.
+   The same dot on a phone and a desktop; its word ("running", "all merged") is an .sr-only span in it. */
 /* Chat tab (mobile): the same dot while an answer streams, a "!" while one waits on approval. */
 .nav :is(.board-dot, .chat-badge) {
   top: 10px; left: calc(50% + 8px); min-width: 0; width: 10px; height: 10px; padding: 0; border-radius: 50%;
@@ -2889,10 +2888,10 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .app:not(.side-collapsed) #review-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .app:not(.side-collapsed) #review-badge .rb-n { display: none; }
   .app:not(.side-collapsed) #review-badge .rb-text { display: inline; }
-  .app:not(.side-collapsed) .nav .board-dot {
-    width: auto; height: 18px; padding: 0 7px; border-radius: var(--r-pill); font-size: var(--fs-2xs); font-weight: 700; line-height: 18px;
-    color: var(--on-review); white-space: nowrap;
-  }
+  /* The board dot at the row's right end, centred, 8px from the review badge when both show
+     (the row's 12px gap, less 4px). */
+  .app:not(.side-collapsed) .nav .board-dot { flex: none; margin-right: 4px; }
+  .app:not(.side-collapsed) .nav #review-badge:not([hidden]) + .board-dot { margin-left: -4px; }
   /* The live dot says Live or Offline beside it. */
   .live { display: flex; gap: 6px; width: auto; padding: 0 2px; color: var(--muted); font-size: var(--fs-xs); }
   .live .live-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
