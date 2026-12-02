@@ -134,17 +134,24 @@ export const onAllBoard = (ev, m) => state.all && allProject(ev.project_id)?.mac
 
 function saveHidden() { store.setJSON(HIDDEN, [...all.hidden]); }
 
-// toggleProject shows or hides project id's tasks.
-function toggleProject(id) {
+// toggleProject shows or hides project id (the Projects filter), then
+// draws what it filters again (onChange).
+function toggleProject(id, onChange) {
   if (!all.hidden.delete(id)) all.hidden.add(id);
   saveHidden();
-  state.lane = null; // an empty lane gives way to one with tasks, as with the other filters
-  renderBoard();
+  onChange();
 }
 
-function showEvery() {
+// showEvery clears the Projects filter (also a page's empty state's button).
+export function showEvery(onChange = boardChanged) {
   all.hidden.clear();
   saveHidden();
+  onChange();
+}
+
+// boardChanged draws the board again after the Projects filter changed: an
+// empty lane gives way to one with tasks, as with the other filters.
+function boardChanged() {
   state.lane = null;
   renderBoard();
 }
@@ -164,17 +171,33 @@ function counts(items) {
   return n;
 }
 
-// projectMenu drops down the board's projects with a box each, ticked for
-// those shown, and how many tasks each has; a pick leaves the menu open, to
-// pick more. items: as for renderAllBar.
-function projectMenu(anchor, items) {
+// projectMenu drops down the projects with a box each, ticked for those
+// shown, and a note of each (notes(): by id, as the menu opens or changes);
+// a pick leaves the menu open, to pick more.
+function projectMenu(anchor, { onChange, notes }) {
   return popMenu(anchor, () => {
-    const n = counts(items), list = allProjects();
+    const n = notes?.(), list = allProjects();
     const keep = { keep: true, box: true };
     return [list.map((p) => [projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })), p.name,
-      () => toggleProject(p.id), { ...keep, checked: !all.hidden.has(p.id), note: String(n.get(p.id) || 0) }]),
-    all.hidden.size ? [["eye", `Show all ${list.length}`, showEvery, { keep: true }]] : []];
+      () => toggleProject(p.id, onChange), { ...keep, checked: !all.hidden.has(p.id), note: n ? String(n.get(p.id) || 0) : undefined }]),
+    all.hidden.size ? [["eye", `Show all ${list.length}`, () => showEvery(onChange), { keep: true }]] : []];
   }, { heading: "Projects" });
+}
+
+// projectFilterChip is the Projects filter's button: the All projects board
+// and the Releases page (releasesview.js) share it, and what it hides. It
+// names the project when only one shows, else how many show. onChange draws
+// the page again after a change; notes, if given, are a number beside each
+// project in the menu (the board's tasks).
+export function projectFilterChip({ onChange, notes = null }) {
+  const list = allProjects();
+  const shown = list.filter((p) => !all.hidden.has(p.id));
+  const label = shown.length === list.length ? "Projects" : shown.length === 1 ? shown[0].name : `${shown.length} of ${list.length} projects`;
+  return h("button", {
+    type: "button", class: "filter-chip project-filter-pick", "aria-haspopup": "menu", "aria-expanded": "false",
+    "aria-pressed": String(shown.length !== list.length), "aria-label": `Projects shown: ${shown.length} of ${list.length}`,
+    onclick: (e) => projectMenu(e.currentTarget, { onChange, notes }),
+  }, ico("repo"), h("span", { class: "project-filter-name" }, label), ico("down"));
 }
 
 // renderAllBar draws Projects (the project filter, in the board's filters)
@@ -187,14 +210,7 @@ export function renderAllBar(items) {
   if (!state.all) { el.replaceChildren(); return false; }
   group.setAttribute("aria-pressed", String(all.group));
   group.title = all.group ? "Show every project's tasks together" : "Split the board into a row per project";
-  const list = allProjects();
-  const shown = list.filter((p) => !all.hidden.has(p.id));
-  const label = shown.length === list.length ? "Projects" : shown.length === 1 ? shown[0].name : `${shown.length} of ${list.length} projects`;
-  el.replaceChildren(h("button", {
-    type: "button", class: "filter-chip project-filter-pick", "aria-haspopup": "menu", "aria-expanded": "false",
-    "aria-pressed": String(shown.length !== list.length), "aria-label": `Projects shown: ${shown.length} of ${list.length}`,
-    onclick: (e) => projectMenu(e.currentTarget, items),
-  }, ico("repo"), h("span", { class: "project-filter-name" }, label), ico("down")));
+  el.replaceChildren(projectFilterChip({ onChange: boardChanged, notes: () => counts(items) }));
   return true;
 }
 $("#all-group").addEventListener("click", () => setGrouping());
@@ -358,7 +374,7 @@ export function allEmpty(newTask) {
   if (!shownProjects().length) {
     return [h("p", { class: "empty-title" }, "Every project is hidden"),
       h("p", {}, "Tick a project under Projects above to show its tasks."),
-      h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: showEvery }, "eye", "Show every project"))];
+      h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: () => showEvery() }, "eye", "Show every project"))];
   }
   return [h("p", { class: "empty-title" }, "No tasks yet"),
     h("p", {}, "None of the projects shown has a task. Add one, in the project you pick."),

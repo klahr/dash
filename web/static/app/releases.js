@@ -20,9 +20,10 @@ let releaseSeq = 0;
 const releaseDraft = sheetDraft($("#release-sheet"), { keep: true });
 
 // c is the commit: { sha, short, subject }; sha "" tags the tip of origin's
-// default branch (as the server resolves it).
-export async function openRelease(c) {
-  const p = state.project;
+// default branch (as the server resolves it). project is the project to tag
+// in (the Releases page's row), the open one by default.
+export async function openRelease(c, { project = state.project } = {}) {
+  const p = project;
   const seq = ++releaseSeq;
   release = { commit: c, info: null, seq, project: p };
   const gh = githubURL(p.remote_url);
@@ -43,7 +44,7 @@ export async function openRelease(c) {
     // The environments say where the tag deploys; without them (an older
     // runner, an error) the sheet doesn't say.
     [info, envs] = await Promise.all([
-      api("GET", `/api/projects/${p.id}/release?sha=${encodeURIComponent(c.sha)}`),
+      api("GET", `/api/projects/${p.id}/release?sha=${encodeURIComponent(c.sha)}`, null, p.prefix || ""),
       p.environments?.length ? api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || "").catch(() => null) : [],
     ]);
   } catch (e) {
@@ -92,7 +93,7 @@ $("#release-form").addEventListener("submit", attempt(async (e) => {
   ok.disabled = true;
   setLabel(ok, "tag", `Pushing ${r.tag}…`);
   try {
-    const out = await api("POST", `/api/projects/${p.id}/tags`, { sha: commit.sha, version: r.tag, notes: r.notes });
+    const out = await api("POST", `/api/projects/${p.id}/tags`, { sha: commit.sha, version: r.tag, notes: r.notes }, p.prefix || "");
     // The sheet may have been closed meanwhile and opened on another commit:
     // that one stays open.
     if (release === mine) {
@@ -102,7 +103,8 @@ $("#release-form").addEventListener("submit", attempt(async (e) => {
     }
     toast(out.build ? "The release workflow is starting; Builds shows how it goes." : `Pushed to origin.`, {
       tone: "ok", icon: "tag", head: `Tagged ${out.tag}`,
-      action: out.build ? { label: "Builds", run: openCI } : webURL(out.url) ? { label: "View", run: () => window.open(out.url, "_blank", "noopener") } : null,
+      // Builds is the open project's (from the Releases page, another may be open).
+      action: out.build && p === state.project ? { label: "Builds", run: openCI } : webURL(out.url) ? { label: "View", run: () => window.open(out.url, "_blank", "noopener") } : null,
     });
     refreshGraph();
   } finally {

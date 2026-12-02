@@ -2780,6 +2780,8 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   /* Without Voice commands the ⋮ menu starts with the project's items (no line above them), and has
      nothing without a project. */
   .nav > .nav-chat, .nav > button[data-view="needs"] { order: 1; }
+  /* Releases is in the menu drawer (.menu-releases) on a phone, not the bottom nav. */
+  .nav > .nav-releases { display: none; }
   .nav > button[data-view="planning"] { order: 2; }
   .nav > button[data-view="goals"] { order: 3; }
   /* On a phone chat is a page like the others (the nav's Chat tab, shown active): the view under it
@@ -2871,7 +2873,9 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .menu-view { order: 2; min-height: 42px; }
   .menu-view svg { width: 20px; height: 20px; }
   .nav > .nav-sep { display: flex; order: 3; }
-  .nav > button:is([data-view="needs"], [data-view="planning"]) { order: 3; }
+  .nav > button:is([data-view="needs"], [data-view="releases"], [data-view="planning"]) { order: 3; }
+  /* Releases is in the rail with Needs you; its drawer copy is a phone's. */
+  .menu-view.menu-releases { display: none; }
   .side-collapsed .nav > .nav-sep { padding: 0 6px; }
   .side-collapsed .nav-sep span { display: none; }
   .nav > button { order: 2; flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 42px; padding: 0 10px; border-radius: var(--r-m); font-size: var(--fs-body); }
@@ -3070,14 +3074,16 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
      beside the Board (.detail-beside, the same width): the board narrows to the room left of
      it (app/planning.js marks its root .card-open), the card opened marked and scrolled into sight. Headed like the goal's pane, its close
      button and Copy link at the right. */
-  /* An item of Needs you lies beside its list the same way (app/needs.js marks .need-pane). */
-  .need-detail { width: var(--detail-beside-w); }
+  /* An item of Needs you lies beside its list the same way (app/needs.js marks .need-pane), and
+     a project of Releases beside its table (app/releasesview.js marks .release-pane). */
+  :is(.need-detail, .release-detail) { width: var(--detail-beside-w); }
   .app.need-pane #view-needs .page.needs { margin: 0 var(--detail-beside-w) 0 0; width: auto; }
-  .need-detail .detail-head { padding: 8px 8px 12px 24px; border-bottom: 1px solid var(--line); }
-  .need-detail .detail-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; }
-  .need-detail .detail-titles h2 { flex-basis: 100%; }
-  .need-detail .detail-meta { margin-top: 0; }
-  .need-detail .detail-body { padding: var(--sp-4) 24px var(--sp-6); }
+  .app.release-pane #view-releases .page.releases-page { margin: 0 var(--detail-beside-w) 0 0; width: auto; }
+  :is(.need-detail, .release-detail) .detail-head { padding: 8px 8px 12px 24px; border-bottom: 1px solid var(--line); }
+  :is(.need-detail, .release-detail) .detail-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; }
+  :is(.need-detail, .release-detail) .detail-titles h2 { flex-basis: 100%; }
+  :is(.need-detail, .release-detail) .detail-meta { margin-top: 0; }
+  :is(.need-detail, .release-detail) .detail-body { padding: var(--sp-4) 24px var(--sp-6); }
   .card-detail { width: var(--detail-beside-w); }
   .card-open > .page.planning { margin-right: var(--detail-beside-w); width: auto; }
   .card-detail .detail-head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
@@ -4359,6 +4365,74 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
   .need-main { flex-basis: 100%; order: 1; }
 }
 .need-detail { z-index: 34; } /* under a task opened from it, and the task's scrim */
+
+/* ---------- releases ----------
+   Releases (a .page, wider than most for its environment columns): a row per project, its
+   colour bar at the left as on All projects, the build's dot and words, the unreleased commits,
+   a column per environment (the version live there in bold, its state under it) and the next
+   step's button with a … menu. A phone shows the project, the build, the environments in one
+   line and the button (below). A row opens #release-detail (app/releasesview.js). */
+.page.releases-page { max-width: 1280px; }
+.releases-tools { margin-left: auto; display: flex; gap: 8px; }
+.releases-scroll { overflow-x: auto; }
+.releases-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-m); }
+.releases-table :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.releases-table thead th { padding-top: 4px; padding-bottom: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.rel-row { cursor: pointer; }
+.rel-row > * { transition: background-color .15s; }
+.rel-row:hover > * { background: color-mix(in srgb, var(--raised) 60%, transparent); }
+.rel-row.selected > * { background: color-mix(in srgb, var(--brand) 8%, var(--surface)); }
+.rel-row > .rel-project { box-shadow: inset 4px 0 0 var(--project, var(--faint)); padding-left: 16px; }
+.rel-open { display: inline-flex; align-items: center; gap: 8px; max-width: 16rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.rel-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rel-build-state { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; white-space: nowrap; }
+a.rel-build-state:hover > :last-child { text-decoration: underline; }
+.rel-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); }
+.rel-dot.b-passed { --c: var(--merged); }
+.rel-dot.b-failed { --c: var(--failed); }
+.rel-dot.b-running { --c: var(--running); animation: rel-pulse 1.6s ease-in-out infinite; }
+@keyframes rel-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .rel-dot.b-running { animation: none; } }
+.rel-none { color: var(--faint); }
+.rel-unreleased-n { white-space: nowrap; }
+.rel-version { display: block; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rel-state { display: block; font-size: var(--fs-s); color: var(--muted); }
+.rel-state.t-running, .rel-state.t-warn { color: var(--running); }
+.rel-state.t-wait { color: var(--accent2); }
+.rel-state.t-bad { color: var(--failed); }
+.releases-table .rel-envs-short { display: none; }
+/* With a project's pane open beside it (desktop), the list keeps the project, the build and a
+   line of the environments: the pane has the rest, and the row's buttons. */
+@media (min-width: 1024px) {
+  .app.release-pane .releases-table :is(.rel-unreleased, .rel-env, .rel-action) { display: none; }
+  .app.release-pane .releases-table .rel-envs-short { display: table-cell; color: var(--muted); font-size: var(--fs-s); }
+  .app.release-pane .releases-table .rel-build-state { white-space: normal; }
+}
+.releases-table .rel-action { width: 1%; white-space: nowrap; text-align: right; vertical-align: middle; }
+.rel-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.rel-more svg { width: 18px; height: 18px; }
+@media (max-width: 719px) {
+  .releases-head { flex-wrap: wrap; }
+  .releases-table, .releases-table tbody { display: block; }
+  .releases-table thead { display: none; }
+  .releases-table tr.rel-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; margin-bottom: 6px; padding: 10px 12px 10px 16px;
+    border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); box-shadow: inset 4px 0 0 var(--project, var(--faint));
+  }
+  .releases-table tr.rel-row.selected { border-color: var(--brand); }
+  .releases-table tr.rel-row > * { display: block; padding: 0; border: 0; background: none; box-shadow: none; }
+  .releases-table tr.rel-row > :is(.rel-unreleased, .rel-env) { display: none; }
+  .releases-table tr.rel-row > .rel-project, .releases-table tr.rel-row > .rel-build { grid-column: 1; }
+  .releases-table tr.rel-row > td.rel-envs-short { display: block; grid-column: 1 / -1; font-size: var(--fs-s); color: var(--muted); overflow-wrap: anywhere; }
+  .releases-table tr.rel-row > td.rel-envs-short:empty { display: none; }
+  .releases-table tr.rel-row > .rel-action { grid-column: 2; grid-row: 1 / span 2; width: auto; align-self: center; }
+}
+.release-detail { z-index: 34; } /* under a task opened over it, and the task's scrim */
+.release-detail .release-actions { flex-basis: 100%; gap: 8px; }
+.release-detail .release-actions[hidden] { display: none; }
+.release-detail .rd-env .rel-version { display: inline; margin-right: 8px; }
+.release-detail .rd-env .rel-state { display: inline; }
+.release-detail .rd-env .rel-state::before { content: "· "; color: var(--faint); }
 .need-detail .need-actions { flex-basis: 100%; gap: 8px; }
 .need-detail .need-actions[hidden] { display: none; }
 .need-perm { margin-bottom: var(--sp-4); }

@@ -10,7 +10,8 @@
 //	                                 code (Code's Files tab), shell and try (Code's Shell tab,
 //	                                 at main and at a commit), preview (a web project's
 //	                                 running preview; the app falls back to the project's
-//	                                 page when none runs)
+//	                                 page when none runs), releases (Releases of that
+//	                                 one project)
 //	/p/{project}/files, /run         Code's Files and Shell tabs (their old addresses)
 //	/p/{project}/scans               the board, with the Scans sheet (Scans' old page)
 //	/p/{project}/checklist           the board (an old view's address, kept for bookmarks)
@@ -20,12 +21,15 @@
 //	/p/{project}/history/{sha}       a commit, open on History
 //	/p/{project}/deploys/{id}        a deploy, open on Deploys
 //	/p/{project}/issues/{id}         the draft task an issue became, over the board
+//	/p/{project}/releases/pipeline   its pipeline, open on its Releases
 //	/planning                        Planning (the org's)
 //	/planning/cards/{id}             a Planning card, open
 //	/needs                           Needs you: what waits on the user, across projects
 //	/needs/{id}                      an item of it, open
 //	/all                             the board of every project the user can see
 //	/all/tasks/{id}                  a task, open over it
+//	/releases                        Releases: every project's builds, releases and deploys
+//	/releases/{project}              a project's pipeline, open on it
 //
 // {project} is the project's id for a project of this Dash, or
 // {id}@{computer} for one on another computer of a hub (platform admins).
@@ -39,7 +43,7 @@ import (
 // Views are the project views a path may name.
 var Views = map[string]bool{
 	"board": true, "code": true, "shell": true, "try": true,
-	"history": true, "goals": true, "deploys": true, "preview": true,
+	"history": true, "goals": true, "deploys": true, "preview": true, "releases": true,
 }
 
 // oldViews are views Dash no longer has, or old names of views. Their paths
@@ -68,10 +72,13 @@ func Card(id string) string { return "/planning/cards/" + url.PathEscape(id) }
 // Is reports whether path is one of the app's own paths (above), which
 // serve the app's page. Anything else under /p/ or /planning/ is not.
 func Is(path string) bool {
-	if path == "/planning" || path == "/needs" || path == "/all" {
+	if path == "/planning" || path == "/needs" || path == "/all" || path == "/releases" {
 		return true
 	}
 	if id, ok := strings.CutPrefix(path, "/needs/"); ok {
+		return !strings.Contains(id, "/") && segment(id)
+	}
+	if id, ok := strings.CutPrefix(path, "/releases/"); ok {
 		return !strings.Contains(id, "/") && segment(id)
 	}
 	if id, ok := strings.CutPrefix(path, "/all/tasks/"); ok {
@@ -99,7 +106,7 @@ func Is(path string) bool {
 	case 2:
 		return Views[parts[1]] || oldViews[parts[1]]
 	case 3:
-		return items[parts[1]]
+		return items[parts[1]] || parts[1] == "releases" && parts[2] == "pipeline"
 	}
 	return false
 }

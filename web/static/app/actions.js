@@ -230,14 +230,25 @@ $("#ci-refresh").addEventListener("click", attempt(async () => {
   renderCI();
   toast("Builds checked");
 }));
-$("#ci-retry").addEventListener("click", attempt(async () => {
-  state.ci = await busy($("#ci-retry"), () => api("POST", `/api/projects/${state.project.id}/ci/retry`));
-  renderCI();
+$("#ci-retry").addEventListener("click", attempt(() => busy($("#ci-retry"), () => retryBuild(state.project))));
+
+// retryBuild runs project p's latest build on its default branch again on
+// GitHub (its failed jobs, when it failed): the Builds sheet's Retry, and
+// the Releases page's (releasesview.js).
+export async function retryBuild(p) {
+  const st = await api("POST", `/api/projects/${p.id}/ci/retry`, null, p.prefix || "");
+  if (state.project?.id === p.id && !state.all) { state.ci = st; renderCI(); }
   toast("Build restarted on GitHub");
-}));
-async function investigateCI() {
-  const t = await api("POST", `/api/projects/${state.project.id}/ci/investigate`);
+}
+
+// investigateBuild queues a task for Claude to find out why project p's
+// build failed and fix it: the Builds sheet's Ask Claude to fix it, and
+// the Releases page's.
+export async function investigateBuild(p) {
+  const t = await api("POST", `/api/projects/${p.id}/ci/investigate`, null, p.prefix || "");
   if ($("#ci-sheet").open) $("#ci-sheet").close();
   toast(`Queued: ${title(t)}`);
+  return t;
 }
+const investigateCI = () => investigateBuild(state.project);
 $("#ci-investigate").addEventListener("click", attempt((e) => busy(e.currentTarget, investigateCI)));

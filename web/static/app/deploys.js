@@ -783,14 +783,25 @@ function queued(d, what) {
 }
 
 // promoteTo deploys what is live on from (its commit and artifact) to to,
-// with no build.
-async function promoteTo(from, to, live) {
+// with no build, in project (History → Deploys' project by default).
+async function promoteTo(from, to, live, { project = dp.project || state.project } = {}) {
   if (!await ask({ title: `Promote ${short(live.commit)} to ${to}?`,
     body: `What is live on ${from}${live.subject ? `, “${live.subject}”` : ""}, is deployed to ${to} as it is: ${live.artifact ? `its artifact ${live.artifact} goes in $DASH_ARTIFACT` : "no artifact was recorded, so the deploy command gets only the commit"}, and the build command doesn't run.`,
     ok: "Promote" })) return;
-  const p = dp.project || state.project;
-  const d = await postDeploy(p, { environment: to, promote_from: from }, { tag: live.tag || "" });
-  if (d) queued(d, `Promotion to ${to}`);
+  const d = await postDeploy(project, { environment: to, promote_from: from }, { tag: live.tag || "" });
+  if (!d) return;
+  if (dp.project?.id === project.id) queued(d, `Promotion to ${to}`);
+  else toast("", { tone: "ok", head: `Promotion of ${d.tag || short(live.commit)} to ${to} ${QUEUED_WORD[d.status] || "queued"}` });
+}
+
+// promoteIn is Promote for project p from anywhere (the Releases page,
+// releasesview.js): it reads what is live on from, then asks and deploys
+// it to to as an environment card's Promote does.
+export async function promoteIn(p, from, to) {
+  const envs = await readEnvs(p, { fresh: true });
+  const live = envs.find((e) => e.name === from)?.live;
+  if (!live?.commit) throw new Error(`Nothing is live on ${from} to promote.`);
+  await promoteTo(from, to, live, { project: p });
 }
 
 // approveButtons are Approve and Reject for deploy d awaiting approval,

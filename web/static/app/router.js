@@ -18,6 +18,7 @@ import { openOrg } from "./account.js";
 import { openRunners } from "./runners.js";
 import { openScans } from "./scans.js";
 import { closeNeed, loadNeeds, openNeed } from "./needs.js";
+import { closeReleaseRow, openReleaseRow, releaseOpen, releasesRoute, setReleasesScope } from "./releasesview.js";
 
 // ------------------------------------------------------------------ router
 // Keeps the address bar on what the page shows, so Back and Forward step
@@ -53,9 +54,11 @@ document.addEventListener("dash:route", (e) => {
 
 // current is the route of what the page shows now.
 function current() {
-  const r = { view: state.view, all: state.all && !["planning", "needs"].includes(state.view), task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null, plBoard: "", plProject: "", plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false };
+  const r = { view: state.view, all: state.all && !["planning", "needs", "releases"].includes(state.view), task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null, relOne: false, relOpen: null, plBoard: "", plProject: "", plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false };
   if (state.view === "needs") {
     r.need = state.needs.open;
+  } else if (state.view === "releases") {
+    Object.assign(r, releasesRoute());
   } else if (state.view === "planning") {
     r.card = cardId();
     const f = planningFilters();
@@ -110,7 +113,7 @@ export async function start({ moved = false } = {}) {
   if (s.ready || s.starting) return;
   s.starting = true;
   const named = initial.named && !moved;
-  const shut = { task: null, goal: null, sha: null, card: null, need: null, sheet: null, section: null, pvMax: false };
+  const shut = { task: null, goal: null, sha: null, card: null, need: null, relOpen: null, sheet: null, section: null, pvMax: false };
   // A link to something open (a task, goal, commit, card, sheet): its page
   // without it goes under it, so Back (a phone's too) closes it in Dash.
   // Before it opens: a Back while it loads must not leave Dash.
@@ -214,6 +217,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
     if (r.task && !startup && taskView && taskView !== "planning") view = taskView;
     else if (r.task && !startup && state.view !== "planning") view = state.view;
     if (view && view !== state.view) showView(view, { now: true });
+    if (view === "releases") setReleasesScope(r.relOne);
     if (view === "planning") setPlanningFilters(r.plProject || "", r.plTags || [], r.plTarget || "", !!r.plMine, r.plBoard || "");
 
     if (r.task) {
@@ -265,6 +269,14 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         if (!opened) { closeNeed(); missing.push("item"); }
       }
     } else if (state.needs.open) closeNeed();
+
+    if (r.relOpen) {
+      if (releaseOpen() !== r.relOpen) {
+        const opened = await openReleaseRow(r.relOpen);
+        if (stale()) return false;
+        if (!opened) { closeReleaseRow(); missing.push("project"); }
+      }
+    } else if (releaseOpen()) closeReleaseRow();
 
     if (r.card) {
       if (cardId() !== r.card) {

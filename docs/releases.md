@@ -1,5 +1,64 @@
 # Releases
 
+## The Releases page
+
+**Releases** shows every project's builds, releases and deploys on one page, a row per project.
+
+### Open it
+
+- Click **Releases** in the sidebar, under **Organization**. On a phone it is in the menu.
+- Or press <kbd>g</kbd> <kbd>r</kbd>.
+- Or open `/releases`, for example `https://dash.example.com/releases`. One project's row is at
+  `/p/<project>/releases`.
+
+### What a row shows
+
+- **Project**, with a stripe in the project's color, as on **All projects**.
+- **Build**: how the latest build of the default branch went, such as **Passed · 4m ago**,
+  **Failed · test** or **Running · ~2m**. Click it to open the run on GitHub.
+- **Unreleased**: the commits on the default branch since the last release tag, such as
+  **3 commits**.
+- A column for each environment, in promote order (**staging** before **production**). Each
+  shows the version live there in bold and, under it, its state: **live 2h**, **up to date**,
+  **1 behind staging**, **Awaiting approval**, **Deploying 1.4.1** or **Deploy failed**.
+
+A project with builds but no environments shows only its build, and its environment cells
+stay empty. A project with neither isn't listed: give it a GitHub repository, or environments in
+**Project settings → Deploy**.
+
+The rows update on their own as builds and deploys move on.
+
+### Act on a row
+
+Each row has one button for the next step:
+
+| Button                   | When                                          | Does |
+|--------------------------|-----------------------------------------------|------|
+| **Ask Claude to fix it** | the build failed                              | queues a task for Claude to find out why and fix it |
+| **Approve x.y.z**        | a deploy waits for your approval              | approves it, as in **History → Deploys** |
+| **Promote x.y.z**        | an environment is behind the one before it    | deploys what is live there, as an environment's **Promote** does |
+| **New release**          | the build passed and there are unreleased commits | opens **Tag release…** on the tip of the default branch |
+
+The **…** beside it has the rest: **Retry failed jobs** or **Re-run build**, the build on
+GitHub, other approvals and promotions, **New release…**, and **Deploy…**, which opens the
+project's **History → Deploys**.
+
+### Open a project
+
+Click a row to open the project's pane beside the list (full screen on a phone). Close it with
+the X, or <kbd>Esc</kbd>. On the page, <kbd>j</kbd> and <kbd>k</kbd> move between the rows and
+<kbd>Enter</kbd> opens one.
+
+### Show and hide projects
+
+**Projects** above the list is the same filter as on **All projects**, and hides the same
+projects. See [Show and hide projects](all-projects.md#show-and-hide-projects). On
+`/p/<project>/releases`, **All projects** shows every project again.
+
+## Dash's own releases
+
+The rest of this page is about releasing Dash itself.
+
 Every `X.Y.Z` tag (e.g. `1.2.0`, no `v`) pushed to GitHub builds Dash for Linux, macOS and Windows (amd64 and arm64) and attaches
 the archives to a [GitHub release](https://github.com/klahr/dash/releases), together with a
 `checksums.txt`: a `.tar.gz` for Linux and macOS, a `.zip` for Windows (whose binaries end in
@@ -15,7 +74,7 @@ reports the same `dash version`; see [Run the hub with Docker](deploy.md#run-the
 The archives also carry the compose setup (`deploy/docker-compose*.yml`,
 `deploy/docker.env.example`, `deploy/caddy/`).
 
-## Install a release
+### Install a release
 
 This takes the latest release and checks it. Set `OS` and `ARCH` for your computer, and
 `VERSION` to pin another release:
@@ -34,7 +93,7 @@ cp .env.example .env
 
 Then go on with the [Quick start](../README.md#quick-start) from editing `.env`.
 
-## Cut a release
+### Cut a release
 
 From an up-to-date `main` whose CI is green:
 
@@ -64,7 +123,7 @@ goreleaser check
 goreleaser release --snapshot --clean
 ```
 
-## Versions
+### Versions
 
 The version is stamped into the binaries at link time:
 
@@ -76,16 +135,16 @@ A release prints its tag, e.g. `dash 1.2.0`; a build from source without the lin
 `dash dev`. Dash also logs the version at startup and returns it as `release` from
 `/api/version`.
 
-## Release notes
+### Release notes
 
 Changes that need something from you, or that you will notice, when you upgrade. The full list
 of changes is in each GitHub release's changelog.
 
-### Next release
+#### Next release
 
 Nothing yet.
 
-### 0.9.0
+#### 0.9.0
 
 - **Runner clones move to `<projects>/<org>/<owner>/`.** A runner's clones of the hub's projects
   now go in a folder for the remote's owner (the GitHub user or organization) inside the
@@ -93,7 +152,7 @@ Nothing yet.
   itself move there on their own, the same way as the move into the organization's folder in
   0.4.0.
 
-### 0.4.0
+#### 0.4.0
 
 - **Runner clones move to `<projects>/<org>/`.** A runner now keeps its clones of the hub's
   projects in its organization's folder, `<-projects>/<org folder>/<repo>`, instead of straight in

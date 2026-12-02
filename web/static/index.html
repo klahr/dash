@@ -107,12 +107,18 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9M12 11.5v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span>Goals</span><span class="badge" id="goal-badge" hidden></span>
       </button>
-      <!-- Needs you and Planning are across projects, not this project's: below a divider of their own. -->
+      <!-- Needs you, Releases and Planning are across projects, not this project's: below a divider of their own. -->
       <div class="nav-sep" role="presentation"><span>Organization</span></div>
       <!-- Needs you: what waits on you in every project; its badge counts it (app/needs.js) -->
       <button data-view="needs" title="Needs you: reviews, questions, failed tasks and deploys to approve of every project (gi)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         <span>Needs you</span><span class="badge" id="needs-badge" hidden></span>
+      </button>
+      <!-- Releases: every project's build, unreleased commits and environments (app/releasesview.js).
+           In the side rail on desktop; on a phone it is in the menu drawer (.menu-views below). -->
+      <button class="nav-releases" data-view="releases" title="Releases: every project's builds, releases and deploys (gr)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c3 2.2 4.5 5.5 4.5 9.5l-1.5 4h-6L7.5 12c0-4 1.5-7.3 4.5-9.5zM7.8 13.5 5 16.5V20l4-2.5M16.2 13.5l2.8 3V20l-4-2.5M12 9v.01M10.5 19.5 12 21.5l1.5-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Releases</span>
       </button>
       <button data-view="planning" title="Planning: the organization's plan, across projects (gp)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v6h-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -153,6 +159,11 @@
           <button class="menu-view nav-preview" id="nav-preview" data-view="preview" type="button" title="Preview (gw)" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 9h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
             <span>Preview</span><span class="pv-dot nav-pv-dot" id="nav-preview-dot" aria-hidden="true"></span>
+          </button>
+          <!-- Releases, across projects: in the rail with Needs you on desktop (.nav-releases), here on a phone. -->
+          <button class="menu-view menu-releases" data-view="releases" type="button" title="Releases: every project's builds, releases and deploys (gr)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c3 2.2 4.5 5.5 4.5 9.5l-1.5 4h-6L7.5 12c0-4 1.5-7.3 4.5-9.5zM7.8 13.5 5 16.5V20l4-2.5M16.2 13.5l2.8 3V20l-4-2.5M12 9v.01M10.5 19.5 12 21.5l1.5-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Releases</span>
           </button>
         </div>
         <!-- The account: always at the bottom of the sidebar / drawer. -->
@@ -369,6 +380,23 @@
           </header>
           <ul class="needs-list" id="needs-list" aria-label="Waiting on you, oldest first"></ul>
           <div class="empty" id="needs-empty" hidden><p class="empty-title">Nothing needs you</p><p>Tasks to review, Claude's questions, failed tasks and deploys to approve of every project show here.</p></div>
+        </div>
+      </section>
+
+      <!-- Releases: a row per project (/releases, with the Projects filter of All projects) or one
+           project's (/p/{project}/releases): its build, unreleased commits, what is live on each
+           environment and the next step; a row opens #release-detail beside it (app/releasesview.js) -->
+      <section class="view" id="view-releases" aria-label="Releases">
+        <div class="page releases-page">
+          <header class="cl-head releases-head">
+            <h2 class="cl-title page-title" id="releases-title">Releases</h2>
+            <span class="cl-state" id="releases-state" aria-live="polite"></span>
+            <div class="releases-tools" id="releases-tools"></div>
+          </header>
+          <div class="releases-scroll">
+            <table class="releases-table" id="releases-table" aria-labelledby="releases-title" hidden></table>
+          </div>
+          <div class="empty" id="releases-empty" hidden></div>
         </div>
       </section>
 
@@ -773,6 +801,23 @@
          a History commit). What it is and where, the task pane's buttons or the request's card,
          then the task, why it failed, its tests and its changes; for a deploy awaiting approval,
          Approve and Reject and what it deploys (app/needs.js). -->
+    <!-- A project's row of Releases: beside the list on desktop, full screen with Back on a phone.
+         For now a summary of the row and its buttons; the pipeline comes here (app/releasesview.js). -->
+    <aside class="detail release-detail" id="release-detail" hidden aria-labelledby="rd-title">
+      <header class="detail-head">
+        <button class="icon-btn pane-close" id="rd-close" type="button" aria-label="Close" title="Close (Esc)"></button>
+        <div class="detail-titles">
+          <h2 id="rd-title"></h2>
+          <div class="detail-meta" id="rd-meta"></div>
+          <div class="commit-actions release-actions" id="rd-actions"></div>
+        </div>
+      </header>
+      <div class="detail-body" id="rd-body">
+        <dl class="commit-facts" id="rd-facts"></dl>
+        <p class="hint">Deploy, roll back and every deploy's log are in the project's History → Deploys.</p>
+        <button class="btn small" id="rd-deploys" type="button" data-icon="rocket">Open History → Deploys</button>
+      </div>
+    </aside>
     <aside class="detail need-detail" id="need-detail" hidden aria-labelledby="nd-title">
       <header class="detail-head">
         <button class="icon-btn pane-close" id="nd-close" type="button" aria-label="Close" title="Close (Esc)"></button>
@@ -2063,6 +2108,7 @@
           <button type="button" class="rail-item" data-rail="history">History</button>
           <button type="button" class="rail-item" data-rail="goals">Goals</button>
           <button type="button" class="rail-item" data-rail="needs">Needs you</button>
+          <button type="button" class="rail-item" data-rail="releases">Releases</button>
           <button type="button" class="rail-item" data-rail="planning">Planning</button>
           <button type="button" class="rail-item" data-rail="deploys">History → Deploys</button>
           <button type="button" class="rail-item" data-rail="chat">Chat</button>
@@ -2104,6 +2150,7 @@
                 <tr><th scope="row"><kbd>gs</kbd></th><td>Code → Shell</td></tr>
                 <tr><th scope="row"><kbd>gw</kbd></th><td>Preview: the running preview, or what can run</td></tr>
                 <tr><th scope="row"><kbd>gi</kbd></th><td>Needs you (every project's)</td></tr>
+                <tr><th scope="row"><kbd>gr</kbd></th><td>Releases (every project's)</td></tr>
                 <tr><th scope="row"><kbd>gp</kbd></th><td>Planning (the organization's)</td></tr>
                 <tr><th scope="row"><kbd>gv</kbd></th><td>Start voice mode (hands-free)</td></tr>
                 <tr><th scope="row"><kbd>gt</kbd> <kbd>gT</kbd></th><td>Next / previous section</td></tr>
@@ -2232,6 +2279,17 @@
                 <tr><th scope="row"><kbd>gg</kbd> <kbd>G</kbd></th><td>First / last row</td></tr>
                 <tr><th scope="row"><kbd>Enter</kbd></th><td>Open the row</td></tr>
                 <tr><th scope="row"><kbd>y</kbd> <kbd>A</kbd> <kbd>X</kbd></th><td>Allow, always allow or deny the open permission request</td></tr>
+                <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close it</td></tr>
+              </tbody>
+            </table>
+          </section>
+          <section class="rail-section" data-section="releases">
+            <table class="keys-table">
+              <caption class="sr-only">Releases</caption>
+              <tbody>
+                <tr><th scope="row"><kbd>j</kbd> <kbd>k</kbd></th><td>Next / previous project (also <kbd>↓</kbd>/<kbd>↑</kbd>); with one open, open that one</td></tr>
+                <tr><th scope="row"><kbd>gg</kbd> <kbd>G</kbd></th><td>First / last project</td></tr>
+                <tr><th scope="row"><kbd>Enter</kbd></th><td>Open its pipeline</td></tr>
                 <tr><th scope="row"><kbd>q</kbd> <kbd>Esc</kbd></th><td>Close it</td></tr>
               </tbody>
             </table>

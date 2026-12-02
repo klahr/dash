@@ -30,6 +30,10 @@ Any other page can be shared by copying the address bar.
 | `/planning/cards/<id>`          | a Planning card                          |
 | `/all`                          | [**All projects**](all-projects.md): every project's tasks on one board |
 | `/all/tasks/<id>`               | a task, over **All projects**            |
+| `/releases`                     | [**Releases**](releases.md#the-releases-page): every project's builds, releases and deploys |
+| `/releases/<project>`           | a project's pane, open on **Releases**   |
+| `/p/<project>/releases`         | **Releases** of one project              |
+| `/p/<project>/releases/pipeline` | that project's pane, open               |
 
 Older addresses still open, at the new place: `files` opens **Code → Files**, `run` **Code →
 Shell**, and `scans` the **Scans** sheet over the board.

@@ -15,6 +15,7 @@ import { closeGoal, loadGoals } from "./goals.js";
 import { closeDeploy, loadDeploys } from "./deploys.js";
 import { closeCard, planningShown } from "./planning.js";
 import { closeNeed, needsShown } from "./needs.js";
+import { closeReleaseRow, releasesShown } from "./releasesview.js";
 import { changed, initial } from "./routes.js";
 import { boardSeen } from "./branches.js";
 import { closeDetail, syncDetailMode } from "./detail.js";
@@ -23,8 +24,8 @@ import { projectKey } from "./events.js";
 
 // ------------------------------------------------------------------ navigation
 // The nav's pages: Board, Goals, History, Code, Preview (only while a web
-// project's preview runs: commitpreview.js) and Needs you and Planning, across
-// projects.
+// project's preview runs: commitpreview.js) and Needs you, Releases and
+// Planning, across projects (Releases also of one project: releasesview.js).
 // Some have tabs, each a view of its own (state.view, its URL in routes.js):
 //   History  Commits (view "history") and Deploys ("deploys")
 //   Code     Files ("files") and Shell; the Shell tab has two places, main
@@ -91,9 +92,9 @@ function rememberView(name) {
   store.setJSON(PROJECT_VIEWS, views);
 }
 
-// across says whether view name is of no one project: Planning (the org's)
-// and Needs you (every project's).
-function across(name) { return name === "planning" || name === "needs"; }
+// across says whether view name is of no one project: Planning (the org's),
+// Needs you and Releases (every project's; Releases may show one).
+function across(name) { return name === "planning" || name === "needs" || name === "releases"; }
 
 function applyView(name, mode = "push") {
   // A view of one project (History, Code, Goals…) from the all-projects board
@@ -123,6 +124,8 @@ function applyView(name, mode = "push") {
   else closeCard();
   if (name === "needs") needsShown();
   else closeNeed();
+  if (name === "releases") releasesShown();
+  else closeReleaseRow();
   if (name === "files" && state.project) loadFiles().catch(fail); // at startup the project (and the files code below) isn't ready yet
   if (name === "try") requestAnimationFrame(() => enterTry().catch(fail));
   else leaveTry();

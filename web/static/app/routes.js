@@ -27,6 +27,11 @@
 //   /needs/{id}                    an item of it, open (a request's id, else its task's)
 //   /all                           the board of every project's tasks (allboard.js)
 //   /all/tasks/{id}                a task, open over it
+//   /releases                      Releases: every project's builds, releases and
+//                                  deploys (releasesview.js), with the Projects filter
+//   /releases/{project}            a project's pipeline, open beside it
+//   /p/{project}/releases          Releases of that one project
+//   /p/{project}/releases/pipeline its pipeline, open beside it
 //
 // Query parameters, on any of them:
 //   board=<id>, project=<id>, tag=<tag> (any number), target=<target>, mine=1
@@ -48,7 +53,7 @@
 // VIEWS are the app's views (state.view), as router.js and nav.js name them.
 // Code's tabs are views files and run (and try), History's history and
 // deploys; their paths are in VIEW_PATH where they differ.
-export const VIEWS = ["board", "run", "try", "history", "goals", "deploys", "files", "preview", "planning", "needs"];
+export const VIEWS = ["board", "run", "try", "history", "goals", "deploys", "files", "preview", "planning", "needs", "releases"];
 // ACROSS are the views of no one project: their URLs name none.
 export const ACROSS = ["planning", "needs"];
 export const SHEETS = ["settings", "account", "org", "runners", "scans"];
@@ -85,14 +90,16 @@ export function findProject(list, ref) {
 
 // parse turns a URL (a Location or URL) into a route:
 //   { project: {id, machine} | null, all, view, task, goal, sha, issue, deploy, card, need,
-//     plBoard, plProject, plTags, plTarget, plMine, sheet, section, pvMax, named }
-// all is the all-projects board (its project is null).
+//     relOne, relOpen, plBoard, plProject, plTags, plTarget, plMine, sheet, section, pvMax, named }
+// all is the all-projects board (its project is null). relOne is Releases of
+// one project (the route's), relOpen the project whose pipeline is open there
+// (its id; with relOne, the route's project's).
 // named is false for a plain / (no place in it: the saved one applies). A
 // path that isn't the app's parses as / with named false.
 export function parse(loc) {
   const q = new URLSearchParams(loc.search);
   const r = { project: null, all: false, view: null, task: null, goal: null, sha: null, issue: null, deploy: null, card: null, need: null,
-    plBoard: "", plProject: null, plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false, named: false };
+    relOne: false, relOpen: null, plBoard: "", plProject: null, plTags: [], plTarget: "", plMine: false, sheet: null, section: null, pvMax: false, named: false };
   const sheet = q.get("sheet");
   r.pvMax = q.get("preview") === "max";
   if (SHEETS.includes(sheet)) { r.sheet = sheet; r.section = q.get("section"); }
@@ -115,6 +122,12 @@ export function parse(loc) {
     r.need = parts[1] || null;
     return r;
   }
+  if (parts[0] === "releases" && (parts.length === 1 || (parts.length === 2 && parts[1]))) {
+    r.named = true;
+    r.view = "releases";
+    r.relOpen = parts[1] || null;
+    return r;
+  }
   if (parts[0] === "all" && (parts.length === 1 || (parts.length === 3 && parts[1] === "tasks" && parts[2]))) {
     r.named = true;
     r.all = true;
@@ -126,6 +139,11 @@ export function parse(loc) {
     r.project = parseProject(parts[1]);
     r.named = true;
     if (parts.length === 2) r.view = "board";
+    else if (parts[2] === "releases" && (parts.length === 3 || parts[3] === "pipeline")) {
+      r.view = "releases";
+      r.relOne = true;
+      if (parts.length === 4) r.relOpen = r.project.id;
+    }
     else if (parts.length === 3 && Object.hasOwn(PATH_VIEW, parts[2])) r.view = PATH_VIEW[parts[2]];
     else if (parts.length === 3 && VIEWS.includes(parts[2]) && !ACROSS.includes(parts[2])) r.view = parts[2];
     else if (parts.length === 3 && Object.hasOwn(OLD_VIEWS, parts[2])) {
@@ -166,6 +184,9 @@ export function href(r, p) {
     if (r.plMine) q.set("mine", "1");
   } else if (r.view === "needs") {
     path = "/needs" + (r.need ? `/${enc(r.need)}` : "");
+  } else if (r.view === "releases") {
+    if (r.relOne && p) path = `/p/${projectSegment(p)}/releases${r.relOpen ? "/pipeline" : ""}`;
+    else path = "/releases" + (r.relOpen ? `/${enc(r.relOpen)}` : "");
   } else if (r.all) {
     path = "/all" + (r.task ? `/tasks/${enc(r.task)}` : "");
   } else if (p) {
@@ -194,7 +215,7 @@ export function place(url) {
   const u = new URL(url, "http://x");
   const parts = u.pathname.split("/");
   const item = (parts[1] === "p" && parts.length === 5) || (parts[1] === "planning" && parts.length === 4) || (parts[1] === "needs" && parts.length === 3) ||
-    (parts[1] === "all" && parts.length === 4);
+    (parts[1] === "all" && parts.length === 4) || (parts[1] === "releases" && parts.length === 3);
   return (item ? parts.slice(0, -1).join("/") + "/*" : u.pathname) + "?" + (u.searchParams.get("sheet") || "") + (u.searchParams.get("preview") === "max" ? "&max" : "");
 }
 

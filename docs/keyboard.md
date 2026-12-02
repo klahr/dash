@@ -39,6 +39,7 @@ page you are on.
 | `gs`       | **Code → Shell**               |
 | `gw`       | **Preview**: the running preview, or what can run |
 | `gi`       | **Needs you** (every project's) |
+| `gr`       | **Releases** (every project's)  |
 | `gp`       | **Planning** (the organization's) |
 | `gt` `gT`  | next / previous page           |
 
@@ -114,7 +115,7 @@ A question from Claude has no key for an answer: answer it in its card. `X` decl
 | `D`           | open **History → Deploys** |
 | `!`           | a new shell                |
 
-## History, Goals and Needs you
+## History, Goals, Needs you and Releases
 
 - **History → Commits**: `j`/`k` next / previous commit, `gg`/`G` first / last, `n`/`p` next / previous
   changed file of the open commit, `Ctrl-d`/`Ctrl-u` scroll it, `q`/`Esc` close it (its preview
@@ -124,6 +125,8 @@ A question from Claude has no key for an answer: answer it in its card. `X` decl
 - **History → Deploys**: `j`/`k` open the next / previous deploy, `q`/`Esc` close it.
 - **Needs you**: `j`/`k` next / previous row (with one open, open that one), `gg`/`G` first / last,
   `Enter` open it, `y`/`A`/`X` allow, always allow or deny its permission request, `q`/`Esc` close it.
+- **Releases**: `j`/`k` next / previous project (with one open, open that one), `gg`/`G` first / last,
+  `Enter` open its pane, `q`/`Esc` close it.
 
 ## Chat
 

@@ -45,6 +45,7 @@ import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed } from "./menu
 import { ALL_KEY, allProject, loadAllTodos } from "./allboard.js";
 import { loadPeople } from "./people.js";
 import { isStarred, loadStars, othersOpen, setOthersOpen, setStar, starsOn } from "./stars.js";
+import { renderReleases } from "./releasesview.js";
 
 // ------------------------------------------------------------------ projects
 let allKeys = ""; // the projects the all-projects board was read for (loadProjects)
@@ -165,9 +166,9 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   // so History and Files aren't loaded twice below. (Goals are: a caller
   // may open a goal once this returns. Scans are, for what
   // the Board's scan drafts came from.)
-  // Planning and Needs you are across projects: they stay (a task opened
-  // from Needs you opens over it).
-  let view = restore && !fromAll && !["planning", "needs"].includes(state.view) ? projectView(p) : null;
+  // Planning, Needs you and Releases are across projects: they stay (a task
+  // opened from Needs you opens over it; Releases of one project shows p's).
+  let view = restore && !fromAll && !["planning", "needs", "releases"].includes(state.view) ? projectView(p) : null;
   if (view === state.view) view = null;
   if (view) showView(view, { now: true });
   const shows = (v) => !view && state.view === v;
@@ -374,6 +375,7 @@ export function renderProjectList() {
   renderSideProjects();
   renderChatPane();
   syncPrefs();
+  renderReleases(); // its rows' names and colours, and on one project's page that project
 }
 
 export const notifyLabel = () => notifyOn() ? "Turn off notifications" : "Turn on notifications";

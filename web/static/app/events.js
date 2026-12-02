@@ -25,6 +25,7 @@ const permNote = (p) => isQuestion(p) ? permHead(p) : `Claude wants to ${describ
 const permLine = (p) => isQuestion(p) ? describePerm(p).detail.split("\n")[0] || "Claude has a question" : describePerm(p).title;
 import { loadUsage, renderUsage } from "./usage.js";
 import { loadCI, releaseNews, renderCI } from "./actions.js";
+import { onReleasesEvent } from "./releasesview.js";
 import { loadCheckouts, renderCheckouts, renderRemote } from "./origin.js";
 import { chatRunner, chatTaskEvent, loadChat, loadChatRunners, todoChat } from "./chat.js";
 import { loadTodoChat } from "./chatpane.js";
@@ -176,6 +177,7 @@ function onEvent(ev, m = { name: "" }) {
   const where = projectName(state.all ? allProject(ev.project_id) : state.project);
   if (!cards) elsewhere(ev, m);
   if (m.local) onNeedsEvent(ev); // Needs you: tasks to review, failures and requests of every project
+  if (m.local) onReleasesEvent(ev); // Releases: every project's builds and deploys
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
   if (ev.type.startsWith("planning.")) { if (m.local) onPlanningEvent(ev); return; }
   switch (ev.type) {

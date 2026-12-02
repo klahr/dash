@@ -110,6 +110,7 @@ Using Dash:
 - [Scans](docs/scans.md): their findings, and problems Claude reports, become tagged drafts on the Board
 - [Task boards](docs/boards.md)
 - [All projects](docs/all-projects.md): every project's tasks on one board
+- [Releases](docs/releases.md#the-releases-page): every project's builds, releases and deploys on one page
 - [Project color](docs/project-color.md): the top bar, and buttons and highlights
 - [Status](docs/status.md): the top bar's status icon and what it lists
 - [Notifications](docs/notifications.md)
