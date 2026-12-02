@@ -966,6 +966,11 @@
         <details class="np-advanced todo-advanced" id="todo-advanced">
           <summary>Advanced</summary>
           <label class="field inline" title="The Claude model the task runs on, from its next run"><span>Model</span><select name="model"><option value="">Default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label>
+          <!-- Shown with the Runner field: only for a project on a hub's runners (app/todoform.js). -->
+          <div class="field-row prefer-row" id="todo-prefer-field" hidden>
+            <label class="field" title="Runner labels the task would rather run on, such as gpu, gpu:nvidia or cpu:16+. It waits for a free runner with all of them, then runs on any runner."><span>Prefers runners with <em>e.g. gpu, cpu:16+</em></span><input name="prefers" placeholder="gpu" autocomplete="off" spellcheck="false"></label>
+            <label class="field" title="Minutes the task waits for a runner with those labels before it runs on any. Empty: the project's setting."><span>Wait <em>minutes</em></span><input type="number" name="prefer_wait" min="1" max="10080" inputmode="numeric"></label>
+          </div>
         </details>
         <div class="task-links">
           <button class="link task-bigger" type="button" id="todo-bigger" data-icon="target" aria-haspopup="menu" aria-expanded="false" title="Make a goal or write a feature brief instead">Something bigger?</button>
@@ -1449,6 +1454,8 @@
               <button class="link" type="button" id="settings-runners-manage" data-icon="computer">Manage runners…</button>
             </fieldset>
             <p class="hint" id="settings-runners-hint" hidden></p>
+            <!-- Shown with Runs on (app/settings.js) -->
+            <label class="field inline prefer-wait-field" id="settings-prefer-wait" hidden title="A task that prefers runner labels (such as gpu) waits this long for a free runner with them, then runs on any runner. A task can set its own wait."><span>Wait for a preferred runner <em>minutes, then any runner</em></span><input type="number" name="prefer_wait" min="1" max="10080" inputmode="numeric" placeholder="15"></label>
             <div class="claude-scope">
               <h3 class="claude-scope-head">In the repository <span class="scope-tag repo">repo files</span> <span class="claude-scope-branch" id="claude-files-branch"></span></h3>
               <div id="claude-files" class="claude-files" aria-live="polite"></div>

@@ -425,6 +425,8 @@ type NewTodo struct {
 	BuildsOn      string   // id of a task whose Claude session its first run continues
 	Model         string   // claude --model: an alias or model id; empty: the default
 	RunOn         string   // on a hub: the id of the project's runner it must run on; empty: any
+	Prefers       []string // on a hub: runner labels it would rather run on (model.Todo.Prefers)
+	PreferWait    int      // minutes it waits for a runner with Prefers; 0: its project's
 	Tags          []string // short labels (see model.CleanTags)
 	ParentID      string   // the parent task to group it under; empty: none
 }
@@ -439,6 +441,8 @@ type TodoUpdate struct {
 	BuildsOn      *string   // "" builds on no task
 	Model         *string   // "" goes back to the default model
 	RunOn         *string   // a runner id; "" runs on any of the project's runners
+	Prefers       *[]string // runner labels it would rather run on; empty clears them
+	PreferWait    *int      // minutes it waits for a runner with Prefers; 0: its project's
 	Tags          *[]string // replaces the tags; empty clears them
 	ParentID      *string   // a parent task to group it under; "" takes it out of its parent
 }
@@ -721,6 +725,14 @@ func boardTools(b Board, o Options) []Tool {
 // runOnDesc is the run_on parameter of create_todo and update_todo.
 const runOnDesc = "For a project on a hub's runners: the id of the runner the task must run on, one of the project's runners ids; it waits queued while that runner can't take it. Omit it to run on any of them."
 
+// prefersDesc and preferWaitDesc are the prefers and prefer_wait
+// parameters of create_todo and update_todo.
+const (
+	prefersDesc = "For a project on a hub's runners: runner labels the task would rather run on, such as gpu, gpu:nvidia, gpu:apple or cpu:16+. " +
+		"It waits for a free runner with all of them, then runs on any of the project's runners once it has waited prefer_wait minutes. A preference, not a requirement."
+	preferWaitDesc = "Minutes the task waits for a runner with its prefers labels before it runs on any; 0 or omitted: the project's setting (15 by default)."
+)
+
 // modelDesc is the model parameter of create_todo and update_todo.
 const modelDesc = "Claude model to run the task on: opus for hard tasks, sonnet or haiku for small ones, or a full model id. " +
 	"Omit it for the default."
@@ -909,6 +921,8 @@ func createTodoTool(b Board, o Options) Tool {
 		{"builds_on", "string", buildsOnDesc, false},
 		{"model", "string", modelDesc, false},
 		{"run_on", "string", runOnDesc, false},
+		{"prefers", "array", prefersDesc, false},
+		{"prefer_wait", "number", preferWaitDesc, false},
 		{"tags", "array", tagsDesc, false},
 		{"parent_id", "string", parentIDDesc, false},
 		{"draft", "boolean", draftDesc, false}},
@@ -928,6 +942,7 @@ func createTodoTool(b Board, o Options) Tool {
 				Title: a.Str("title"), Prompt: a.Str("prompt"),
 				Priority: prio, Enqueue: !a.FlagOr("draft", o.Draft),
 				DependsOn: a.List("depends_on"), BuildsOn: a.Str("builds_on"), Model: a.Str("model"), RunOn: a.Str("run_on"),
+				Prefers: a.List("prefers"), PreferWait: a.Num("prefer_wait", 0),
 				Tags: a.List("tags"), ParentID: a.Str("parent_id"),
 			})
 		}}
@@ -990,7 +1005,7 @@ func queueTodoTool(b Board, restarter Restarter, starter StartNower) Tool {
 
 // updateTodoTool returns update_todo.
 func updateTodoTool(b Board) Tool {
-	return Tool{"update_todo", "Change a task's title, prompt, priority, dependencies, the task it builds on, its model, the runner it runs on or its tags; only the given fields change. " +
+	return Tool{"update_todo", "Change a task's title, prompt, priority, dependencies, the task it builds on, its model, the runner it runs on, the runner labels it prefers or its tags; only the given fields change. " +
 		"The prompt can only be changed while the task is a draft, queued or failed.", []Param{PTodo,
 		{"title", "string", "New short title.", false},
 		{"prompt", "string", "New task for Claude.", false},
@@ -1000,6 +1015,8 @@ func updateTodoTool(b Board) Tool {
 		{"builds_on", "string", buildsOnDesc + " An empty string builds on none. It can only be changed while the task is a draft, queued or failed.", false},
 		{"model", "string", modelDesc + " An empty string goes back to the default; a new model applies from the task's next run.", false},
 		{"run_on", "string", runOnDesc + " An empty string runs it on any of them. It can only be changed while the task is a draft, queued or failed.", false},
+		{"prefers", "array", prefersDesc + " Replaces the list; an empty array clears it.", false},
+		{"prefer_wait", "number", preferWaitDesc, false},
 		{"tags", "array", tagsDesc + " Replaces the task's tags; an empty array clears them.", false},
 		{"parent_id", "string", parentIDDesc + " An empty string takes it out of its parent (a parent left with one task dissolves). Only drafts move into a parent.", false}},
 		func(a Args) (any, error) {
@@ -1007,7 +1024,7 @@ func updateTodoTool(b Board) Tool {
 				return nil, errors.New("todo is required")
 			}
 			u := TodoUpdate{Title: a.OptStr("title"), Prompt: a.OptStr("prompt"), DependsOn: a.OptList("depends_on"), BuildsOn: a.OptStr("builds_on"), Model: a.OptStr("model"), RunOn: a.OptStr("run_on"), Tags: a.OptList("tags"),
-				ParentID: a.OptStr("parent_id")}
+				ParentID: a.OptStr("parent_id"), Prefers: a.OptList("prefers"), PreferWait: a.OptNum("prefer_wait")}
 			if _, ok := a["priority"]; ok {
 				prio, err := a.OptPriority("priority")
 				if err != nil {
@@ -1021,8 +1038,8 @@ func updateTodoTool(b Board) Tool {
 				}
 				u.ClearPriority = true
 			}
-			if u.Title == nil && u.Prompt == nil && u.Priority == nil && !u.ClearPriority && u.DependsOn == nil && u.BuildsOn == nil && u.Model == nil && u.RunOn == nil && u.Tags == nil && u.ParentID == nil {
-				return nil, errors.New("nothing to change: pass title, prompt, priority, clear_priority, depends_on, builds_on, model, run_on, tags or parent_id")
+			if u.Title == nil && u.Prompt == nil && u.Priority == nil && !u.ClearPriority && u.DependsOn == nil && u.BuildsOn == nil && u.Model == nil && u.RunOn == nil && u.Tags == nil && u.ParentID == nil && u.Prefers == nil && u.PreferWait == nil {
+				return nil, errors.New("nothing to change: pass title, prompt, priority, clear_priority, depends_on, builds_on, model, run_on, prefers, prefer_wait, tags or parent_id")
 			}
 			t, err := b.UpdateTodo(a.Str("todo"), u)
 			if err != nil {
@@ -1033,17 +1050,19 @@ func updateTodoTool(b Board) Tool {
 				deps = []string{}
 			}
 			return struct {
-				ID        string           `json:"id"`
-				Title     string           `json:"title"`
-				Status    model.TodoStatus `json:"status"`
-				Priority  *int             `json:"priority"`
-				DependsOn []string         `json:"depends_on"`
-				BuildsOn  string           `json:"builds_on,omitempty"`
-				Model     string           `json:"model,omitempty"`
-				RunOn     string           `json:"run_on,omitempty"`
-				Tags      []string         `json:"tags,omitempty"`
-				ParentID  string           `json:"parent_id,omitempty"`
-			}{t.ID, t.Title, t.Status, t.Priority, deps, t.BuildsOn, t.Model, t.RunOn, t.Tags, t.ParentID}, nil
+				ID         string           `json:"id"`
+				Title      string           `json:"title"`
+				Status     model.TodoStatus `json:"status"`
+				Priority   *int             `json:"priority"`
+				DependsOn  []string         `json:"depends_on"`
+				BuildsOn   string           `json:"builds_on,omitempty"`
+				Model      string           `json:"model,omitempty"`
+				RunOn      string           `json:"run_on,omitempty"`
+				Prefers    []string         `json:"prefers,omitempty"`
+				PreferWait int              `json:"prefer_wait,omitempty"`
+				Tags       []string         `json:"tags,omitempty"`
+				ParentID   string           `json:"parent_id,omitempty"`
+			}{t.ID, t.Title, t.Status, t.Priority, deps, t.BuildsOn, t.Model, t.RunOn, t.Prefers, t.PreferWait, t.Tags, t.ParentID}, nil
 		}}
 }
 

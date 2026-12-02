@@ -76,9 +76,13 @@ type Runner struct {
 	// "darwin" and "arm64" ("" from a runner too old to say).
 	OS   string `json:"os,omitempty"`
 	Arch string `json:"arch,omitempty"`
+	// Hardware is its CPU cores, memory and GPUs as it reported them when
+	// it last connected (nil: a runner too old to report them).
+	Hardware *model.Hardware `json:"hardware,omitempty"`
 	// Labels are the labels its owner or an org admin gave it, and
 	// DefaultLabels those it has anyway: model.DefaultRunnerLabels, from OS
-	// and Arch, then one per agent it can run (model.AgentLabels). It works
+	// and Arch, then one per agent it can run (model.AgentLabels), then
+	// those of its Hardware (model.HardwareLabels). It works
 	// on the projects of its org that run on labels it has (Serves).
 	Labels        []string `json:"labels"`
 	DefaultLabels []string `json:"default_labels"`
@@ -132,16 +136,18 @@ func (r Runner) OrgID() int64 {
 // AllLabels are every label the runner has: its default ones (from its OS
 // and Arch, and its agents), then its own.
 func (r Runner) AllLabels() []string {
-	return append(defaultLabels(r.OS, r.Arch, r.Reported), r.Labels...)
+	return append(defaultLabels(r.OS, r.Arch, r.Reported, r.Hardware), r.Labels...)
 }
 
 // defaultLabels are the labels a runner on goos and goarch that last
-// reported rep has without being given them: its system's and
-// architecture's, then its agents' (model.AgentLabels). A runner that
-// hasn't said which agents it has runs Claude Code, as every runner did.
-func defaultLabels(goos, goarch string, rep *Reported) []string {
+// reported rep, with hardware hw, has without being given them: its
+// system's and architecture's, then its agents' (model.AgentLabels), then
+// its hardware's (model.HardwareLabels). A runner that hasn't said which
+// agents it has runs Claude Code, as every runner did.
+func defaultLabels(goos, goarch string, rep *Reported, hw *model.Hardware) []string {
 	agents, reported := rep.AgentList()
-	return append(model.DefaultRunnerLabels(goos, goarch), model.AgentLabels(agents, reported && len(rep.Agents) > 0)...)
+	out := append(model.DefaultRunnerLabels(goos, goarch), model.AgentLabels(agents, reported && len(rep.Agents) > 0)...)
+	return append(out, model.HardwareLabels(hw)...)
 }
 
 // Serves reports whether the runner works on hub project p: it is in p's
@@ -323,7 +329,10 @@ type record struct {
 	OS        string    `json:"os,omitempty"`     // see Runner.OS
 	Arch      string    `json:"arch,omitempty"`   // see Runner.Arch
 	Labels    []string  `json:"labels,omitempty"` // see Runner.Labels
-	Shared    bool      `json:"shared,omitempty"` // see Runner.Shared
+	// Hardware: what it reported of its computer when it last connected
+	// (Runner.Hardware).
+	Hardware *model.Hardware `json:"hardware,omitempty"`
+	Shared   bool            `json:"shared,omitempty"` // see Runner.Shared
 	// SharedSet: whether it takes other members' work was settled, by a
 	// person or by MigrateShared (false only for runners from before).
 	SharedSet bool `json:"shared_set,omitempty"`
@@ -744,7 +753,12 @@ func (h *Hub) viewLocked(r *record, online bool, owner *store.RunnerOwner) Runne
 	if v.Agents == nil {
 		v.Agents = []AgentStatus{}
 	}
-	v.DefaultLabels = defaultLabels(r.OS, r.Arch, v.Reported)
+	if r.Hardware != nil {
+		cp := *r.Hardware
+		cp.GPUs = slices.Clone(r.Hardware.GPUs)
+		v.Hardware = &cp
+	}
+	v.DefaultLabels = defaultLabels(r.OS, r.Arch, v.Reported, v.Hardware)
 	return v
 }
 
@@ -954,7 +968,9 @@ func (h *Hub) touchLocked(id, version string, plat platform) {
 				h.connectedLocked(r, version)
 			}
 			if plat.os != "" {
-				r.OS, r.Arch = plat.os, plat.arch
+				// It connected: what it says of its hardware now (nil from
+				// a runner too old to say, or one that couldn't tell).
+				r.OS, r.Arch, r.Hardware = plat.os, plat.arch, plat.hw
 			}
 		}
 	}
@@ -968,8 +984,29 @@ const VersionHeader = "X-Dash-Version"
 // "darwin/arm64") when it connects.
 const PlatformHeader = "X-Dash-Platform"
 
-// platform is a runner's GOOS and GOARCH.
-type platform struct{ os, arch string }
+// HardwareHeader carries the runner's hardware (model.Hardware, as JSON)
+// when it connects. A runner that can't tell, or is too old to, sends none.
+const HardwareHeader = "X-Dash-Hardware"
+
+// platform is a runner's GOOS and GOARCH, and its hardware (nil: not
+// reported).
+type platform struct {
+	os, arch string
+	hw       *model.Hardware
+}
+
+// parseHardware is the hardware a runner sent in HardwareHeader, cleaned
+// (model.CleanHardware), or nil if it sent none or junk.
+func parseHardware(v string) *model.Hardware {
+	if v == "" || len(v) > 8<<10 {
+		return nil
+	}
+	var hw model.Hardware
+	if err := json.Unmarshal([]byte(v), &hw); err != nil {
+		return nil
+	}
+	return model.CleanHardware(&hw)
+}
 
 var platformPartRe = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 
@@ -980,7 +1017,7 @@ func parsePlatform(v string) platform {
 	if !ok || !platformPartRe.MatchString(goos) || !platformPartRe.MatchString(goarch) {
 		return platform{}
 	}
-	return platform{goos, goarch}
+	return platform{os: goos, arch: goarch}
 }
 
 var versionRe = regexp.MustCompile(`^[0-9A-Za-z.+_-]{1,64}$`)
@@ -1067,6 +1104,9 @@ func (h *Hub) ServeConnect(w http.ResponseWriter, r *http.Request) {
 	sess := NewSession(ws, true) // the hub opens the streams
 	version := cleanVersion(r.Header.Get(VersionHeader))
 	plat := parsePlatform(r.Header.Get(PlatformHeader))
+	if plat.os != "" {
+		plat.hw = parseHardware(r.Header.Get(HardwareHeader))
+	}
 	h.mu.Lock()
 	if !h.registeredLocked(rec.ID) {
 		h.mu.Unlock() // revoked while upgrading

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -215,6 +216,7 @@ func (sv *service) addTodo(t model.Todo, enqueue bool) (model.Todo, error) {
 			return t, fmt.Errorf("%w: a parent never runs, so it can't be queued", store.ErrBadParent)
 		}
 		t.Model, t.RunOn, t.DependsOn, t.BuildsOn, t.Attachments, t.Edits, t.ParentID = "", "", nil, "", nil, nil, ""
+		t.Prefers, t.PreferWait = nil, 0
 		if strings.TrimSpace(t.Title) == "" {
 			t.Title = model.ParentTitle(t)
 		}
@@ -226,6 +228,9 @@ func (sv *service) addTodo(t model.Todo, enqueue bool) (model.Todo, error) {
 	t.Model = m
 	if t.Tags, err = model.CleanTags(t.Tags); err != nil {
 		return t, fmt.Errorf("%w: %v", errBadRequest, err)
+	}
+	if t.Prefers, t.PreferWait, err = cleanPrefers(t.Prefers, t.PreferWait); err != nil {
+		return t, err
 	}
 	var adopt int64
 	if t.RunOn, adopt, err = sv.runOn(t, t.RunOn); err != nil {
@@ -527,6 +532,26 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 		}
 		u.Tags = &tags
 	}
+	if u.Prefers != nil || u.PreferWait != nil {
+		var prefers []string
+		if u.Prefers != nil {
+			prefers = *u.Prefers
+		}
+		wait := 0
+		if u.PreferWait != nil {
+			wait = *u.PreferWait
+		}
+		prefers, wait, err := cleanPrefers(prefers, wait)
+		if err != nil {
+			return model.Todo{}, err
+		}
+		if u.Prefers != nil {
+			u.Prefers = &prefers
+		}
+		if u.PreferWait != nil {
+			u.PreferWait = &wait
+		}
+	}
 	var adopt int64 // who an ownerless task becomes for, with its runner (see runOn)
 	if u.RunOn != nil {
 		cur, err := sv.data.GetTodo(id)
@@ -546,6 +571,9 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 		}
 		if u.BuildsOn != nil && *u.BuildsOn != t.BuildsOn && !editable {
 			return fmt.Errorf("%w: the task to build on can only be changed while draft, queued or failed", errBadRequest)
+		}
+		if u.Prefers != nil && !slices.Equal(*u.Prefers, t.Prefers) && !editable {
+			return fmt.Errorf("%w: the runner labels it prefers can only be changed while draft, queued or failed", errBadRequest)
 		}
 		if u.RunOn != nil && *u.RunOn != t.RunOn && !editable {
 			return fmt.Errorf("%w: the runner can only be changed while draft, queued or failed", errBadRequest)
@@ -568,6 +596,8 @@ func (sv *service) editTodo(id string, u mcptools.TodoUpdate, atts *[]model.Atta
 			t.RunOnNote = "" // seen to: its runner was picked again
 		}
 		set(&t.RunOn, u.RunOn)
+		set(&t.Prefers, u.Prefers)
+		set(&t.PreferWait, u.PreferWait)
 		set(&t.BuildsOn, u.BuildsOn) // validated by the store
 		set(&t.Attachments, atts)
 		set(&t.Title, u.Title)
@@ -967,4 +997,21 @@ func (sv *service) process(id string) (model.Process, error) {
 		return model.Process{}, runner.ErrNotFound
 	}
 	return p, nil
+}
+
+// cleanPrefers checks the runner labels a task prefers (model.Todo.Prefers)
+// and the minutes it waits for them: labels as a runner's (model.CleanLabels),
+// and a wait from 0 (its project's) up to model.MaxPreferWaitMinutes.
+func cleanPrefers(labels []string, wait int) ([]string, int, error) {
+	out, err := model.CleanLabels(labels)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: prefers: %v", errBadRequest, err)
+	}
+	if len(out) == 0 {
+		out = nil
+	}
+	if wait < 0 || wait > model.MaxPreferWaitMinutes {
+		return nil, 0, fmt.Errorf("%w: prefer_wait is minutes, from 0 (the project's) to %d", errBadRequest, model.MaxPreferWaitMinutes)
+	}
+	return out, wait, nil
 }

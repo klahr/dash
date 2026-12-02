@@ -780,12 +780,34 @@ function runnerMeta(r) {
     r.owner && !r.mine ? h("span", { class: "runner-owner" }, ico("users"), r.owner.username) : null,
     r.mine ? h("span", { class: "runner-owner" }, ico("users"), "Yours") : null,
     osChip(r),
+    hardwareChip(r),
     r.version ? h("span", { class: `runner-version${outdated ? " warn" : ""}`, title: outdated ? `Out of date: the hub runs ${runnerInfo.version}` : "Dash version" }, `Dash ${r.version}`) : null,
     claude ? h("span", { class: `runner-version${claudeWarned ? " warn" : ""}`,
       title: claudeWarned ? "Claude Code version: its output or flags look different from what Dash expects" : "Claude Code version" },
       `Claude ${claude.version || "?"}`) : null,
     accountChip(r),
     signInChip(r));
+}
+
+// hardwareText is what runner r reported of its hardware when it connected:
+// "16 cores · 64 GB · NVIDIA RTX A6000" ("" from a runner too old to say).
+export function hardwareText(r) {
+  const hw = r.hardware;
+  if (!hw) return "";
+  const gpus = hw.gpus || [];
+  const names = [...new Set(gpus.map((g) => g.name))].map((n) => {
+    const k = gpus.filter((g) => g.name === n).length;
+    return k > 1 ? `${k}× ${n}` : n;
+  });
+  return [hw.cores ? plural(hw.cores, "core") : "", hw.mem_bytes ? sizeText(hw.mem_bytes) : "", ...names].filter(Boolean).join(" · ");
+}
+
+// hardwareChip shows runner r's cores, memory and GPUs, or that it has no GPU.
+function hardwareChip(r) {
+  const text = hardwareText(r);
+  if (!text) return null;
+  const gpu = r.hardware.gpus?.length;
+  return h("span", { class: "runner-version runner-hardware", title: `Its hardware, as it reported it when it connected${gpu ? "" : "; no GPU found"}. Its labels gpu, gpu:<vendor> and cpu:N+ come from this.` }, ico("computer"), text);
 }
 
 // runnerClaudeWarn says what looks off about runner r's Claude Code, if anything.
@@ -959,7 +981,7 @@ function runnerLabelsSection(r) {
   const defaults = r.default_labels || [];
   if (!r.can_manage) {
     return runnerLabels(r).length ? h("div", { class: "runner-labels" }, ...runnerLabels(r).map((l, i) =>
-      h("span", { class: `runner-label${i < defaults.length ? " default" : ""}`, title: i < defaults.length ? "Its system, architecture or agents" : "" }, l)))
+      h("span", { class: `runner-label${i < defaults.length ? " default" : ""}`, title: i < defaults.length ? "Its system, architecture, agents or hardware" : "" }, l)))
       : h("p", { class: "hint" }, `None: it builds only projects on ${LABEL_ANY}.`);
   }
   const picker = labelPicker({ value: (r.labels || []).join(","), exclude: defaults, label: `${r.name}'s own labels`, placeholder: "e.g. gpu",
@@ -973,7 +995,7 @@ function runnerLabelsSection(r) {
     })() });
   return h("div", { class: "runner-own-labels" },
     defaults.length ? h("div", { class: "runner-labels" }, ...defaults.map((l) =>
-      h("span", { class: "runner-label default", title: "Its system, architecture or agents" }, l))) : null,
+      h("span", { class: "runner-label default", title: "Its system, architecture, agents or hardware" }, l))) : null,
     picker.el);
 }
 

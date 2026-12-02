@@ -216,6 +216,32 @@ export const runOnPicker = (() => {
   return { reset, value: () => field.hidden ? undefined : sel.value };
 })();
 
+// preferLabels reads a list of runner labels typed with commas or spaces.
+export const preferLabels = (s) => [...new Set((s || "").split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))];
+
+// The task form's Prefers runners (labels it would rather run on) and its
+// wait for them, under Advanced: shown for a project on a hub's runners
+// (or a task that has some); open when a task has some.
+export const preferPicker = (() => {
+  const field = $("#todo-prefer-field"), f = $("#todo-form");
+  const reset = (prefers = [], wait = 0) => {
+    const p = state.project;
+    const usable = !pickProject || projectKey(p) === f.project.value;
+    field.hidden = !(usable && p && !p.prefix && Array.isArray(state.runners)) && !prefers?.length;
+    f.prefers.value = (prefers || []).join(", ");
+    f.prefer_wait.value = wait ? String(wait) : "";
+    f.prefer_wait.placeholder = String(p?.prefer_wait || 15);
+    if (prefers?.length && !field.hidden) $("#todo-advanced").open = true;
+  };
+  $("#todo-form").project.addEventListener("change", () => reset());
+  // undefined (left out of the request) while hidden: the task's stay.
+  return {
+    reset,
+    prefers: () => field.hidden ? undefined : preferLabels(f.prefers.value),
+    wait: () => field.hidden ? undefined : Math.max(0, Math.round(Number(f.prefer_wait.value) || 0)),
+  };
+})();
+
 export { setModelField }; // in dom.js, as Scans use it too
 
 // The task form's tags: the chip input of the task pane (tagInput), kept
@@ -245,7 +271,7 @@ export const draftKey = (t) => `${projectKey(state.project)}/${t?.id || "new"}`;
 // The form's fields as a draft holds them, and back.
 function readForm() {
   const f = $("#todo-form");
-  return { title: f.title.value, prompt: f.prompt.value, priority: f.priority.value, model: f.model.value, attachments: todoAttach.items(), depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.list() };
+  return { title: f.title.value, prompt: f.prompt.value, priority: f.priority.value, model: f.model.value, attachments: todoAttach.items(), depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.list(), prefers: preferPicker.prefers(), prefer_wait: preferPicker.wait() };
 }
 function writeForm(d) {
   const f = $("#todo-form");
@@ -258,6 +284,7 @@ function writeForm(d) {
   depPicker.reset(editing, d.depends_on ?? editing?.depends_on ?? []); // drafts from before dependencies have none
   buildOnPicker.reset(editing, d.builds_on ?? editing?.builds_on ?? "");
   runOnPicker.reset(editing, d.run_on ?? editing?.run_on ?? "");
+  preferPicker.reset(d.prefers ?? editing?.prefers ?? [], d.prefer_wait ?? editing?.prefer_wait ?? 0);
   tagPicker.reset(d.tags ?? editing?.tags ?? []); // drafts from before tags have none
   promptEditor.render();
 }
@@ -296,6 +323,7 @@ function discardDraft() {
   depPicker.reset(t, t?.depends_on || []);
   buildOnPicker.reset(t, t?.builds_on || "");
   runOnPicker.reset(t, t?.run_on || "");
+  preferPicker.reset(t?.prefers || [], t?.prefer_wait || 0);
   tagPicker.reset(t?.tags || []);
   promptEditor.render();
   draft.open(draftKey(t));
@@ -316,6 +344,7 @@ $("#todo-clear").addEventListener("click", () => {
   depPicker.reset(null, []);
   buildOnPicker.reset(null, "");
   runOnPicker.reset(null, "");
+  preferPicker.reset();
   tagPicker.reset([]);
   promptEditor.render();
   draft.open(key);
@@ -490,7 +519,8 @@ async function saveSplit(parts, p, enqueue) {
   await todoAttach.settled();
   const attachments = todoAttach.ids();
   if (attachments.length && p.prefix !== here()) throw new Error(`Attachments can't be sent to ${p.name} on ${p.machine}; remove them or pick a project on this computer.`);
-  const common = { priority: levelPriority(f.priority.value, editing?.priority), model: f.model.value, attachments, builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value() };
+  const common = { priority: levelPriority(f.priority.value, editing?.priority), model: f.model.value, attachments, builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value(),
+    prefers: preferPicker.prefers(), prefer_wait: preferPicker.wait() };
   const deps = depPicker.ids();
   const order = $("#split-order").checked;
   for (const part of left) {

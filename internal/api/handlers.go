@@ -477,10 +477,12 @@ type projectUpdate struct {
 	LiveEditRestart *bool   `json:"live_edit_restart"`
 	MaxRunMinutes   *int    `json:"max_run_minutes"`
 	// TestTimeout is model.Project.TestTimeoutMinutes (0: the default).
-	TestTimeout *int    `json:"test_timeout_minutes"`
-	MaxTurns    *int    `json:"max_turns"`
-	MaxParallel *int    `json:"max_parallel"`
-	Color       *string `json:"color"`
+	TestTimeout *int `json:"test_timeout_minutes"`
+	MaxTurns    *int `json:"max_turns"`
+	MaxParallel *int `json:"max_parallel"`
+	// PreferWait is model.Project.PreferWait, in minutes (0: the default).
+	PreferWait *int    `json:"prefer_wait"`
+	Color      *string `json:"color"`
 	// ColorButtons is model.Project.ColorButtons.
 	ColorButtons *bool   `json:"color_buttons"`
 	Icon         *string `json:"icon"`
@@ -819,6 +821,9 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	if req.MaxParallel != nil {
 		p.MaxParallel = max(0, min(*req.MaxParallel, model.MaxProjectParallel))
 	}
+	if req.PreferWait != nil {
+		p.PreferWait = max(0, min(*req.PreferWait, model.MaxPreferWaitMinutes))
+	}
 	if req.InvestigateCI != nil {
 		v := *req.InvestigateCI
 		p.InvestigateCI = &v
@@ -1124,6 +1129,8 @@ func (s *Server) createTodo(w http.ResponseWriter, r *http.Request) {
 		BuildsOn    string            `json:"builds_on"`   // todo id whose Claude session the first run continues
 		Model       string            `json:"model"`       // claude --model; empty: the default
 		RunOn       string            `json:"run_on"`      // a runner id, on a hub; empty: any of the project's
+		Prefers     []string          `json:"prefers"`     // runner labels it would rather run on (model.Todo.Prefers)
+		PreferWait  int               `json:"prefer_wait"` // minutes it waits for them; 0: the project's
 		Tags        []string          `json:"tags"`        // short labels
 		ParentID    string            `json:"parent_id"`   // the parent task it is grouped under
 		Kind        string            `json:"kind"`        // "parent": a parent task, which never runs
@@ -1148,7 +1155,7 @@ func (s *Server) createTodo(w http.ResponseWriter, r *http.Request) {
 	t, err := sv.addTodo(model.Todo{
 		ProjectID: r.PathValue("pid"), Title: req.Title, Prompt: req.Prompt, Priority: req.Priority.Value,
 		Attachments: atts, DependsOn: req.DependsOn, BuildsOn: req.BuildsOn, Model: req.Model, RunOn: req.RunOn, Tags: req.Tags,
-		ParentID: req.ParentID, Kind: req.Kind,
+		ParentID: req.ParentID, Kind: req.Kind, Prefers: req.Prefers, PreferWait: req.PreferWait,
 	}, req.Enqueue)
 	if err != nil {
 		writeErr(w, err)
@@ -1229,7 +1236,7 @@ func (s *Server) duplicateTodo(w http.ResponseWriter, r *http.Request) {
 		title += " (copy)"
 	}
 	t, err := sv.data.CreateTodo(model.Todo{ProjectID: src.ProjectID, CreatedBy: sv.c.author(), Title: title, Prompt: src.Prompt,
-		Priority: src.Priority, Attachments: src.Attachments, Edits: src.Edits, DependsOn: src.DependsOn, BuildsOn: src.BuildsOn, Model: src.Model, RunOn: src.RunOn,
+		Priority: src.Priority, Attachments: src.Attachments, Edits: src.Edits, DependsOn: src.DependsOn, BuildsOn: src.BuildsOn, Model: src.Model, RunOn: src.RunOn, Prefers: src.Prefers, PreferWait: src.PreferWait,
 		Tags: src.Tags, ParentID: openParent(sv, src.ParentID)})
 	if err != nil {
 		writeErr(w, err)
@@ -1311,6 +1318,8 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 		BuildsOn    *string           `json:"builds_on"`   // a todo id; "" builds on none
 		Model       *string           `json:"model"`       // "" goes back to the default
 		RunOn       *string           `json:"run_on"`      // a runner id; "" runs on any of the project's
+		Prefers     *[]string         `json:"prefers"`     // runner labels it would rather run on; [] clears them
+		PreferWait  *int              `json:"prefer_wait"` // minutes it waits for them; 0: the project's
 		Tags        *[]string         `json:"tags"`        // replaces the tags; [] clears them
 		ParentID    *string           `json:"parent_id"`   // a parent task; "" takes it out of its parent
 	}
@@ -1334,6 +1343,7 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	t, err := sv.editTodo(r.PathValue("tid"), mcptools.TodoUpdate{
 		Title: req.Title, Prompt: req.Prompt, DependsOn: req.DependsOn, BuildsOn: req.BuildsOn, Model: req.Model, RunOn: req.RunOn, Tags: req.Tags,
 		ParentID: req.ParentID, Priority: req.Priority.Value, ClearPriority: req.Priority.Set && req.Priority.Value == nil,
+		Prefers: req.Prefers, PreferWait: req.PreferWait,
 	}, atts)
 	if err != nil {
 		writeErr(w, err)

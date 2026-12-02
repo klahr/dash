@@ -183,6 +183,10 @@ type Project struct {
 	// wherever they run (here or on its runners); 0 means no limit of its
 	// own. The others stay queued until one finishes.
 	MaxParallel int `json:"max_parallel,omitempty"`
+	// PreferWait is how many minutes a task with Prefers labels waits for
+	// a free runner that has them, unless it says otherwise (0:
+	// DefaultPreferWait). See Todo.Prefers.
+	PreferWait int `json:"prefer_wait,omitempty"`
 	// Spending are the project's spending caps (nil: none; see spending.go),
 	// and SpendHold, set by the queue, the cap that holds its tasks back now.
 	Spending  *Spending  `json:"spending,omitempty"`
@@ -708,6 +712,17 @@ type Todo struct {
 	// do their work (see store.Store.SetRunOnCheck). Cleared when someone
 	// picks its runner again.
 	RunOnNote string `json:"run_on_note,omitempty"`
+	// Prefers are, on a hub, runner labels the task would rather run on
+	// ("gpu", "cpu:16+"): it goes only to a free runner that has all of
+	// them until it has waited PreferWaitFor since QueuedAt, then to any
+	// runner that may take it. Start now drops them for that run. Unlike
+	// the project's RunsOn and RunOn, they never hold it back for good.
+	Prefers []string `json:"prefers,omitempty"`
+	// PreferWait is how many minutes the task waits for a runner with its
+	// Prefers (0: its project's Project.PreferWait).
+	PreferWait int `json:"prefer_wait,omitempty"`
+	// QueuedAt is when the task was last queued (nil: before it was kept).
+	QueuedAt *time.Time `json:"queued_at,omitempty"`
 	// RunByPicked: RunBy is set only because a member picked the task's
 	// runner while nobody owned it (see the api package's runOn), so
 	// picking Any again gives it back to no one. Cleared as soon as

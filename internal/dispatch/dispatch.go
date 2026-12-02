@@ -141,7 +141,7 @@ func (d *Dispatcher) Claim(p model.Project, t model.Todo) (runnerID string, send
 	}
 	d.pickMu.Lock()
 	on, runWith, _ := d.agentFor(p, t.WorkFor(), t.RunOn, p.AgentOrder(), model.TaskNeeds)
-	r, reason, full := d.pick(on, t, parent)
+	r, reason, full, fellBack := d.pick(on, t, parent)
 	if r != nil {
 		d.claimMu.Lock()
 		if d.claims == nil {
@@ -161,7 +161,7 @@ func (d *Dispatcher) Claim(p model.Project, t model.Todo) (runnerID string, send
 	}
 	run := *r
 	return run.ID, func(ctx context.Context) (string, string, error) {
-		runnerID, remoteID, err := d.send(ctx, p, t, run, parent, runWith)
+		runnerID, remoteID, err := d.send(ctx, p, t, run, parent, runWith, fellBack)
 		if runnerID == "" || err != nil {
 			d.unclaim(t.ID)
 		}
@@ -243,8 +243,9 @@ func (d *Dispatcher) note(t model.Todo, line string) {
 }
 
 // send hands t to runner r, picked for it, to run with agent runWith: it
-// links p there, then sends the task.
-func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r tunnel.Runner, parent *model.Todo, runWith string) (runnerID, remoteID string, err error) {
+// links p there, then sends the task. fellBack, when set, is why r doesn't
+// have t's Prefers labels (pick), for its log.
+func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r tunnel.Runner, parent *model.Todo, runWith, fellBack string) (runnerID, remoteID string, err error) {
 	if err := d.link(ctx, r, p); err != nil {
 		return "", "", &WaitError{Reason: "waiting for a runner: " + err.Error()}
 	}
@@ -306,6 +307,9 @@ func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r 
 			slog.Warn("dispatch: recording the task's agent", "todo", t.ID, "err", err)
 		}
 	}
+	if fellBack != "" {
+		d.note(t, "↪ "+fellBack+r.Name+".")
+	}
 	if d.Note != nil {
 		verb := "sent to runner "
 		if acc.Resumed {
@@ -362,15 +366,19 @@ func (d *Dispatcher) agentFor(p model.Project, users []int64, runOn string, orde
 // pick chooses the runner for t among p's, or says why there is none (and,
 // in full, why runners with too little disk space don't start it). parent
 // is the task t builds on (nil: none): a task starting out prefers the
-// runner that has its Claude session.
+// runner that has its Claude session. fellBack is set when the runner
+// lacks t's Prefers labels as t waited for one long enough
+// (preferred): the start of its log line, to end with the runner's name.
 //
 // It is a pipeline: eligible keeps the runners that may take t at all,
-// unavailable drops those that can't take it now, and prefer ranks the rest.
-func (d *Dispatcher) pick(p model.Project, t model.Todo, parent *model.Todo) (*tunnel.Runner, string, string) {
+// unavailable drops those that can't take it now, preferred keeps those
+// with t's Prefers labels while it waits for one, and prefer ranks the
+// rest.
+func (d *Dispatcher) pick(p model.Project, t model.Todo, parent *model.Todo) (*tunnel.Runner, string, string, string) {
 	users := t.WorkFor()
 	runners, notFor, reason := d.eligible(tunnel.Serving(d.Fleet.List(), p), t, users)
 	if reason != "" {
-		return nil, reason, ""
+		return nil, reason, "", ""
 	}
 	limits := map[string]int{} // runner id → how many tasks it may have at once now
 	limit := func(r tunnel.Runner) int {
@@ -402,11 +410,50 @@ func (d *Dispatcher) pick(p model.Project, t model.Todo, parent *model.Todo) (*t
 	}
 	if len(cands) == 0 {
 		if len(why) == 0 {
-			return nil, d.noRunnerFor(p, users, notFor), ""
+			return nil, d.noRunnerFor(p, users, notFor), "", ""
 		}
-		return nil, waitReason(append(why, notFor...)), strings.Join(full, "; ")
+		return nil, waitReason(append(why, notFor...)), strings.Join(full, "; "), ""
 	}
-	return prefer(cands, t, parent, load, limit, usageLevels(d.Fleet.List(), cands, time.Now())), "", ""
+	cands, reason, fellBack := preferred(p, t, runners, cands, time.Now())
+	if len(cands) == 0 {
+		return nil, reason, "", ""
+	}
+	return prefer(cands, t, parent, load, limit, usageLevels(d.Fleet.List(), cands, time.Now())), "", "", fellBack
+}
+
+// PreferWaitNote starts the waiting reason of a task that waits for a free
+// runner with its Prefers labels (the web client looks for it).
+const PreferWaitNote = "waiting for a preferred runner with "
+
+// preferred keeps, of cands (the runners free to start t now, of runners,
+// those that may take it), the ones with all of t's Prefers labels
+// (model.Todo.Prefers). When none has them, t waits for one (reason says
+// so), until it has waited model.PreferWaitFor since it was queued; after
+// that every one of cands may take it, and fellBack says why for its log.
+// A task with Start now, or no Prefers, keeps cands as they are. A waiting
+// task holds no runner back: the others go on to take other tasks.
+func preferred(p model.Project, t model.Todo, runners, cands []tunnel.Runner, now time.Time) (keep []tunnel.Runner, reason, fellBack string) {
+	if len(t.Prefers) == 0 || t.StartNow {
+		return cands, "", ""
+	}
+	has := func(r tunnel.Runner) bool { return model.LabelsMatch(r.AllLabels(), t.Prefers) }
+	if keep = slices.DeleteFunc(slices.Clone(cands), func(r tunnel.Runner) bool { return !has(r) }); len(keep) > 0 {
+		return keep, "", ""
+	}
+	labels := model.ShowLabels(t.Prefers)
+	wait := model.PreferWaitFor(p, t)
+	since := t.CreatedAt
+	if t.QueuedAt != nil {
+		since = *t.QueuedAt
+	}
+	if now.Sub(since) < wait {
+		reason = PreferWaitNote + labels + " (runs on any runner after " + model.WaitText(wait) + ")"
+		if !slices.ContainsFunc(runners, has) {
+			reason += "; none of the project's runners has " + labels
+		}
+		return nil, reason, ""
+	}
+	return cands, "", "No free runner with " + labels + " for " + model.WaitText(wait) + "; running on "
 }
 
 // usageStep is how far apart (as a share of a window) two accounts' usage
@@ -564,13 +611,14 @@ func (d *Dispatcher) PaceWait(p model.Project, t model.Todo) string {
 		t.RunBy = d.Store.DashWorkFor(t) // as Claim will give it
 	}
 	t.StartNow = false
+	t.Prefers = nil // Start now drops them too, but waiting for them isn't the pace
 	p, _, _ = d.agentFor(p, t.WorkFor(), t.RunOn, p.AgentOrder(), model.TaskNeeds)
-	r, reason, _ := d.pick(p, t, nil)
+	r, reason, _, _ := d.pick(p, t, nil)
 	if r != nil {
 		return ""
 	}
 	t.StartNow = true
-	if r, _, _ := d.pick(p, t, nil); r == nil {
+	if r, _, _, _ := d.pick(p, t, nil); r == nil {
 		return ""
 	}
 	return reason

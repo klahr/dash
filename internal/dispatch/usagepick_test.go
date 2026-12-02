@@ -37,7 +37,7 @@ func (fx *fixture) busy(t *testing.T, p model.Project, id string, n int) {
 // picked is the runner pick chooses for a new task of p ("" for none).
 func (fx *fixture) picked(t *testing.T, p model.Project, parent *model.Todo, fn func(*model.Todo)) string {
 	t.Helper()
-	r, why, _ := fx.d.pick(p, fx.todo(t, p, fn), parent)
+	r, why, _, _ := fx.d.pick(p, fx.todo(t, p, fn), parent)
 	if r == nil {
 		t.Fatalf("no runner picked: %s", why)
 	}

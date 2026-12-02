@@ -31,6 +31,7 @@ import (
 	"github.com/klahr/dash/internal/disk"
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/hardware"
 	"github.com/klahr/dash/internal/hub"
 	"github.com/klahr/dash/internal/liveedit"
 	"github.com/klahr/dash/internal/localrun"
@@ -1502,7 +1503,8 @@ func (a *app) connectHub(statePath string) bool {
 		}
 	}
 	creds := a.runnerCreds
-	client := &tunnel.Client{Creds: creds, Handler: a.apiSrv.RunnerRoutes(), OnState: onState, Version: buildinfo.Version, Previews: a.previews, OnPreviewURL: func(t string) { a.previews.SetHub(t, creds.Name) }}
+	client := &tunnel.Client{Creds: creds, Handler: a.apiSrv.RunnerRoutes(), OnState: onState, Version: buildinfo.Version, Previews: a.previews, OnPreviewURL: func(t string) { a.previews.SetHub(t, creds.Name) },
+		Hardware: detectHardware(ctx)}
 	if !a.o.addrSet {
 		if err := client.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("runner", "err", err)
@@ -1596,4 +1598,31 @@ func addrInUse(err error) bool {
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "address already in use") || strings.Contains(msg, "Only one usage of each socket address")
+}
+
+// hardwareWait is how long a runner's connect waits for its hardware to be
+// found (detectHardware): it connects without it after that.
+const hardwareWait = 20 * time.Second
+
+// detectHardware starts finding this computer's hardware (hardware.Detect)
+// and returns what tunnel.Client.Hardware calls on each connect: it waits
+// for the first finding, up to hardwareWait, and is nil if it isn't done.
+func detectHardware(ctx context.Context) func() *model.Hardware {
+	done := make(chan struct{})
+	var hw *model.Hardware
+	go func() {
+		defer close(done)
+		hw = hardware.Detect(ctx)
+		slog.Info("runner: hardware", "cores", hw.Cores, "mem_bytes", hw.MemBytes, "gpus", len(hw.GPUs), "labels", strings.Join(model.HardwareLabels(hw), ", "))
+	}()
+	return func() *model.Hardware {
+		select {
+		case <-done:
+			return hw
+		case <-time.After(hardwareWait):
+			return nil
+		case <-ctx.Done():
+			return nil
+		}
+	}
 }

@@ -85,7 +85,8 @@ A project has four pages in the sidebar. **Needs you** and **Planning** are acro
 
 Setup:
 
-- [Several computers](docs/several-computers.md): runners, shared projects and labels
+- [Several computers](docs/several-computers.md): runners, shared projects and labels, and
+  tasks that prefer a GPU or more cores
 - [Set up a team](docs/team.md)
 - [Deploy the hub](docs/deploy.md): HTTPS, Docker, Cloudflare Tunnel or Tailscale
 - [Run as a service](docs/service.md)

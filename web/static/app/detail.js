@@ -1,6 +1,6 @@
 import { renderMarkdown } from "../editor.js";
 import { isParent, showParent } from "./parents.js";
-import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural } from "./dom.js";
+import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural, whenText } from "./dom.js";
 import { desktop } from "./viewport.js";
 import "./detailpane.js"; // fills and names #d-close, a .pane-close
 import { api } from "./api.js";
@@ -250,6 +250,7 @@ export function renderDetail() {
     buildsOnMeta(t),
     conflictMeta(t),
     agentMeta(t),
+    t.prefers?.length ? h("span", { class: "meta-chip prefer-chip", title: `Prefers a runner with ${t.prefers.join(", ")}: it waits up to ${preferWaitMinutes(t)} min for a free one, then runs on any runner` }, ico("computer"), `Prefers ${t.prefers.join(", ")}`) : null,
     t.runs ? h("span", {}, `${plural(t.runs, "run")}${t.cost_usd ? ` · ≈${money(t.cost_usd)}` : ""}`) : null,
     t.auto_fixes ? h("span", {}, `Fixed automatically ${t.auto_fixes}×`) : null,
     t.status === "queued" && t.start_now ? h("span", { class: "start-now-tag", title: "It starts as soon as a lane is free, while the queue waits for the weekly pace. A usage limit or a paused queue still holds it back." }, "Starts now, despite the pace") : null,
@@ -282,6 +283,7 @@ export function renderDetail() {
   // Folded to its first line each time a task opens; Show unfolds it.
   if (promptFold !== t.id) { promptFold = t.id; $("#d-prompt-wrap").open = false; }
   const why = t.error ? t.error + (t.resumable && t.runner && agentCan(state.project, "resume") ? ` — retry to continue on ${runnerName(t.runner)}, where its session is kept.` : "")
+    : prefersWait(t) ? `${preferWaitText(t)}. It runs on any runner after ${preferWaitMinutes(t)} min, or now with Start now.`
     : t.status === "queued" && t.waiting ? t.waiting : "";
   $("#d-error").hidden = !why;
   $("#d-error").textContent = why;
@@ -330,7 +332,7 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
     case "queued":
       btns.push(edit(), b("inbox", "Move to drafts", post("cancel", null, "Moved to drafts"), "grow"));
       if (t.paused) btns.push(b("play", "Resume", post("resume", null, "Resumed"), "primary grow"));
-      else if (canStartNow(t) && (pacing(t) || goesAfter(t))) btns.push(startNowButton(t, post));
+      else if (canStartNow(t) && (pacing(t) || goesAfter(t) || prefersWait(t))) btns.push(startNowButton(t, post));
       break;
     case "in_progress":
       if (!t.paused) {
@@ -437,18 +439,30 @@ export const pacing = (t) => !!state.usage?.pacing || /to stay on pace/.test(t.w
 // goesAfter reports whether queued task t waits for another task that names
 // the same files to go first (the dispatcher's waiting reason says so).
 export const goesAfter = (t) => t.status === "queued" && !t.paused && /\bto go first\b/.test(t.waiting || "");
+// prefersWait reports whether queued task t waits for a free runner with
+// the labels it prefers (t.prefers; the dispatcher's waiting reason says so).
+export const prefersWait = (t) => t.status === "queued" && !t.paused && !t.start_now && /^waiting for a preferred runner\b/.test(t.waiting || "");
+// preferWaitText says what queued task t waits for, and since when: "Waiting for a runner with gpu since 14:05";
+// short, for a card: "Waiting for gpu since 14:05".
+export const preferWaitText = (t, short = false) => `Waiting for ${short ? "" : "a runner with "}${(t.prefers || []).join(", ")}${t.queued_at ? ` since ${whenText(t.queued_at)}` : ""}`;
+// preferWaitMinutes is how long task t waits for a runner it prefers: its own wait, else its project's, else 15.
+const preferWaitMinutes = (t) => t.prefer_wait || state.projects?.find((p) => p.id === t.project_id)?.prefer_wait || state.project?.prefer_wait || 15;
 export const startNowHelp = "Start this task as soon as a lane is free, despite the weekly pace; the other tasks keep following it. "
   + "Its run counts toward usage, so the queue may wait a little longer afterwards.";
 // canStartNow: Start now is offered for a queued task that isn't paused or already started now.
 export const canStartNow = (t) => t.status === "queued" && !t.paused && !t.start_now;
 // startNow starts queued task t as soon as a lane is free, despite the pace.
 export const startNow = (t) => api("POST", `/api/todos/${t.id}/start-now`)
-  .then(() => toast(goesAfter(t) ? "Starting now, beside the task it waited for" : "Starting now, despite the pace"));
+  .then(() => toast(goesAfter(t) ? "Starting now, beside the task it waited for" : prefersWait(t) ? "Starting now, on any free runner" : "Starting now, despite the pace"));
 
 // startNowButton starts a queued task now, while the queue waits for the
 // weekly pace or the task waits for another to go first (it is shown only
 // then; ⋯ always has it).
 function startNowButton(t, post) {
+  if (prefersWait(t)) {
+    const why = `${preferWaitText(t)}. Start now runs it on any free runner for this run, without waiting for one with ${(t.prefers || []).join(", ")}.`;
+    return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");
+  }
   if (goesAfter(t)) {
     const why = `${t.waiting}. Start now runs it beside that task anyway; they may then conflict when they merge, which Dash sends back to Claude to fix.`;
     return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");

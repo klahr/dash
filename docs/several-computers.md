@@ -18,6 +18,7 @@ runners (see [Whose work a runner does](#whose-work-a-runner-does)).
   - [The runner's Doctor](#the-runners-doctor): setup checks, and how to fix what is missing
 - [Shared projects: tasks on runners](#shared-projects-tasks-on-runners)
   - [Runner labels](#runner-labels)
+  - [Prefer runners with a GPU or more cores](#prefer-runners-with-a-gpu-or-more-cores)
   - [Fall back to another agent](#fall-back-to-another-agent)
   - [Where deploys run](#where-deploys-run)
   - [Whose work a runner does](#whose-work-a-runner-does): shared runners, command approval
@@ -563,6 +564,15 @@ project's work can go; whose tasks a runner then runs is the next section's rule
 - Every runner also has a label for each agent that is installed and signed in on it, named like
   the agent: `claude` for Claude Code, `codex` for Codex, `gemini` for Gemini CLI, `claude-acp` for Claude Code over ACP. A runner too old to report its agents
   keeps `claude`, as every runner ran Claude Code.
+- Every runner also has labels from its hardware, which it reports each time it connects:
+  - `gpu` when it has a GPU, and `gpu:nvidia`, `gpu:apple` or `gpu:amd` for its vendor. A runner
+    on Linux or Windows finds NVIDIA GPUs with `nvidia-smi`; a Mac finds its GPU with
+    `system_profiler`, and Apple silicon counts. An Intel Mac's built-in Intel graphics doesn't.
+  - `cpu:8+`, `cpu:16+`, `cpu:32+` and `cpu:64+`, each one it has at least that many cores for.
+
+  Its page in **Runners** shows its cores, memory and GPUs. A runner too old to report its
+  hardware has none of these labels, and works as before. If a GPU isn't found, give the runner
+  the label `gpu` by hand.
 - Its owner or an org admin gives it labels of its own on its page in **Runners → Labels**. A
   label is letters, digits and `- _ . : + /`, up to 64 characters. `any` can't be a runner's
   label. Each change is saved at once.
@@ -609,6 +619,30 @@ runs on runner labels").
 Runners used to have the label `self-hosted`. A hub from before `any` drops it when it starts: a
 project that ran on `self-hosted` alone runs on `any`, one that ran on other labels as well keeps
 only those, and a runner that was given `self-hosted` by hand loses it.
+
+### Prefer runners with a GPU or more cores
+
+A task can **prefer** runner labels, such as `gpu` for ML work or `cpu:16+` for a big build. A
+preference isn't a requirement: the task waits a while for a runner that has the labels, then
+runs on any runner that may take it.
+
+- Set them in the task form under **Advanced → Prefers runners with**: labels with commas, for
+  example `gpu, cpu:16+`. The field shows for a project on runners.
+- The task goes only to a free runner that has every label it prefers. The project's **Runs on**
+  labels and a runner picked under **Runner** still apply on top.
+- While no such runner is free, the task waits. Its card says "Waiting for a runner with gpu
+  since 14:05". Other tasks still use the runners it skips.
+- After the wait, the task runs on any free runner that may take it, and its log says why:
+  "No free runner with gpu for 15 min; running on laptop."
+- The wait counts from when the task was queued. It is 15 minutes unless you change it in
+  **Project settings → Agent & runners → Wait for a preferred runner**. A task can set its own
+  under **Advanced → Wait** in its form.
+- To run a waiting task now, click **Start now** on its card or in the task. That run goes to any
+  free runner. To run it on one runner only, pick it under **Runner**.
+
+The API takes `prefers` (an array of labels) and `prefer_wait` (minutes) on
+`POST /api/projects/{id}/todos` and `PATCH /api/todos/{id}`, and a project's `prefer_wait` on
+`PATCH /api/projects/{id}`. The chats' `create_todo` and `update_todo` take them too.
 
 ### Fall back to another agent
 

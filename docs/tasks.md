@@ -519,9 +519,11 @@ While the queue waits for the pace, each queued card says "Waiting for weekly pa
 or **⋯ → Start now**). It starts as soon as a lane is free; pacing goes on for the other tasks.
 
 **Start now** also runs a task that waits for another to go first (see
-[Tasks that name the same files](#tasks-that-name-the-same-files)).
+[Tasks that name the same files](#tasks-that-name-the-same-files)), and a task that waits for a
+runner with the labels it prefers: that run goes to any free runner (see
+[Prefer runners with a GPU or more cores](several-computers.md#prefer-runners-with-a-gpu-or-more-cores)).
 
-Only the pace and that wait are skipped: a usage limit, a paused queue, the project's **Tasks at once** and
+Only the pace and those waits are skipped: a usage limit, a paused queue, the project's **Tasks at once** and
 unmerged dependencies still hold it back. The task's detail says it starts now, and once it runs,
 that the run counts toward usage, so the queue may wait a little longer afterwards. Start now is
 used up by that run: later runs (a rework, a retry) follow the pace again.

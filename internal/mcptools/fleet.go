@@ -522,6 +522,7 @@ func (c RESTComputer) CreateTodo(projectID string, t NewTodo) (model.Todo, error
 	return out, c.API.Call("POST", c.Prefix+"/api/projects/"+url.PathEscape(projectID)+"/todos", map[string]any{
 		"title": t.Title, "prompt": t.Prompt, "priority": t.Priority, "enqueue": t.Enqueue,
 		"depends_on": t.DependsOn, "builds_on": t.BuildsOn, "model": t.Model, "run_on": t.RunOn, "tags": t.Tags, "parent_id": t.ParentID,
+		"prefers": t.Prefers, "prefer_wait": t.PreferWait,
 	}, &out)
 }
 
@@ -584,6 +585,16 @@ func (c RESTComputer) UpdateTodo(id string, u TodoUpdate) (model.Todo, error) {
 	}
 	if u.RunOn != nil {
 		changes["run_on"] = *u.RunOn
+	}
+	if u.Prefers != nil {
+		prefers := *u.Prefers
+		if prefers == nil {
+			prefers = []string{} // [] clears them; null would leave them
+		}
+		changes["prefers"] = prefers
+	}
+	if u.PreferWait != nil {
+		changes["prefer_wait"] = *u.PreferWait
 	}
 	if u.Tags != nil {
 		tags := *u.Tags

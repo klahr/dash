@@ -2,7 +2,7 @@ import { $, $$, fitHeight, h, resizeHandle } from "./dom.js";
 import * as store from "./store.js";
 import { api, here } from "./api.js";
 import { ask, attempt, toast } from "./dialogs.js";
-import { buildOnPicker, depPicker, runOnPicker, tagPicker, draft, draftKey, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
+import { buildOnPicker, depPicker, preferPicker, runOnPicker, tagPicker, draft, draftKey, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
 import { projectFirst, state } from "./state.js";
 import { projectKey } from "./events.js";
 import { grouped, projectWhere } from "./projects.js";
@@ -53,6 +53,8 @@ const FIELDS = {
   depends_on: [asSet, (t) => asSet(t.depends_on)],
   builds_on: [(v) => v || "", (t) => t.builds_on || ""],
   run_on: [(v) => v || "", (t) => t.run_on || ""],
+  prefers: [asSet, (t) => asSet(t.prefers)],
+  prefer_wait: [(v) => v || 0, (t) => t.prefer_wait || 0],
   tags: [asSet, (t) => asSet(t.tags)],
   attachments: [(v) => v || [], (t) => (t.attachments || []).map((a) => a.id)],
 };
@@ -72,7 +74,7 @@ export function changedFields(base, body) {
 export async function keepMine(base, changes) {
   const now = state.todos.get(base.id);
   if (!now) return true;
-  const names = { title: "title", prompt: "instructions", priority: "priority", model: "model", depends_on: "dependencies", builds_on: "the task it builds on", run_on: "runner", tags: "tags", attachments: "attachments" };
+  const names = { title: "title", prompt: "instructions", priority: "priority", model: "model", depends_on: "dependencies", builds_on: "the task it builds on", run_on: "runner", prefers: "preferred runner labels", prefer_wait: "wait for a preferred runner", tags: "tags", attachments: "attachments" };
   const both = Object.keys(changes).filter((k) => k in FIELDS && !same(FIELDS[k][1](now), FIELDS[k][1](base)));
   if (!both.length) return true;
   return !!await ask({
@@ -113,6 +115,7 @@ export function openTodoForm(t = null, { pick = false, project = null } = {}) {
   depPicker.reset(t, t?.depends_on || []);
   buildOnPicker.reset(t, t?.builds_on || "");
   runOnPicker.reset(t, t?.run_on || "");
+  preferPicker.reset(t?.prefers || [], t?.prefer_wait || 0);
   tagPicker.reset(t?.tags || []);
   promptEditor.render();
   draft.open(draftKey(t));
@@ -440,7 +443,8 @@ async function saveTodoForm(action) {
   // Read the form before the first await: it may be opened again (for this
   // task or another) while the uploads finish, and then it holds that one.
   const f = $("#todo-form"), t = editing;
-  const body = { title: f.title.value.trim(), prompt: f.prompt.value.trim(), priority: levelPriority(f.priority.value, t?.priority), model: f.model.value, depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value() };
+  const body = { title: f.title.value.trim(), prompt: f.prompt.value.trim(), priority: levelPriority(f.priority.value, t?.priority), model: f.model.value, depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value(),
+    prefers: preferPicker.prefers(), prefer_wait: preferPicker.wait() };
   const p = !t && ((pickProject && state.projects.find((x) => projectKey(x) === f.project.value)) || state.project);
   if (!t && !body.title && !body.prompt) throw new Error("Add a title or instructions before saving.");
   const attached = todoAttach.take();

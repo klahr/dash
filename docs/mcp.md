@@ -254,6 +254,9 @@ Tasks have tags: short labels, at most 20, each at most 40 characters.
 
 - `create_todo` and `update_todo` take `tags`, an array. `update_todo` replaces the list; `[]`
   clears it.
+- On a hub, `create_todo` and `update_todo` also take `prefers`, runner labels the task would
+  rather run on (such as `gpu` or `cpu:16+`), and `prefer_wait`, the minutes it waits for one (see
+  [Prefer runners](several-computers.md#prefer-runners-with-a-gpu-or-more-cores)).
 - `list_todos` takes `tag` and lists only the tasks with it. Each task comes with its `tags`, and
   a task made from reported problems also with its `severity` and `reports` (how many times they
   were reported, when more than once).

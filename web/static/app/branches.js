@@ -10,7 +10,7 @@ import { baseBranch, projectKey } from "./events.js";
 import { openNewProject, renderProjectHeader, renderProjectList } from "./projects.js";
 import { landsOnGitHub, loadUnpushed, pushBar } from "./board.js";
 import { activityNodes } from "./activity.js";
-import { canStartNow, closeDetail, goesAfter, openDetail, pacing, renderActions, renderDetail, startNow } from "./detail.js";
+import { canStartNow, closeDetail, goesAfter, openDetail, pacing, preferWaitText, prefersWait, renderActions, renderDetail, startNow } from "./detail.js";
 import { canPreview, previewOf, previewTag, previewTodo } from "./preview.js";
 import { shotThumb } from "./screenshots.js";
 import { reviewTodo } from "./drawmode.js";
@@ -1173,6 +1173,9 @@ export function todoRow(t, li = -1, ri = -1) {
   if (paced) { sub = "Waiting for weekly pace"; subClass = "todo-sub waiting-runner"; }
   // Waits for a task naming the same files to go first: Start now runs it anyway.
   const after = canStartNow(t) && !t.error && !wait && goesAfter(t);
+  // Waits for a free runner with the labels it prefers: since when, and Start now runs it on any.
+  const preferring = canStartNow(t) && !t.error && !wait && prefersWait(t);
+  if (preferring) { sub = h("span", { title: `${preferWaitText(t)}; then it runs on any runner. Start now runs it now.` }, preferWaitText(t, true)); subClass = "todo-sub waiting-runner"; }
   const checkTag = t.checks && ["review", "merging", "failed"].includes(t.status)
     ? h("span", { class: `check-tag ${t.checks.passed ? "pass" : "fail"}` }, t.checks.passed ? "Tests pass" : "Tests fail")
     : null;
@@ -1193,7 +1196,7 @@ export function todoRow(t, li = -1, ri = -1) {
       h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t)), projectLabel(t)),
       h("span", { class: subClass }, sub),
       linkRow(t),
-      tagRow(t, [inParent(t), prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null]),
+      tagRow(t, [inParent(t), prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null, t.prefers?.length ? preferChip(t.prefers) : null]),
       goalChip(t)),
     // A draft's Queue and pick box: on hover or focus, the box on every draft while picking.
     t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), state.all ? null : pickBox(t)) : null,
@@ -1226,7 +1229,7 @@ export function todoRow(t, li = -1, ri = -1) {
       t.status === "review" && t.finished_at ? h("span", { class: "card-ago", title: dateTimeText(t.finished_at) }, agoText(t.finished_at)) : null,
       creatorEl(t),
       wait?.drafts?.length && !wait.failed?.length ? h("span", { class: "card-actions" }, queueDepsChip(wait.drafts)) : null,
-      paced || after ? h("span", { class: "card-actions" }, startNowChip(t)) : null),
+      paced || after || preferring ? h("span", { class: "card-actions" }, startNowChip(t)) : null),
     t.status === "review" && !t.reviewing ? reviewActions(t) : null,
     // In Review: how much of its changes the user has viewed, along the bottom edge.
     cardProgress(t));
@@ -1237,6 +1240,11 @@ function prioChip(t) {
   if (!hasPriority(t)) return null;
   const level = priorityLevel(t.priority);
   return h("span", { class: `meta-chip prio-chip prio-${level}` }, ico(level === "urgent" ? "alert" : "up"), PRIORITY_LEVELS[level]);
+}
+
+// preferChip shows the runner labels a task prefers (soft: it runs on any runner after a wait).
+function preferChip(labels) {
+  return h("span", { class: "meta-chip prefer-chip", title: `Prefers a runner with ${labels.join(", ")}` }, ico("computer"), `prefers ${labels.join(", ")}`);
 }
 
 function runOnChip(id) {

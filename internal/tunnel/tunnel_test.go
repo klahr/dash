@@ -645,20 +645,35 @@ func TestHubRecordsTheRunnersVersionAndPlatform(t *testing.T) {
 	states := &stateLog{ch: make(chan bool, 16)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	cl := &Client{Creds: creds, Handler: runnerAPI(), OnState: states.on, Version: "v1.2.3", Platform: "windows/arm64"}
+	hw := &model.Hardware{Cores: 16, MemBytes: 64 << 30, GPUs: []model.GPU{{Name: "NVIDIA RTX A6000", Vendor: "nvidia", MemMiB: 49140}}}
+	cl := &Client{Creds: creds, Handler: runnerAPI(), OnState: states.on, Version: "v1.2.3", Platform: "windows/arm64", Hardware: func() *model.Hardware { return hw }}
 	go func() { _ = cl.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	states.want(t, true)
 	th.waitOnline(t, "work")
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		l := th.List()
-		if len(l) == 1 && l[0].Version == "v1.2.3" && l[0].OS == "windows" && l[0].Arch == "arm64" {
+		if len(l) == 1 && l[0].Version == "v1.2.3" && l[0].OS == "windows" && l[0].Arch == "arm64" && l[0].Hardware != nil {
+			if h := l[0].Hardware; h.Cores != 16 || h.MemBytes != 64<<30 || len(h.GPUs) != 1 || h.GPUs[0].Name != "NVIDIA RTX A6000" {
+				t.Fatalf("hardware %+v, want %+v", h, hw)
+			}
+			for _, want := range []string{"Windows", "ARM64", "gpu", "gpu:nvidia", "cpu:8+", "cpu:16+"} {
+				if !model.HasLabel(l[0].DefaultLabels, want) || !model.HasLabel(l[0].AllLabels(), want) {
+					t.Errorf("default labels %v, want %s", l[0].DefaultLabels, want)
+				}
+			}
+			if model.HasLabel(l[0].DefaultLabels, "cpu:32+") {
+				t.Errorf("default labels %v: 16 cores aren't 32+", l[0].DefaultLabels)
+			}
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("runners %+v, want version v1.2.3 on windows/arm64", l)
+			t.Fatalf("runners %+v, want version v1.2.3 on windows/arm64 with its hardware", l)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	if got := parseHardware("{junk"); got != nil {
+		t.Errorf("junk hardware kept: %+v", got)
 	}
 	if got := cleanVersion("v1 <script>"); got != "" {
 		t.Fatalf("junk version kept: %q", got)
@@ -668,7 +683,7 @@ func TestHubRecordsTheRunnersVersionAndPlatform(t *testing.T) {
 			t.Fatalf("junk platform %q kept: %+v", junk, got)
 		}
 	}
-	if got := parsePlatform("darwin/arm64"); got != (platform{"darwin", "arm64"}) {
+	if got := parsePlatform("darwin/arm64"); got != (platform{os: "darwin", arch: "arm64"}) {
 		t.Fatalf("parsePlatform(darwin/arm64) = %+v", got)
 	}
 }

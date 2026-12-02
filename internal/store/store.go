@@ -542,6 +542,11 @@ func (s *Store) createTodo(t model.Todo, status model.TodoStatus) (model.Todo, e
 	}
 	s.lastTodoAt = t.CreatedAt
 	t.UpdatedAt = t.CreatedAt
+	t.QueuedAt = nil
+	if status == model.StatusQueued {
+		at := t.CreatedAt
+		t.QueuedAt = &at
+	}
 	t.DependsOn = model.UniqueIDs(t.DependsOn)
 	t.BuildsOn = strings.TrimSpace(t.BuildsOn)
 	if err := s.checkDepsLocked(t); err != nil {
@@ -661,6 +666,10 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 	}
 	if cp.Status != model.StatusMerging {
 		cp.MergeStep = nil // only a merging todo has a place in the merge queue
+	}
+	if cp.Status == model.StatusQueued && (t.Status != model.StatusQueued || cp.QueuedAt == nil) {
+		now := time.Now() // its wait for a preferred runner starts now (model.Todo.Prefers)
+		cp.QueuedAt = &now
 	}
 	if cp.EditedBy != 0 && runStarts(*t, cp) {
 		// Dash starts a run of a task a member who isn't its owner changed
@@ -1046,6 +1055,7 @@ func clone(t model.Todo) model.Todo {
 	cp.Viewed = slices.Clone(t.Viewed)
 	cp.Reviews = slices.Clone(t.Reviews)
 	cp.Tags = slices.Clone(t.Tags)
+	cp.Prefers = slices.Clone(t.Prefers)
 	cp.Finding = t.Finding.Clone()
 	cp.DependsOn = append([]string(nil), t.DependsOn...)
 	cp.Attachments = append([]model.Attachment(nil), t.Attachments...)

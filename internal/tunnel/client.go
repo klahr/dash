@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/httpjson"
+	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/netutil"
 )
 
@@ -197,6 +198,10 @@ type Client struct {
 	// Platform is this runner's "os/arch", told to the hub on connect so the
 	// Runners page can show it ("": runtime.GOOS/runtime.GOARCH).
 	Platform string
+	// Hardware is this runner's CPU cores, memory and GPUs, told to the hub
+	// on every connect (optional: called once per connect, it should be
+	// quick; nil or a nil result tells the hub nothing).
+	Hardware func() *model.Hardware
 	// OnPreviewURL is told, on every connect, where the hub serves this
 	// runner's previews (see PreviewHeader; "" if it doesn't). Optional.
 	OnPreviewURL func(template string)
@@ -243,6 +248,13 @@ func (c *Client) serveOnce(ctx context.Context) error {
 		platform = runtime.GOOS + "/" + runtime.GOARCH
 	}
 	hdr.Set(PlatformHeader, platform)
+	if c.Hardware != nil {
+		if hw := c.Hardware(); hw != nil {
+			if b, err := json.Marshal(hw); err == nil {
+				hdr.Set(HardwareHeader, string(b))
+			}
+		}
+	}
 	ws, res, err := c.dialer().DialContext(ctx, u.String(), hdr)
 	if err != nil {
 		if res != nil && res.StatusCode == http.StatusUnauthorized {
