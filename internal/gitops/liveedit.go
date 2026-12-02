@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -258,20 +257,9 @@ func (g *Git) RebaseSnapshot(ctx context.Context, projectID, repo, base, cur, on
 
 // mergeTreeOnto is the tree of cur's change since base merged onto onto.
 func (g *Git) mergeTreeOnto(ctx context.Context, projectID, repo, base, cur, onto string) (tree string, conflicts []string, err error) {
-	out, err := g.gitQuiet(ctx, projectID, repo, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", "--merge-base="+base, onto, cur)
+	out, conflicts, err := mergeTreeResult(g.gitQuiet(ctx, projectID, repo, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", "--merge-base="+base, onto, cur))
 	if err != nil {
-		var ce *CmdError
-		var ee *exec.ExitError
-		switch {
-		case !errors.As(err, &ce) || !errors.As(err, &ee):
-			return "", nil, err
-		case ee.ExitCode() == 1 && IsSHA(strings.SplitN(ce.Output, "\x00", 2)[0]):
-			out, conflicts = ce.Output, ParseMergeTree(ce.Output)
-		case ee.ExitCode() == 129 || strings.Contains(ce.Output, "usage: git merge-tree") || strings.Contains(ce.Output, "unknown option"):
-			return "", nil, ErrNoMergeTree
-		default:
-			return "", nil, err
-		}
+		return "", nil, err
 	}
 	tree = strings.TrimSpace(strings.SplitN(out, "\x00", 2)[0])
 	return strings.TrimSpace(strings.SplitN(tree, "\n", 2)[0]), conflicts, nil

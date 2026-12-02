@@ -16,25 +16,34 @@ var ErrNoMergeTree = errors.New("git merge-tree --write-tree needs git 2.38 or l
 // checkout or ref (`git merge-tree --write-tree`), and returns the files
 // the merge conflicts in: none when it merges cleanly.
 func (g *Git) MergeConflicts(ctx context.Context, projectID, repo, a, b string) ([]string, error) {
-	_, err := g.gitQuiet(ctx, projectID, repo, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", a, b)
+	_, conflicts, err := mergeTreeResult(g.gitQuiet(ctx, projectID, repo, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", a, b))
+	return conflicts, err
+}
+
+// mergeTreeResult reads the result of `git merge-tree --write-tree
+// --name-only -z`: its output (the merged tree's id first) and the files it
+// conflicts in. A git too old for --write-tree (or the option given) is
+// ErrNoMergeTree.
+func mergeTreeResult(out string, err error) (string, []string, error) {
 	if err == nil {
-		return nil, nil
+		return out, nil, nil
 	}
 	var ce *CmdError
 	var ee *exec.ExitError
 	if !errors.As(err, &ce) || !errors.As(err, &ee) {
-		return nil, err
+		return "", nil, err
 	}
 	switch {
 	case ee.ExitCode() == 1 && IsSHA(strings.SplitN(ce.Output, "\x00", 2)[0]):
 		// Conflicts. (A commit it can't find also exits 1, with a message.)
-		return ParseMergeTree(ce.Output), nil
-	case ee.ExitCode() == 129 || strings.Contains(ce.Output, "usage: git merge-tree"):
-		// An unknown option: git before 2.38 (an old one also takes
-		// --write-tree for a revision and prints its usage).
-		return nil, ErrNoMergeTree
+		return ce.Output, ParseMergeTree(ce.Output), nil
+	case ee.ExitCode() == 129 || strings.Contains(ce.Output, "usage: git merge-tree") || strings.Contains(ce.Output, "unknown option"):
+		// An unknown option: git before 2.38, or before 2.40 for
+		// --merge-base (an old one also takes --write-tree for a revision
+		// and prints its usage).
+		return "", nil, ErrNoMergeTree
 	}
-	return nil, err
+	return "", nil, err
 }
 
 // ParseMergeTree reads the conflicted files from the output of
