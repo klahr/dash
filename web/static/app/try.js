@@ -381,6 +381,7 @@ async function startTry({ ref = tryState.session?.ref || "", runner = tryState.r
   const name = tryState.runners.find((r) => r.id === runner)?.name || "the runner";
   const what = !ref ? `the latest ${p.default_branch || "main"}` : /^[0-9a-f]{7,40}$/i.test(ref) ? shortSHA(ref) : ref;
   tryState.starting = `${what} on ${name}`;
+  const was = tryState.runner;
   tryState.runner = runner;
   disconnectTry();
   renderTry();
@@ -395,6 +396,9 @@ async function startTry({ ref = tryState.session?.ref || "", runner = tryState.r
   } finally {
     tryState.starting = "";
     if (!ok) tryState.stopAsked = false;
+    // It didn't start: the session (if any) is still on the runner it was on, so the picker and the
+    // next Restart go back to that one, not the runner that just failed.
+    if (!ok && state.project?.id === p.id && tryState.runner === runner) tryState.runner = tryState.session?.runner_id || was;
     if (state.project?.id === p.id) { renderTry(); renderTryButton(); }
   }
   // Terminate was pressed while it was starting: stop what started.
@@ -407,7 +411,13 @@ async function stopTry() {
   tryState.stopAsked = false;
   tryState.pending = null;
   disconnectTry();
-  await api("DELETE", `/api/projects/${p.id}/try`);
+  try {
+    await api("DELETE", `/api/projects/${p.id}/try`);
+  } catch (err) {
+    // It didn't stop: the session is still live, so attach the terminal again.
+    if (state.project?.id === p.id) renderTry();
+    throw err;
+  }
   if (state.project?.id !== p.id) return; // switched project meanwhile: its Try state isn't this one
   trySeq++; // a look asked while it stopped is older than this
   tryState.session = null;
