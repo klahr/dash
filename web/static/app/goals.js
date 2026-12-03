@@ -915,7 +915,7 @@ $("#goal-sheet").addEventListener("close", attempt(async () => {
   if (sheet.returnValue !== "save") return;
   const f = $("#goal-form");
   const goal = gp.editing;
-  const reopen = () => sheet.showModal();
+  const reopen = () => { sheet.returnValue = ""; sheet.showModal(); }; // so Esc doesn't save again
   let body;
   try {
     body = {

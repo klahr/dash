@@ -543,7 +543,8 @@ split.sheet.addEventListener("close", attempt(async () => {
   try {
     await saveSplit(parts, project, action === "queue");
   } catch (e) {
-    if ($("#todo-sheet").open) { renderSplit(); split.sheet.showModal(); }
+    // Esc keeps the previous close's value: clear it, or Esc would save again.
+    if ($("#todo-sheet").open) { renderSplit(); split.sheet.returnValue = ""; split.sheet.showModal(); }
     throw e;
   }
   const enqueue = action === "queue";
@@ -583,7 +584,7 @@ async function acceptGoalPlan(action) {
   if (action !== "draft" && action !== "queue") { split.goal = split.project = null; return; }
   const parts = split.parts;
   for (const x of parts) { x.title = x.title.trim(); x.prompt = x.prompt.trim(); }
-  const reopen = () => { renderSplit(); split.sheet.showModal(); };
+  const reopen = () => { renderSplit(); split.sheet.returnValue = ""; split.sheet.showModal(); }; // so Esc doesn't save again
   if (!parts.length) { reopen(); throw new Error("Add a task to save, or ask the coordinator to plan again."); }
   if (parts.some((x) => !x.prompt && !x.title)) { reopen(); throw new Error("Each task needs instructions; remove the empty ones."); }
   const plan = parts.map((x) => ({ title: x.title, prompt: x.prompt || x.title, model: x.model || "", after: [...x.after].map((y) => parts.indexOf(y)).filter((j) => j >= 0).sort((a, b) => a - b) }));
