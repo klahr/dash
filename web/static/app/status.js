@@ -18,7 +18,8 @@ const RANK = { ok: 0, info: 0, warn: 1, bad: 2 };
 const rows = new Map();
 let queued = false;
 // While a row's action runs, closing the popover doesn't move focus back to
-// the icon: the action moves it (to a sheet it opens, say).
+// the icon: the action moves it (to a sheet it opens, say). Set before
+// close(), cleared by the close listener.
 let acting = false;
 
 export function setStatus(key, row) {
@@ -68,20 +69,25 @@ function renderList() {
   if (focused) list.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
 }
 
-// runAction closes the popover, then goes where the row's fix is.
-async function runAction(a) {
+// closeQuietly closes the popover without moving focus back to the icon. The
+// dialog's close event fires later, as a queued task, so the close listener
+// clears the flag rather than this function.
+function closeQuietly() {
+  if (!pop().open) return;
   acting = true;
   pop().close();
-  acting = false;
+}
+
+// runAction closes the popover, then goes where the row's fix is.
+async function runAction(a) {
+  closeQuietly();
   await a.run();
 }
 
 // closeStatus closes the popover (detail rows' own buttons call it before
 // they open something).
 export function closeStatus() {
-  acting = true;
-  if (pop().open) pop().close();
-  acting = false;
+  closeQuietly();
 }
 
 export function openStatus() {
@@ -93,5 +99,9 @@ btn().addEventListener("click", () => pop().open ? pop().close() : openStatus())
 $("#status-close").addEventListener("click", () => pop().close());
 // A click beside the popover (on its backdrop) closes it. Esc closes it as any dialog.
 pop().addEventListener("click", (e) => { if (e.target === pop()) pop().close(); });
-pop().addEventListener("close", () => { btn().setAttribute("aria-expanded", "false"); if (!acting) btn().focus(); });
+pop().addEventListener("close", () => {
+  btn().setAttribute("aria-expanded", "false");
+  if (!acting) btn().focus();
+  acting = false;
+});
 pop().addEventListener("toggle", () => btn().setAttribute("aria-expanded", String(pop().open)));
