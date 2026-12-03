@@ -14,9 +14,16 @@ state.stars = null;
 
 const PATH = "/api/me/starred-projects";
 
-// starSeq counts setStar's calls per starKey: a failed save rolls back only
-// if no newer toggle of that star has been made since.
+// starSeq counts setStar's calls per starKey: a queued save is skipped, and a
+// failed one doesn't roll back, if a newer toggle of that star was made since.
 const starSeq = new Map();
+// saving holds, per starKey with saves in flight or queued, the tail of its
+// queue: saves of one star run one after another, so an older request can't
+// land after a newer one and leave the server opposite to the sidebar.
+const saving = new Map();
+// saved holds, per starKey in saving, whether the server has it starred as
+// far as we know: where a failed save rolls back to.
+const saved = new Map();
 
 // loadStars fetches the stars, from the Dash serving the page (never a
 // runner's: stars are the hub's, about all the projects it shows).
@@ -32,9 +39,11 @@ export async function loadStars() {
 export const starsOn = () => state.stars instanceof Set;
 export const isStarred = (p) => !!p && starsOn() && state.stars.has(starKey(p));
 
-// setStar stars or unstars p at once, calling render, and saves it; if
-// saving fails it puts the star back as it was, renders again and throws,
-// unless the star was toggled again since (that newer save decides it).
+// setStar stars or unstars p at once, calling render, and saves it once the
+// star's earlier saves are done (or not at all if it is toggled again before
+// then: the newer save sends the state that counts). If saving fails it puts
+// the star back as the server has it, renders again and throws, unless the
+// star was toggled again since (that newer save decides it).
 export async function setStar(p, on, render) {
   if (!starsOn() || !p) return;
   const key = starKey(p);
@@ -43,12 +52,24 @@ export async function setStar(p, on, render) {
   const apply = (v) => { if (v) state.stars.add(key); else state.stars.delete(key); render(); };
   const seq = (starSeq.get(key) || 0) + 1;
   starSeq.set(key, seq);
+  if (!saving.has(key)) saved.set(key, was);
   apply(on);
-  try {
+  const latest = () => starSeq.get(key) === seq;
+  const run = (saving.get(key) || Promise.resolve()).then(async () => {
+    if (!latest()) return;
     await api(on ? "PUT" : "DELETE", `${PATH}/${encodeURIComponent(key)}`, null, "");
+    saved.set(key, on);
+  });
+  const tail = run.catch(() => {});
+  saving.set(key, tail);
+  tail.then(() => {
+    if (saving.get(key) === tail) { saving.delete(key); saved.delete(key); }
+  });
+  try {
+    await run;
   } catch (e) {
-    if (starSeq.get(key) !== seq) return; // a newer toggle of this star decides it
-    apply(was);
+    if (!latest() || !starsOn()) return; // a newer toggle of this star decides it
+    apply(saved.has(key) ? saved.get(key) : was);
     throw new Error(`Couldn't ${on ? "star" : "unstar"} ${p.name}: ${e.message}`);
   }
 }
