@@ -59,13 +59,9 @@ func (s *Store) scanTracker(row scanner) (model.TrackerConfig, error) {
 	if err := scanTrackerRow(row, &c, &creds); err != nil {
 		return c, err
 	}
-	creds, err := s.open(creds, trackerCredsContext(c.ProjectID))
-	secret, serr := s.open(c.WebhookSecret, trackerSecretContext(c.ProjectID))
-	if err = errors.Join(err, serr); err != nil {
-		creds, secret = "", ""
+	if err := s.openOrMark(sealed{&creds, trackerCredsContext(c.ProjectID)}, sealed{&c.WebhookSecret, trackerSecretContext(c.ProjectID)}); err != nil {
 		c.LastError = "Dash can't read this board's credentials or webhook secret: enter them again (" + err.Error() + ")"
 	}
-	c.WebhookSecret = secret
 	_ = json.Unmarshal([]byte(creds), &c.Credentials)
 	c.HasCredentials = len(c.Credentials) > 0
 	c.HasWebhookSecret = c.WebhookSecret != ""
@@ -89,22 +85,14 @@ func (s *Store) TrackerConfig(projectID string) (model.TrackerConfig, error) {
 // TrackerConfigs are the board backends of every project not on Dash's own
 // board, for the sync engine to start on boot.
 func (s *Store) TrackerConfigs() ([]model.TrackerConfig, error) {
-	rows, err := s.db.Query("SELECT " + trackerCols + " FROM tracker_projects WHERE backend NOT IN ('', 'dash') ORDER BY project_id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []model.TrackerConfig
-	for rows.Next() {
-		c, err := s.scanTracker(rows)
+	return queryKept(s.db, func(row scanner) (model.TrackerConfig, bool, error) {
+		c, err := s.scanTracker(row)
 		if err != nil {
-			return nil, err
+			return c, false, err
 		}
-		if _, err := s.GetProject(c.ProjectID); err == nil {
-			out = append(out, c)
-		}
-	}
-	return out, rows.Err()
+		_, err = s.GetProject(c.ProjectID)
+		return c, err == nil, nil
+	}, "SELECT "+trackerCols+" FROM tracker_projects WHERE backend NOT IN ('', 'dash') ORDER BY project_id")
 }
 
 // PutTrackerConfig saves a project's board backend as given, credentials

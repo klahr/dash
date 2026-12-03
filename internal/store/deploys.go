@@ -270,26 +270,19 @@ func (s *Store) AddEnvChanges(projectID string, uid int64, name string, at time.
 // EnvChanges are a project's latest environment changes (at most limit),
 // newest first.
 func (s *Store) EnvChanges(projectID string, limit int) ([]model.EnvChange, error) {
-	rows, err := s.db.Query("SELECT id, user_id, data FROM environment_changes WHERE project_id = ? ORDER BY id DESC LIMIT ?", projectID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []model.EnvChange{}
-	for rows.Next() {
+	return queryKept(s.db, func(row scanner) (model.EnvChange, bool, error) {
 		var c model.EnvChange
 		var id, uid int64
 		var data string
-		if err := rows.Scan(&id, &uid, &data); err != nil {
-			return nil, err
+		if err := row.Scan(&id, &uid, &data); err != nil {
+			return c, false, err
 		}
 		if err := json.Unmarshal([]byte(data), &c); err != nil {
-			continue
+			return c, false, nil
 		}
 		c.ID, c.ProjectID, c.By = id, projectID, uid
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, true, nil
+	}, "SELECT id, user_id, data FROM environment_changes WHERE project_id = ? ORDER BY id DESC LIMIT ?", projectID, limit)
 }
 
 // ---- in one org ----

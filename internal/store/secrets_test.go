@@ -313,8 +313,13 @@ func TestSecretsWithoutKey(t *testing.T) {
 
 	// The same database without the key: a clear error, not garbage.
 	s.SetSealer(nil)
-	if _, err := s.GitHubHook(1, "owner/repo"); !errors.Is(err, ErrSealedNoKey) {
-		t.Errorf("GitHub hook without the key: %v", err)
+	// A GitHub webhook comes back without its secret, saying why, so the
+	// hook manager registers the same hook again rather than a second one.
+	if h, err := s.GitHubHook(1, "owner/repo"); err != nil || !h.Unreadable || h.Secret != "" || h.HookID == 0 || !strings.Contains(h.Reason, "secret key") {
+		t.Errorf("GitHub hook without the key = %+v, %v", h, err)
+	}
+	if hs, err := s.GitHubHooks(); err != nil || len(hs) != 1 || !hs[0].Unreadable {
+		t.Errorf("GitHub hooks without the key = %+v, %v", hs, err)
 	}
 	if _, err := s.PushVAPIDKey(noNewKey); !errors.Is(err, ErrSealedNoKey) {
 		t.Errorf("VAPID key without the key: %v", err)

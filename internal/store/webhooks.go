@@ -33,13 +33,9 @@ func (s *Store) scanWebhook(row scanner) (model.Webhook, error) {
 	if err != nil {
 		return w, err
 	}
-	secret, err := s.open(w.Secret, webhookSecretContext(w.ID))
-	token, terr := s.open(w.Token, webhookTokenContext(w.ID))
-	if err = errors.Join(err, terr); err != nil {
-		w.Secret, w.Token, w.Enabled, w.Unreadable = "", "", false, true
+	if err := s.openOrMark(sealed{&w.Secret, webhookSecretContext(w.ID)}, sealed{&w.Token, webhookTokenContext(w.ID)}); err != nil {
+		w.Enabled, w.Unreadable = false, true
 		w.LastError = "Dash can't read this webhook's secret or token: rotate the secret and enter the token again, or delete it and add it again (" + err.Error() + ")"
-	} else {
-		w.Secret, w.Token = secret, token
 	}
 	w.HasToken = w.Token != ""
 	return w, nil

@@ -244,21 +244,10 @@ func (s *Store) markPastChat(org, user int64, project, id string, del bool) erro
 // PastChatUploads are the ids of the uploads attached to past chats'
 // messages (deleted ones too, while they can be restored), for cleanup.
 func (s *Store) PastChatUploads() ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT json_extract(a.value, '$.id') FROM past_chats p,
-		json_each(p.data, '$.messages') m, json_each(m.value, '$.attachments') a`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
+	return queryKept(s.db, func(row scanner) (string, bool, error) {
 		var id sql.NullString
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		if id.Valid && id.String != "" {
-			out = append(out, id.String)
-		}
-	}
-	return out, rows.Err()
+		err := row.Scan(&id)
+		return id.String, id.Valid && id.String != "", err
+	}, `SELECT DISTINCT json_extract(a.value, '$.id') FROM past_chats p,
+		json_each(p.data, '$.messages') m, json_each(m.value, '$.attachments') a`)
 }

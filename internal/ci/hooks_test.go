@@ -472,6 +472,58 @@ func TestHookRegistration(t *testing.T) {
 	}
 }
 
+// TestHookUnreadableSecret: a webhook whose saved secret Dash can't read
+// (the hub's secret key changed) refuses deliveries, says why, and is
+// registered again on the next check: the same hook on GitHub, with a new
+// secret, not a second one. Removing it still deletes it on GitHub.
+func TestHookUnreadableSecret(t *testing.T) {
+	ctx := context.Background()
+	_, h, gh, p, _ := newHookWatcher(t)
+	h.Check(ctx)
+	rec, err := h.Store.GitHubHook(0, "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := rec.Secret
+	// Sealed with a key this store doesn't have (it has none).
+	bad := rec
+	bad.Secret = "v1:not-for-this-key"
+	if !store.IsSealed(bad.Secret) {
+		t.Fatal("not a sealed value")
+	}
+	if err := h.Store.PutGitHubHook(bad); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.Store.GitHubHook(0, "o/r")
+	if err != nil || !got.Unreadable || got.Secret != "" || got.HookID != rec.HookID {
+		t.Fatalf("unreadable = %+v, %v", got, err)
+	}
+	if recs, err := h.Store.GitHubHooks(); err != nil || len(recs) != 1 {
+		t.Fatalf("list = %+v, %v", recs, err)
+	}
+	ping := []byte(`{"repository":{"full_name":"o/r"}}`)
+	if err := h.Deliver(0, "ping", sign(old, ping), ping); !errors.Is(err, ErrHookRefused) {
+		t.Fatalf("delivery to an unreadable webhook: %v", err)
+	}
+	if st := h.Status(p); st.State != HookPending || !strings.Contains(st.Reason, "can't read") {
+		t.Fatalf("status = %+v", st)
+	}
+	h.Check(ctx)
+	again, err := h.Store.GitHubHook(0, "o/r")
+	if err != nil || again.Unreadable || again.HookID != rec.HookID || again.Secret == "" || again.Secret == old ||
+		gh.secrets[again.HookID] != again.Secret || len(gh.hooks) != 1 {
+		t.Fatalf("registered again = %+v, %v; GitHub has %+v", again, err, gh.hooks)
+	}
+	// Unreadable again, then removed: deleted on GitHub all the same.
+	if err := h.Store.PutGitHubHook(bad); err != nil {
+		t.Fatal(err)
+	}
+	h.Remove(ctx, p)
+	if len(gh.deleted) != 1 || gh.deleted[0] != rec.HookID {
+		t.Fatalf("deleted %v", gh.deleted)
+	}
+}
+
 // TestHookRegistrationPingCounts: the ping after registering (a new webhook
 // or an updated one) is signed with the new secret, and Deliver knows it by
 // then, so the webhook works at once.

@@ -43,14 +43,20 @@ func scanGitHubHook(row scanner) (model.GitHubHook, error) {
 	return h, nil
 }
 
-// scanGitHubHook reads a hook, its secret opened.
+// scanGitHubHook reads a hook, its secret opened. One whose secret doesn't
+// open (the secret key changed) comes back without it, Unreadable, its
+// reason saying why: its deliveries are refused, and the hook manager
+// registers it again (the same hook on GitHub, with a new secret).
 func (s *Store) scanGitHubHook(row scanner) (model.GitHubHook, error) {
 	h, err := scanGitHubHook(row)
 	if err != nil {
 		return h, err
 	}
-	h.Secret, err = s.open(h.Secret, githubHookContext(h.OrgID, h.Repo))
-	return h, err
+	if err := s.openOrMark(sealed{&h.Secret, githubHookContext(h.OrgID, h.Repo)}); err != nil {
+		h.Unreadable = true
+		h.Reason = "Dash can't read this webhook's secret, so it refuses its deliveries until it registers it again with a new one (" + err.Error() + ")"
+	}
+	return h, nil
 }
 
 // GitHubHook is the webhook org saved for repo (OWNER/REPO, any case), or

@@ -202,30 +202,20 @@ func (s *Store) RecordActivity(a model.Activity) error {
 // ListActivity returns what happened in the projects in (from, to], oldest
 // first.
 func (s *Store) ListActivity(projects []string, from, to time.Time) ([]model.Activity, error) {
-	out := []model.Activity{}
 	if len(projects) == 0 {
-		return out, nil
+		return []model.Activity{}, nil
 	}
-	rows, err := s.db.Query("SELECT id, project_id, at, kind, ref, title, url, severity, user_id, creator FROM notify_activity WHERE at > ? AND at <= ? ORDER BY at, id",
-		from.Unix(), to.Unix())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	return queryKept(s.db, func(row scanner) (model.Activity, bool, error) {
 		var a model.Activity
 		var at int64
 		var sev string
-		if err := rows.Scan(&a.ID, &a.ProjectID, &at, &a.Kind, &a.Ref, &a.Title, &a.URL, &sev, &a.User, &a.Creator); err != nil {
-			return nil, err
-		}
-		if !slices.Contains(projects, a.ProjectID) {
-			continue
+		if err := row.Scan(&a.ID, &a.ProjectID, &at, &a.Kind, &a.Ref, &a.Title, &a.URL, &sev, &a.User, &a.Creator); err != nil {
+			return a, false, err
 		}
 		a.At, a.Severity = time.Unix(at, 0).UTC(), model.Severity(sev)
-		out = append(out, a)
-	}
-	return out, rows.Err()
+		return a, slices.Contains(projects, a.ProjectID), nil
+	}, "SELECT id, project_id, at, kind, ref, title, url, severity, user_id, creator FROM notify_activity WHERE at > ? AND at <= ? ORDER BY at, id",
+		from.Unix(), to.Unix())
 }
 
 // PruneActivity forgets activity from before before.

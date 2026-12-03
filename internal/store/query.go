@@ -50,6 +50,15 @@ type rowsQuerier interface {
 // order. It is never nil without an error. The rows are closed when it
 // returns, so a transaction can run its next statement.
 func queryAll[T any](q rowsQuerier, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	return queryKept(q, func(row scanner) (T, bool, error) {
+		v, err := scan(row)
+		return v, true, err
+	}, query, args...)
+}
+
+// queryKept is queryAll keeping only the rows scan says to keep (a row it
+// can't use, say). It is never nil without an error.
+func queryKept[T any](q rowsQuerier, scan func(scanner) (T, bool, error), query string, args ...any) ([]T, error) {
 	rows, err := q.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -57,11 +66,13 @@ func queryAll[T any](q rowsQuerier, scan func(scanner) (T, error), query string,
 	defer rows.Close()
 	out := []T{}
 	for rows.Next() {
-		v, err := scan(rows)
+		v, keep, err := scan(rows)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, v)
+		if keep {
+			out = append(out, v)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

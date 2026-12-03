@@ -63,6 +63,38 @@ func (s *Store) open(v, context string) (string, error) {
 	return plain, nil
 }
 
+// sealed is a secret field of a row being read, stored for ctx: openOrMark
+// opens it in place.
+type sealed struct {
+	v   *string
+	ctx string
+}
+
+// openOrMark opens a row's secret fields in place. If one doesn't open (the
+// secret key changed, or there's none) it clears them all and returns why,
+// for the scanner to mark the row unreadable and return it anyway: one such
+// row mustn't take the others down, and it can still be fixed or deleted.
+func (s *Store) openOrMark(fields ...sealed) error {
+	var errs []error
+	plain := make([]string, len(fields))
+	for i, f := range fields {
+		var err error
+		if plain[i], err = s.open(*f.v, f.ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		for _, f := range fields {
+			*f.v = ""
+		}
+		return err
+	}
+	for i, f := range fields {
+		*f.v = plain[i]
+	}
+	return nil
+}
+
 // The contexts each secret is sealed for: its table, column and row.
 func totpContext(uid int64) string           { return fmt.Sprintf("users.totp:%d", uid) }
 func webhookSecretContext(id string) string  { return "webhooks.secret:" + id }

@@ -14,7 +14,11 @@ type GitHubHook struct {
 	// runner of the org whose gh registers it, new at each registration:
 	// never in JSON.
 	Secret string `json:"-"`
-	URL    string `json:"url,omitempty"` // where GitHub delivers
+	// Unreadable: the stored secret didn't open with the hub's secret key;
+	// Secret is empty and deliveries are refused until it is registered
+	// again.
+	Unreadable bool   `json:"-"`
+	URL        string `json:"url,omitempty"` // where GitHub delivers
 	// State is the last registration's outcome (ci.Hook*), Reason why it
 	// failed.
 	State        string    `json:"state"`

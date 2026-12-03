@@ -160,6 +160,10 @@ func (h *Hooks) Status(p model.Project) *HookStatus {
 // status is how webhook rec is doing now.
 func (h *Hooks) status(rec model.GitHubHook) *HookStatus {
 	st := &HookStatus{State: rec.State, Reason: rec.Reason, URL: rec.URL, LastDelivery: rec.LastDelivery}
+	if rec.Unreadable {
+		st.State = HookPending
+		return st
+	}
 	if rec.HookID == 0 {
 		if st.State == "" {
 			st.State = HookPending
@@ -295,11 +299,18 @@ func (h *Hooks) checkRepo(ctx context.Context, k hookKey, ps []model.Project) {
 	defer h.mu.Unlock()
 	repo := k.repo
 	rec, err := h.Store.GitHubHook(k.org, repo)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		rec = model.GitHubHook{OrgID: k.org, Repo: repo}
+	} else if err != nil {
+		// Not "none yet": registering now would add a second webhook.
+		slog.Warn("github webhook: read it", "repo", repo, "err", err)
+		return
 	}
 	now := h.now()
-	if rec.HookID != 0 && rec.URL == h.URL(k.org) {
+	// One whose secret Dash can't read (Unreadable) is registered again
+	// straight away: register updates the same hook (rec.HookID) with a new
+	// secret.
+	if rec.HookID != 0 && rec.URL == h.URL(k.org) && !rec.Unreadable {
 		last := rec.LastDelivery
 		if rec.LastPing.After(last) {
 			last = rec.LastPing

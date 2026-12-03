@@ -67,26 +67,19 @@ func (s *Store) ReleaseBuilds(projectID string, limit int) ([]model.ReleaseBuild
 }
 
 func (s *Store) releaseBuilds(query string, args ...any) ([]model.ReleaseBuild, error) {
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []model.ReleaseBuild{}
-	for rows.Next() {
+	return queryKept(s.db, func(row scanner) (model.ReleaseBuild, bool, error) {
 		var pid, data string
-		if err := rows.Scan(&pid, &data); err != nil {
-			return nil, err
-		}
 		var b model.ReleaseBuild
+		if err := row.Scan(&pid, &data); err != nil {
+			return b, false, err
+		}
 		if err := json.Unmarshal([]byte(data), &b); err != nil {
-			continue
+			return b, false, nil
 		}
 		b.ProjectID = pid
 		if b.Runs == nil {
 			b.Runs = []model.CIRun{}
 		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+		return b, true, nil
+	}, query, args...)
 }
