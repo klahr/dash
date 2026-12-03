@@ -41,7 +41,7 @@ import (
 //	server → {"kind":"cwd","text":"<dir>"} where the turn runs
 //	server → {"kind":"tool_use","id":"…","tool":"Bash","input":{…}}
 //	server → {"kind":"tool_result","id":"…","text":"<output>","is_error":bool}
-//	           a show_image call's also has "attachment": the image, stored as an upload, which shows in the reply
+//	           a show_image or show_file call's also has "attachment": the file, stored as an upload, which shows in the reply
 //	server → {"kind":"permission","id":"<id>","tool":"Bash","input":{…}} asks to approve a tool call
 //	server → {"kind":"permission_decided","id":"<id>","text":"allow"|"deny"|"timeout"}
 //	server → {"kind":"shell_output","id":"<id>","text":"<output so far>"}
@@ -1025,7 +1025,7 @@ type claudeTurn struct {
 	// The tasks the reply made (create_todo): saved with it, so the
 	// chat shows their cards when it is loaded again.
 	tasks []model.ChatTask
-	// The images it showed (show_image): stored as uploads here, where
+	// The files it showed (show_image, show_file): stored as uploads here, where
 	// the conversation is kept, and saved with it.
 	images []model.Attachment
 	// The tool calls, as the chat shows them: saved with the reply.
@@ -1035,7 +1035,7 @@ type claudeTurn struct {
 	turn  []agent.ChatMessage // the conversation with its new reply, once saved
 }
 
-// onDelta takes in d, one piece of the reply. An image it shows is stored
+// onDelta takes in d, one piece of the reply. A file it shows is stored
 // here and d changed to carry the upload instead.
 func (t *claudeTurn) onDelta(d *agent.ChatDelta) {
 	switch d.Kind {
@@ -1052,15 +1052,15 @@ func (t *claudeTurn) onDelta(d *agent.ChatDelta) {
 	if d.Kind == "tool_result" && !d.IsError && d.Task != nil && d.Task.ID != "" {
 		t.tasks = append(t.tasks, *d.Task)
 	}
-	if d.Image != nil && !t.ct.forHub {
-		// A runner running its hub's chat passes the image on: the hub keeps it.
-		if a, err := t.s.as(t.c).saveImage(*d.Image); err != nil {
-			slog.Warn("chat image", "err", err)
+	if d.File != nil && !t.ct.forHub {
+		// A runner running its hub's chat passes the file on: the hub keeps it.
+		if a, err := t.s.as(t.c).saveFile(*d.File); err != nil {
+			slog.Warn("chat file", "err", err)
 		} else {
 			t.images = append(t.images, a)
 			d.Attachment = &a
 		}
-		d.Image = nil
+		d.File = nil
 	}
 	if d.Kind == "tool_result" && !d.IsError {
 		if note := agent.ActionNote(t.tools[d.ID]); note != "" && !slices.Contains(t.done, note) {
@@ -1070,7 +1070,7 @@ func (t *claudeTurn) onDelta(d *agent.ChatDelta) {
 }
 
 // kept reports whether the reply made something that is kept even without
-// text: tasks or images.
+// text: tasks or files.
 func (t *claudeTurn) kept() bool { return len(t.tasks) > 0 || len(t.images) > 0 }
 
 // answered is the conversation with the reply so far.
@@ -1282,15 +1282,20 @@ func (sv *service) chatAttachments(history []agent.ChatMessage) []agent.ChatMess
 	return out
 }
 
-// saveImage stores img, an image the chat showed (show_image), as an
-// upload of the caller's org, for its reply to show.
-func (sv *service) saveImage(img mcptools.Image) (model.Attachment, error) {
-	name := cleanUploadName(img.Name, img.Type)
-	typ, ok := uploadTypes[strings.ToLower(filepath.Ext(name))]
-	if !ok || !strings.HasPrefix(typ, "image/") || len(img.Data) > mcptools.MaxImage {
-		return model.Attachment{}, fmt.Errorf("not an image Dash shows: %s", img.Name)
+// saveFile stores f, a file the chat showed (show_image, show_file), as an
+// upload of the caller's org, for its reply to show: any kind uploads take,
+// holding what its name says (mcptools.CheckFile). On a hub, f came from a
+// runner, so it is checked again here.
+func (sv *service) saveFile(f mcptools.File) (model.Attachment, error) {
+	name := cleanUploadName(f.Name, f.Type)
+	typ, err := mcptools.CheckFile(name, f.Data)
+	if err != nil {
+		return model.Attachment{}, err
 	}
-	return sv.saveUpload(name, typ, bytes.NewReader(img.Data))
+	if typ != uploadTypes[strings.ToLower(filepath.Ext(name))] || len(f.Data) > maxUpload {
+		return model.Attachment{}, fmt.Errorf("not a file Dash shows: %s", f.Name)
+	}
+	return sv.saveUpload(name, typ, bytes.NewReader(f.Data))
 }
 
 // authored sets who wrote each user message of msgs, a conversation the
@@ -1322,7 +1327,7 @@ func withAttachments(history []agent.ChatMessage) []agent.ChatMessage {
 	for i, m := range out {
 		switch {
 		case len(m.Attachments) == 0:
-		case m.Role == "assistant": // the images Claude showed (show_image)
+		case m.Role == "assistant": // the files Claude showed (show_image, show_file)
 			names := make([]string, len(m.Attachments))
 			for j, a := range m.Attachments {
 				names[j] = a.Name

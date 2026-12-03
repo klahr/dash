@@ -2,8 +2,9 @@ import { fill, h, ib, ico, sizeText } from "./dom.js";
 
 // ------------------------------------------------------------------ lightbox
 // Previews attached files over the page: images at full size; text files
-// read in place (Markdown rendered, JSON indented, CSV as a table); other
-// files (PDFs) with their name, size and a download. ← and → step through
+// read in place (Markdown rendered, JSON indented, CSV as a table); PDFs in
+// the browser's own viewer, in a frame; other files with their name, size
+// and a download. ← and → step through
 // the files shown together; Esc closes.
 //
 // A link with data-preview opens here (its href is the file; data-type,
@@ -21,9 +22,12 @@ const CSV_ROWS = 500;
 
 let dlg = null, stage, title, sub, count, dl, prev, next;
 let files = [], at = 0, shown = 0;
+// pdfURL is the blob: URL of the PDF shown now, freed when another file shows.
+let pdfURL = "";
 
 export const isImage = (f) => (f.type || "").startsWith("image/");
 const isText = (f) => /^text\/|^application\/json$/.test(f.type || "");
+const isPDF = (f) => f.type === "application/pdf";
 
 // extOf is a file name's extension in capitals, for a file without a picture.
 export const extOf = (name) => (String(name).includes(".") ? String(name).split(".").pop() : "file").toUpperCase().slice(0, 5);
@@ -52,7 +56,7 @@ function build() {
   });
   // A click beside the file (on the dim backdrop) closes.
   dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target === stage) dlg.close(); });
-  dlg.addEventListener("close", () => { fill(stage); files = []; shown++; });
+  dlg.addEventListener("close", () => { fill(stage); freePDF(); files = []; shown++; });
   document.body.append(dlg);
 }
 
@@ -82,12 +86,21 @@ function render() {
   dl.href = f.url;
   dl.setAttribute("download", f.name);
   prev.hidden = next.hidden = files.length < 2;
+  freePDF();
+  stage.classList.toggle("lb-stage-pdf", isPDF(f));
   if (isImage(f)) {
     fill(stage, h("img", { class: "lb-img", src: f.url, alt: f.name }));
   } else if (isText(f)) {
     fill(stage, h("p", { class: "lb-note" }, "Loading…"));
     textOf(f).then((el) => { if (me === shown) fill(stage, el); },
       (e) => { if (me === shown) fill(stage, fileCard(f, `Can't show it: ${e.message}`)); });
+  } else if (isPDF(f)) {
+    fill(stage, h("p", { class: "lb-note" }, "Loading…"));
+    pdfFrame(f).then(([el, url]) => {
+      if (me !== shown) return URL.revokeObjectURL(url);
+      pdfURL = url;
+      fill(stage, el);
+    }, (e) => { if (me === shown) fill(stage, fileCard(f, `Can't show it: ${e.message}`)); });
   } else {
     fill(stage, fileCard(f, "This kind of file can't be shown here. Download it to open it."));
   }
@@ -97,6 +110,24 @@ function fileCard(f, note) {
   return h("div", { class: "lb-file" },
     h("span", { class: "lb-ext", "aria-hidden": "true" }, extOf(f.name)),
     h("p", { class: "lb-note" }, note));
+}
+
+// pdfFrame is the PDF f in a frame, in the browser's own viewer, and the
+// blob: URL it shows, for the caller to free. It is read into a blob: an
+// upload's own URL downloads (Content-Disposition) and runs sandboxed, where
+// a browser won't show a PDF.
+async function pdfFrame(f) {
+  const res = await fetch(f.url, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(res.status === 404 ? "it is gone" : res.statusText);
+  const url = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "application/pdf" }));
+  return [h("div", { class: "lb-pdf" },
+    h("iframe", { class: "lb-pdf-frame", src: url, title: f.name }),
+    h("p", { class: "lb-note" }, "If the PDF doesn't show, download it to open it.")), url];
+}
+
+function freePDF() {
+  if (pdfURL) URL.revokeObjectURL(pdfURL);
+  pdfURL = "";
 }
 
 async function textOf(f) {

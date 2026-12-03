@@ -46,12 +46,13 @@ type ChatDelta struct {
 	// Task is set on the tool_result of a create_todo call that worked: the
 	// task it made, read from the result.
 	Task *model.ChatTask `json:"task,omitempty"`
-	// Image is set on the tool_result of a show_image call that worked:
-	// the image, read where the chat runs. The Dash that keeps the
+	// File is set on the tool_result of a show_image or show_file call that
+	// worked: the file, read where the chat runs. The Dash that keeps the
 	// conversation stores it as an upload and sends the client Attachment
-	// in its place.
-	Image *mcptools.Image `json:"image,omitempty"`
-	// Attachment is the upload of Image, on the delta the client gets,
+	// in its place. Its JSON name is "image", as when only images were
+	// shown, so runners and hubs of either version understand each other.
+	File *mcptools.File `json:"image,omitempty"`
+	// Attachment is the upload of File, on the delta the client gets,
 	// which shows it in the reply.
 	Attachment *model.Attachment `json:"attachment,omitempty"`
 }

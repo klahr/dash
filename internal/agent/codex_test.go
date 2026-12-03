@@ -190,7 +190,7 @@ func TestCodexShownImage(t *testing.T) {
 		call("item_5", "other", ok),
 	}
 	tr := &codexTranslator{}
-	images := map[string]*mcptools.Image{}
+	images := map[string]*mcptools.File{}
 	for _, l := range lines {
 		ev, ok := parseCodexLine(l)
 		if !ok {
@@ -198,7 +198,7 @@ func TestCodexShownImage(t *testing.T) {
 		}
 		for _, d := range tr.Translate(ev) {
 			if d.Kind == "tool_result" {
-				images[d.ID] = d.Image
+				images[d.ID] = d.File
 			}
 		}
 	}

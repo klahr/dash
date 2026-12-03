@@ -268,8 +268,8 @@ func (t *codexTranslator) item(phase string, it codexItem) []ChatDelta {
 			}
 		}
 		d := ChatDelta{Kind: "tool_result", ID: it.ID, Text: clipToolOutput(text), IsError: failed}
-		if !failed && it.Server == mcptools.ServerName && it.Tool == mcptools.ShowImageTool {
-			d.Image = ShownImage(input)
+		if !failed && it.Server == mcptools.ServerName && (it.Tool == mcptools.ShowImageTool || it.Tool == mcptools.ShowFileTool) {
+			d.File = ShownFile(it.Tool, input)
 		}
 		// The task create_todo made, read from the whole result (the
 		// chat's copy may be cut short).

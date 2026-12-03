@@ -10,7 +10,8 @@ import "net/http"
 //     markup can't run.
 //   - Inline styles stay allowed: the editors and the landing page use them.
 //   - Pictures from anywhere over HTTPS (avatars, images in Markdown).
-//   - Frames from anywhere: a task's live preview may be on another host.
+//   - Frames from anywhere: a task's live preview may be on another host;
+//     and blob: frames, for a PDF the lightbox shows.
 //   - Dash itself may only be framed by its own pages (clickjacking).
 const ContentSecurityPolicy = "default-src 'self'; " +
 	"script-src 'self'; " +
@@ -20,7 +21,7 @@ const ContentSecurityPolicy = "default-src 'self'; " +
 	"font-src 'self' data:; " +
 	"connect-src 'self'; " +
 	"worker-src 'self' blob:; " +
-	"frame-src 'self' https: http:; " +
+	"frame-src 'self' blob: https: http:; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +
 	"frame-ancestors 'self'"

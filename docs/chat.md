@@ -148,21 +148,28 @@ colour their code blocks the same way. While a reply is coming in, a block is co
 complete. A block with no language, a language Dash doesn't know, or more than 100 KB of code
 stays plain. The copy button on a block copies the plain code.
 
-## Pictures in the chat
+## Pictures and files in the chat
 
-Claude can show you a picture in its reply. Ask it to draw something (a diagram, a sketch, an
-icon) or to show an image it made.
+Claude can show you a picture or a file in its reply. Ask it to draw something (a diagram, a
+sketch, an icon), or to show an image, a PDF or a text file it made or found.
 
 - **A drawing**: Claude writes the SVG in a code block marked `svg`. The reply shows the picture.
   **Code** under it shows the SVG, with a copy button. While the reply is still coming in, the
   block shows as code.
-- **An image file**: Claude writes a PNG, JPEG, GIF, WebP or SVG file of at most 10 MB, and calls
-  the `show_image` tool with its path. The image shows under the reply's text and is saved with
-  the conversation. The file is read on the computer the chat runs on (on a hub, your runner),
-  and stored like a file you attach. A read-only chat can't write files, so it can only show
-  images that are already there.
+- **A file**: Claude calls the `show_file` tool with the file's path. It takes the kinds of file
+  you can attach: an image (PNG, JPEG, GIF, WebP, SVG), a PDF, or a text file (`.txt`, `.md`,
+  `.log`, `.json`, `.csv`), of at most 20 MB. The file must hold what its name says: a PDF starts
+  with `%PDF-`, and a text file is UTF-8. `show_image` still works too, for images of at most
+  10 MB.
 
-Pictures fit the reply's width and keep their shape. Click one to see it full size.
+A shown file is saved with the conversation, so it is there when you open the chat again. It is
+read on the computer the chat runs on (on a hub, your runner), and stored like a file you attach.
+A read-only chat can't write files, so it can only show files that are already there.
+
+Images show under the reply's text. They fit the reply's width and keep their shape. Click one to
+see it full size. Other files show as chips under the images. Click one to read it: a text file
+shows in place, and a PDF in your browser's PDF viewer. **Download** saves the file. Some phone
+browsers can't show a PDF in the page; download it there.
 
 An SVG never runs in the page: it shows as an image, so scripts in it don't run and links to
 other files don't load.

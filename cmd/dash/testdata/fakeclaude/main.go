@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -155,6 +156,37 @@ func main() {
 				{"type": "tool_use", "id": id, "name": "mcp__dash_board__create_todo", "input": input}}}})
 			line(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]any{
 				{"type": "tool_result", "tool_use_id": id, "content": toolText(out)}}}})
+		}
+		// "show files" shows a PNG (show_image), and a PDF and a Markdown
+		// file (show_file), which it writes first.
+		if strings.Contains(latest, "show files") {
+			dir, err := os.MkdirTemp("", "fakeclaude-show")
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			for _, f := range []struct{ tool, name, data string }{
+				{"show_image", "chart.png", onePixelPNG},
+				{"show_file", "report.pdf", helloPDF()},
+				{"show_file", "notes.md", "# Notes\n\nShown with **show_file**.\n"},
+			} {
+				p := filepath.Join(dir, f.name)
+				if err := os.WriteFile(p, []byte(f.data), 0o600); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				input := map[string]any{"path": p}
+				out, err := callTool(args, "dash_board", f.tool, input)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, f.tool+":", err)
+					os.Exit(1)
+				}
+				id := fmt.Sprintf("toolu_%d", time.Now().UnixNano())
+				line(map[string]any{"type": "assistant", "message": map[string]any{"content": []map[string]any{
+					{"type": "tool_use", "id": id, "name": "mcp__dash_board__" + f.tool, "input": input}}}})
+				line(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]any{
+					{"type": "tool_result", "tool_use_id": id, "content": toolText(out)}}}})
+			}
 		}
 		line(map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_start"}})
 		// "code reply": a Go block, closed, and a shell block whose closing
@@ -391,4 +423,34 @@ func behavior(out []byte) string {
 		}
 	}
 	return "unknown: " + string(out)
+}
+
+// onePixelPNG is a 1×1 red PNG.
+const onePixelPNG = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde" +
+	"\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+
+// helloPDF is a one-page PDF that says "Hello PDF".
+func helloPDF() string {
+	stream := "BT /F1 24 Tf 72 720 Td (Hello PDF) Tj ET"
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(stream), stream),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	var b strings.Builder
+	b.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objs))
+	for i, o := range objs {
+		offsets[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, off := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n \n", off)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
+	return b.String()
 }

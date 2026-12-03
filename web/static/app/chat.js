@@ -6,6 +6,7 @@ import { api, here, on, request, signIn } from "./api.js";
 import { retryDelay } from "./livesocket.js";
 import { ask, attempt, copy, fail, lockUntilFail, toast } from "./dialogs.js";
 import { attachBox, attachThumb, clip } from "./attachments.js";
+import { isImage } from "./lightbox.js";
 import { STATUS_LABEL, state } from "./state.js";
 import { showView } from "./nav.js";
 import { projectKey } from "./events.js";
@@ -153,13 +154,27 @@ function chatView(c, { log, empty, labels, actions, scroller, merge, tasks }) {
     msg.classList.toggle("show-actions");
   });
   const prefixOf = c.prefixOf = () => c.target().prefix || "";
-  // The images an answer showed (show_image) fit the reply's width; a click opens the lightbox.
+  // The files an answer showed (show_image, show_file): images fit the reply's width, other files
+  // are chips under them. A click opens the lightbox, with the answer's other files a step away.
   const nodes = c.nodes = new WeakMap();
-  const images = c.images = (list = []) => h("div", { class: "msg-images", hidden: !list.length }, ...list.map((a) => attachThumb(a, null, prefixOf())));
+  const addShown = c.addShown = (el, a) => {
+    const row = el.querySelector(isImage(a) ? ":scope > .msg-images" : ":scope > .msg-files");
+    row.hidden = el.hidden = false;
+    const chip = attachThumb(a, null, prefixOf());
+    row.append(chip);
+    return chip;
+  };
+  const shown = c.shown = (list = []) => {
+    const el = h("div", { class: "msg-shown", "data-preview-group": "", hidden: true },
+      h("div", { class: "msg-images", hidden: true }),
+      h("div", { class: "msg-attach msg-files", hidden: true }));
+    for (const a of list) addShown(el, a);
+    return el;
+  };
   const assistant = c.assistant = (m) => {
     const el = h("div", { class: "msg assistant" }, from("assistant"));
     savedReply(el, m);
-    el.append(...[m.attachments?.length ? images(m.attachments) : null, ...cards(m.tasks), actionRow(m.content, m.usage, savedEnd(m))].filter(Boolean));
+    el.append(...[m.attachments?.length ? shown(m.attachments) : null, ...cards(m.tasks), actionRow(m.content, m.usage, savedEnd(m))].filter(Boolean));
     nodes.set(m, el);
     return el;
   };
@@ -863,12 +878,11 @@ function chatStreamHandler(c) {
         // A task create_todo made: its card shows under the answer once the
         // turn ends (settleTurn), when the server has saved it with the task.
         if (t && d.task?.id && !d.is_error && c.tasks) cur.tasks.push(d.task);
-        // An image show_image showed: below the reply's text, as when the chat is loaded again.
+        // A file show_image or show_file showed: below the reply's text, as when the chat is loaded again.
         if (d.attachment?.id && !d.is_error) {
           cur.images.push(d.attachment);
-          const row = cur.el.querySelector(":scope > .msg-images") || cur.el.appendChild(c.images());
-          row.hidden = false;
-          row.append(entering(attachThumb(d.attachment, null, c.prefixOf())));
+          const el = cur.el.querySelector(":scope > .msg-shown") || cur.el.appendChild(c.shown());
+          entering(c.addShown(el, d.attachment));
         }
       },
       permission: (d) => {

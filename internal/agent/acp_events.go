@@ -272,8 +272,8 @@ func (t *acpTranslator) Translate(u acpUpdate) []ChatDelta {
 		d := ChatDelta{Kind: "tool_result", ID: tc.ID, Text: clipToolOutput(text), IsError: tc.Status == "failed"}
 		if s, tool, ok := tc.mcpTool(); ok && !d.IsError && s == mcptools.ServerName {
 			switch tool {
-			case mcptools.ShowImageTool:
-				d.Image = ShownImage(tc.RawInput)
+			case mcptools.ShowImageTool, mcptools.ShowFileTool:
+				d.File = ShownFile(tool, tc.RawInput)
 			case "create_todo":
 				d.Task = CreatedTask(text)
 			}

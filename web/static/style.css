@@ -3406,6 +3406,11 @@ dialog.lightbox::backdrop { background: transparent; }
 .lb-table table { border-collapse: collapse; font-size: var(--fs-s); }
 .lb-table th, .lb-table td { padding: 4px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; }
 .lb-table th { position: sticky; top: 0; background: var(--raised); }
+/* A PDF fills the stage, in the browser's own viewer. */
+.lb-stage.lb-stage-pdf { display: flex; align-items: stretch; padding: 0; overflow: hidden; }
+.lb-pdf { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lb-pdf-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+.lb-pdf .lb-note { margin: 0; padding: 6px 12px; text-align: center; }
 .lb-file { display: grid; justify-items: center; gap: 12px; text-align: center; }
 .lb-ext { display: grid; place-items: center; width: 96px; height: 120px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--surface); font: 700 var(--fs-l) var(--mono); color: var(--muted); }
 .lb-note { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-s); }
@@ -3430,8 +3435,12 @@ dialog.lightbox::backdrop { background: transparent; }
 .msg-attach { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; white-space: normal; }
 .msg-attach .chip { background: var(--bg); }
 .msg-attach .chip img { width: 72px; height: 54px; }
-/* Images an answer showed (show_image), as big as the reply allows, in their own proportions. */
-.msg-images { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 10px; white-space: normal; }
+/* Files an answer showed (show_image, show_file): images as big as the reply allows, in their own
+   proportions, then other files as chips. */
+.msg-shown { margin-top: 10px; white-space: normal; }
+.msg-images { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; white-space: normal; }
+.msg-shown .msg-images:not([hidden]) + .msg-files { margin-top: 10px; }
+.msg-files { margin-top: 0; }
 .msg-images .chip { max-width: 100%; background: none; }
 .msg-images .chip-link { flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; padding: 6px; }
 .msg-images .chip img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(70vh, 640px); object-fit: contain; }

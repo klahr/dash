@@ -161,8 +161,9 @@ func chatSystem(dir, tools string, board bool) string {
 			"queue_todo also retries a failed task. Stop a queued or running task (stop_todo), or stop it, change its prompt and run it again (restart_todo), " +
 			"only when the user explicitly asks to stop, restart or rerun it. " +
 			"When the user decides to build or change something, create a Dash task for it instead of editing code yourself. " +
-			"To show an image file (PNG, JPEG, GIF, WebP or SVG) you made or found, call show_image with its absolute path: " +
-			"it shows in your reply. Don't open images in another viewer: the user may be on another computer."
+			"To show the user a file you made or found, call show_file with its absolute path: an image (PNG, JPEG, GIF, WebP or SVG) shows in your reply, " +
+			"and a PDF or a text file (.txt, .md, .log, .json, .csv) as a file under it, which the user can open. show_image shows images only. " +
+			"Don't open files in another viewer: the user may be on another computer."
 	}
 	return s
 }
@@ -310,7 +311,7 @@ type chatStreamState struct {
 	wroteText, newMessage bool
 	usage                 *model.ChatUsage
 	tools                 map[string]string          // tool_use id → tool
-	inputs                map[string]json.RawMessage // tool_use id → input, of show_image calls
+	inputs                map[string]json.RawMessage // tool_use id → input, of show_image and show_file calls
 	resultErr             error
 }
 
@@ -401,7 +402,7 @@ func (s *chatStreamState) message(content []contentBlock) {
 		}
 		if b.Type == "tool_use" {
 			s.tools[b.ID] = b.Name
-			if showImageTool(b.Name) {
+			if shownTool(b.Name) != "" {
 				s.inputs[b.ID] = b.Input
 			}
 		}
@@ -412,8 +413,8 @@ func (s *chatStreamState) message(content []contentBlock) {
 			if createTodoTool(tool) {
 				d.Task = CreatedTask(b.resultText())
 			}
-			if showImageTool(tool) {
-				d.Image = ShownImage(s.inputs[b.ToolUseID])
+			if t := shownTool(tool); t != "" {
+				d.File = ShownFile(t, s.inputs[b.ToolUseID])
 			}
 		}
 		s.emit(d)
@@ -522,27 +523,33 @@ func createTodoTool(tool string) bool {
 	return tool == "create_todo" || tool == mcptools.ToolName(mcptools.ServerName, "create_todo")
 }
 
-// showImageTool reports whether tool (as Claude Code names it, e.g.
-// "mcp__dash_board__show_image") is the Dash board's show_image.
-func showImageTool(tool string) bool {
-	return tool == mcptools.ShowImageTool || tool == mcptools.ToolName(mcptools.ServerName, mcptools.ShowImageTool)
+// shownTool is mcptools.ShowImageTool or ShowFileTool when tool (as Claude
+// Code names it, e.g. "mcp__dash_board__show_file") is the Dash board's
+// show_image or show_file, else "".
+func shownTool(tool string) string {
+	for _, t := range []string{mcptools.ShowImageTool, mcptools.ShowFileTool} {
+		if tool == t || tool == mcptools.ToolName(mcptools.ServerName, t) {
+			return t
+		}
+	}
+	return ""
 }
 
-// ShownImage is the image a show_image call that worked (with input)
-// showed, read again here, where the chat runs; nil when it can't be read
-// now.
-func ShownImage(input json.RawMessage) *mcptools.Image {
+// ShownFile is the file a call of tool (mcptools.ShowImageTool or
+// ShowFileTool) that worked (with input) showed, read again here, where
+// the chat runs; nil when it can't be read now.
+func ShownFile(tool string, input json.RawMessage) *mcptools.File {
 	var in struct {
 		Path string `json:"path"`
 	}
 	if json.Unmarshal(input, &in) != nil {
 		return nil
 	}
-	img, err := mcptools.ReadImage(in.Path)
+	f, err := mcptools.ReadShown(tool, in.Path)
 	if err != nil {
 		return nil
 	}
-	return &img
+	return &f
 }
 
 // CreatedTask is the task a create_todo result (the task, as JSON) names,

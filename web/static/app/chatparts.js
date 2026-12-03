@@ -115,6 +115,7 @@ const DASH_LABELS = {
   update_project: () => ["Changed the project", ""],
   report_issue: (i) => ["Reported an issue", firstLine(i.title)],
   show_image: (i) => ["Showed an image", baseName(i.path)],
+  show_file: (i) => ["Showed a file", baseName(i.path)],
   read_try_terminal: () => ["Read the Try terminal", ""],
   run_tests: () => ["Ran the tests", ""],
   run_command: (i) => ["Ran", firstLine(i.command)],
