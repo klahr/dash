@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/klahr/dash/internal/localrun"
@@ -58,67 +55,43 @@ func (c ACPChat) Stream(ctx context.Context, dir string, history []ChatMessage, 
 		servers[mcptools.ServerName] = cfg
 		allow = readOnlyBoardAllow(coordinator)
 	}
-	var mu sync.Mutex
-	tr := acpTranslator{Profile: p, Stream: true}
-	replaying := true
 	name, args := a.command(nil, false)
 	started := time.Now()
-	proc, err := startACP(ctx, acpStart{
-		Name: name, Args: args, Dir: cwd, Env: localrun.Environ(),
-		OnUpdate: func(u acpUpdate) {
-			mu.Lock()
-			defer mu.Unlock()
-			if replaying {
-				return
-			}
-			for _, d := range tr.Translate(u) {
-				if d.Kind != acpStatus { // the chat has no log
-					emit(d)
-				}
+	sess, err := a.startSession(ctx, acpSessionSpec{
+		Name: name, Args: args, Dir: cwd, Env: localrun.Environ(), Stream: true,
+		OnDelta: func(d ChatDelta) {
+			if d.Kind != acpStatus { // the chat has no log
+				emit(d)
 			}
 		},
-		OnPermission: func(r acpPermRequest) bool {
-			mu.Lock()
-			tc := tr.known(r.ToolCall)
-			mu.Unlock()
+		Allow: func(tc *acpToolCall) bool {
 			s, t, ok := tc.mcpTool()
 			return ok && s == mcptools.ServerName && slices.Contains(allow, t)
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("%s: %w", p.Title, err)
+		return err
 	}
+	proc := sess.proc
 	defer proc.close()
-	a.CLI.initialized(proc.init)
 	mcp, _ := acpServers(servers, "", proc.init.caps().HTTP)
-	key := ""
-	if p.KeyEnv != "" {
-		key = strings.TrimSpace(os.Getenv(p.KeyEnv))
-	}
-	info, err := proc.open(ctx, p, acpOpen{Cwd: cwd, Servers: mcp, Key: key})
-	mu.Lock()
-	replaying = false
-	mu.Unlock()
+	info, err := sess.open(ctx, acpOpen{Cwd: cwd, Servers: mcp, Key: p.key()})
 	if errors.Is(err, errACPLoggedOut) {
-		a.CLI.signedOut()
-		return a.loggedOut()
+		return a.signedOut()
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", p.Title, err)
+		return fmt.Errorf("%s: %w%s", p.Title, err, tail(sess.stderr.get()))
 	}
 	proc.configure(ctx, info, p.ChatMode, "", "")
-	system := CoordinatorSystem
-	if !coordinator {
-		system = chatSystem(dir, " and can read files. You cannot edit files or run commands: Dash can't ask the user before a change in this chat.",
-			servers[mcptools.ServerName] != nil)
-	}
-	prompt := "<system-instructions>\n" + system + "\n</system-instructions>\n\n" + transcript(history)
+	system := chatSystemFor(coordinator, dir, " and can read files. You cannot edit files or run commands: Dash can't ask the user before a change in this chat.",
+		servers[mcptools.ServerName] != nil)
+	prompt := withSystemInstructions(system, transcript(history))
 	stop, usage, err := proc.prompt(ctx, info.SessionID, prompt)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", p.Title, err)
+		return fmt.Errorf("%s: %w%s", p.Title, err, tail(sess.stderr.get()))
 	}
 	if stop == "refusal" {
 		emit(ChatDelta{Kind: "error", Text: p.Title + " declined this request."})

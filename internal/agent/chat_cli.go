@@ -124,18 +124,23 @@ const CoordinatorSystem = "You are the coordinator of a goal in Dash, an AI-nati
 	"(delete_todo, update_todo). Keep within the goal's budget. Record every decision with add_log, saying what and why. " +
 	"When everything the goal needs is merged, call finish_goal; when you can't go on without the user, call ask_user. Keep your replies short."
 
-func (c ClaudeCodeChat) system(dir string, coordinator bool) string {
+// chatTools is what the chat's tools can do, for its system prompt.
+func (c ClaudeCodeChat) chatTools() string {
+	if c.shell() {
+		return " and have all of Claude Code's tools, e.g. Read, Grep, Glob, Bash, Edit, Write, web access and the user's MCP servers. " +
+			"The user approves each tool call their settings don't already allow in the chat before it runs; if they deny one, don't retry it, ask what to do instead."
+	}
+	return " and can read files with Read, Grep and Glob. You cannot edit files or run commands."
+}
+
+// chatSystemFor is a chat turn's system prompt: CoordinatorSystem for a
+// goal's coordinator, else chatSystem. board says whether the turn has the
+// Dash task tools' server.
+func chatSystemFor(coordinator bool, dir, tools string, board bool) string {
 	if coordinator {
 		return CoordinatorSystem
 	}
-	var tools string
-	if c.shell() {
-		tools = " and have all of Claude Code's tools, e.g. Read, Grep, Glob, Bash, Edit, Write, web access and the user's MCP servers. " +
-			"The user approves each tool call their settings don't already allow in the chat before it runs; if they deny one, don't retry it, ask what to do instead."
-	} else {
-		tools = " and can read files with Read, Grep and Glob. You cannot edit files or run commands."
-	}
-	return chatSystem(dir, tools, c.Board != nil && c.BoardURL != "")
+	return chatSystem(dir, tools, board)
 }
 
 // chatSystem is a chat's system prompt: where it runs (dir: a project's
@@ -171,7 +176,7 @@ func (c ClaudeCodeChat) args(dir string, servers map[string]any, coordinator boo
 	args := []string{
 		"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--no-session-persistence",
-		"--system-prompt", c.system(dir, coordinator),
+		"--system-prompt", chatSystemFor(coordinator, dir, c.chatTools(), servers[mcptools.ServerName] != nil),
 	}
 	if !c.shell() {
 		args = append(args,

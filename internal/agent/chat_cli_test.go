@@ -45,6 +45,19 @@ func TestChatArgsReadOnly(t *testing.T) {
 	}
 }
 
+// The system prompt names the Dash task tools only when the turn has them:
+// a board without a caller adds no server.
+func TestChatArgsBoardPrompt(t *testing.T) {
+	c := ClaudeCodeChat{Board: &mcptools.Tokens{}, BoardURL: "http://127.0.0.1:1"}
+	if sys, _ := flag(c.args("", nil, false), "--system-prompt"); strings.Contains(sys, mcptools.ServerName) {
+		t.Errorf("system prompt without the board server names its tools: %q", sys)
+	}
+	servers := map[string]any{mcptools.ServerName: mcptools.ServerConfig("http://127.0.0.1:1", "tok")}
+	if sys, _ := flag(c.args("", servers, false), "--system-prompt"); !strings.Contains(sys, mcptools.ServerName) {
+		t.Errorf("system prompt with the board server: %q", sys)
+	}
+}
+
 func TestChatArgsShell(t *testing.T) {
 	c := ClaudeCodeChat{Tools: ChatShell, AllowedTools: []string{"Bash(ssh defaultuser@phone *)", "Read"}}
 	servers := map[string]any{perm.ServerName: perm.ServerConfig("http://127.0.0.1:1", "tok")}

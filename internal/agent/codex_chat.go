@@ -30,15 +30,9 @@ type CodexChat struct {
 // ReadOnly: the Codex chat runs nothing that changes files.
 func (CodexChat) ReadOnly() bool { return true }
 
-// system is the turn's system prompt (developer instructions).
-func (c CodexChat) system(dir string, coordinator bool) string {
-	if coordinator {
-		return CoordinatorSystem
-	}
-	tools := " and can read files and run commands that only read, in a read-only sandbox. You cannot edit files: " +
-		"Dash can't ask the user before a change in this chat."
-	return chatSystem(dir, tools, c.Board != nil && c.BoardURL != "")
-}
+// codexChatTools is what the Codex chat's tools can do, for its system prompt.
+const codexChatTools = " and can read files and run commands that only read, in a read-only sandbox. You cannot edit files: " +
+	"Dash can't ask the user before a change in this chat."
 
 func (c CodexChat) Stream(ctx context.Context, dir string, history []ChatMessage, emit func(ChatDelta)) error {
 	if len(history) == 0 {
@@ -52,12 +46,13 @@ func (c CodexChat) Stream(ctx context.Context, dir string, history []ChatMessage
 		return err
 	}
 	coordinator := coordinatorFrom(ctx)
-	o := codexOpts{json: true, readOnly: true, ephemeral: true, system: c.system(dir, coordinator)}
+	o := codexOpts{json: true, readOnly: true, ephemeral: true}
 	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
 		defer release()
 		o.servers = map[string]any{mcptools.ServerName: cfg}
 		o.allow = map[string][]string{mcptools.ServerName: readOnlyBoardAllow(coordinator)}
 	}
+	o.system = chatSystemFor(coordinator, dir, codexChatTools, o.servers[mcptools.ServerName] != nil)
 	args, env := o.args()
 	cmd := exec.CommandContext(ctx, prov.bin(), args...)
 	cmd.Env = localrun.Environ(env...)

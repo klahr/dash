@@ -103,6 +103,14 @@ func (p *ACPProfile) model(m string) string {
 
 func (p *ACPProfile) warnPrefix() string { return "⚠ " + p.Title + ": " }
 
+// key is the API key in the profile's KeyEnv, "" for none.
+func (p *ACPProfile) key() string {
+	if p.KeyEnv == "" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(p.KeyEnv))
+}
+
 // RegisterACPProfile registers an ACP provider for p under p.Name.
 func RegisterACPProfile(p *ACPProfile) {
 	RegisterProvider(p.Name, func(cfg Config) Provider {
@@ -214,6 +222,13 @@ func (a ACP) loggedOut() error {
 	return errors.New(msg + ", then try again")
 }
 
+// signedOut records that the agent isn't signed in, and is the error that
+// says so.
+func (a ACP) signedOut() error {
+	a.CLI.signedOut()
+	return a.loggedOut()
+}
+
 // ready checks, before a run, that the CLI is there and signed in (as far
 // as the checker knows).
 func (a ACP) ready() error {
@@ -266,7 +281,7 @@ func (a ACP) sharedEnv(dir string) (env []string, key string, err error) {
 	if p.KeyEnv == "" {
 		return nil, "", fmt.Errorf("stopped: this run is for another member than the runner's owner, and the %s has no API key setting for that", p.Title)
 	}
-	key = strings.TrimSpace(os.Getenv(p.KeyEnv))
+	key = p.key()
 	if key == "" {
 		return nil, "", fmt.Errorf("stopped: this run is for another member than the runner's owner, so it must use the runner's API key (%s), which isn't set", p.KeyEnv)
 	}
@@ -304,51 +319,22 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	name, args := a.command(a.runExtra(req), true)
 	git := guardGit(len(a.Sandbox) > 0, req.Dir)
 
-	// Updates arrive on the connection's reader, in order; a permission
-	// request on a goroutine of its own. emit is called from both.
-	var mu sync.Mutex
-	send := func(e model.RunEvent) {
-		mu.Lock()
-		defer mu.Unlock()
-		emit(e)
-	}
-	tr := acpTranslator{Profile: p, OnCost: req.OnCost}
-	replaying := true // updates before the session is open: a loaded session's history
-	var stderr stderrTail
 	started := time.Now()
-	proc, err := startACP(ctx, acpStart{
-		Name: name, Args: args, Dir: req.Dir, Env: env, Contain: req.Contain,
-		OnUpdate: func(u acpUpdate) {
-			mu.Lock()
-			defer mu.Unlock()
-			if replaying {
-				return
-			}
-			for _, d := range tr.Translate(u) {
-				if d.Kind == acpStatus && strings.HasPrefix(d.Text, p.warnPrefix()) {
-					a.CLI.observed([]string{strings.TrimPrefix(d.Text, p.warnPrefix())})
-				}
-				if e, ok := runEvent(d); ok {
-					emit(e)
-				}
+	var sess *acpSession
+	sess, err = a.startSession(ctx, acpSessionSpec{
+		Name: name, Args: args, Dir: req.Dir, Env: env, Contain: req.Contain, OnCost: req.OnCost,
+		OnDelta: func(d ChatDelta) {
+			if e, ok := runEvent(d); ok {
+				emit(e)
 			}
 		},
-		OnPermission: func(r acpPermRequest) bool {
-			mu.Lock()
-			tc := tr.known(r.ToolCall)
-			mu.Unlock()
-			return a.decide(ctx, req, tc, send)
-		},
-		Stderr:  stderrSink(&stderr, send, nil),
-		OnOther: func(l string) { send(model.RunEvent{Kind: "status", Text: l}) },
+		Allow: func(tc *acpToolCall) bool { return a.decide(ctx, req, tc, sess.send) },
+		Send:  emit,
 	})
 	if err != nil {
-		if proc == nil {
-			return res, err
-		}
-		return res, fmt.Errorf("%s: %w%s", p.Title, err, tail(stderr.get()))
+		return res, err
 	}
-	a.CLI.initialized(proc.init)
+	send, proc := sess.send, sess.proc
 	caps = proc.init.caps()
 	defer func() {
 		_ = proc.close()
@@ -359,29 +345,25 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	for _, w := range a.CLI.CLIStatus().Warnings {
 		send(model.RunEvent{Kind: "status", Text: p.warnPrefix() + w})
 	}
-	info, err := a.openSession(ctx, proc, req, key, caps.HTTP, &res, send)
-	mu.Lock()
-	replaying = false
-	mu.Unlock()
+	info, err := a.openSession(ctx, sess, req, key, caps.HTTP, &res, send)
 	if err != nil {
 		return res, err
 	}
 	a.configure(ctx, proc, info, req, res.Model, send)
 	prompt := req.Prompt
-	if req.AppendSystem != "" && req.Resume == "" {
-		// ACP has no system prompt: it leads the first prompt.
-		prompt = "<system-instructions>\n" + req.AppendSystem + "\n</system-instructions>\n\n" + prompt
+	if req.Resume == "" {
+		prompt = withSystemInstructions(req.AppendSystem, prompt)
 	}
 	stop, usage, perr := proc.prompt(ctx, info.SessionID, prompt)
-	mu.Lock()
-	for _, d := range tr.Flush() {
+	sess.mu.Lock()
+	for _, d := range sess.tr.Flush() {
 		if e, ok := runEvent(d); ok {
 			emit(e)
 		}
 	}
-	res.Result = tr.Last
-	res.CostUSD = tr.Cost
-	mu.Unlock()
+	res.Result = sess.tr.Last
+	res.CostUSD = sess.tr.Cost
+	sess.mu.Unlock()
 	res.Usage = usageOf(usage)
 	res.Usage.DurationMS = time.Since(started).Milliseconds()
 	if git.changed() {
@@ -392,9 +374,9 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 	}
 	why := acpStopWhy(stop)
 	if perr != nil {
-		why = perr.Error() + tail(stderr.get())
+		why = perr.Error() + tail(sess.stderr.get())
 	}
-	return finishRun(res, p.Title, why, tr.Last, send)
+	return finishRun(res, p.Title, why, res.Result, send)
 }
 
 // taskEnv is a task run's environment, with the sandbox's DASH_WORKTREE,
@@ -403,9 +385,7 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 func (a ACP) taskEnv(req ExecRequest) (env []string, key string, err error) {
 	p := a.Profile
 	env = slices.Clone(req.Env)
-	if p.KeyEnv != "" {
-		key = strings.TrimSpace(os.Getenv(p.KeyEnv))
-	}
+	key = p.key()
 	if req.Shared != "" {
 		senv, k, err := a.sharedEnv(req.Shared)
 		if err != nil {
@@ -432,7 +412,7 @@ func (a ACP) taskEnv(req ExecRequest) (env []string, key string, err error) {
 // openSession opens the run's session on proc: a new one, or req.Resume
 // continued or forked. It sets res's SessionID, or ResumeFailed when the
 // agent doesn't have the session to resume.
-func (a ACP) openSession(ctx context.Context, proc *acpProc, req ExecRequest, key string, http bool, res *ExecResult, send func(model.RunEvent)) (acpSessionInfo, error) {
+func (a ACP) openSession(ctx context.Context, sess *acpSession, req ExecRequest, key string, http bool, res *ExecResult, send func(model.RunEvent)) (acpSessionInfo, error) {
 	p := a.Profile
 	servers, dropped := acpServers(req.MCPServers, req.PermissionTool.Server, http)
 	if len(dropped) > 0 {
@@ -442,10 +422,9 @@ func (a ACP) openSession(ctx context.Context, proc *acpProc, req ExecRequest, ke
 	if req.Resume != "" {
 		open.Resume, open.Fork = req.Resume, req.ForkSession
 	}
-	info, err := proc.open(ctx, p, open)
+	info, err := sess.open(ctx, open)
 	if errors.Is(err, errACPLoggedOut) {
-		a.CLI.signedOut()
-		return info, a.loggedOut()
+		return info, a.signedOut()
 	}
 	if err != nil {
 		if req.Resume != "" && ctx.Err() == nil {
@@ -504,4 +483,108 @@ func acpStopWhy(stop string) string {
 		return why
 	}
 	return "the turn stopped: " + stop
+}
+
+// withSystemInstructions leads prompt with system ("" for none): ACP has no
+// system prompt.
+func withSystemInstructions(system, prompt string) string {
+	if system == "" {
+		return prompt
+	}
+	return "<system-instructions>\n" + system + "\n</system-instructions>\n\n" + prompt
+}
+
+// acpSessionSpec is how to start an agent for one session (startSession).
+type acpSessionSpec struct {
+	Name    string // the program (the agent, or a sandbox command)
+	Args    []string
+	Dir     string
+	Env     []string // the whole environment
+	Contain func(*exec.Cmd)
+	Stream  bool              // acpTranslator.Stream
+	OnCost  func(usd float64) // acpTranslator.OnCost
+	// OnDelta gets each update's deltas once the session is open (not a
+	// loaded session's history), with the session's lock held. A warning
+	// status also goes to the CLI checker.
+	OnDelta func(ChatDelta)
+	// Allow decides each permission request (nil: reject).
+	Allow func(tc *acpToolCall) bool
+	// Send gets the agent's stderr and other output as status events,
+	// with the session's lock held (nil: they are dropped; the stderr's
+	// tail is kept either way).
+	Send func(model.RunEvent)
+}
+
+// acpSession is an agent started for one session.
+type acpSession struct {
+	proc *acpProc
+	// mu guards tr and replaying, and serializes OnDelta and Send.
+	mu        sync.Mutex
+	tr        acpTranslator
+	replaying bool // before the session is open: a loaded session's history
+	stderr    stderrTail
+	sendTo    func(model.RunEvent)
+}
+
+// startSession starts and initializes the agent for one session. Updates
+// arrive on the connection's reader, in order; a permission request on a
+// goroutine of its own.
+func (a ACP) startSession(ctx context.Context, s acpSessionSpec) (*acpSession, error) {
+	sess := &acpSession{tr: acpTranslator{Profile: a.Profile, Stream: s.Stream, OnCost: s.OnCost}, replaying: true, sendTo: s.Send}
+	warn := a.Profile.warnPrefix()
+	proc, err := startACP(ctx, acpStart{
+		Name: s.Name, Args: s.Args, Dir: s.Dir, Env: s.Env, Contain: s.Contain,
+		OnUpdate: func(u acpUpdate) {
+			sess.mu.Lock()
+			defer sess.mu.Unlock()
+			if sess.replaying {
+				return
+			}
+			for _, d := range sess.tr.Translate(u) {
+				if d.Kind == acpStatus && strings.HasPrefix(d.Text, warn) {
+					a.CLI.observed([]string{strings.TrimPrefix(d.Text, warn)})
+				}
+				if s.OnDelta != nil {
+					s.OnDelta(d)
+				}
+			}
+		},
+		OnPermission: func(r acpPermRequest) bool {
+			sess.mu.Lock()
+			tc := sess.tr.known(r.ToolCall)
+			sess.mu.Unlock()
+			return s.Allow != nil && s.Allow(tc)
+		},
+		Stderr:  stderrSink(&sess.stderr, sess.send, nil),
+		OnOther: func(l string) { sess.send(model.RunEvent{Kind: "status", Text: l}) },
+	})
+	if err != nil {
+		if proc == nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%s: %w%s", a.Profile.Title, err, tail(sess.stderr.get()))
+	}
+	sess.proc = proc
+	a.CLI.initialized(proc.init)
+	return sess, nil
+}
+
+// send sends e to the spec's Send, with the session's lock held.
+func (s *acpSession) send(e model.RunEvent) {
+	if s.sendTo == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sendTo(e)
+}
+
+// open opens the session on the agent and ends the replay: updates go to
+// OnDelta from then on, whether it opened or not.
+func (s *acpSession) open(ctx context.Context, open acpOpen) (acpSessionInfo, error) {
+	info, err := s.proc.open(ctx, s.tr.Profile, open)
+	s.mu.Lock()
+	s.replaying = false
+	s.mu.Unlock()
+	return info, err
 }

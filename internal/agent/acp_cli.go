@@ -188,7 +188,7 @@ func (c *acpChecker) probe(ctx context.Context) (init acpInit, err, sessErr erro
 	}
 	defer proc.close()
 	_, sessErr = proc.open(ctx, c.Profile, acpOpen{Cwd: dir, Servers: []acpMCPServer{}})
-	if errors.Is(sessErr, errACPLoggedOut) && c.Profile.KeyEnv != "" && strings.TrimSpace(os.Getenv(c.Profile.KeyEnv)) != "" {
+	if errors.Is(sessErr, errACPLoggedOut) && c.Profile.key() != "" {
 		sessErr = nil
 	}
 	return proc.init, nil, sessErr
