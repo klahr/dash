@@ -481,23 +481,13 @@ type deployDetail struct {
 
 // getDeploy handles GET /api/deploys/{id}: the deploy with its log.
 func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	sv, d, p, ok := s.deploy(w, r)
 	if !ok {
-		return
-	}
-	d, err := sv.data.GetDeploy(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, err)
 		return
 	}
 	out := deployDetail{Deploy: d}
 	if sv.c.Planner {
 		out.Log = "" // a planner sees what shipped where, not the scripts' output
-	}
-	p, err := sv.data.GetProject(d.ProjectID)
-	if err != nil {
-		writeErr(w, err)
-		return
 	}
 	e, ok := p.Environment(d.Environment)
 	if ok && s.mayDeploy(sv.c, e) != nil {
@@ -515,18 +505,8 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 // environment's deploy role, and no approval; freezes and requirements
 // don't hold it back.
 func (s *Server) rollbackDeploy(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	sv, d, p, ok := s.deploy(w, r)
 	if !ok {
-		return
-	}
-	d, err := sv.data.GetDeploy(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	p, err := sv.data.GetProject(d.ProjectID)
-	if err != nil {
-		writeErr(w, err)
 		return
 	}
 	rb, err := sv.requestRollback(p, d, model.DeployByUser, "")
@@ -585,29 +565,36 @@ func (s *Server) queueRollback(c Caller, bad model.Deploy, trigger, ref string) 
 		Rollback: true, RollbackOf: bad.ID, RollbackTo: to.ID, Trigger: trigger, TriggerRef: ref})
 }
 
+// mayCancel says why c may not stop deploy d of p, which someone else
+// started (nil: they may): they need the environment's deploy role, or to be
+// an admin when p no longer has the environment.
+func (s *Server) mayCancel(c Caller, p model.Project, d model.Deploy) error {
+	if e, ok := p.Environment(d.Environment); ok {
+		return s.mayDeploy(c, e)
+	}
+	if c.Agent || !s.hasRole(c, model.RoleAdmin) {
+		return fmt.Errorf("%w: the project no longer has the environment %s; only %s of the org may stop someone else's deploy to it",
+			errForbidden, d.Environment, roleWord(model.RoleAdmin))
+	}
+	return nil
+}
+
 // cancelDeploy handles DELETE /api/deploys/{id}: a queued deploy is taken
 // off the queue (failed, "cancelled"); one running is stopped where it runs.
 func (s *Server) cancelDeploy(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	sv, d, p, ok := s.deploy(w, r)
 	if !ok {
 		return
 	}
-	d, err := sv.data.GetDeploy(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
 	if d.By != sv.c.User || sv.c.User == 0 {
-		// Someone else's: only who may deploy there stops it.
-		if p, err := sv.data.GetProject(d.ProjectID); err == nil {
-			if e, ok := p.Environment(d.Environment); ok {
-				if err := s.mayDeploy(sv.c, e); err != nil {
-					writeErr(w, err)
-					return
-				}
-			}
+		// Someone else's: only who may deploy there stops it. With the
+		// environment gone from the project, only an admin (not Claude).
+		if err := s.mayCancel(sv.c, p, d); err != nil {
+			writeErr(w, err)
+			return
 		}
 	}
+	var err error
 	who := cmp.Or(s.username(sv.c.User), "someone")
 	switch {
 	case d.Status.Pending():

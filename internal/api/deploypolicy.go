@@ -263,7 +263,7 @@ func (s *Server) approveDeploy(w http.ResponseWriter, r *http.Request) { s.decid
 func (s *Server) rejectDeploy(w http.ResponseWriter, r *http.Request) { s.decideDeploy(w, r, false) }
 
 func (s *Server) decideDeploy(w http.ResponseWriter, r *http.Request, approve bool) {
-	sv, ok := s.service(w, r)
+	sv, d, p, ok := s.deploy(w, r)
 	if !ok {
 		return
 	}
@@ -271,16 +271,6 @@ func (s *Server) decideDeploy(w http.ResponseWriter, r *http.Request, approve bo
 		Note string `json:"note"`
 	}
 	if err := decodeOptional(r, &req); err != nil {
-		writeErr(w, err)
-		return
-	}
-	d, err := sv.data.GetDeploy(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	p, err := sv.data.GetProject(d.ProjectID)
-	if err != nil {
 		writeErr(w, err)
 		return
 	}

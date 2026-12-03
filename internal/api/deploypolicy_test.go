@@ -260,4 +260,16 @@ func TestDeployPolicy(t *testing.T) {
 			t.Errorf("a planner's %s %s: %d %.200s", e.method, e.path, w.Code, w.Body)
 		}
 	}
+
+	// With production gone from the project, someone else's deploy to it
+	// is stopped only by an admin, not by any member.
+	if w := setEnvs(owner, staging); w.Code != http.StatusOK {
+		t.Fatalf("remove production: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, member, "DELETE", "/api/deploys/"+d2.ID, ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "no longer has") {
+		t.Errorf("a member stops admin's deploy to a removed environment: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, owner, "DELETE", "/api/deploys/"+d2.ID, ""); w.Code == http.StatusForbidden {
+		t.Errorf("the owner stops a deploy to a removed environment: %d %s", w.Code, w.Body)
+	}
 }

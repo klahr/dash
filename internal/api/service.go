@@ -191,6 +191,26 @@ func (s *Server) todo(w http.ResponseWriter, r *http.Request) (*service, model.T
 	return sv, t, true
 }
 
+// deploy is the caller's service, the deploy {id} of r and its project.
+// When any can't be had it answers r with the error and returns false.
+func (s *Server) deploy(w http.ResponseWriter, r *http.Request) (*service, model.Deploy, model.Project, bool) {
+	sv, ok := s.service(w, r)
+	if !ok {
+		return nil, model.Deploy{}, model.Project{}, false
+	}
+	d, err := sv.data.GetDeploy(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return nil, model.Deploy{}, model.Project{}, false
+	}
+	p, err := sv.data.GetProject(d.ProjectID)
+	if err != nil {
+		writeErr(w, err)
+		return nil, model.Deploy{}, model.Project{}, false
+	}
+	return sv, d, p, true
+}
+
 // adminOnly answers r with 403 and returns false unless its caller is a
 // platform admin.
 func (s *Server) adminOnly(w http.ResponseWriter, r *http.Request) bool {

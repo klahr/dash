@@ -1199,15 +1199,10 @@ func (s *Server) hubScan(w http.ResponseWriter, r *http.Request) {
 	if shared {
 		job.Shared = s.Shared.Dir
 	}
-	err = s.withRemoteLock(ctx, p, func() error {
-		fctx, cancel := context.WithTimeout(ctx, branchFetchTimeout)
-		defer cancel()
-		return s.Git.FetchBranch(fctx, p.ID, p.Path, p.DefaultBranch, false)
-	})
-	if err == nil && s.Git.RemoteHasBranch(ctx, p.ID, p.Path, p.DefaultBranch) {
-		job.Ref = "refs/remotes/origin/" + p.DefaultBranch
-	} else if err != nil {
-		send(scan.Message{Log: "⚠ couldn't fetch " + p.DefaultBranch + " from origin, scanning this runner's copy: " + err.Error()})
+	ref, warn := s.fetchMain(ctx, p)
+	job.Ref = ref
+	if warn != "" {
+		send(scan.Message{Log: "⚠ " + warn})
 	}
 	slog.Info("runner: scan for the hub", "project", p.Name, "scan", job.Template.Name)
 	out, err := s.Scans.Work(ctx, p, job, scan.Hooks{
