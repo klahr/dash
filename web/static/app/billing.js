@@ -334,7 +334,7 @@ let backFromStripe = false;
 }
 
 export async function newOrg() {
-  const name = await ask({ title: "New organization", body: "You become its owner and can invite people to it.", input: true, placeholder: "Name", ok: "Create" });
+  const name = await ask({ title: "New organization", body: "You become its owner and can invite people to it.", input: true, line: true, placeholder: "Name", ok: "Create" });
   if (!name) return;
   const o = await api("POST", "/api/orgs", { name });
   toast(`${o.name} created`, { tone: "ok" });

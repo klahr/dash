@@ -96,34 +96,43 @@ export const attempt = (fn) => async (...a) => { try { await fn(...a); } catch (
 // deferWithUndo holds a request that is hard to take back while toast msg
 // (with toastOpts) shows Undo. Once the toast has gone without Undo, commit()
 // sends it; at once, with a plain fetch to url (method), when the page is left.
+// still() says whether it should still be sent (the thing it acts on may have
+// moved on meanwhile); it is asked before commit and before the plain fetch.
 // settle() runs after commit, or after Undo, to redraw. Meanwhile
 // pendingUndo(key) returns it, with data, so the page can show it as done.
-// It returns the entry: entry.flush() sends it now and takes its toast away.
+// It returns the entry: entry.flush() takes its toast away and commits now
+// (errors show as a toast); it resolves once that is done.
 export const UNDO_MS = 5000;
 const deferred = new Map(); // key → entry
 export const pendingUndo = (key) => deferred.get(key);
-export function deferWithUndo(key, { url, method = "POST", data = {}, msg, toastOpts = {}, commit, settle = () => {} }) {
+export function deferWithUndo(key, { url, method = "POST", data = {}, msg, toastOpts = {}, commit, still = () => true, settle = () => {} }) {
   const entry = {
     data,
-    send: () => fetch(url, { method, keepalive: true }),
+    done: null, // set once it has been sent or undone, so it is only ever sent once
+    // finish commits it (or, undone, drops it), then settles.
+    finish: (undone) => entry.done ??= attempt(async () => {
+      try {
+        if (!undone && still()) await commit();
+      } finally {
+        if (deferred.get(key) === entry) deferred.delete(key);
+        settle();
+      }
+    })(),
+    // send is for a page being left: there is no time to wait for commit.
+    send() {
+      if (entry.done) return;
+      entry.done = Promise.resolve();
+      if (still()) fetch(url, { method, keepalive: true });
+    },
     flush() {
-      if (deferred.get(key) === entry) deferred.delete(key);
-      entry.send();
-      entry.toast?.dismiss();
+      entry.toast?.dismiss(); // its onClose finishes it
+      return entry.finish(false);
     },
   };
   deferred.set(key, entry);
   entry.toast = toast(msg, {
     ...toastOpts, ms: UNDO_MS, action: { label: "Undo", run: () => {} },
-    onClose: attempt(async (undone) => {
-      if (deferred.get(key) !== entry) return; // sent already: flushed, or the page was left
-      try {
-        if (!undone) await commit();
-      } finally {
-        deferred.delete(key);
-        settle();
-      }
-    }),
+    onClose: (undone) => entry.finish(undone),
   });
   return entry;
 }
@@ -218,7 +227,19 @@ const askDraft = sheetDraft($("#ask-sheet"), { keep: true, extra: { read: () => 
 // send(answer), if given, is awaited before ask resolves: the typed text
 // and files stay as a draft (they come back when the same question opens
 // again) until it works, and its error rejects ask.
-export function ask({ title, body = "", input = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [], send = null }) {
+// line: true asks for one line (a name, a path): Enter answers it, and line
+// breaks (pasted) become spaces. Otherwise Enter adds a line and Ctrl/⌘+Enter
+// answers.
+let askLine = false;
+$("#ask-input").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+  if (!askLine && !e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  if (askLine && (e.shiftKey || e.altKey)) return; // no line to add
+  $("#ask-ok").click();
+});
+const oneLine = (s) => s.replace(/\s*[\r\n]+\s*/g, " ");
+export function ask({ title, body = "", input = false, line = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [], send = null }) {
   const d = $("#ask-sheet");
   $("#ask-attach").hidden = !attach;
   askAttach.reset(attachments);
@@ -226,6 +247,10 @@ export function ask({ title, body = "", input = false, value = "", placeholder =
   $("#ask-body").textContent = body;
   $("#ask-body").hidden = !body;
   const field = $("#ask-input");
+  askLine = line;
+  field.rows = line ? 1 : 4;
+  field.classList.toggle("one-line", line);
+  field.setAttribute("aria-multiline", String(!line));
   field.hidden = !input;
   field.value = value;
   field.placeholder = placeholder;
@@ -245,7 +270,7 @@ export function ask({ title, body = "", input = false, value = "", placeholder =
       const restore = send ? askDraft.take() : (askDraft.done(), null);
       const answer = attach
         ? askAttach.settled().then(() => ({ text: field.value.trim(), attachments: askAttach.ids() }))
-        : Promise.resolve(input ? field.value.trim() : true);
+        : Promise.resolve(input ? (line ? oneLine(field.value) : field.value).trim() : true);
       answer.then(async (a) => {
         if (send) await send(a);
         return a;

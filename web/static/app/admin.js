@@ -459,7 +459,7 @@ function renderOrg({ org: o, members }) {
     h("p", { class: "hint" }, `Deleting ${o.name} ends its members' access to it, and deletes its invitations, chats, planning boards, sign-in settings, API tokens and runners' tokens in it, and its sign-in log. Its members' accounts stay.`),
     blocked.length ? h("p", { class: "hint" }, `It can't be deleted yet: ${blocked.join("; ")}.`) : null,
     h("div", { class: "admin-actions" }, h("button", { class: "btn small danger", type: "button", disabled: blocked.length > 0, onclick: attempt(async () => {
-      const typed = await ask({ title: `Delete ${o.name}?`, body: `Type its name, ${o.name}, to confirm. This can't be undone.`, input: true, placeholder: o.name, ok: "Delete organization", danger: true });
+      const typed = await ask({ title: `Delete ${o.name}?`, body: `Type its name, ${o.name}, to confirm. This can't be undone.`, input: true, line: true, placeholder: o.name, ok: "Delete organization", danger: true });
       if (typed == null) return;
       if (typed !== o.name) throw new Error("The name doesn't match: nothing was deleted.");
       const pw = await askPassword(`Confirm deleting ${o.name}`);

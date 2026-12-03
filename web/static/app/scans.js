@@ -300,7 +300,7 @@ function scanCard(s) {
   const patch = (body) => api("PATCH", `/api/projects/${state.project.id}/scans/${encodeURIComponent(s.name)}`, body).then(() => loadScans());
   const editCron = attempt(async () => {
     const v = await ask({
-      title: `Schedule of ${s.title}`, input: true, value: sch.cron, placeholder: "0 6 * * *", ok: "Save",
+      title: `Schedule of ${s.title}`, input: true, line: true, value: sch.cron, placeholder: "0 6 * * *", ok: "Save",
       body: `A cron expression: minute hour day month weekday, in this computer's time. E.g. "0 6 * * *" daily at 06:00, "0 7 * * 1-5" weekdays at 07:00, "0 6 1 * *" monthly on the 1st at 06:00, "@hourly".${sch.default ? ` Empty: the template's (${sch.default}).` : ""}`,
     });
     if (v === null) return;

@@ -681,7 +681,7 @@ $("#pv-fab").addEventListener("click", attempt(async (e) => {
 
 // Phone: the bar is hidden; the actions button's Go to path… asks for one.
 async function askPath() {
-  const text = await ask({ title: "Go to path", body: "A page of the preview, such as /settings?x=1.", input: true, value: pv.path, placeholder: "/", ok: "Go" });
+  const text = await ask({ title: "Go to path", body: "A page of the preview, such as /settings?x=1.", input: true, line: true, value: pv.path, placeholder: "/", ok: "Go" });
   if (text !== null) goPath(text || "/");
 }
 

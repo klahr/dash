@@ -234,7 +234,7 @@ async function commitLive() {
     body: src.commit
       ? `They become a task in Review, rebased onto the latest ${state.project?.default_branch || "main"}, with your requests and drawings. Approve merges it through the merge queue and CI as usual. If ${state.project?.default_branch || "main"} changed the same lines, the task shows the conflict.`
       : "They are committed to the task's branch, and its Changes show them.",
-    input: true, value: first.split("\n")[0].slice(0, 80), placeholder: "Title", ok: "Commit",
+    input: true, line: true, value: first.split("\n")[0].slice(0, 80), placeholder: "Title", ok: "Commit",
   });
   if (title === null) return;
   const t = await api("POST", `${src.base}/commit`, { title });
@@ -281,7 +281,7 @@ export async function keepLiveEdits(what) {
   if (choice === "discard") return true;
   if (choice !== "commit") return false;
   if (source()?.commit) return !!(await commitLive().catch((e) => { fail(e); return null; }));
-  const title = await ask({ title: "Commit these changes for review?", body: "They become a task in Review, rebased onto the latest default branch.", input: true, value: st.turns?.[0]?.instruction?.split("\n")[0].slice(0, 80) || "", ok: "Commit" });
+  const title = await ask({ title: "Commit these changes for review?", body: "They become a task in Review, rebased onto the latest default branch.", input: true, line: true, value: st.turns?.[0]?.instruction?.split("\n")[0].slice(0, 80) || "", ok: "Commit" });
   if (title === null) return false;
   await api("POST", `/api/projects/${p.id}/try/live/commit`, { title });
   toast(title, { head: "Task made: it is in Review once it is set up", icon: "check" });

@@ -1432,11 +1432,11 @@ export function moveWithUndo(t, { verb, status, head, icon }) {
   deferWithUndo(moveKey(t.id), {
     url: on(prefix, path), data: { status },
     msg: title(t), toastOpts: { head, icon },
-    commit: async () => {
+    still: () => {
       const now = state.todos.get(t.id);
-      if (now && now.status !== t.status) return;
-      await api("POST", path, null, prefix);
+      return !now || now.status === t.status;
     },
+    commit: () => api("POST", path, null, prefix),
     settle: renderBoard,
   });
   renderBoard();

@@ -99,7 +99,7 @@ function renderRunners() {
 }
 
 async function rename(r) {
-  const name = await ask({ title: `Rename ${r.name}`, body: "Lowercase letters, digits and dashes.", input: true, value: r.name, ok: "Rename" });
+  const name = await ask({ title: `Rename ${r.name}`, body: "Lowercase letters, digits and dashes.", input: true, line: true, value: r.name, ok: "Rename" });
   if (name == null || !name.trim() || name.trim() === r.name) return;
   await call("PATCH", `/api/runners/${encodeURIComponent(r.id)}`, { name: name.trim().toLowerCase() });
   await loadClaude();

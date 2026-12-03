@@ -142,7 +142,7 @@ $("#account-delete").addEventListener("click", attempt(async () => {
   const typed = await ask({
     title: "Delete your account?",
     body: `This can't be undone. Download your data first if you want a copy. Type your username, ${name}, to go on.`,
-    input: true, placeholder: name, ok: "Delete account", danger: true,
+    input: true, line: true, placeholder: name, ok: "Delete account", danger: true,
   });
   if (typed == null) return;
   if (typed !== name) throw new Error("That isn't your username: nothing was deleted.");

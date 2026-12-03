@@ -160,6 +160,7 @@ input:focus, textarea:focus { border-color: var(--brand); }
 /* Checkboxes and radios: native, in the brand colour (.toggle draws its own). */
 input:is([type="checkbox"], [type="radio"]) { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
 textarea { resize: vertical; line-height: 1.45; }
+textarea.one-line { resize: none; overflow: hidden; white-space: nowrap; } /* ask({ line: true }) */
 /* A field holding a shell script (the deploy command): monospace, lines kept as typed. */
 textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: auto; overflow-wrap: normal; tab-size: 4; min-height: 6.5em; }
 ::placeholder { color: var(--faint); }

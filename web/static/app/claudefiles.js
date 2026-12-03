@@ -116,7 +116,7 @@ async function editClaudeFile(path, template = null) {
 
 async function newClaudeItem(kind) {
   const what = kind === "skill" ? "skill" : "subagent";
-  const name = (await ask({ title: `New ${what}`, input: true, placeholder: kind === "skill" ? "release-notes" : "code-reviewer", ok: "Create",
+  const name = (await ask({ title: `New ${what}`, input: true, line: true, placeholder: kind === "skill" ? "release-notes" : "code-reviewer", ok: "Create",
     body: `A short name in lowercase letters, digits and hyphens. It opens in the file editor; saving opens a task that commits it.` }))?.trim().toLowerCase();
   if (!name) return;
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error("Use lowercase letters, digits and hyphens, like release-notes.");
