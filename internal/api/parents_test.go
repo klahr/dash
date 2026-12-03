@@ -2,11 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
 )
 
 // The parent task endpoints: create one with drafts in it, list its
@@ -206,5 +208,90 @@ func TestParentTools(t *testing.T) {
 	}
 	if got[parent.ID] != "parent/" || got[a.ID] != "/" || got[b.ID] != "/"+parent.ID || got[cc.ID] != "/"+parent.ID {
 		t.Fatalf("list_todos: %v", got)
+	}
+}
+
+// A member of one org can't list, ungroup, regroup or move another org's
+// parent tasks: each is 404, and the other org's tasks stay as they were.
+func TestParentEndpointsAcrossOrgs(t *testing.T) {
+	parallel(t)
+	s, _, p := boardServer(t)
+	h := asOwnerHandler(t, s)
+	st := raw(s)
+	owner := testOwner(t, s)
+	two, err := s.Auth.Accounts().CreateOrg(owner.User, "Two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := st.CreateProject(model.Project{Name: "theirs", OrgID: two.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := func(pid, title string) string {
+		t.Helper()
+		td, err := st.CreateTodo(model.Todo{ProjectID: pid, Title: title, Prompt: "do it"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return td.ID
+	}
+	b1, b2, b3 := draft(theirs.ID, "B1"), draft(theirs.ID, "B2"), draft(theirs.ID, "B3")
+	parent, err := st.GroupTodos(theirs.ID, "", "Theirs", []string{b1, b2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := draft(p.ID, "Mine")
+
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/api/todos/" + parent.ID + "/children", ""},
+		{"POST", "/api/todos/" + parent.ID + "/ungroup", ""},
+		{"POST", "/api/todos/" + parent.ID + "/queue-all", ""},
+		{"PUT", "/api/todos/" + b1 + "/parent", `{"parent_id":""}`},
+		{"PUT", "/api/todos/" + b3 + "/parent", `{"parent_id":"` + parent.ID + `"}`},
+		{"PUT", "/api/todos/" + mine + "/parent", `{"parent_id":"` + parent.ID + `"}`},
+		{"PATCH", "/api/todos/" + mine, `{"parent_id":"` + parent.ID + `"}`},
+		{"POST", "/api/projects/" + theirs.ID + "/todos/group-into", `{"ids":["` + b3 + `"],"parent_id":"` + parent.ID + `"}`},
+		{"POST", "/api/projects/" + theirs.ID + "/todos/group-into", `{"ids":["` + b1 + `","` + b3 + `"]}`},
+		{"POST", "/api/projects/" + theirs.ID + "/parents", `{"title":"Sneaky","ids":["` + b3 + `"]}`},
+	} {
+		if w := do(t, h, c.method, c.path, c.body); w.Code != http.StatusNotFound {
+			t.Errorf("%s %s %s from another org: %d %s", c.method, c.path, c.body, w.Code, w.Body)
+		}
+	}
+
+	// Org Two's parent and children are as they were; mine is still alone.
+	if got, err := st.GetTodo(parent.ID); err != nil || !got.IsParent() || got.Status != model.StatusDraft || got.Held {
+		t.Errorf("their parent after: kind %q, status %s, held %v, %v", got.Kind, got.Status, got.Held, err)
+	}
+	for id, want := range map[string]string{b1: parent.ID, b2: parent.ID, b3: "", mine: ""} {
+		if got, err := st.GetTodo(id); err != nil || got.ParentID != want || got.Status != model.StatusDraft {
+			t.Errorf("task %s: parent %q, status %s, %v; want parent %q, a draft", id, got.ParentID, got.Status, err, want)
+		}
+	}
+	if n := len(st.Children(parent.ID)); n != 2 {
+		t.Errorf("their parent has %d children, want 2", n)
+	}
+	for _, td := range st.ListTodos(theirs.ID) {
+		if td.IsParent() && td.ID != parent.ID {
+			t.Errorf("a new parent in their project: %+v", td)
+		}
+	}
+
+	// The OrgStore wrappers themselves, for org one.
+	one := st.ForOrg(owner.Org)
+	if _, err := one.Children(parent.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Children of their parent: %v", err)
+	}
+	if err := one.Ungroup(parent.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Ungroup their parent: %v", err)
+	}
+	if _, err := one.SetParent(mine, parent.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("SetParent of my task to their parent: %v", err)
+	}
+	if _, err := one.SetParent(b1, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("SetParent of their task: %v", err)
+	}
+	if _, err := one.GroupTodos(theirs.ID, parent.ID, "", []string{b3}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GroupTodos in their project: %v", err)
 	}
 }
