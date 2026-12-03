@@ -41,6 +41,21 @@ func TestTaskPrefers(t *testing.T) {
 		t.Fatalf("project's wait: %d %s", w.Code, w.Body)
 	}
 
+	// Once it runs, its labels can't change, but sending the ones it has is fine.
+	run := withStatus(t, s, p.ID, model.StatusInProgress)
+	if _, err := raw(s).UpdateTodo(run.ID, func(x *model.Todo) error { x.Prefers = []string{"cpu:16+"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if w := do(t, h, "PATCH", "/api/todos/"+run.ID, `{"prefers":["gpu"]}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("change a running task's labels: %d %s", w.Code, w.Body)
+	}
+	if got, _ := raw(s).GetTodo(run.ID); !slices.Equal(got.Prefers, []string{"cpu:16+"}) {
+		t.Fatalf("a refused change kept: %v", got.Prefers)
+	}
+	if w := do(t, h, "PATCH", "/api/todos/"+run.ID, `{"prefers":["cpu:16+"]}`); w.Code != http.StatusOK {
+		t.Fatalf("a running task's own labels: %d %s", w.Code, w.Body)
+	}
+
 	token, release := s.Board.Register(chatCaller(t, s), p.ID, nil)
 	defer release()
 	routes := s.Routes()
