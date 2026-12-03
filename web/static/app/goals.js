@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { $, $$, dateTimeText, fill, h, ib, ico, money, nameHue, plural } from "./dom.js";
+import { $, $$, dateTimeText, enterSubmits, fill, fitHeight, h, ib, ico, money, nameHue, plural } from "./dom.js";
 import { chatBeside } from "./viewport.js";
 import { api, on } from "./api.js";
 import { attempt, busy, copy, deferWithUndo, fail, guardDiscard, pendingUndo, toast } from "./dialogs.js";
@@ -541,7 +541,7 @@ function renderGoalActions(g) {
   else if (waits && g.waiting_for === "plan" && g.plan?.length) {
     main = ["check", "Accept plan", () => acceptPlan(g)];
     beside = ["edit", "Edit plan…", () => reviewPlan(g)];
-  } else if (waits && g.waiting_for === "question") main = ["comment", "Answer", () => talk(g)];
+  } else if (waits && g.waiting_for === "question") main = ["comment", "Answer", () => (asks(g) ? answer() : talk(g))];
   else if (waits && g.waiting_for === "drafts") main = ["queue", "Queue drafts", () => queueDrafts(g)];
   else if (g.status === "paused") main = ["play", "Resume", () => goalAction(g, "resume")];
   else if (g.status === "out_of_budget") main = ["play", "Resume…", () => openResume(g)];
@@ -658,7 +658,62 @@ function renderNote(g) {
   el.hidden = !n;
   if (!n) return;
   el.className = `goal-note msg assistant g-${shownStatus(g)}`;
-  fill(el, h("div", { class: "msg-from" }, n.from), h("div", { class: "reply", innerHTML: renderMarkdown(n.text) }));
+  fill(el, h("div", { class: "msg-from" }, n.from), h("div", { class: "reply", innerHTML: renderMarkdown(n.text) }),
+    asks(g) ? replyForm(g) : null);
+}
+
+// ---- The answer to the coordinator's question: typed right under it, and
+// sent as a message to the coordinator (POST …/message), which answers the
+// question. The goal's chat stays one click away. What is typed is kept per
+// goal while the page is open, through redraws and a closed pane.
+const asks = (g) => !goalBlocked(g) && g.status === "waiting_for_you" && g.waiting_for === "question" && !!g.note;
+const replyDrafts = new Map(); // goal id → text
+let reply = null; // { id, form }: the form drawn, kept through redraws
+
+function replyForm(g) {
+  if (reply?.id === g.id) return reply.form;
+  const input = h("textarea", {
+    class: "goal-reply-text", rows: "2", maxlength: 20000, placeholder: "Your answer",
+    "aria-label": "Your answer to the coordinator", value: replyDrafts.get(g.id) || "",
+  });
+  const send = ib({ type: "submit", class: "btn small primary" }, "send", "Send answer");
+  const form = h("form", { class: "goal-reply", id: "gd-reply" },
+    input,
+    h("div", { class: "goal-reply-row" },
+      h("button", { type: "button", class: "link goal-reply-chat", onclick: () => talk(g) }, "Open the goal's chat"),
+      send));
+  input.addEventListener("input", () => {
+    if (input.value.trim()) replyDrafts.set(g.id, input.value); else replyDrafts.delete(g.id);
+    fitHeight(input);
+  });
+  const submit = () => form.requestSubmit(send);
+  enterSubmits(input, submit);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) { input.focus(); return toast("Write your answer first"); }
+    if (send.disabled) return;
+    attempt(() => busy(send, async () => {
+      const saved = await api("POST", `${goalAPI(g.id)}/message`, { text }, prefix());
+      replyDrafts.delete(g.id);
+      if (reply?.id === g.id) reply = null;
+      state.goals.set(g.id, { ...state.goals.get(g.id), ...saved, log: undefined });
+      if (gp.open === g.id) { gp.detail = saved; renderGoal(); }
+      renderGoals();
+      toast("Answer sent", { tone: "ok", icon: "target" });
+    }))();
+  });
+  reply = { id: g.id, form };
+  requestAnimationFrame(() => { if (input.isConnected) fitHeight(input); });
+  return form;
+}
+
+// answer puts the cursor in the answer box under the question.
+function answer() {
+  const input = $("#gd-reply .goal-reply-text");
+  if (!input) return;
+  input.scrollIntoView({ block: "nearest" });
+  input.focus();
 }
 
 // Tasks: the plan's tasks in dependency order, each with its state and
@@ -743,7 +798,7 @@ function tone(e) {
 }
 const routine = (e) => e.kind === "wake" || (e.kind === "action" && !e.why && /^(Created|Queued|Edited|Re-queued) task\b/.test(e.text || ""));
 
-const TASK_MARK = "";
+const TASK_MARK = "";
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // logHTML is entry e's text as HTML: markdown, with the task it names as a
 // link that shows its title.

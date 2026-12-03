@@ -76,7 +76,9 @@ previous goal. Its head shows the status, the mode, when it started and what its
 
 - **What to get done**: the description, rendered. A long one shows its start; **Show all**
   shows the rest.
-- The coordinator's question or its summary, when it has one, or why it can't run.
+- The coordinator's question or its summary, when it has one, or why it can't run. Under a
+  question is a box for your answer: type it and press **Send answer** (or `Enter`;
+  `Shift+Enter` adds a line). **Open the goal's chat** opens the chat instead.
 - **Tasks**: the goal's tasks in dependency order, each with its state (proposed, draft, queued,
   running, review, merged…). Pick one to open it. A plan waiting for you is listed last, as
   *Proposed*.
@@ -92,7 +94,7 @@ The goal's main action is the one that fits where it stands:
 | The goal | Main action |
 | --- | --- |
 | a plan waits | **Accept plan**, with **Edit plan…** beside it |
-| a question waits | **Answer**: opens the goal's chat |
+| a question waits | **Answer**: goes to the answer box under the question |
 | its drafts wait | **Queue drafts** |
 | paused | **Resume** |
 | out of budget | **Resume…** |
@@ -105,8 +107,8 @@ The rest are in **⋯**: **Talk to coordinator**, **Pause**, **Edit goal…**, *
 close button copies the goal's address, which opens it for anyone in the project (see
 [Links](links.md)).
 
-**Talk to coordinator** (and **Answer**) opens the goal's chat in the chat pane, with the
-coordinator's question, plan and notes as its messages; answer there. On the **Goals** page the
+**Talk to coordinator** opens the goal's chat in the chat pane, with the coordinator's question,
+plan and notes as its messages; you can answer there too. On the **Goals** page the
 chat sits beside the goal and the list, never over them. It has one goal tab, which follows the
 goal you open, and it closes when you close the goal or leave **Goals**, unless the chat is
 pinned. On a phone the chat is a page of its own: its **Goal** button leads back to the goal.
@@ -149,7 +151,7 @@ In **Ask me before starting tasks** mode, follow-ups the coordinator adds are dr
 can still send a task back with notes: that task was already queued by you.
 
 If the coordinator needs a decision, it asks: the goal waits for you, with the question as its
-note. Answer in the goal's chat, or with `message_goal` from Claude (see below).
+note. Answer in the box under the question, in the goal's chat, or with `message_goal` from Claude (see below).
 
 ## Pause, resume, edit, stop, delete
 

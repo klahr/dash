@@ -4668,6 +4668,12 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 /* The note and the review note speak for the coordinator: a chat reply's look, in a card. */
 .msg:is(.goal-note, .goal-review) { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--c, var(--accent)); border-radius: var(--r-m); background: var(--surface); }
 :is(.goal-note, .goal-review) .msg-from { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--c, var(--accent)); font-size: var(--fs-s); font-weight: 600; }
+/* The answer to the coordinator's question, typed in its card. */
+.goal-reply { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.goal-reply-text { width: 100%; min-height: 3.2em; max-height: 40vh; resize: vertical; font: inherit; }
+.goal-reply-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.goal-reply-chat { font-size: var(--fs-s); }
+.goal-reply-row .btn { margin-left: auto; }
 .goal-review .msg-from .ico { width: 14px; height: 14px; }
 .goal-review .msg-from time { color: var(--faint); font-weight: 400; }
 .goal-review-hint { margin: 6px 0 0; font-size: var(--fs-xs); }

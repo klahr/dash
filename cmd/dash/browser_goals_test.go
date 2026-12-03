@@ -116,12 +116,14 @@ func TestBrowserDeleteGoal(t *testing.T) {
 
 // A goal opens beside the list, every row still clickable, what it is for
 // first and rendered, its status once, its log with Dash's entries as
-// Dash's; Answer opens its chat beside the goal (never over it or the list),
-// with the coordinator's question in it and no wake-up of Dash's as yours;
+// Dash's; Answer goes to the answer box under the question, whose link opens
+// its chat beside the goal (never over it or the list), with the
+// coordinator's question in it and no wake-up of Dash's as yours;
 // the chat follows the goal opened next, in one tab, and closes with it; a
 // waiting plan is shown in the goal's tasks and accepted there, and the log
 // names its tasks by title, never by id. On a phone the chat is a page with
-// a Goal button back to the goal.
+// a Goal button back to the goal, and an answer sent from the box reaches
+// the coordinator.
 func TestBrowserGoalPaneAndChat(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -182,7 +184,8 @@ func TestBrowserGoalPaneAndChat(t *testing.T) {
 			document.querySelector("#gd-actions .btn.primary")?.textContent.trim() === "Answer";
 	})()`)
 
-	b.clickTextUntil("#gd-actions button", "Answer", chatGoal)
+	b.clickTextUntil("#gd-actions button", "Answer", `document.activeElement === document.querySelector("#gd-note #gd-reply .goal-reply-text")`)
+	b.until("open the goal's chat from the answer box", chatGoal, chromedp.Click(chromedp.CSS("#gd-reply .goal-reply-chat")))
 	b.waitJS("the question in the chat, as the coordinator's, and no wake-up", `(() => {
 		const log = [...document.querySelectorAll("#chat-pane .chat-panel:not([hidden]) .msg")];
 		const text = log.map((m) => m.textContent).join("\n");
@@ -218,9 +221,13 @@ func TestBrowserGoalPaneAndChat(t *testing.T) {
 
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.until("open the goal that asks", open(asks), chromedp.Click(chromedp.CSS(row(asks))))
-	b.clickTextUntil("#gd-actions button", "Answer", chatGoal+` && getComputedStyle(document.querySelector("#goal-detail")).display === "none" && !document.querySelector("#chat-goal-back").hidden`)
+	b.until("open the goal's chat from the answer box", chatGoal+` && getComputedStyle(document.querySelector("#goal-detail")).display === "none" && !document.querySelector("#chat-goal-back").hidden`,
+		chromedp.Click(chromedp.CSS("#gd-reply .goal-reply-chat")))
 	b.until("back to the goal", `document.querySelector("#chat-pane").hidden && document.querySelector("#goal-detail").getBoundingClientRect().width > 0`,
 		chromedp.Click(chromedp.CSS("#chat-goal-back")))
+	b.do("type an answer", chromedp.SendKeys("#gd-reply .goal-reply-text", "Yes, include them."))
+	b.until("send the answer", `document.querySelector("#gd-log").textContent.includes("Yes, include them.")`,
+		chromedp.Click(chromedp.CSS("#gd-reply button[type=submit]")))
 }
 
 // The Goals list takes the page's width (cards in columns, one on a phone),
