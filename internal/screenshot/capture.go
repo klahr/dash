@@ -26,6 +26,7 @@ import (
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/localrun"
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/textutil"
 )
@@ -400,24 +401,23 @@ func runSetup(ctx context.Context, j Job, dir string, port int, base string) ([]
 	if s == nil || strings.TrimSpace(s.SetupCommand) == "" {
 		return nil, nil
 	}
-	if err := localrun.Check("screenshots: setup: " + s.SetupCommand); err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, localrun.Bash(), "-lc", s.SetupCommand)
-	cmd.Dir = dir
-	cmd.Env = append(environ(j.Env), fmt.Sprintf("PORT=%d", port), "DASH_APP_URL="+base)
-	localrun.Group(cmd, syscall.SIGKILL, 2*time.Second)
-	out := &cookieLines{}
-	cmd.Stdout = out
-	cmd.Stderr = &tail{max: 4 << 10}
-	err := cmd.Run()
-	localrun.Reap(cmd)
+	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
+		What: "screenshots: setup: " + s.SetupCommand, Dir: dir, Script: s.SetupCommand,
+		Env:    append(environ(j.Env), fmt.Sprintf("PORT=%d", port), "DASH_APP_URL="+base),
+		Signal: syscall.SIGKILL, Grace: 2 * time.Second, MemGroup: "screenshots",
+	})
 	if err != nil {
-		if code, ok := localrun.ExitStatus(err); ok {
-			err = fmt.Errorf("exited %d: %s", code, firstLine(cmd.Stderr.(*tail).last()))
-		}
+		return nil, err
+	}
+	out := &cookieLines{}
+	stderr := &tail{max: 4 << 10}
+	cmd.Stdout, cmd.Stderr = out, stderr
+	werr := cmd.Run()
+	code, err := finish(werr)
+	if err == nil && werr != nil {
+		err = fmt.Errorf("exited %d: %s", code, firstLine(stderr.last()))
 	}
 	return parseCookies(out.bytes()), err
 }
@@ -487,25 +487,35 @@ type server struct {
 	exited chan struct{}
 	log    *tail
 	cancel context.CancelFunc
+	oom    error // set before exited closes: killed for using too much memory
 }
 
 func startServer(dir, script string, env []string, port int) (*server, error) {
-	if err := localrun.Check("screenshots: start server: " + script); err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
+		What: "screenshots: start server: " + script, Dir: dir, Script: script,
+		Env: append(environ(env), fmt.Sprintf("PORT=%d", port)),
+		// The whole group goes: a dev server's children too.
+		Signal: syscall.SIGKILL, Grace: 3 * time.Second, MemGroup: "screenshots",
+	})
+	if err != nil {
+		cancel()
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, localrun.Bash(), "-lc", script)
-	cmd.Dir = dir
-	cmd.Env = append(environ(env), fmt.Sprintf("PORT=%d", port))
-	localrun.Group(cmd, syscall.SIGKILL, 3*time.Second) // the whole group goes: a dev server's children too
 	log := &tail{max: 8 << 10}
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
+		_, _ = finish(err)
 		cancel()
 		return nil, err
 	}
 	s := &server{cmd: cmd, exited: make(chan struct{}), log: log, cancel: cancel}
-	go func() { _ = cmd.Wait(); localrun.Reap(cmd); close(s.exited) }()
+	go func() {
+		if _, err := finish(cmd.Wait()); errors.Is(err, memlimit.ErrOOM) {
+			s.oom = err
+		}
+		close(s.exited)
+	}()
 	return s, nil
 }
 
@@ -522,6 +532,9 @@ func (s *server) wait(ctx context.Context, port int, limit time.Duration) error 
 		case <-timer.C:
 			return fmt.Errorf("the server didn't answer on port %d within %s%s", port, limit, s.lastLog())
 		case <-s.exited:
+			if s.oom != nil {
+				return fmt.Errorf("the server was %w%s", s.oom, s.lastLog())
+			}
 			code := s.cmd.ProcessState.ExitCode()
 			return fmt.Errorf("the server exited with code %d%s", code, s.lastLog())
 		case <-tick.C:

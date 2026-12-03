@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 	"syscall"
 	"time"
@@ -31,25 +30,23 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	if err := localrun.Check("shell: " + command); err != nil {
-		return -1, "", err
-	}
-	cmd := exec.CommandContext(ctx, localrun.Bash(), "-lc", command)
-	cmd.Dir = dir
-	cmd.Env = env
 	if env == nil {
-		cmd.Env = localrun.Environ("CI=1")
+		env = localrun.Environ("CI=1")
 	}
-	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
 	// In a cgroup of its own with the runner's memory limit: a test that
 	// eats the RAM is killed, not the runner (internal/memlimit).
-	mem := memlimit.New("shell")
-	defer mem.Close()
-	mem.Contain(cmd)
+	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
+		What: "shell: " + command, Dir: dir, Script: command, Env: env,
+		Signal: syscall.SIGKILL, Grace: 5 * time.Second, MemGroup: "shell",
+	})
+	if err != nil {
+		return -1, "", err
+	}
 
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {
+		_, _ = finish(err)
 		return -1, "", err
 	}
 
@@ -70,8 +67,7 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 			lines = append(lines, l)
 		}
 	}()
-	werr := cmd.Wait()
-	localrun.Reap(cmd) // a server it started with & (and forgot) goes too
+	code, err := finish(cmd.Wait())
 	pw.Close()
 	<-done
 
@@ -82,12 +78,5 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 		}
 		return -1, tail, ctx.Err()
 	}
-	if err := mem.Err(); err != nil {
-		return -1, tail, err
-	}
-	code, ok := localrun.ExitStatus(werr)
-	if !ok {
-		return code, tail, werr
-	}
-	return code, tail, nil
+	return code, tail, err
 }

@@ -24,6 +24,18 @@ type State struct {
 // definition `dash runner install` rewrites. Variables already set win.
 func EnvPath(dataDir string) string { return filepath.Join(dataDir, "runner.env") }
 
+// readRunnerEnv reads the runner's env file at path as the runner does
+// (auth.LoadDotEnv): its KEY=VALUE pairs in order, lines that aren't one
+// skipped. The first pair of a key is the one the runner uses.
+func readRunnerEnv(path string) ([][2]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return fsutil.ParseEnv(f, true)
+}
+
 // StatePath is the state file in a data directory.
 func StatePath(dataDir string) string { return filepath.Join(dataDir, "runner-state.json") }
 

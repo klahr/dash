@@ -1271,13 +1271,15 @@ Then check the other large folders the runner's page lists.
 
 On Linux, a runner started by `dash runner install` runs each task in a cgroup of its own with a
 memory limit: the agent, and every command it runs (builds, tests). The project's setup and test
-commands get one each too. All tasks together share the same limit. When a task uses more, the
+commands get one each too, and so do deploy scripts, screenshot dev servers, and the servers,
+test runs and terminals the app starts on the runner. All of them together share the same limit. When a task uses more, the
 kernel kills that task's processes, not the runner and the other tasks on it. The task fails
 with the reason, for example "killed: out of memory, limit 46.5 GB". A test command over the
 limit fails the checks with the same reason.
 
 The limit is 75% of the computer's RAM. To change it, set `DASH_TASK_MEMORY` in `runner.env` in
-the runner's data directory, then reinstall the service:
+the runner's data directory, then reinstall the service. The runner uses the first line that sets a
+variable, so change a line that is there already instead of adding another:
 
 ```sh
 echo 'DASH_TASK_MEMORY=50%' >> ~/.local/share/dash-runner/runner.env

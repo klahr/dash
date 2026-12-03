@@ -72,9 +72,7 @@ func TestCommandRefusesOnHub(t *testing.T) {
 // in `dash runner`, never on the hub.
 var execAllowed = map[string]string{
 	"internal/runner/runner.go":       "bash for project commands and terminals (localrun.Check)",
-	"internal/queue/shell.go":         "bash for project commands (localrun.Check)",
-	"internal/deploy/deploy.go":       "bash for environments' build and deploy commands (localrun.Check)",
-	"internal/screenshot/capture.go":  "bash for the start server and screenshot setup commands of a task's screenshots (localrun.Check)",
+	"internal/memlimit/script.go":     "bash for project, deploy and screenshot scripts (localrun.Check)",
 	"internal/api/handlers.go":        "the -editor command (localrun.Check)",
 	"internal/agent/proc.go":          "claude, codex: task runs and one-shot prompts (agent's guard)",
 	"internal/agent/chat_cli.go":      "claude (agent's guard)",

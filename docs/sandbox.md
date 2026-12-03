@@ -27,9 +27,10 @@ turns it on by itself: the install script asks whether to run the command, and `
 doctor --fix` asks again later. The runner's **Doctor** (**Runners** → the runner) shows the
 same as a yellow **Sandbox** check.
 
-The command adds `DASH_CLAUDE_SANDBOX` to `runner.env` in the runner's data directory, which
-the runner reads each time it starts, under systemd and launchd alike. Then it restarts the
-background service. On macOS:
+The command sets `DASH_CLAUDE_SANDBOX` in `runner.env` in the runner's data directory, which
+the runner reads each time it starts, under systemd and launchd alike. It replaces a line that
+sets it already: the runner uses the first one. Then it restarts the background service. By
+hand on macOS, with no `DASH_CLAUDE_SANDBOX` line in `runner.env` yet:
 
 ```sh
 echo "DASH_CLAUDE_SANDBOX=$HOME/.local/bin/claude-seatbelt" >> ~/.local/share/dash-runner/runner.env

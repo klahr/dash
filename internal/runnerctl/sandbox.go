@@ -54,32 +54,27 @@ func executable(m os.FileMode) bool { return runtime.GOOS == "windows" || m&0o11
 
 // SandboxOf is the -claude-sandbox of a runner with data directory data
 // ("": none): DASH_CLAUDE_SANDBOX in its environment (getenv), else the
-// last one set in its runner.env.
+// first one set in its runner.env, which is the one the runner loads.
 func SandboxOf(getenv func(string) string, data string) string {
 	if s := strings.TrimSpace(getenv(SandboxEnv)); s != "" {
 		return s
 	}
-	b, err := os.ReadFile(EnvPath(data))
-	if err != nil {
-		return ""
-	}
-	var out string
-	for _, l := range strings.Split(string(b), "\n") {
-		l = strings.TrimPrefix(strings.TrimSpace(l), "export ")
-		if k, v, ok := strings.Cut(l, "="); ok && strings.TrimSpace(k) == SandboxEnv {
-			out = strings.Trim(strings.TrimSpace(v), `"'`)
+	pairs, _ := readRunnerEnv(EnvPath(data))
+	for _, kv := range pairs {
+		if kv[0] == SandboxEnv {
+			return kv[1]
 		}
 	}
-	return out
+	return ""
 }
 
 // SandboxCommand is the command that turns script on for the runner with
-// data directory data: it adds DASH_CLAUDE_SANDBOX to its runner.env, then
-// restarts the background service (`dash runner install`). With service
-// false (a runner started by hand) it only adds the line: restart the
-// runner after.
+// data directory data: it sets DASH_CLAUDE_SANDBOX in its runner.env
+// (setEnvLine), then restarts the background service (`dash runner
+// install`). With service false (a runner started by hand) it only sets
+// the line: restart the runner after.
 func SandboxCommand(script, data string, service bool) string {
-	cmd := "echo " + ShellQuote(SandboxEnv+"="+script) + " >> " + ShellQuote(EnvPath(data))
+	cmd := setEnvLine(EnvPath(data), SandboxEnv, script)
 	if !service {
 		return cmd
 	}
@@ -88,4 +83,15 @@ func SandboxCommand(script, data string, service bool) string {
 		cmd += " --data " + ShellQuote(data)
 	}
 	return cmd
+}
+
+// setEnvLine is the shell command that sets key to value in the env file
+// at path: it drops the lines that set key already (the runner would keep
+// using the first of them) and adds key=value at the end. The file keeps
+// mode 0600 (it may hold API keys); a missing one is made.
+func setEnvLine(path, key, value string) string {
+	tmp := ShellQuote(path + ".tmp")
+	return "(umask 077 && { grep -Ev " + ShellQuote(`^[[:space:]]*(export[[:space:]]+)?`+key+`[[:space:]]*=`) +
+		" " + ShellQuote(path) + " 2>/dev/null; echo " + ShellQuote(key+"="+value) + "; } > " + tmp +
+		") && mv " + tmp + " " + ShellQuote(path)
 }

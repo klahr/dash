@@ -387,7 +387,7 @@ func (c *CLI) status(ctx context.Context, args []string) error {
 // envState describes the runner's env file: the names it sets (never
 // their values), or that there is none.
 func envState(path string) string {
-	b, err := os.ReadFile(path)
+	pairs, err := readRunnerEnv(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "no " + path
 	}
@@ -395,10 +395,9 @@ func envState(path string) string {
 		return err.Error()
 	}
 	var names []string
-	for _, l := range strings.Split(string(b), "\n") {
-		l = strings.TrimPrefix(strings.TrimSpace(l), "export ")
-		if k, _, ok := strings.Cut(l, "="); ok && !strings.HasPrefix(l, "#") {
-			names = append(names, strings.TrimSpace(k))
+	for _, kv := range pairs {
+		if !slices.Contains(names, kv[0]) {
+			names = append(names, kv[0])
 		}
 	}
 	if len(names) == 0 {

@@ -99,8 +99,8 @@ func binWith(t *testing.T, scripts ...string) string {
 	return filepath.Join(dir, "dash")
 }
 
-// SandboxOf reads the sandbox from the environment first, else the last
-// one runner.env sets.
+// SandboxOf reads the sandbox from the environment first, else the first
+// one runner.env sets, as the runner does (auth.LoadDotEnv).
 func TestSandboxOf(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "runner data")
 	none := func(string) string { return "" }
@@ -119,10 +119,12 @@ func TestSandboxOf(t *testing.T) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(EnvPath(data), []byte("# mine\nDASH_CLAUDE_SANDBOX=/opt/old\nexport DASH_CLAUDE_SANDBOX='/opt/x y'\n"), 0o600); err != nil {
+	if err := os.WriteFile(EnvPath(data), []byte("# mine\nDASH_CLAUDE_SANDBOX='/opt/unmatched\nexport DASH_CLAUDE_SANDBOX='/opt/x y'\nDASH_CLAUDE_SANDBOX=/opt/later\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := SandboxOf(none, data); got != "/opt/x y" {
+	// The unmatched quote isn't KEY=VALUE's: ParseEnv keeps it, as the runner
+	// would get it.
+	if got := SandboxOf(none, data); got != "'/opt/unmatched" {
 		t.Errorf("from runner.env: %q", got)
 	}
 	if got := SandboxOf(set, data); got != "/opt/my-sandbox" {
@@ -146,7 +148,7 @@ func TestSetupSaysHowToSandboxClaude(t *testing.T) {
 		t.Fatalf("setup exited %d", code)
 	}
 	data := filepath.Join(tc.Home, ".local", "share", "dash-runner")
-	want := "→ echo " + ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(filepath.Dir(bin), "claude-bwrap")) + " >> " + ShellQuote(filepath.Join(data, "runner.env")) + " && dash runner install"
+	want := "→ " + setEnvLine(filepath.Join(data, "runner.env"), SandboxEnv, filepath.Join(filepath.Dir(bin), "claude-bwrap")) + " && dash runner install"
 	if !strings.Contains(tc.out.String(), want) {
 		t.Errorf("setup output lacks %q", want)
 	}
@@ -176,7 +178,7 @@ func TestDoctorSandbox(t *testing.T) {
 	d := m.doctor(t, "linux")
 	d.Bin, d.Data, d.Service = bin, data, true
 	c := byName(d.Run(context.Background()))[doctor.CheckSandbox]
-	fix := "sudo apt install -y bubblewrap && echo " + ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(dir, "claude-bwrap")) + " >> " + ShellQuote(EnvPath(data)) + " && dash runner install --data " + ShellQuote(data)
+	fix := "sudo apt install -y bubblewrap && " + setEnvLine(EnvPath(data), SandboxEnv, filepath.Join(dir, "claude-bwrap")) + " && dash runner install --data " + ShellQuote(data)
 	if c.Status != doctor.Warning || c.Group != doctor.GroupFeatures || !strings.HasPrefix(c.Message, "Claude runs unsandboxed") || c.Fix != fix {
 		t.Errorf("Linux without bubblewrap: %+v\nwant fix %s", c, fix)
 	}
@@ -184,7 +186,7 @@ func TestDoctorSandbox(t *testing.T) {
 	d = m.doctor(t, "darwin")
 	d.Bin, d.Data = bin, data // started by hand
 	c = byName(d.Run(context.Background()))[doctor.CheckSandbox]
-	if fix := "echo " + ShellQuote("DASH_CLAUDE_SANDBOX="+filepath.Join(dir, "claude-seatbelt")) + " >> " + ShellQuote(EnvPath(data)); c.Status != doctor.Warning || c.Fix != fix || !strings.Contains(c.Message, "Restart the runner") {
+	if fix := setEnvLine(EnvPath(data), SandboxEnv, filepath.Join(dir, "claude-seatbelt")); c.Status != doctor.Warning || c.Fix != fix || !strings.Contains(c.Message, "Restart the runner") {
 		t.Errorf("macOS: %+v", c)
 	}
 
@@ -195,5 +197,39 @@ func TestDoctorSandbox(t *testing.T) {
 	d.Sandbox = filepath.Join(dir, "claude-seatbelt")
 	if c := byName(d.Run(context.Background()))[doctor.CheckSandbox]; c.Status != doctor.OK || !strings.Contains(c.Message, "claude-seatbelt") {
 		t.Errorf("sandboxed: %+v", c)
+	}
+}
+
+// The sandbox command, run, replaces the sandbox lines runner.env has (the
+// runner would keep the first) and keeps the rest and the file's mode.
+func TestSandboxCommandReplaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a POSIX shell command")
+	}
+	data := t.TempDir()
+	path := EnvPath(data)
+	run := func() {
+		t.Helper()
+		if out, err := exec.Command("sh", "-c", SandboxCommand("/opt/new sandbox", data, false)).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	run() // no runner.env yet
+	if got := SandboxOf(func(string) string { return "" }, data); got != "/opt/new sandbox" {
+		t.Errorf("into a new runner.env: %q", got)
+	}
+	if err := os.WriteFile(path, []byte("ANTHROPIC_API_KEY=k\nDASH_CLAUDE_SANDBOX=/opt/old\n  export DASH_CLAUDE_SANDBOX = /opt/older\nDASH_CLAUDE_SANDBOX_X=1\nLAST=no-newline"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ANTHROPIC_API_KEY=k\nDASH_CLAUDE_SANDBOX_X=1\nLAST=no-newline\nDASH_CLAUDE_SANDBOX=/opt/new sandbox\n"; string(b) != want {
+		t.Errorf("runner.env:\n%s\nwant:\n%s", b, want)
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("mode: %v %v", st.Mode(), err)
 	}
 }

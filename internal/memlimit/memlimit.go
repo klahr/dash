@@ -193,13 +193,24 @@ func (g *Group) Limit() uint64 {
 // using more memory than allowed.
 func (g *Group) OOMKilled() bool { return g != nil && g.g.oomKilled() }
 
-// Err is Reason when the group was OOM-killed, else nil.
+// Err is Reason when the group was OOM-killed, else nil. The error is
+// ErrOOM (errors.Is).
 func (g *Group) Err() error {
 	if !g.OOMKilled() {
 		return nil
 	}
-	return errors.New(Reason(g.limit))
+	return oomError(g.limit)
 }
+
+// ErrOOM is what Err's error is: the kernel killed the run for using more
+// memory than the limit.
+var ErrOOM = errors.New("killed: out of memory")
+
+// oomError is Reason for its limit, and ErrOOM.
+type oomError uint64
+
+func (e oomError) Error() string        { return Reason(uint64(e)) }
+func (e oomError) Is(target error) bool { return target == ErrOOM }
 
 // Close removes the group, once what its commands left running has ended:
 // it waits a little for that (localrun.Reap), then kills what is left. It

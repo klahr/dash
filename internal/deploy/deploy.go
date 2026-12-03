@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -28,6 +27,7 @@ import (
 
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/localrun"
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/textutil"
 )
@@ -539,18 +539,29 @@ func (r *job) checked(name string, err error) error {
 }
 
 // runScript runs a bash script in dir with env, its output to w, and
-// returns its exit code. Ending ctx kills it and what it started.
+// returns its exit code. Ending ctx kills it and what it started. It runs
+// in a cgroup of its own with the runner's memory limit (internal/memlimit).
 func runScript(ctx context.Context, dir, script string, env []string, w *job) (*int, error) {
-	cmd := exec.CommandContext(ctx, localrun.Bash(), "-lc", script)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, w, w
-	localrun.Group(cmd, syscall.SIGTERM, 10*time.Second)
-	err := cmd.Run()
-	localrun.Reap(cmd)
-	code, ok := localrun.ExitStatus(err)
-	if !ok {
+	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
+		What: "deploy: " + script, Dir: dir, Script: script, Env: env,
+		Signal: syscall.SIGTERM, Grace: 10 * time.Second, MemGroup: "deploy-" + w.id(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = w, w
+	code, err := finish(cmd.Run())
+	if err != nil {
 		return &code, fmt.Errorf("run it: %w", err)
 	}
 	return &code, nil
+}
+
+// id is the deploy's id.
+func (r *job) id() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.state.ID
 }
 
 // CheckURL checks that url answers want (0: any status below 500),

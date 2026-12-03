@@ -20,6 +20,7 @@ import (
 
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/localrun"
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
 )
@@ -41,9 +42,10 @@ const leftoverGrace = 5 * time.Second
 type proc struct {
 	mu   sync.Mutex
 	info model.Process
-	cmd  *exec.Cmd // nil when Kind == ProcPTY
-	tty  terminal  // nil unless Kind == ProcPTY
-	buf  []byte    // scrollback, capped at scrollbackSize
+	cmd  *exec.Cmd       // nil when Kind == ProcPTY
+	tty  terminal        // nil unless Kind == ProcPTY
+	mem  *memlimit.Group // its memory cgroup (nil: no limit); wait closes it
+	buf  []byte          // scrollback, capped at scrollbackSize
 	subs map[chan []byte]struct{}
 }
 
@@ -261,13 +263,16 @@ func (m *Manager) startPiped(projectID string, kind model.ProcessKind, command, 
 		return model.Process{}, err
 	}
 	cmd.Stdout, cmd.Stderr = w, w
+	mem := contain(cmd, string(kind))
 	if err := cmd.Start(); err != nil {
+		mem.Close()
 		r.Close()
 		w.Close()
 		return model.Process{}, err
 	}
 	w.Close() // child holds its own copy
 	p := m.register(projectID, kind, command, url, cmd.Dir, cmd.Process.Pid, cmd, nil, init)
+	p.mem = mem
 	go m.pump(p, r)
 	go m.wait(p, r)
 	return p.snapshot(), nil
@@ -313,14 +318,27 @@ func (m *Manager) startPTY(projectID, dir, command, script string, env []string,
 	if cols == 0 || rows == 0 {
 		cols, rows = 120, 32
 	}
+	mem := contain(cmd, "terminal") // pty.Start keeps SysProcAttr's fields
 	tty, err := startTerminal(cmd, cols, rows)
 	if err != nil {
+		mem.Close()
 		return model.Process{}, err
 	}
 	p := m.register(projectID, model.ProcPTY, command, "", dir, tty.Pid(), nil, tty, init)
+	p.mem = mem
 	go m.pump(p, tty)
 	go m.wait(p, tty)
 	return p.snapshot(), nil
+}
+
+// contain puts cmd, not started yet, in a memory cgroup of its own named
+// name, with the runner's memory limit, as task runs are (internal/memlimit):
+// a server or test that eats the RAM is killed, not the runner. Call it
+// after whatever sets cmd.SysProcAttr (localrun.Detach).
+func contain(cmd *exec.Cmd, name string) *memlimit.Group {
+	mem := memlimit.New(name)
+	mem.Contain(cmd)
+	return mem
 }
 
 func (m *Manager) register(projectID string, kind model.ProcessKind, command, url, dir string, pid int, cmd *exec.Cmd, tty terminal, init func(*model.Process)) *proc {
@@ -389,9 +407,14 @@ func (m *Manager) wait(p *proc, r io.Closer) {
 	// changes, so it is read without the lock.
 	localrun.ReapGroup(p.info.PID, leftoverGrace)
 	code, _ := localrun.ExitStatus(err)
+	oom := p.mem.Err()
+	p.mem.Close()
 	time.Sleep(100 * time.Millisecond) // let pump drain trailing output
 	r.Close()
 	p.mu.Lock()
+	if oom != nil {
+		p.buf = appendScrollback(p.buf, []byte("\r\n[dash: "+oom.Error()+"]\r\n"))
+	}
 	p.info.Running = false
 	p.info.ExitCode = &code
 	for ch := range p.subs {
