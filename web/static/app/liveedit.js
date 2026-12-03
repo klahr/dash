@@ -55,9 +55,15 @@ async function load() {
     const was = lv.st;
     lv.st = st;
     if (was?.running && !st.running && st.last) lv.dismissed = "";
-  } catch {
+  } catch (e) {
     if (n !== lv.seq) return;
-    lv.st = null; // not running (any more), or not ours
+    // A refusal (the preview isn't ours, or is gone) clears the state; a
+    // network blip or a server error keeps the last one, and looks again soon.
+    if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) lv.st = null;
+    else {
+      lv.timer = setTimeout(load, 3000);
+      return;
+    }
   }
   render();
   lv.timer = setTimeout(load, running() ? 1200 : 15000);
@@ -143,7 +149,7 @@ function renderPending(src) {
     h("span", { class: "pv-pending-count", title: files().join("\n") }, ico("edit"), `${n} file${n === 1 ? "" : "s"}`, h("span", { class: "pv-label" }, " changed")),
     kept ? h("span", { class: "pv-kept", title: "A commit preview with uncommitted live edits isn't stopped after 30 idle minutes: it is kept for 24 hours without traffic, then stopped and its worktree removed" }, ico("clock"), h("span", { class: "pv-label" }, kept)) : null,
     h("span", { class: "pv-spacer" }),
-    ib({ class: "btn small", type: "button", "aria-pressed": String(lv.diffOpen), "aria-controls": "pv-diff", onclick: attempt(toggleDiff) }, "diff", h("span", { class: "pv-label" }, "Diff")),
+    ib({ class: "btn small", type: "button", id: "pv-diff-btn", "aria-pressed": String(lv.diffOpen), "aria-controls": "pv-diff", onclick: attempt(toggleDiff) }, "diff", h("span", { class: "pv-label" }, "Diff")),
     ib({ class: "btn small", type: "button", disabled: dis, title: "Undo the last change (the worktree as it was before it)", onclick: attempt((e) => busy(e.currentTarget, () => act("undo"))) }, "undo", h("span", { class: "pv-label" }, "Undo")),
     ib({ class: "btn small primary", type: "button", disabled: dis, title: src.commit ? "Make a task in Review of these changes, rebased onto the latest default branch" : "Commit these changes to the task's branch", onclick: attempt((e) => busy(e.currentTarget, () => commitLive())) }, "check", "Commit…"),
     ib({ class: "btn small pv-discard", type: "button", disabled: dis, title: "Discard every live edit", onclick: attempt((e) => busy(e.currentTarget, () => discardLive())) }, "trash", h("span", { class: "pv-label" }, "Discard all")),
@@ -176,22 +182,31 @@ function closeAsk() {
   render();
 }
 
+// sending is true while a request's POST is on its way: a second Enter
+// (requestSubmit submits even with the send button disabled) waits for it.
+let sending = false;
 async function send() {
   const src = source();
   const ta = $("#pv-ask-text");
   const text = ta.value.trim();
+  if (sending) return;
   if (!src || !text) return ta.focus();
   if (running()) throw new Error("An edit is running in this preview: wait for it to finish, or cancel it.");
-  await busy($("#pv-ask-send"), async () => {
-    const st = await api("POST", `${src.base}/ask`, { instruction: text, attachments: lv.pics.map((a) => a.id), path: pv.path });
-    lv.st = { ...st, why: "" };
-    ta.value = "";
-    fitText();
-    lv.pics = [];
-    lv.dismissed = "";
-    render();
-    load();
-  });
+  sending = true;
+  try {
+    await busy($("#pv-ask-send"), async () => {
+      const st = await api("POST", `${src.base}/ask`, { instruction: text, attachments: lv.pics.map((a) => a.id), path: pv.path });
+      lv.st = { ...st, why: "" };
+      ta.value = "";
+      fitText();
+      lv.pics = [];
+      lv.dismissed = "";
+      render();
+      load();
+    });
+  } finally {
+    sending = false;
+  }
 }
 
 // addPicture adds a Draw picture (an uploaded attachment) to the next request.
@@ -315,10 +330,18 @@ async function loadDiff() {
 
 export function closeDiff() {
   const was = lv.diffOpen;
+  // Focus in the pane (its ×, a file) or on the Diff button, which render
+  // rebuilds, would fall to <body>: it goes to the new Diff button instead.
+  const a = document.activeElement;
+  const refocus = was && !!a?.closest?.("#pv-diff, #pv-diff-btn");
   lv.diffOpen = false;
   $("#pv-diff").hidden = true;
   $("#d-preview").classList.remove("pv-diffing");
   if (was) render();
+  if (refocus) {
+    const to = [$("#pv-diff-btn"), $("#pv-ask-btn")].find((b) => b && !b.hidden && !b.disabled && b.offsetParent);
+    to?.focus();
+  }
 }
 
 // restartButton is a crashed commit preview's Restart the server (the start
@@ -348,7 +371,7 @@ $("#pv-ask-close").addEventListener("click", closeAsk);
 $("#pv-ask").addEventListener("submit", attempt(async (e) => { e.preventDefault(); await send(); }));
 $("#pv-ask-text").addEventListener("input", fitText);
 $("#pv-ask-text").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#pv-ask").requestSubmit(); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) $("#pv-ask").requestSubmit(); }
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeAsk(); $("#pv-ask-btn").focus(); }
 });
 $("#pv-diff-close").addEventListener("click", () => { closeDiff(); });
