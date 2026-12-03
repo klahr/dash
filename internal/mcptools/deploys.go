@@ -6,7 +6,11 @@ import (
 )
 
 // The deploy tools: a project's environments (docs/releases.md), what is
-// live on each, and deploys, rollbacks and promotions. Dash checks every
+// live on each, and deploys, rollbacks and promotions. A deploy takes one
+// of the environment's candidates, by its source (main: a commit on the
+// default branch; releases: a release tag; promote: what is live on the
+// environment it promotes from); promote is a deploy to the next
+// environment in the chain. Dash checks every
 // call as the run's user, and more: Claude may deploy, roll back or
 // promote only to an environment whose "Who may deploy" is member, never
 // approve a deploy, and its deploys wait for an approval, and are held by
@@ -42,7 +46,8 @@ type EnvRow struct {
 	// refused now (a freeze, a requirement).
 	Needs   []string `json:"needs,omitempty"`
 	Blocked []string `json:"blocked,omitempty"`
-	// PromoteTo is where promote sends what is live here by default.
+	// PromoteTo is the environment whose source promotes from this one:
+	// where promote sends what is live here by default.
 	PromoteTo string `json:"promote_to,omitempty"`
 	// RollbackTo is the commit rollback would go back to now, if any.
 	RollbackTo string `json:"rollback_to,omitempty"`
@@ -73,9 +78,11 @@ type DeployRow struct {
 	Shipped []string `json:"shipped,omitempty"`
 }
 
-// DeployRequest is a deploy Claude asks for: of Commit ("" for the tip of
-// the default branch, as origin has it) to Environment. For is the task
-// the run is for ("" for a chat), recorded as what started it.
+// DeployRequest is a deploy Claude asks for: of Commit (a commit or a
+// release tag; "" for the tip of the default branch, as origin has it, or,
+// with source promote, what is live on the environment it promotes from)
+// to Environment. For is the task the run is for ("" for a chat), recorded
+// as what started it.
 type DeployRequest struct {
 	Environment, Commit, For string
 }
@@ -92,7 +99,8 @@ type Deployer interface {
 	Deploy(projectID string, r DeployRequest) (DeployRow, error)
 	// Rollback rolls env back from what it runs now to the last good deploy.
 	Rollback(projectID, env, forTodo string) (DeployRow, error)
-	// Promote deploys what is live on from to to ("": from's next one).
+	// Promote deploys what is live on from to to, an environment whose
+	// source promotes from from ("": the first such).
 	Promote(projectID, from, to, forTodo string) (DeployRow, error)
 }
 
@@ -103,7 +111,7 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 	agentRule := " Claude may only deploy to environments whose \"Who may deploy\" is member (claude_may_deploy in list_deploys); " +
 		"elsewhere, tell the user to do it on the Deploys page. Only when the user asks for it."
 	return []Tool{
-		{"list_deploys", "List a project's environments (what is live on each and since when, its trigger, who may deploy, " +
+		{"list_deploys", "List a project's environments (what is live on each and since when, its source and whether it deploys on its own, who may deploy, " +
 			"what a deploy needs and what blocks one now, where promote goes, what rollback would go back to) and its latest deploys, newest first.",
 			[]Param{pProject, {"environment", "string", "Only this environment's deploys.", false},
 				{"limit", "integer", "At most this many deploys (default 20).", false}},
@@ -129,10 +137,14 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 					Deploys      []DeployRow `json:"deploys"`
 				}{envs, ds}, nil
 			}},
-		{"deploy", "Deploy a commit of the project to one of its environments, with the environment's own scripts. " +
+		{"deploy", "Deploy to one of the project's environments, with the environment's own scripts. What it takes is its source (list_deploys): " +
+			"source main, a commit on the default branch; source releases, a release tag (a pre-release only with include_prereleases); " +
+			"source promote, what is live on promote_from (give no commit). Anything else is refused. " +
+			"A release whose release build still runs waits for it (status waiting_build) and deploys once it passes; one whose build failed is refused. " +
 			"It is queued behind other deploys there; where the environment needs an approval it waits for a person to approve it (Claude can't), " +
-			"and a freeze or an unmet requirement refuses it, with the reason. Prefer a release tag's commit; an environment with source releases takes nothing else." + agentRule,
-			[]Param{pProject, pEnv, {"commit", "string", "The commit to deploy, or a release tag (default: the tip of the default branch, as origin has it).", false}},
+			"and a freeze or an unmet requirement refuses it, with the reason." + agentRule,
+			[]Param{pProject, pEnv, {"commit", "string", "The commit or release tag to deploy (default: the tip of the default branch, as origin has it; " +
+				"with source promote, leave it out). With source releases, give a release tag.", false}},
 			func(a Args) (any, error) {
 				p, err := project(b, a)
 				if err != nil {
@@ -156,10 +168,10 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 				}
 				return d.Rollback(p.ID, a.Str("environment"), o.Todo)
 			}},
-		{"promote", "Promote what is live on one environment to another: the same commit and artifact, without building again. " +
-			"Like deploy, it may wait for an approval, and a freeze or an unmet requirement refuses it." + agentRule,
+		{"promote", "Promote what is live on one environment to the next in its chain: a deploy to an environment whose source promotes from it, " +
+			"of the same commit and artifact, as they are. Like deploy, it may wait for an approval, and a freeze or an unmet requirement refuses it." + agentRule,
 			[]Param{pProject, {"from", "string", "The environment whose live deploy to promote, e.g. staging.", true},
-				{"to", "string", "The environment to deploy it to (default: from's promote_to in list_deploys).", false}},
+				{"to", "string", "The environment to deploy it to; its source must promote from from (default: from's promote_to in list_deploys).", false}},
 			func(a Args) (any, error) {
 				p, err := project(b, a)
 				if err != nil {

@@ -8,9 +8,10 @@ export const ETA_SAMPLES = SAMPLES;
 
 const ACTIVE = ["building", "deploying", "verifying"];
 
-// The kind of run a deploy is: a promote and a rollback skip the build, so
-// they are timed apart from the deploys that build.
-const kind = (d) => (d.promote ? "promote" : d.rollback ? "rollback" : "build");
+// The kind of run a deploy is: a promote and a rollback hand over an
+// artifact made already (the script's build part skips), so they are timed
+// apart from the other deploys.
+const kind = (d) => (d.promote ? "promote" : d.rollback ? "rollback" : "deploy");
 
 // tookToLive is how long successful deploy d took, from its start until it
 // went live (or finished, deployed and passing), in ms; 0 when it didn't succeed.

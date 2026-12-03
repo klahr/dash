@@ -11,7 +11,6 @@ import { openSettings } from "./settings.js";
 import { changed, href, linkTo } from "./routes.js";
 import { go } from "./router.js";
 import { openRelease } from "./releases.js";
-import { releaseDeploysTo, releaseFields, releaseWarnings } from "./releaseform.js";
 import { refreshGraph } from "./history.js";
 import { estimate, etaText } from "../deployeta.js";
 import { ROLE_WORD, acceptsUntagged, envBlocked, envChains } from "../deploypick.js";
@@ -377,14 +376,14 @@ export async function deployTo(env, commit, { project = dp.project, tag = "", bu
   return d;
 }
 
-// postDeploy is every deploy started by hand (Deploy…, Deploy to…, Promote,
-// Deploy again, Deploy… on a build): POST …/deploys with body. The
-// server looks at the release build of what it deploys, as a release
-// trigger does: one that still runs or failed is refused (code
-// "release_build") until the body says what to do, so this asks (askBuild)
-// and sends it again with their answer. build is the build the caller
-// knows of already (Deploy's picker), asked about before sending. It
-// returns the deploy, or null when they chose not to deploy.
+// postDeploy is every deploy started by hand (Deploy…, Promote, Deploy
+// again, Deploy… on a build): POST …/deploys with body. The server looks
+// at the release build of what it deploys, as a release trigger does: one
+// that still runs makes the deploy wait for it; one that failed is refused
+// (code "release_build") unless an admin deploys it anyway, so this asks
+// (askBuild) and sends it again with "anyway". build is the build the
+// caller knows of already (Deploy's picker), asked about before sending.
+// It returns the deploy, or null when they chose not to deploy.
 async function postDeploy(project, body, { tag = "", build = null } = {}) {
   let choice = "";
   if (BUILD_ASKS.includes(build?.state)) {
@@ -393,9 +392,9 @@ async function postDeploy(project, body, { tag = "", build = null } = {}) {
   }
   for (;;) {
     try {
-      return await api("POST", `/api/projects/${project.id}/deploys`, choice ? { ...body, build: choice } : body, project.prefix || "");
+      return await api("POST", `/api/projects/${project.id}/deploys`, choice === "anyway" ? { ...body, anyway: true } : body, project.prefix || "");
     } catch (err) {
-      // Asked again only when the build is news: it failed while they chose to wait.
+      // Asked only when the build is news: it failed, and they didn't choose anyway.
       if (err.status !== 409 || err.data?.code !== "release_build" || choice === "anyway") throw err;
       choice = await askBuild(err.data.tag, err.data.build, body.environment);
       if (!choice) return null;
@@ -477,157 +476,69 @@ async function askBuild(tag, build, env) {
   return v === "wait" || v === "anyway" ? v : "";
 }
 
-// deployCommit is History's "Deploy to…" on commit c ({ sha, short,
-// subject }): a picker of the project's environments (those the caller may
-// not deploy to, and those that deploy release tags only when c has none,
-// are there but unavailable, with why), then a confirmation that names c's
-// release tag, or says it has none. With Deploy… on a build, the only
-// places to deploy any commit. With env (Deploy… on a build, where the
-// environment was picked already) it goes straight to the confirmation.
-// project is the commit's (History's: the open one).
-export async function deployCommit(c, { env: chosen = "", tags: known = null, project = state.project } = {}) {
-  const p = project;
-  if (!p) return;
-  if (chosen) {
-    const tags = known || await api("GET", `/api/projects/${p.id}/deploys/tags?commit=${encodeURIComponent(c.sha)}`, null, p.prefix || "");
-    return confirmCommit(p, c, chosen, tags);
-  }
-  const body = h("div", { class: "tag-pick" }, h("p", { class: "hint" }, "Loading environments…"));
-  const ok = ib({ class: "btn primary", value: "ok", disabled: true }, "rocket", "Next");
-  const { form, closed } = openSheet({ title: `Deploy ${c.short} to…`, body: [body], footer: ok });
-  let envs, tags;
-  try {
-    [envs, tags] = await Promise.all([
-      api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || ""),
-      api("GET", `/api/projects/${p.id}/deploys/tags?commit=${encodeURIComponent(c.sha)}`, null, p.prefix || ""),
-    ]);
-  } catch (err) {
-    fill(body, h("p", { class: "err-text" }, err.message));
-    return;
-  }
-  const tag = tags.commit_tags?.[0] || "";
-  const sha = tags.commit || c.sha;
-  const why = (e) => {
-    const pol = e.policy || {};
-    if (!pol.can_deploy) return `only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`;
-    if (e.source === "releases" && !tag) return `${e.name} only deploys release tags`;
-    return pol.frozen || "";
-  };
-  const live = (e) => e.live?.commit === sha ? "live there now" : e.live ? `runs ${commitLabel(e.live)}` : "nothing deployed yet";
-  const first = (envs || []).findIndex((e) => !why(e));
-  fill(body,
-    h("p", {}, tag ? ["Release ", h("strong", {}, tag), " ", h("code", {}, short(sha)), c.subject ? ` ${c.subject}` : "", tags.commit_build ? buildBadge(tags.commit_build) : ""]
-      : [h("code", {}, short(sha)), ` isn't tagged${c.subject ? ` (${c.subject})` : ""}. Deploy a release tag from Releases when you can.`]),
-    envs?.length ? h("fieldset", { class: "field choice" }, h("legend", {}, "Environment"),
-      ...envs.map((e, i) => h("label", { class: "radio" },
-        h("input", { type: "radio", name: "env", value: e.name, disabled: why(e) ? true : null, checked: i === first ? true : null }),
-        h("span", {}, e.name, h("em", {}, why(e) ? `Unavailable: ${why(e)}.` : `${live(e)}${e.policy?.needs?.some((n) => n.startsWith("approval")) ? " · needs an approval" : ""}`)))))
-      : h("p", { class: "hint" }, "The project has no environments (Project settings → Deploy)."));
-  ok.disabled = first < 0;
-  body.querySelector("input:checked")?.focus();
-  if ((await closed) !== "ok") return;
-  const env = new FormData(form).get("env");
-  if (!env) return;
-  await confirmCommit(p, c, env, tags);
-}
-
-// confirmCommit asks before deploying commit c to env (tags: what GET
-// …/deploys/tags?commit= says of it), naming its release tag or saying it
-// has none, and deploys it once they say go.
-async function confirmCommit(p, c, env, tags) {
-  const tag = tags.commit_tags?.[0] || "";
-  const sha = tags.commit || c.sha;
-  const build = tag ? tags.commit_build : null;
-  // A build that runs or failed: deployTo asks about it instead.
-  const sure = BUILD_ASKS.includes(build?.state)
-    ? true
-    : tag
-    ? await ask({ title: `Deploy ${tag} (${short(sha)}) to ${env}?`, body: c.subject || "", ok: "Deploy" })
-    : await ask({ title: `${short(sha)} isn't tagged; deploy it to ${env} anyway?`, body: `${c.subject ? `“${c.subject}”. ` : ""}It has no release tag, so it isn't a release.`, ok: "Deploy anyway" });
-  if (!sure) return;
-  await deployTo(env, sha, { project: p, tag, build });
+// confirmCommit asks before deploying commit c ({ sha, short, subject },
+// untagged) to env, and deploys it once they say go (Deploy… on a build).
+async function confirmCommit(p, c, env) {
+  const sure = await ask({ title: `${c.short} isn't tagged; deploy it to ${env} anyway?`, body: `${c.subject ? `“${c.subject}”. ` : ""}It has no release tag, so it isn't a release.`, ok: "Deploy anyway" });
+  if (sure) await deployTo(env, c.sha, { project: p });
 }
 
 // pickTag is Deploy on an environment's card: a picker of what to deploy
 // there. The environments are a chain (staging → production: where Promote
-// sends, policy.promote_from): on the chain's first one, a new release from
-// the tip of origin's branch comes first, when the tip is past the latest
-// release tag; on a later one, promoting what is live on the one before
-// does, and the new release is still there, lower down, as a direct
-// release. Then the release tags, newest first, each with how far it is
-// from what the environment runs. A new release is tagged, pushed and
-// deployed in one go; where the environment deploys each release tag on
-// its own, pushing the tag is the deploy. Either way every environment the
-// tag deploys to is listed, and the button names them (Tag 1.4.1 · deploys
-// to staging, production): tagging is project-wide.
-// Only those who may tag (owners, admins) can make one; the others are
-// told so, and pick a tag or promote. tag (Deploy… on a build) is the
-// release tag chosen to begin with, when the picker lists it.
+// sends, policy.promote_from): on a later one, promoting what is live on
+// the one before comes first. Then the release tags the environment takes,
+// newest first, each with how far it is from what the environment runs.
+// Tagging a release is Tag release…, apart from deploying. tag (Deploy… on
+// a build) is the release tag chosen to begin with, when the picker lists it.
 async function pickTag(e, { tag: want = "" } = {}) {
   const p = dp.project;
   const body = h("div", { class: "tag-pick" }, h("p", { class: "hint" }, "Fetching release tags…"));
   const ok = ib({ class: "btn primary release-push", value: "ok", disabled: true }, "rocket", "Deploy");
-  const { dialog, form, closed } = openSheet({ title: `Deploy to ${e.name}`, body: [body], footer: ok });
-  let res, info = null;
+  const { dialog, closed } = openSheet({ title: `Deploy to ${e.name}`, body: [body], footer: ok });
+  let res;
   try {
-    [res, info] = await Promise.all([
-      api("GET", `/api/projects/${p.id}/deploys/tags?environment=${encodeURIComponent(e.name)}`, null, prefix()),
-      api("GET", `/api/projects/${p.id}/release?sha=`, null, prefix()).catch(() => null),
-    ]);
+    res = await api("GET", `/api/projects/${p.id}/deploys/tags?environment=${encodeURIComponent(e.name)}`, null, prefix());
   } catch (err) {
     fill(body, h("p", { class: "err-text" }, err.message));
     return;
   }
   const pol = e.policy || {};
-  const later = !!pol.promote_from;
   const offer = pol.promote;
-  // The tip is past the latest release tag, untagged (a runner on an older
-  // Dash doesn't say: then only a first release is offered).
-  const fresh = !!info && (Array.isArray(info.sha_tags)
-    ? !info.sha_tags.length && (!info.previous || info.since == null || info.since > 0)
-    : !info.previous);
-  if (!res.tags?.length && !fresh && !offer) {
+  if (!res.tags?.length && !offer) {
     fill(body, noTagsYet(p, res, dialog));
     return;
   }
   const approval = pol.needs?.some((n) => n.startsWith("approval"));
-  const { el: release, fields } = fresh ? newReleaseRow(p, e, info, { later, offer, onChange: () => sync() }) : { el: null, fields: null };
   const promote = offer ? promoteRow(offer) : null;
-  const tags = tagRows(res, e, later, fresh);
+  const tags = tagRows(res, e, !!promote);
   const note = h("p", { class: "hint", hidden: true });
   fill(body,
-    later ? [promote, tags, release] : [release, promote, tags],
+    [promote, tags],
     approval ? h("p", { class: "hint" }, "It waits for an approval before it runs.") : null,
     note);
   // The first choice that can go: the top of the picker, else a tag.
   const radios = $$('input[name="tag"]', body);
   (radios.find((r) => want && r.value === want && !r.disabled) || radios.find((r) => !r.disabled) || {}).checked = true;
 
-  function sync() { syncDeployButton(body, ok, note, { e, info, envs: dp.envs.some((x) => x.name === e.name) ? dp.envs : [e], fields, offer }); }
+  function sync() { syncDeployButton(body, ok, note, { e, offer }); }
   body.addEventListener("change", (ev) => { if (ev.target.name === "tag") sync(); });
   sync();
   $('input[name="tag"]:checked', body)?.focus();
   followBuilds(p, res.tags || [], body, dialog);
 
-  // A new release stays open while the tag is pushed; the rest close first.
-  form.addEventListener("submit", attempt(async (ev) => {
-    if (ev.submitter?.value !== "ok" || pickedTag(body) !== "@new") return;
-    ev.preventDefault();
-    await pushRelease(p, e, info, fields, ok, dialog);
-  }));
   if ((await closed) !== "ok") return;
   await submitPick(p, e, res, offer, pickedTag(body));
 }
 
 // pickRadio is one choice in Deploy's picker (pickTag): a release tag, or
-// "@new" or "@promote".
+// "@promote".
 const pickRadio = (value, { disabled = false } = {}) =>
   h("input", { type: "radio", name: "tag", value, disabled: disabled || null });
 // pickedTag is the choice picked in Deploy's picker body.
 const pickedTag = (body) => $('input[name="tag"]:checked', body)?.value || "";
 
 // noTagsYet is what Deploy's picker says when there is nothing to deploy:
-// no release tags, no new release and nothing to promote (res: GET
+// no release tags it takes and nothing to promote (res: GET
 // …/deploys/tags).
 function noTagsYet(p, res, dialog) {
   const branch = p.default_branch || "main";
@@ -640,32 +551,7 @@ function noTagsYet(p, res, dialog) {
       if (dp.pane && sec && !sec.hidden) { sec.scrollIntoView({ block: "start", behavior: "smooth" }); sec.querySelector("input:checked, input, button")?.focus({ preventScroll: true }); }
       else openRelease({ sha: "", short: branch, subject: `the tip of origin/${branch}` }, { project: p }).catch(fail);
     } }, "tag", "Tag release…")),
-    h("p", { class: "hint" }, "To deploy a commit that isn't tagged, open it in History and choose Deploy to…."),
   ];
-}
-
-// newReleaseRow is the picker's choice of a new release from the tip of
-// origin's branch (info: GET …/release), with its version and notes
-// (fields, null for one who can't tag) shown while it's picked. On a later
-// environment of the chain it's a direct release (a hotfix).
-function newReleaseRow(p, e, info, { later, offer, onChange }) {
-  const pol = e.policy || {};
-  const branch = p.default_branch || "main";
-  const since = !info.previous ? "no release tag yet" : info.since == null ? `new commits since ${info.previous}` : `${plural(info.since, "commit")} since ${info.previous}`;
-  const title = later ? `Direct release from origin/${branch}` : `New release from origin/${branch}`;
-  const sub = [later ? `hotfix: straight to ${e.name}, skipping ${pol.promote_from}` : "", since, short(info.sha)].filter(Boolean).join(" · ");
-  const fields = info.can_tag ? releaseFields(info, { rows: 5, onChange }) : null;
-  const warnings = releaseWarnings(info, { cantTag: false });
-  const el = h("div", { class: "tag-pick-release" },
-    h("label", { class: "radio tag-pick-row" }, pickRadio("@new", { disabled: !info.can_tag }),
-      h("span", {}, h("strong", {}, title), h("em", {}, sub))),
-    info.can_tag
-      ? h("div", { class: "tag-pick-details", hidden: true },
-        warnings.length ? h("ul", { class: "release-warnings" }, ...warnings) : null,
-        fields.version, fields.notes,
-        h("div", { class: "release-deploys-to", "aria-live": "polite" }))
-      : h("p", { class: "hint tag-pick-cant" }, `${info.cant_tag || "You can't tag releases"}. Deploy a release tag${offer ? " or promote" : ""} instead.`));
-  return { el, fields };
 }
 
 // promoteRow is the picker's choice of promoting what is live on the
@@ -680,49 +566,30 @@ function promoteRow(offer) {
 
 // tagRows lists the release tags (res: GET …/deploys/tags), newest first,
 // each with how far it is from what e runs; null without any. Their legend
-// shows when other choices come with them.
-function tagRows(res, e, later, fresh) {
+// shows when another choice comes with them.
+function tagRows(res, e, others) {
   if (!res.tags?.length) return null;
   const row = (t, i) => h("label", { class: "radio tag-pick-row", "data-tag": t.tag },
     pickRadio(t.tag),
     h("span", {}, t.tag, " ", h("code", { class: "hint" }, short(t.commit)), buildBadge(t.build),
       h("em", {}, [i === 0 ? "newest" : "", tagDistance(t, e.name, res.live)].filter(Boolean).join(" · "))));
-  return h("fieldset", { class: "field choice tag-pick-list" }, h("legend", { class: later || fresh ? "" : "sr-only" }, "Release tags"), ...res.tags.map(row));
+  return h("fieldset", { class: "field choice tag-pick-list" }, h("legend", { class: others ? "" : "sr-only" }, "Release tags"), ...res.tags.map(row));
 }
 
-// syncDeployButton fits Deploy's picker to its choice: the new release's
-// details show while it's picked, and the button (ok) and note say what
-// pressing it does.
-function syncDeployButton(body, ok, note, { e, info, envs, fields, offer }) {
+// syncDeployButton fits Deploy's picker to its choice: the button (ok)
+// and note say what pressing it does.
+function syncDeployButton(body, ok, note, { e, offer }) {
   const v = pickedTag(body);
-  const details = $(".tag-pick-details", body);
-  if (details) details.hidden = v !== "@new";
   note.hidden = true;
-  if (v === "@new" && fields) {
-    const r = fields.read();
-    setLabel(ok, "tag", releaseDeploysTo($(".release-deploys-to", body), info, r, envs, { picked: e.name }));
-    ok.disabled = !!r.error;
-  } else if (v === "@promote") {
+  if (v === "@promote") {
     setLabel(ok, "push", `Promote to ${e.name}`);
     ok.disabled = false;
     note.hidden = false;
-    note.textContent = `What is live on ${offer.from} is deployed as it is: ${offer.deploy.artifact ? `its artifact ${offer.deploy.artifact}` : "the same commit"}, and the build command doesn't run.`;
+    note.textContent = `What is live on ${offer.from} is deployed as it is: ${offer.deploy.artifact ? `its artifact ${offer.deploy.artifact}` : "the same commit"}.`;
   } else {
     setLabel(ok, "rocket", "Deploy");
     ok.disabled = !v;
   }
-}
-
-// pushRelease tags the new release from the picker's fields, pushes it and
-// deploys it to e, with the picker open (and busy) until it's pushed.
-async function pushRelease(p, e, info, fields, ok, dialog) {
-  const r = fields.read();
-  if (r.error) return;
-  await busy(ok, async () => {
-    const out = await api("POST", `/api/projects/${p.id}/tags`, { sha: info.sha, version: r.tag, notes: r.notes, deploy: e.name }, prefix());
-    dialog.close("done");
-    released(e.name, out);
-  }, { label: `Pushing ${r.tag}…` });
 }
 
 // submitPick deploys what the closed picker had picked (v): a promotion, or
@@ -744,23 +611,24 @@ async function submitPick(p, e, res, offer, v) {
 // anchor; those the caller can't deploy to now (their role, a freeze,
 // release tags only for an untagged commit) are there but greyed, with why,
 // as on the environment cards. A release tag opens Deploy's picker for the
-// picked environment with the tag chosen; an untagged commit, the
-// confirmation History's Deploy to… asks. An untagged commit is offered a
+// picked environment with the tag chosen; an untagged commit, a
+// confirmation, where the environment's source is main (one that promotes
+// deploys only what is live before it). An untagged commit is offered a
 // release of it too: the only way on where no environment takes untagged
 // commits. With one environment it can deploy to, it goes straight there.
 // The server checks the role, freezes and approvals again either way.
 export async function deployFromBuilds(anchor, target, p) {
   const envs = await deployEnvs(p);
   if (!envs.length) throw new Error("The project has no environments. Add one in Project settings → Deploy.");
-  let tag = target.tag || "", tags = null;
+  let tag = target.tag || "", sha = target.sha;
   if (!tag) {
-    tags = await busy(anchor, () => api("GET", `/api/projects/${p.id}/deploys/tags?commit=${encodeURIComponent(target.sha)}`, null, p.prefix || ""));
-    tag = tags.commit_tags?.[0] || "";
+    const info = await busy(anchor, () => api("GET", `/api/projects/${p.id}/release?sha=${encodeURIComponent(target.sha)}`, null, p.prefix || ""));
+    tag = info.sha_tags?.[0] || "";
+    sha = info.sha || sha;
   }
-  const sha = tags?.commit || target.sha;
   const c = { sha, short: short(sha), subject: target.subject || "" };
-  const why = (e) => envBlocked(e, { tagged: !!tag });
-  const to = (e) => tag ? pickTag(e, { tag }) : deployCommit(c, { env: e.name, tags, project: p });
+  const why = (e) => envBlocked(e, { tagged: !!tag }) || (!tag && e.source === "promote" ? `${e.name} deploys what is live on ${e.promote_from}` : "");
+  const to = (e) => tag ? pickTag(e, { tag }) : confirmCommit(p, c, e.name);
   if (envs.length === 1 && !why(envs[0])) return to(envs[0]);
   const approval = (e) => e.policy?.needs?.some((n) => n.startsWith("approval")) ? "needs an approval" : "";
   const choices = envs.map((e) => ["rocket", e.name, () => to(e), { disabled: !!why(e), note: why(e) || approval(e) }]);
@@ -797,23 +665,6 @@ function followBuilds(p, tags, body, dialog) {
   next();
 }
 
-// released tells how a release made from Deploy's picker went: tagged, and
-// deployed to env (by the request, or by env's own release trigger), or
-// tagged but not deployed, and why.
-function released(env, out) {
-  refreshGraph();
-  if (out.deploy) mergeDeploy(out.deploy);
-  loadEnvs().catch(() => {});
-  const open = out.deploy ? { label: "Open", run: () => openDeploy(out.deploy.id).catch(fail) } : null;
-  if (out.deploy_error) {
-    toast(out.deploy_error, { tone: "error", head: `Tagged ${out.tag}; not deployed to ${env}`, action: open });
-    return;
-  }
-  const waits = out.deploy?.status === "awaiting_approval";
-  toast(out.triggered ? `${env} deploys each release tag, so its trigger deploys ${out.tag}.` : "",
-    { tone: "ok", icon: "tag", head: `Tagged ${out.tag}; deploy to ${env} ${waits ? "awaits approval" : "queued"}`, action: open });
-}
-
 // QUEUED_WORD says where a deploy just started stands, by its status.
 const QUEUED_WORD = { queued: "queued", awaiting_approval: "awaits approval", waiting_build: "waits for its release build" };
 function queued(d, what) {
@@ -827,7 +678,7 @@ function queued(d, what) {
 // with no build, in project (the deploys' project by default).
 async function promoteTo(from, to, live, { project = dp.project } = {}) {
   if (!await ask({ title: `Promote ${short(live.commit)} to ${to}?`,
-    body: `What is live on ${from}${live.subject ? `, “${live.subject}”` : ""}, is deployed to ${to} as it is: ${live.artifact ? `its artifact ${live.artifact} goes in $DASH_ARTIFACT` : "no artifact was recorded, so the deploy command gets only the commit"}, and the build command doesn't run.`,
+    body: `What is live on ${from}${live.subject ? `, “${live.subject}”` : ""}, is deployed to ${to} as it is: ${live.artifact ? `its artifact ${live.artifact} goes in $DASH_ARTIFACT` : "no artifact was recorded, so the deploy command gets only the commit"}.`,
     ok: "Promote" })) return;
   const d = await postDeploy(project, { environment: to, promote_from: from }, { tag: live.tag || "" });
   if (!d) return;

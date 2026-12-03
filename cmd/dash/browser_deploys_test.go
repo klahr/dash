@@ -46,7 +46,8 @@ func (h *runnerHub) putReleaseBuild(t *testing.T, pid, tag, sha, state string, r
 // opens it), against a real hub and runner: a card per environment, Deploy on
 // one runs its script on the runner and goes live; the deploy opens in a pane
 // over the pipeline with its log, and Esc closes it, back to the pipeline.
-// Deploy picks one of the project's release tags, the newest chosen. Once a
+// Deploy picks one of the project's release tags, the newest chosen; a tag
+// made with POST /tags (which only tags) shows up there. Once a
 // newer commit is live, the card offers Roll back to the one before, which
 // deploys it again after asking; its pane shows how its checks went. On a
 // phone's screen the panes cover the page and their close buttons read
@@ -191,7 +192,7 @@ func TestBrowserDeploys(t *testing.T) {
 	// Deploy's picker shows each tag's release build, kept up to date while
 	// one builds, with a link to its runs; deploying a tag whose build
 	// failed says so, with the link, and nothing deploys unless you choose
-	// Deploy anyway. One whose build still runs can wait for it.
+	// Deploy anyway. One whose build still runs waits for it.
 	h.putReleaseBuild(t, pid, "1.1.0", next, "building")
 	build := func(tag string) string {
 		return `document.querySelector('dialog.sheet[open] .tag-pick-row[data-tag="` + tag + `"] .tag-build')`
@@ -236,24 +237,29 @@ func TestBrowserDeploys(t *testing.T) {
 	// The toasts this left (under the pointer, so held) would cover the list on the phone below.
 	b.until("dismiss the toasts", `!document.querySelector(".toast")`, chromedp.Click(chromedp.CSS(`.toast .toast-close`)))
 
-	// A commit after the newest tag: the picker offers a new release from
-	// origin/main first, tags it and deploys it in one go.
+	// A commit after the newest tag: tagging it (POST /tags, the one way
+	// to tag) only tags; then staging's picker lists it, newest, and
+	// deploys it. The picker offers no release of its own.
 	third := strings.TrimSpace(run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "commit-tree", "main^{tree}", "-p", "main", "-m", "third"))
 	run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "update-ref", "refs/heads/main", third)
-	b.until("open staging's Deploy", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag][value="@new"]')`,
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
-	b.waitJS("a new release, first and chosen", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag]:checked')?.value === "@new" && document.querySelector("dialog.sheet[open] .tag-pick-release").textContent.includes("1 commit since 1.1.0")`)
-	// Production deploys nothing on its own: only staging, picked, gets the tag.
-	b.waitJS("one button, naming where it deploys", `document.querySelector("dialog.sheet[open] footer button[value=ok]").textContent === "Tag 1.1.1 · deploys to staging"`)
-	b.waitJS("the picker lists it", `[...document.querySelectorAll("dialog.sheet[open] .release-targets li")].map((li) => li.textContent).join("|") === "staging the one you're deploying to"`)
-	b.waitJS("the existing tags below it", `document.querySelectorAll("dialog.sheet[open] .tag-pick-list input[name=tag]").length === 2`)
-	shot("deploy-new-release-wide")
-	b.until("tag and deploy", `!document.querySelector("dialog.sheet[open] .tag-pick")`,
-		chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
-	b.waitJS("staging deploys the new tag", stagingDeploys+` === 5`)
+	var rel struct {
+		Tag     string         `json:"tag"`
+		Deploys []model.Deploy `json:"deploys"`
+	}
+	api.must("POST", "/api/projects/"+pid+"/tags", map[string]any{"bump": "patch"}, http.StatusCreated, &rel)
+	if rel.Tag != "1.1.1" || len(rel.Deploys) != 0 {
+		t.Fatalf("the tag: %+v", rel)
+	}
 	if got := strings.TrimSpace(run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "rev-parse", "1.1.1^{commit}")); got != third {
 		t.Fatalf("origin's 1.1.1 is %s, want %s", got, third)
 	}
+	b.until("open staging's Deploy", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag]')`,
+		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
+	b.waitJS("1.1.1, newest and chosen; no new release", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag]:checked')?.value === "1.1.1" && !document.querySelector('dialog.sheet[open] .tag-pick input[value="@new"]')`)
+	shot("deploy-picker-wide")
+	b.until("deploy it", `!document.querySelector("dialog.sheet[open] .tag-pick")`,
+		chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
+	b.waitJS("staging deploys the new tag", stagingDeploys+` === 5`)
 	b.waitJS("staging live at the new tag", stagingLiveAt("1.1.1", third)+` && `+stagingIdle)
 	// Its toast (held while the pointer is on it) would cover the list on the phone below.
 	b.run("dismiss the toasts", `document.querySelectorAll("#toasts .toast-close").forEach((x) => x.click()); true`)
@@ -272,13 +278,11 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the pipeline, full screen with Back", `(() => { const r = document.querySelector("#release-detail").getBoundingClientRect(); return !document.querySelector("#release-detail").hidden && r.left <= 0 && r.width >= innerWidth - 1 && document.querySelector("#rd-close").getAttribute("aria-label") === "Back"; })()`)
 	b.waitJS("the strip fits the phone", `(() => { const s = document.querySelector("#rd-strip"); return s.scrollWidth <= s.clientWidth + 1 && [...s.querySelectorAll("button")].every((e) => e.getBoundingClientRect().right <= innerWidth); })()`)
 	shot("pipeline-narrow")
-	// The picker's new release fits the phone.
-	fourth := strings.TrimSpace(run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "commit-tree", "main^{tree}", "-p", "main", "-m", "fourth"))
-	run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "update-ref", "refs/heads/main", fourth)
-	b.until("open staging's Deploy on the phone", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag][value="@new"]:checked')`,
+	// The picker fits the phone.
+	b.until("open staging's Deploy on the phone", `document.querySelector('dialog.sheet[open] .tag-pick input[name=tag]:checked')`,
 		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
 	b.waitJS("it fits the phone", `(() => { const d = document.querySelector("dialog.sheet[open]"); return d.getBoundingClientRect().right <= innerWidth + 1 && d.querySelector("form").scrollWidth <= d.clientWidth + 1; })()`)
-	shot("deploy-new-release-narrow")
+	shot("deploy-picker-narrow")
 	b.until("Esc closes the picker", `!document.querySelector("dialog.sheet[open] .tag-pick")`, chromedp.KeyEvent(kb.Escape))
 
 	// Project settings → Deploy lists the environments.

@@ -303,19 +303,21 @@ func (p Project) DeployHeld(env string) string {
 //	waiting_build ──▶ queued or awaiting_approval (the release build
 //	passed), or ──▶ failed (it failed, or none ran)
 //
-//	queued ──▶ building ──▶ deploying ──▶ verifying ──▶ live ──▶ superseded
+//	queued ──▶ testing ──▶ deploying ──▶ verifying ──▶ live ──▶ superseded
 //	   │           │            │             │           │
 //	   └───────────┴────────────┴─────────────┴──▶ failed └──▶ rolled_back
 //
-// Building is Dash running the project's tests first (RequireTests); a
-// deploy that needn't skips it. One with no checks (no URL, verify command
+// Testing is Dash running the project's tests first (RequireTests); a
+// deploy that needn't skips it. Its stored value is still "building", as
+// deploys saved and runners from before say it: "build" in Dash otherwise
+// means only CI and a release tag's build. One with no checks (no URL, verify command
 // or soak time) skips verifying. The deploy command
 // exiting 0 means "deployed" (Deploy.Deployed); the checks decide "live".
 type DeployStatus string
 
 const (
 	DeployQueued     DeployStatus = "queued"
-	DeployBuilding   DeployStatus = "building"
+	DeployTesting    DeployStatus = "building" // the tests run (see above)
 	DeployDeploying  DeployStatus = "deploying"
 	DeployVerifying  DeployStatus = "verifying"
 	DeployLive       DeployStatus = "live"
@@ -335,7 +337,7 @@ const (
 // Active reports whether a deploy in status s holds its environment: it
 // is on its way (one at a time per environment; the others queue).
 func (s DeployStatus) Active() bool {
-	return s == DeployBuilding || s == DeployDeploying || s == DeployVerifying
+	return s == DeployTesting || s == DeployDeploying || s == DeployVerifying
 }
 
 // Done reports whether a deploy in status s has finished, one way or another.

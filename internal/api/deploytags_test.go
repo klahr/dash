@@ -41,9 +41,8 @@ func tagRepo(t *testing.T) (string, []string) {
 	return repo, commits
 }
 
-// The data Deploy's picker and History's "Deploy to…" use: the release
-// tags (in the project's format only), newest first, each compared with
-// what the environment runs; and a commit's own release tags.
+// The data Deploy's picker uses: the release tags (in the project's format
+// only), newest first, each compared with what the environment runs.
 func TestDeployTagsPicker(t *testing.T) {
 	s, _, _ := boardServer(t)
 	holdDeploys(s)
@@ -87,12 +86,12 @@ func TestDeployTagsPicker(t *testing.T) {
 	if got.Tags[0].Ahead != 0 || got.Tags[0].Behind != 1 || got.Tags[1].Behind != 3 {
 		t.Fatalf("tip live: %+v", got)
 	}
-	// A commit's release tags (a tag in another format doesn't count).
-	if got := get("commit=" + c[0][:7]); got.Commit != c[0] || strings.Join(got.CommitTags, ",") != "1.0.0" {
-		t.Errorf("tagged commit: %+v", got)
-	}
-	if got := get("commit=" + c[1]); got.Commit != c[1] || len(got.CommitTags) != 0 {
-		t.Errorf("untagged commit: %+v", got)
+	// A commit's own release tags (History's "Deploy to…") are no longer
+	// asked for here.
+	w := httptest.NewRecorder()
+	s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/deploys/tags?commit="+c[0], nil)))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "was removed") {
+		t.Errorf("a commit's tags: %d %s", w.Code, w.Body)
 	}
 	// Another tag format: other tags.
 	if _, err := raw(s).UpdateProject(p.ID, func(x *model.Project) error { x.TagFormat = "vX.Y.Z"; return nil }); err != nil {
@@ -105,8 +104,9 @@ func TestDeployTagsPicker(t *testing.T) {
 
 // Source releases: saved and loaded with the environment, main by
 // default. With it, an untagged commit is refused whatever asks (the API,
-// as History and Deploy again do; the deploy tool; promote; a rollback to
-// a commit deployed before the source was releases), a tagged one goes, a
+// as Deploy again does; the deploy tool; a rollback to a commit deployed
+// before the source was releases), a promotion is refused (its source
+// isn't promote), a tagged one goes, a
 // release tag's own deploy always does, and merges deploy nothing. With
 // source main, nothing changes.
 func TestReleaseTagsOnly(t *testing.T) {
@@ -192,7 +192,7 @@ func TestReleaseTagsOnly(t *testing.T) {
 	}
 	p, _ = raw(s).GetProject(p.ID)
 
-	// The API (History's "Deploy to…", Deploy again): untagged refused, tagged goes.
+	// The API (Deploy again): untagged refused, tagged goes.
 	w := deploy("staging", c[1])
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "staging only deploys release tags; "+gitops.ShortSHA(c[1])+" isn't tagged") {
 		t.Errorf("untagged: %d %s", w.Code, w.Body)
@@ -225,15 +225,11 @@ func TestReleaseTagsOnly(t *testing.T) {
 	}
 	clear()
 
-	// Promote: what is live on dev must be tagged.
-	liveDeploy(t, s, p, "dev", c[1], time.Now())
-	w = call("POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"staging","promote_from":"dev"}`)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), gitops.ShortSHA(c[1])+" (live on dev) isn't tagged") {
-		t.Errorf("promote untagged: %d %s", w.Code, w.Body)
-	}
+	// Promote: staging takes release tags, not what is live on dev.
 	liveDeploy(t, s, p, "dev", c[2], time.Now())
-	if w := call("POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"staging","promote_from":"dev"}`); w.Code != http.StatusCreated {
-		t.Errorf("promote tagged: %d %s", w.Code, w.Body)
+	if w := call("POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"staging","promote_from":"dev"}`); w.Code != http.StatusBadRequest ||
+		!strings.Contains(w.Body.String(), "staging doesn't promote (its source is releases)") {
+		t.Errorf("promote to staging: %d %s", w.Code, w.Body)
 	}
 	clear()
 
@@ -332,11 +328,13 @@ func TestDeployRefNamedLikeCommit(t *testing.T) {
 	liveDeploy(t, s, p, "staging", c[0], time.Now())
 	sv := s.as(Caller{Org: p.OrgID})
 
-	if _, err := sv.requestDeploy(p, deployAsk{Environment: "qa", Commit: short, Trigger: model.DeployByUser}); err == nil || !strings.Contains(err.Error(), "names a tag or branch") {
+	if _, err := sv.requestDeploy(p, deployAsk{Environment: "dev", Commit: short, Trigger: model.DeployByUser}); err == nil || !strings.Contains(err.Error(), "names a tag or branch") {
 		t.Errorf("tag named like staging's commit: %v", err)
 	}
-	if d, err := sv.requestDeploy(p, deployAsk{Environment: "qa", Commit: c[0], Trigger: model.DeployByUser}); err != nil || d.Ref != c[0] {
-		t.Errorf("staging's commit by full id: %+v %v", d, err)
+	// qa deploys what is live on staging: named by its short id, it is
+	// that commit, whatever a tag of that name is.
+	if d, err := sv.requestDeploy(p, deployAsk{Environment: "qa", Commit: short, Trigger: model.DeployByUser}); err != nil || d.Ref != c[0] || !d.Promote {
+		t.Errorf("staging's commit by short id: %+v %v", d, err)
 	}
 	if d, err := sv.requestDeploy(p, deployAsk{Environment: "dev", Commit: c[1][:7], Trigger: model.DeployByUser}); err != nil || d.Ref != c[1] {
 		t.Errorf("short id not pinned: %+v %v", d, err)

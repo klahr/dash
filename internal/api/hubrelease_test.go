@@ -22,8 +22,10 @@ import (
 // A release a runner tags for a hub project is followed by the hub's own
 // CI watcher (which the hub's UI reads): it shows building right after the
 // forwarded POST /tags, is saved, and ends as the runner's gh reports the
-// tag's runs. GET /ci/releases lists it. Asked to deploy too, the hub
-// queues the deploy itself: the runner is told only to tag.
+// tag's runs. GET /ci/releases lists it. The hub's environments that
+// deploy each release on their own deploy it (waiting for its build): the
+// runner only tags. Asking the tag request to deploy (a removed field) is
+// refused before anything is tagged.
 func TestHubFollowsReleaseTaggedOnRunner(t *testing.T) {
 	parallel(t)
 
@@ -53,7 +55,7 @@ func TestHubFollowsReleaseTaggedOnRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = withEnvs(t, hub, p, model.Environment{Name: "staging", DeployCommand: "true"})
+	p = withEnvs(t, hub, p, model.Environment{Name: "staging", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true})
 
 	// The runner: links the project as "rp", tags 1.4.0, and answers gh
 	// calls with the tag's run, as it goes.
@@ -94,6 +96,11 @@ func TestHubFollowsReleaseTaggedOnRunner(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	hub.mux().ServeHTTP(w, asOwner(t, hub, httptest.NewRequest("POST", "/api/projects/"+p.ID+"/tags", strings.NewReader(`{"bump":"minor","deploy":"staging"}`))))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"deploy\" was removed`) || tagged != 0 {
+		t.Fatalf("a tag request that deploys: %d %s", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	hub.mux().ServeHTTP(w, asOwner(t, hub, httptest.NewRequest("POST", "/api/projects/"+p.ID+"/tags", strings.NewReader(`{"bump":"minor"}`))))
 	if w.Code != http.StatusCreated || tagged != 1 {
 		t.Fatalf("tag on the runner: %d %s", w.Code, w.Body)
 	}
@@ -103,11 +110,11 @@ func TestHubFollowsReleaseTaggedOnRunner(t *testing.T) {
 	}
 	mu.Unlock()
 	var tr taggedRelease
-	if err := json.Unmarshal(w.Body.Bytes(), &tr); err != nil || tr.Tag != "1.4.0" || tr.Deploy == nil ||
-		tr.Deploy.Environment != "staging" || tr.DeployError != "" {
+	if err := json.Unmarshal(w.Body.Bytes(), &tr); err != nil || tr.Tag != "1.4.0" || len(tr.Deploys) != 1 ||
+		tr.Deploys[0].Environment != "staging" || tr.Deploys[0].Status != model.DeployWaitingBuild {
 		t.Fatalf("the hub's deploy of the tag: %v %s", err, w.Body)
 	}
-	if ds := raw(hub).ListDeploys(p.ID, "staging"); len(ds) != 1 || ds[0].Tag != "1.4.0" || ds[0].ID != tr.Deploy.ID {
+	if ds := raw(hub).ListDeploys(p.ID, "staging"); len(ds) != 1 || ds[0].Tag != "1.4.0" || ds[0].ID != tr.Deploys[0].ID {
 		t.Fatalf("staging deploys on the hub: %+v", ds)
 	}
 	rel := hub.CI.Status(p.ID).Release

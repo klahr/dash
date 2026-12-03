@@ -309,23 +309,22 @@ func (s *Server) viaRunner(h http.HandlerFunc) http.HandlerFunc {
 			}
 		case "POST /api/projects/{pid}/tags":
 			// The runner trusts the hub (a Machine caller) to have checked
-			// who may tag: check it here, before forwarding.
-			// The hub deploys: the runner only tags, and isn't told where to.
+			// who may tag: check it here, before forwarding. The runner
+			// only tags; the hub's environments that deploy each release
+			// on their own deploy it.
 			var req tagRequest
-			if err := decode(r, &req); err != nil {
+			if err := decodeStrict(r, &req); err != nil {
 				writeErr(w, err)
+				return
+			}
+			if req.Deploy != "" {
+				writeErr(w, errRemovedTagDeploy)
 				return
 			}
 			if err := sv.canRelease(); err != nil {
 				writeErr(w, err)
 				return
 			}
-			if err := sv.checkReleaseDeploy(p, req.Deploy); err != nil {
-				writeErr(w, err)
-				return
-			}
-			env := req.Deploy
-			req.Deploy = ""
 			body, _ := json.Marshal(req)
 			res, err := sv.forward(r, p, "", body)
 			if err != nil {
@@ -338,7 +337,7 @@ func (s *Server) viaRunner(h http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			s.watchRelease(p, &rel) // the runner tagged it: the hub follows its build
-			writeJSON(w, res.code, sv.releaseDeploys(p, rel, env))
+			writeJSON(w, res.code, sv.releaseDeploys(p, rel))
 		case "GET /api/projects/{pid}/release":
 			res, err := sv.forward(r, p, "", nil)
 			if err != nil {

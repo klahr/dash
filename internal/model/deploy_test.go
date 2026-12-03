@@ -20,7 +20,7 @@ func deployIn(id, commit string, statuses ...DeployStatus) Deploy {
 // The status a deploy ends in: live once its checks pass; failed, and
 // deployed, when they don't; superseded or rolled back once replaced.
 func TestDeployStatusTransitions(t *testing.T) {
-	d := deployIn("a", "c1", DeployBuilding, DeployDeploying, DeployVerifying, DeployLive)
+	d := deployIn("a", "c1", DeployTesting, DeployDeploying, DeployVerifying, DeployLive)
 	if d.Status != DeployLive || d.StartedAt == nil || d.FinishedAt == nil || !d.WentLive() {
 		t.Fatalf("live: %+v", d)
 	}

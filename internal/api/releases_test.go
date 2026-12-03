@@ -231,7 +231,7 @@ func TestReleaseSummaryEnvStates(t *testing.T) {
 		add  []model.Deploy // to staging, newest first
 		want string
 	}{
-		{"deploying", []model.Deploy{{ID: "x", Status: model.DeployBuilding}}, relEnvDeploying},
+		{"deploying", []model.Deploy{{ID: "x", Status: model.DeployTesting}}, relEnvDeploying},
 		{"queued", []model.Deploy{{ID: "x", Status: model.DeployQueued}}, relEnvDeploying},
 		{"waiting for its build", []model.Deploy{{ID: "x", Status: model.DeployWaitingBuild}}, relEnvWaitBuild},
 		{"failed", []model.Deploy{{ID: "x", Status: model.DeployFailed}}, relEnvFailed},

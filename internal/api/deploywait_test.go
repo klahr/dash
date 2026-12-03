@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -284,10 +285,16 @@ func TestDeployTagsShowBuilds(t *testing.T) {
 	if b := got.Tags[1].Build; b == nil || b.State != TagUnknown || b.URL != "" {
 		t.Errorf("1.0.0 (a build of another commit): %+v", b)
 	}
-	// History's "Deploy to…": the commit's tag's build.
-	got = get("commit=" + c[2])
-	if b := got.CommitBuild; b == nil || b.State != TagBuilding {
-		t.Errorf("commit build: %+v", got)
+	// The environment's candidates: each commit's tag's build.
+	w := httptest.NewRecorder()
+	s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/environments/staging/candidates", nil)))
+	var cands envCandidates
+	if err := json.Unmarshal(w.Body.Bytes(), &cands); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("candidates: %d %s", w.Code, w.Body)
+	}
+	i := slices.IndexFunc(cands.Candidates, func(x deployCandidate) bool { return x.Commit == c[2] })
+	if i < 0 || cands.Candidates[i].Tag != "1.1.0" || cands.Candidates[i].Build == nil || cands.Candidates[i].Build.State != TagBuilding {
+		t.Errorf("candidates: %s", w.Body)
 	}
 
 	// Passed, with several runs: the link is the tag's runs on Actions.

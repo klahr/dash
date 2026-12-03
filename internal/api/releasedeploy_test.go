@@ -22,11 +22,11 @@ func tagged(t *testing.T, w *httptest.ResponseRecorder, code int) taggedRelease 
 	return out
 }
 
-// Deploy's picker: "Tag 1.4.1 and deploy" tags the tip of origin's branch,
-// pushes the tag and deploys that commit to the environment asked for,
-// once. The environments that deploy each release tag deploy it on their
-// own; asking one of them for the deploy queues no second one.
-func TestTagAndDeploy(t *testing.T) {
+// POST /tags only tags: the removed field "deploy" is refused before
+// anything is tagged; a tag deploys where an environment with source
+// releases deploys each release on its own (recorded waiting for its
+// build), and nowhere else.
+func TestTagOnlyTags(t *testing.T) {
 	parallel(t)
 	rr := newReleaseRepo(t, "X.Y.Z")
 	holdDeploys(rr.s)
@@ -37,86 +37,34 @@ func TestTagAndDeploy(t *testing.T) {
 	rgit(t, rr.repo, "push", "-q", "origin", "1.0.0")
 	sha := rr.commit(t, "Add login", "", true)
 
-	// The picker's facts: the tip is one commit past 1.0.0, untagged.
-	info := rr.info(t, "")
-	if info.SHA != sha || info.Since == nil || *info.Since != 1 || len(info.ShaTags) != 0 || info.Suggestions.Patch != "1.0.1" {
-		t.Fatalf("info %+v", info)
+	w := rr.call(t, "POST", "/tags", `{"bump":"patch","deploy":"staging"}`)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `\"deploy\" was removed`) {
+		t.Fatalf("tag and deploy: %d %s", w.Code, w.Body)
+	}
+	if tags := rgit(t, rr.repo, "ls-remote", "--tags", "origin"); strings.Contains(tags, "1.0.1") {
+		t.Fatalf("tagged anyway: %s", tags)
 	}
 
-	w := rr.call(t, "POST", "/tags", `{"bump":"patch","deploy":"staging"}`)
+	w = rr.call(t, "POST", "/tags", `{"bump":"patch"}`)
 	out := tagged(t, w, http.StatusCreated)
-	if out.Tag != "1.0.1" || out.SHA != sha || out.Triggered || out.DeployError != "" || out.Deploy == nil {
-		t.Fatalf("tag and deploy: %s", w.Body)
+	if out.Tag != "1.0.1" || out.SHA != sha || len(out.Deploys) != 1 {
+		t.Fatalf("tag: %s", w.Body)
 	}
-	if d := out.Deploy; d.Environment != "staging" || d.Ref != sha || d.Tag != "1.0.1" || d.Trigger != model.DeployByUser || d.Status != model.DeployQueued {
-		t.Errorf("staging deploy: %+v", d)
+	if d := out.Deploys[0]; d.Environment != "production" || d.Trigger != model.DeployByRelease || d.Tag != "1.0.1" || d.Status != model.DeployWaitingBuild {
+		t.Errorf("production's deploy: %+v", d)
 	}
 	if got := rgit(t, rr.origin, "rev-parse", "1.0.1^{commit}"); got != sha {
 		t.Errorf("origin's 1.0.1 is %s", got)
 	}
-	staging, prod := raw(rr.s).ListDeploys(rr.p.ID, "staging"), raw(rr.s).ListDeploys(rr.p.ID, "production")
-	if len(staging) != 1 || len(prod) != 1 || prod[0].Trigger != model.DeployByRelease || prod[0].TriggerRef != "1.0.1" {
-		t.Fatalf("deploys: staging %+v, production %+v", staging, prod)
-	}
-	// Now tagged: the picker offers no new release.
-	if info := rr.info(t, ""); strings.Join(info.ShaTags, ",") != "1.0.1" || info.Since == nil || *info.Since != 0 {
-		t.Errorf("tagged tip: %+v", info)
-	}
-
-	// Production deploys each release tag: its trigger's deploy is the one.
-	sha2 := rr.commit(t, "Fix logout", "", true)
-	w = rr.call(t, "POST", "/tags", `{"bump":"patch","deploy":"production"}`)
-	out = tagged(t, w, http.StatusCreated)
-	if out.Tag != "1.0.2" || !out.Triggered || out.Deploy == nil || out.Deploy.Trigger != model.DeployByRelease || out.Deploy.Ref != sha2 {
-		t.Fatalf("release to production: %s", w.Body)
-	}
-	if prod := raw(rr.s).ListDeploys(rr.p.ID, "production"); len(prod) != 2 {
-		t.Errorf("production deploys: %d, want 2 (one per release)", len(prod))
-	}
-	if n := len(raw(rr.s).ListDeploys(rr.p.ID, "staging")); n != 1 {
+	if n := len(raw(rr.s).ListDeploys(rr.p.ID, "staging")); n != 0 {
 		t.Errorf("staging deploys: %d", n)
 	}
-
-	// An environment the project hasn't: refused before anything is tagged.
-	rr.commit(t, "More", "", true)
-	if w := rr.call(t, "POST", "/tags", `{"bump":"patch","deploy":"nowhere"}`); w.Code != http.StatusBadRequest {
-		t.Errorf("unknown environment: %d %s", w.Code, w.Body)
-	}
-	if strings.Contains(rgit(t, rr.repo, "ls-remote", "--tags", "origin"), "1.0.3") {
-		t.Error("tagged for an unknown environment")
-	}
 }
 
-// The deploy of a release is refused, after the tag, for what needs the
-// tagged commit (a requirement it doesn't meet): the tag stays, and the
-// answer says why there was no deploy.
-func TestTagAndDeployRefusedAfterTagging(t *testing.T) {
+// Only owners and admins tag; a member is told why.
+func TestTagPermissions(t *testing.T) {
 	parallel(t)
 	rr := newReleaseRepo(t, "X.Y.Z")
-	holdDeploys(rr.s)
-	rr.p = withEnvs(t, rr.s, rr.p,
-		model.Environment{Name: "staging", DeployCommand: "true"},
-		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"})
-	rr.commit(t, "Add login", "", true)
-	w := rr.call(t, "POST", "/tags", `{"bump":"minor","deploy":"production"}`)
-	out := tagged(t, w, http.StatusCreated)
-	if out.Tag != "0.1.0" || out.Deploy != nil || !strings.Contains(out.DeployError, "has not been live on staging") {
-		t.Fatalf("refused deploy: %s", w.Body)
-	}
-}
-
-// Who may tag and deploy: tagging needs an owner or admin, the deploy the
-// environment's deploy role; both are checked before anything is tagged,
-// and a freeze refuses it too.
-func TestTagAndDeployPermissions(t *testing.T) {
-	parallel(t)
-	rr := newReleaseRepo(t, "X.Y.Z")
-	holdDeploys(rr.s)
-	rr.p = withEnvs(t, rr.s, rr.p,
-		model.Environment{Name: "staging", DeployCommand: "true"},
-		model.Environment{Name: "vault", DeployCommand: "true", DeployRole: model.RoleOwner},
-		model.Environment{Name: "frozen", DeployCommand: "true",
-			Freezes: []model.Freeze{{From: "2000-01-01 00:00", To: "2999-01-01 00:00", Note: "code freeze"}}})
 	rr.commit(t, "Add login", "", true)
 	owner := testOwner(t, rr.s)
 	member(t, rr.s, owner.Org, "m", store.RoleMember)
@@ -124,33 +72,121 @@ func TestTagAndDeployPermissions(t *testing.T) {
 	m := loginAs(t, rr.h, "m", "long-enough-m")
 	a := loginAs(t, rr.h, "a", "long-enough-a")
 	path := "/api/projects/" + rr.p.ID + "/tags"
-
-	// A member may deploy to staging, but not tag: refused, and told why in the picker.
-	if w := send(m, "POST", path, `{"bump":"patch","deploy":"staging"}`); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "owners and admins") {
+	if w := send(m, "POST", path, `{"bump":"patch"}`); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "owners and admins") {
 		t.Errorf("member: %d %s", w.Code, w.Body)
 	}
 	var info releaseInfo
 	if w := send(m, "GET", "/api/projects/"+rr.p.ID+"/release", ""); json.Unmarshal(w.Body.Bytes(), &info) != nil || info.CanTag || info.CantTag == "" {
 		t.Errorf("member's info: %d %s", w.Code, w.Body)
 	}
-	// An admin may tag, but not deploy where only owners may.
-	if w := send(a, "POST", path, `{"bump":"patch","deploy":"vault"}`); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "deploy to vault") {
-		t.Errorf("admin to vault: %d %s", w.Code, w.Body)
-	}
-	// Frozen: nobody.
-	if w := rr.call(t, "POST", "/tags", `{"bump":"patch","deploy":"frozen"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "code freeze") {
-		t.Errorf("frozen: %d %s", w.Code, w.Body)
-	}
 	if tags := rgit(t, rr.repo, "ls-remote", "--tags", "origin"); tags != "" {
-		t.Fatalf("tagged anyway: %s", tags)
+		t.Fatalf("a member tagged: %s", tags)
 	}
-	if n := len(raw(rr.s).ListDeploys(rr.p.ID, "")); n != 0 {
-		t.Errorf("deploys queued: %d", n)
+	if out := tagged(t, send(a, "POST", path, `{"bump":"patch"}`), http.StatusCreated); out.Tag != "0.1.0" {
+		t.Errorf("admin: %+v", out)
 	}
-	// The admin to staging: tagged and deployed.
-	w := send(a, "POST", path, `{"bump":"patch","deploy":"staging"}`)
-	if out := tagged(t, w, http.StatusCreated); out.Deploy == nil || out.Deploy.Environment != "staging" {
-		t.Errorf("admin to staging: %s", w.Body)
+}
+
+// One deploy endpoint, whose candidates are the environment's source:
+// source main takes commits on the default branch (not one origin hasn't),
+// source releases release tags (pre-releases only where included), source
+// promote what is live on the environment it promotes from, and nothing
+// else. GET …/environments/{env}/candidates lists them; History's commit
+// lookup (GET …/deploys/tags?commit=) is gone.
+func TestDeployCandidatesBySource(t *testing.T) {
+	parallel(t)
+	rr := newReleaseRepo(t, "X.Y.Z")
+	holdDeploys(rr.s)
+	rr.p = withEnvs(t, rr.s, rr.p,
+		model.Environment{Name: "staging", DeployCommand: "true"},
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourceReleases},
+		model.Environment{Name: "beta", DeployCommand: "true", Source: model.SourceReleases, IncludePrereleases: true},
+		model.Environment{Name: "qa", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"})
+	final := rr.commit(t, "One", "", true)
+	rgit(t, rr.repo, "tag", "1.0.0")
+	pre := rr.commit(t, "Two", "", true)
+	rgit(t, rr.repo, "tag", "1.1.0-rc.1")
+	rgit(t, rr.repo, "push", "-q", "origin", "1.0.0", "1.1.0-rc.1")
+	local := rr.commit(t, "Not pushed", "", false)
+
+	deploy := func(body string) (int, model.Deploy, string) {
+		t.Helper()
+		w := rr.call(t, "POST", "/deploys", body)
+		var d model.Deploy
+		_ = json.Unmarshal(w.Body.Bytes(), &d)
+		return w.Code, d, w.Body.String()
+	}
+	// Source main: a commit on main, pinned and named by its tag.
+	if code, d, body := deploy(`{"environment":"staging","commit":"` + final[:10] + `"}`); code != http.StatusCreated || d.Ref != final || d.Tag != "1.0.0" {
+		t.Fatalf("staging, a commit on main: %d %s", code, body)
+	}
+	if code, _, body := deploy(`{"environment":"staging","commit":"` + local + `"}`); code != http.StatusConflict || !strings.Contains(body, "origin/main doesn't have") {
+		t.Fatalf("staging, a commit not on main: %d %s", code, body)
+	}
+	// Source releases: a final release only, unless pre-releases are included.
+	if code, d, body := deploy(`{"environment":"production","commit":"1.0.0"}`); code != http.StatusCreated || d.Tag != "1.0.0" {
+		t.Fatalf("production, a final release: %d %s", code, body)
+	}
+	if code, _, body := deploy(`{"environment":"production","commit":"` + pre + `"}`); code != http.StatusConflict || !strings.Contains(body, "final releases only") {
+		t.Fatalf("production, a pre-release: %d %s", code, body)
+	}
+	if code, d, body := deploy(`{"environment":"beta","commit":"` + pre + `"}`); code != http.StatusCreated || d.Tag != "1.1.0-rc.1" {
+		t.Fatalf("beta, a pre-release: %d %s", code, body)
+	}
+	if code, _, body := deploy(`{"environment":"production"}`); code != http.StatusConflict || !strings.Contains(body, "only deploys release tags") {
+		t.Fatalf("production, the tip: %d %s", code, body)
+	}
+	// Source promote: what is live on staging, nothing else.
+	if code, _, body := deploy(`{"environment":"qa"}`); code != http.StatusConflict || !strings.Contains(body, "nothing is live there") {
+		t.Fatalf("qa, nothing live on staging: %d %s", code, body)
+	}
+	liveDeploy(t, rr.s, rr.p, "staging", final, time.Now())
+	if code, _, body := deploy(`{"environment":"qa","commit":"` + pre + `"}`); code != http.StatusConflict || !strings.Contains(body, "only what is live on staging") {
+		t.Fatalf("qa, another commit: %d %s", code, body)
+	}
+	if code, _, body := deploy(`{"environment":"qa","promote_from":"production"}`); code != http.StatusBadRequest || !strings.Contains(body, "promotes from staging only") {
+		t.Fatalf("qa from production: %d %s", code, body)
+	}
+	if code, _, body := deploy(`{"environment":"staging","promote_from":"qa"}`); code != http.StatusBadRequest || !strings.Contains(body, "doesn't promote") {
+		t.Fatalf("promote to staging: %d %s", code, body)
+	}
+	if code, d, body := deploy(`{"environment":"qa"}`); code != http.StatusCreated || !d.Promote || d.Ref != final || d.PromotedEnv != "staging" {
+		t.Fatalf("qa, promoted: %d %s", code, body)
+	}
+
+	candidates := func(env string) envCandidates {
+		t.Helper()
+		w := rr.call(t, "GET", "/environments/"+env+"/candidates", "")
+		var out envCandidates
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("%s's candidates: %d %s", env, w.Code, w.Body)
+		}
+		return out
+	}
+	list := func(c envCandidates) string {
+		var out []string
+		for _, x := range c.Candidates {
+			out = append(out, x.Commit[:7]+":"+x.Tag)
+		}
+		return strings.Join(out, ",")
+	}
+	if c := candidates("staging"); c.Source != model.SourceMain || !strings.HasPrefix(list(c), pre[:7]+":1.1.0-rc.1,"+final[:7]+":1.0.0,") || c.Live != final {
+		t.Errorf("staging: %+v", c)
+	}
+	if c := candidates("production"); list(c) != final[:7]+":1.0.0" {
+		t.Errorf("production: %s", list(c))
+	}
+	if c := candidates("beta"); list(c) != pre[:7]+":1.1.0-rc.1,"+final[:7]+":1.0.0" || !c.Candidates[0].Prerelease {
+		t.Errorf("beta: %+v", c)
+	}
+	if c := candidates("qa"); list(c) != final[:7]+":1.0.0" && list(c) != final[:7]+":" || c.Candidates[0].Promote == nil || c.PromoteFrom != "staging" {
+		t.Errorf("qa: %+v", c)
+	}
+	if w := rr.call(t, "GET", "/environments/nowhere/candidates", ""); w.Code != http.StatusNotFound {
+		t.Errorf("an unknown environment: %d", w.Code)
+	}
+	if w := rr.call(t, "GET", "/deploys/tags?commit="+final, ""); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "was removed") {
+		t.Errorf("History's commit lookup: %d %s", w.Code, w.Body)
 	}
 }
 

@@ -16,13 +16,13 @@ package api
 // supersedes it: it is cancelled, so an older release never goes out after
 // a newer one. The record is the wait: a restart picks it up again.
 //
-// A deploy someone starts by hand (Deploy…, Deploy to…, Promote, Deploy
-// again) follows the same rule (releaseBuildCheck): one of a tag whose
-// build still runs is refused until they choose to wait for it (then it is
-// recorded waiting, as above, and goes once the build passed) or, as an
-// admin, to deploy it anyway; one whose build failed is refused until an
-// admin chooses to deploy it anyway. The Deploy…
-// picker shows each release tag's build too (tagBuild).
+// A deploy someone starts by hand (the deploy endpoint, the deploy tool)
+// follows the same rule (releaseBuildCheck): one of a release whose build
+// still runs is recorded waiting, as above, and goes once the build
+// passed; one whose build failed is refused. An admin may deploy either
+// anyway, at once. A promotion doesn't wait: what it deploys was checked
+// on its way into the chain. The candidates list each release tag's
+// build too (tagBuild).
 
 import (
 	"cmp"
@@ -97,23 +97,10 @@ func (s *Server) queueWaiting(c Caller, d model.Deploy) (model.Deploy, error) {
 	return d, nil
 }
 
-// What a deploy started by hand does about its tag's release build
-// (deployAsk.Build) when the build still runs or failed.
-const (
-	// BuildAsk refuses it (releaseBuildError), so the UI can ask.
-	BuildAsk = ""
-	// BuildWait records it waiting for a running build (queueWaiting).
-	// A failed build is refused all the same.
-	BuildWait = "wait"
-	// BuildAnyway deploys it now, however the build went: an admin's
-	// override (releaseBuildCheck).
-	BuildAnyway = "anyway"
-)
-
 // releaseBuildError refuses a deploy by hand of a release tag whose build
-// still runs or failed, until the one deploying chooses (BuildWait,
-// BuildAnyway). It is a conflict (errConflict); the deploy route answers
-// with the tag and its build, so the UI can link to the runs.
+// failed, unless an admin deploys it anyway. It is a conflict
+// (errConflict); the deploy route answers with the tag and its build, so
+// the UI can link to the runs.
 type releaseBuildError struct {
 	Tag   string
 	Build *tagBuild
@@ -124,19 +111,13 @@ func (e *releaseBuildError) Error() string { return errConflict.Error() + ": " +
 func (e *releaseBuildError) Unwrap() error { return errConflict }
 
 // releaseBuildCheck is the one look at a release build that every deploy
-// started by hand shares (requestDeploy with deployAsk.CheckBuild): it
-// finds d's release build (of d.Tag, else of a tag on d.Ref) and says
-// whether d waits for it, or refuses it (releaseBuildError) until choice
-// says what to do. A build that passed, or none Dash knows of, lets d go.
-// d.Tag is filled in when the build names d's tag and d had none.
-// BuildAnyway, when the build didn't pass, is an admin's override: admin
-// says whether the one deploying is one.
-func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, choice string, admin bool) (bool, error) {
-	switch choice {
-	case BuildAsk, BuildWait, BuildAnyway:
-	default:
-		return false, fmt.Errorf("%w: build must be %q or %q, not %q", errBadRequest, BuildWait, BuildAnyway, choice)
-	}
+// started by hand shares (requestDeploy): it finds d's release build (of
+// d.Tag, else of a tag on d.Ref) and says whether d waits for it (it still
+// runs), or refuses it (releaseBuildError: it failed). anyway, an admin's
+// override (admin says whether the one deploying is one), deploys either
+// at once. A build that passed, or none Dash knows of, lets d go. d.Tag is
+// filled in when the build names d's tag and d had none.
+func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, anyway, admin bool) (bool, error) {
 	b, ok := s.deployBuildOf(p, *d)
 	if !ok {
 		return false, nil
@@ -147,20 +128,17 @@ func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, choice stri
 	tb := tagBuildOf(p, b, true, "")
 	switch tb.State {
 	case TagBuilding:
-		switch choice {
-		case BuildWait:
-			return true, nil
-		case BuildAnyway:
+		if anyway {
 			return false, anywayCheck(admin, b.Tag)
 		}
-		return false, &releaseBuildError{Tag: b.Tag, Build: tb, msg: fmt.Sprintf(
-			"the release build of %s is still running on GitHub Actions: wait for it to pass, or deploy it anyway", b.Tag)}
+		return true, nil
 	case TagFailed:
-		if choice == BuildAnyway {
+		if anyway {
 			return false, anywayCheck(admin, b.Tag)
 		}
 		return false, &releaseBuildError{Tag: b.Tag, Build: tb, msg: fmt.Sprintf(
-			"the release build of %s failed%s on GitHub Actions, so what it publishes may be missing or broken: deploy it anyway only if you mean to", b.Tag, failedWorkflows(b))}
+			"the release build of %s failed%s on GitHub Actions, so what it publishes may be missing or broken: an admin may deploy it anyway (\"anyway\": true) only if they mean to",
+			b.Tag, failedWorkflows(b))}
 	}
 	return false, nil
 }

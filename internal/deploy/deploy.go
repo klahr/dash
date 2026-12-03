@@ -167,7 +167,7 @@ func (j Job) HasChecks() bool { return j.URL != "" || j.Verify != "" || j.Soak >
 // State is how a job is doing.
 type State struct {
 	ID string `json:"id"`
-	// Phase is model.DeployBuilding, DeployDeploying or DeployVerifying
+	// Phase is model.DeployTesting, DeployDeploying or DeployVerifying
 	// while it runs, then DeployLive or DeployFailed.
 	Phase model.DeployStatus `json:"phase"`
 	// Phases are the steps it went through while running (building,
@@ -391,7 +391,7 @@ func (m *Manager) run(ctx context.Context, r *job, j Job) {
 		phase model.DeployStatus
 		cmd   string
 		what  string
-	}{{model.DeployBuilding, j.Test, "the tests"}, {model.DeployDeploying, j.Deploy, "the deploy command"}}
+	}{{model.DeployTesting, j.Test, "the tests"}, {model.DeployDeploying, j.Deploy, "the deploy command"}}
 	for i, st := range steps {
 		if st.cmd == "" {
 			continue

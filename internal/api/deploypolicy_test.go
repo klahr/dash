@@ -154,8 +154,8 @@ func TestDeployPolicy(t *testing.T) {
 	if w := do(t, member, "POST", "/api/deploys/"+d0.ID+"/rollback", ""); w.Code == http.StatusForbidden {
 		t.Errorf("a member may roll staging back: %d %s", w.Code, w.Body)
 	}
-	if w := deploy(admin, `{"environment":"production"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "live on staging") {
-		t.Errorf("production's tip, not live on staging: %d %s", w.Code, w.Body)
+	if w := deploy(admin, `{"environment":"production","commit":"`+commits[0]+`"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "only what is live on staging") {
+		t.Errorf("production, a commit not live on staging now: %d %s", w.Code, w.Body)
 	}
 
 	// Approvals: not one's own (two admins now), not by a member.

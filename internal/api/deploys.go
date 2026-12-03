@@ -52,6 +52,7 @@ func (s *Server) deployRoutes(mux routeMux) {
 	// The UI's.
 	mux.HandleFunc("GET /api/projects/{pid}/environments", s.listEnvironments)
 	mux.HandleFunc("GET /api/projects/{pid}/environments/history", s.envHistory)
+	mux.HandleFunc("GET /api/projects/{pid}/environments/{env}/candidates", s.envCandidatesRoute)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys", s.listDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/live", s.liveDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/tags", s.deployTagsRoute)
@@ -313,19 +314,23 @@ func (s *Server) listDeploys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sv.data.ListDeploys(p.ID, r.URL.Query().Get("environment")))
 }
 
-// createDeploy handles POST /api/projects/{pid}/deploys {"environment":
-// name, "commit": sha}: a deploy of commit ("" for the tip of the
-// project's branch, as origin has it when the deploy starts), queued
-// behind any other deploy to that environment, or waiting for an approval
-// when the environment needs one. With "promote_from": another
-// environment, it deploys what is live there (its commit and artifact)
-// with no build. The caller needs the environment's deploy role, the
-// deploy must not be blocked (deployBlocks), and an environment that
-// takes releases only needs a tagged commit (tagsOnlyCheck). A
-// release tag whose build still runs or failed is refused (409, code
-// "release_build", with the tag and its build) unless "build" says what to
-// do: "wait" for a running build (the deploy waits, as a release trigger's
-// does), or deploy "anyway" (releaseBuildCheck).
+// createDeploy handles POST /api/projects/{pid}/deploys, the one way to
+// deploy by hand: {"environment": name, "commit": sha or release tag,
+// "anyway": bool}. What it may deploy is the environment's Source
+// (checkCandidate; GET …/environments/{env}/candidates lists it): with
+// source main a commit on the default branch ("" for its tip, as origin
+// has it when the deploy starts), with source releases a release tag (a
+// pre-release only where pre-releases are included), with source promote
+// what is live on the environment it promotes from (send no commit: that
+// is the promotion, its commit and artifact as they are). It is queued
+// behind any other deploy to the environment, or waits for an approval
+// when the environment needs one. The caller needs the environment's
+// deploy role, and the deploy must not be blocked (deployBlocks). A
+// release whose build still runs waits for it (status waiting_build); one
+// whose build failed is refused (409, code "release_build", with the tag
+// and its build). "anyway", an admin's override, deploys either at once
+// (releaseBuildCheck). "promote_from", when sent, must name the
+// environment the source promotes from. "build" was removed.
 func (s *Server) createDeploy(w http.ResponseWriter, r *http.Request) {
 	sv, p, ok := s.project(w, r)
 	if !ok {
@@ -335,14 +340,21 @@ func (s *Server) createDeploy(w http.ResponseWriter, r *http.Request) {
 		Environment string `json:"environment"`
 		Commit      string `json:"commit"`
 		PromoteFrom string `json:"promote_from"`
-		Build       string `json:"build"`
+		Anyway      bool   `json:"anyway"`
+		// Build ("wait" or "anyway") was removed: a release deploy waits
+		// for its build on its own, and "anyway" skips the wait.
+		Build string `json:"build"`
 	}
-	if err := decode(r, &req); err != nil {
+	if err := decodeStrict(r, &req); err != nil {
 		writeErr(w, err)
 		return
 	}
+	if req.Build != "" {
+		writeErr(w, errRemovedBuild)
+		return
+	}
 	d, err := sv.requestDeploy(p, deployAsk{Environment: req.Environment, Commit: req.Commit, PromoteFrom: req.PromoteFrom, Trigger: model.DeployByUser,
-		CheckBuild: true, Build: req.Build})
+		Anyway: req.Anyway})
 	if be, ok := isReleaseBuildErr(err); ok {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "release_build", "tag": be.Tag, "build": be.Build})
 		return
@@ -354,35 +366,45 @@ func (s *Server) createDeploy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, d)
 }
 
+// errRemovedBuild refuses a deploy request with the removed field "build".
+var errRemovedBuild = fmt.Errorf(`%w: the field "build" was removed: a deploy of a release whose build still runs waits for it on its own; `+
+	`send "anyway": true (admins only) to deploy without waiting`, errBadRequest)
+
 // deployAsk is a deploy someone (or something) asks for: of Commit ("" for
-// the tip of the default branch) to Environment, or of what is live on
-// PromoteFrom; Trigger and TriggerRef say what asked. Tag is the release
-// tag Commit is known to have (one Dash just pushed), if any. CheckBuild
-// (a deploy started by hand) looks at its release build first
-// (releaseBuildCheck); Build says what to do when it still runs or failed.
+// the tip of the default branch) to Environment; Trigger and TriggerRef
+// say what asked. PromoteFrom, when set, must be the environment's source
+// (model.Environment.PromotesFrom): an environment with source promote
+// deploys what is live there without it. Tag is the release tag Commit is
+// known to have, if any. Anyway: deploy a release whose build hasn't
+// passed without waiting (an admin's override, releaseBuildCheck).
 type deployAsk struct {
 	Environment, Commit, PromoteFrom string
 	Trigger, TriggerRef              string
 	Tag                              string
-	CheckBuild                       bool
-	Build                            string
+	Anyway                           bool
+}
+
+// startedByHand reports whether a deploy started by trigger was asked for
+// by someone (a person or Claude), not by an environment's own trigger.
+func startedByHand(trigger string) bool {
+	return trigger == model.DeployByUser || trigger == model.DeployByAgent
 }
 
 // requestDeploy checks and queues the deploy a asks of p for sv's caller:
 // they need the environment's deploy role (an agent: the member role, see
-// agentMayDeploy), the deploy must not be blocked (deployBlocks), and an
-// environment that takes releases only takes only a tagged commit
-// (but always a release tag's own deploy). It waits for an approval when
-// the environment needs one. With a.CheckBuild, a release build that still
-// runs or failed refuses it, or makes it wait, as a.Build says
-// (releaseBuildCheck).
+// agentMayDeploy), it must be one of the environment's candidates
+// (prepareDeploy), and not blocked (deployBlocks). It waits for an approval
+// when the environment needs one. One started by hand that is of a
+// release waits for its release build while it runs, and is refused when
+// it failed, unless a.Anyway (releaseBuildCheck); a promotion doesn't: it
+// was checked on its way into the chain.
 func (sv *service) requestDeploy(p model.Project, a deployAsk) (model.Deploy, error) {
 	d, err := sv.prepareDeploy(p, a)
 	if err != nil {
 		return d, err
 	}
-	if a.CheckBuild {
-		wait, err := sv.s.releaseBuildCheck(p, &d, a.Build, !sv.c.Agent && sv.s.hasRole(sv.c, model.RoleAdmin))
+	if startedByHand(a.Trigger) && !d.Promote {
+		wait, err := sv.s.releaseBuildCheck(p, &d, a.Anyway, !sv.c.Agent && sv.s.hasRole(sv.c, model.RoleAdmin))
 		if err != nil {
 			return model.Deploy{}, err
 		}
@@ -395,7 +417,11 @@ func (sv *service) requestDeploy(p model.Project, a deployAsk) (model.Deploy, er
 
 // prepareDeploy checks the deploy a asks of p for sv's caller, as
 // requestDeploy does, and returns it ready to queue (awaiting an approval
-// when the environment needs one), without queueing it.
+// when the environment needs one), without queueing it. What it deploys
+// comes from the environment's source: what is live on the environment it
+// promotes from (source promote), else a.Commit, checked against the
+// source (checkCandidate) unless a release tag's own deploy asked for it
+// (a merge's commit is on the branch: only pinned).
 func (sv *service) prepareDeploy(p model.Project, a deployAsk) (model.Deploy, error) {
 	s := sv.s
 	e, ok := p.Environment(strings.TrimSpace(a.Environment))
@@ -410,37 +436,33 @@ func (sv *service) prepareDeploy(p model.Project, a deployAsk) (model.Deploy, er
 		return model.Deploy{}, err
 	}
 	d := model.Deploy{ProjectID: p.ID, Environment: e.Name, Ref: commit, Trigger: a.Trigger, TriggerRef: a.TriggerRef}
-	if from := strings.TrimSpace(a.PromoteFrom); from != "" {
-		src, ok := sv.data.LiveDeploy(p.ID, from)
+	from := strings.ToLower(strings.TrimSpace(a.PromoteFrom))
+	if src := e.PromotesFrom(); src != "" {
+		if from != "" && from != src {
+			return model.Deploy{}, fmt.Errorf("%w: %s promotes from %s only (its source), not from %s", errBadRequest, e.Name, src, from)
+		}
+		live, ok := sv.data.LiveDeploy(p.ID, src)
 		switch {
-		case from == e.Name:
-			return model.Deploy{}, fmt.Errorf("%w: promote from another environment", errBadRequest)
-		case !ok || src.Commit == "":
-			return model.Deploy{}, fmt.Errorf("%w: nothing is live on %q to promote", errConflict, from)
+		case !ok || live.Commit == "":
+			return model.Deploy{}, fmt.Errorf("%w: %s deploys what is live on %s, and nothing is live there to promote", errConflict, e.Name, src)
+		case commit != "" && !sameCommit(live.Commit, commit) && live.Tag != commit:
+			return model.Deploy{}, fmt.Errorf("%w: %s deploys only what is live on %s (%s): leave the commit out to promote it", errConflict, e.Name, src, versionOf(live))
 		}
-		d.Ref, d.Artifact, d.Promote, d.PromotedFrom, d.PromotedEnv = src.Commit, src.Artifact, true, src.ID, from
-	} else if gitops.IsSHA(d.Ref) {
-		full, err := sv.pinCommit(p, d.Ref)
-		if err != nil {
-			return model.Deploy{}, err
-		}
-		d.Ref = full
-	}
-	if a.Trigger != model.DeployByRelease {
-		what := ""
-		if d.Promote {
-			what = "live on " + d.PromotedEnv
-		}
-		tag, err := sv.tagsOnlyCheck(p, e, d.Ref, what)
-		if err != nil {
-			return model.Deploy{}, err
-		}
-		d.Tag = tag
-		if d.Tag == "" && !d.Promote {
-			d.Tag = a.Tag
-		}
+		d.Ref, d.Artifact, d.Tag, d.Promote, d.PromotedFrom, d.PromotedEnv = live.Commit, live.Artifact, live.Tag, true, live.ID, src
 	} else {
-		d.Tag = a.TriggerRef
+		if from != "" {
+			return model.Deploy{}, fmt.Errorf("%w: %s doesn't promote (its source is %s): deploy %s there, or promote to an environment whose source promotes from %s",
+				errBadRequest, e.Name, e.SourceKind(), candidateWord(e), from)
+		}
+		if a.Trigger == model.DeployByRelease {
+			d.Tag = a.TriggerRef
+		} else {
+			full, tag, err := sv.checkCandidate(p, e, d.Ref, a.Trigger != model.DeployByMerge)
+			if err != nil {
+				return model.Deploy{}, err
+			}
+			d.Ref, d.Tag = full, cmp.Or(tag, a.Tag)
+		}
 	}
 	if whys := s.deployBlocks(p, e, d.Ref, time.Now()); len(whys) > 0 {
 		return model.Deploy{}, blockedErr(whys)
@@ -449,25 +471,6 @@ func (sv *service) prepareDeploy(p model.Project, a deployAsk) (model.Deploy, er
 		d.Status, d.NeedsApproval = model.DeployAwaiting, need
 	}
 	return d, nil
-}
-
-// pinCommit resolves ref, a commit id someone asked to deploy, to the full
-// id where p's code is, so the checks (deployBlocks), the approver and the
-// runner all see the same commit. A tag or branch named like a commit id
-// that is another commit is refused: git would deploy that one. When the
-// code can't be asked now, ref stays as it is; the runner that starts the
-// deploy refuses a commit that ref doesn't begin (deployCommitOf).
-func (sv *service) pinCommit(p model.Project, ref string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), tagsTimeout)
-	defer cancel()
-	got, err := sv.releaseTagsOf(ctx, p, tagsQuery{Format: p.TagFormat, Commit: ref})
-	if err != nil || got.Commit == "" {
-		return ref, nil
-	}
-	if !strings.HasPrefix(got.Commit, ref) {
-		return "", fmt.Errorf("%w: %s names a tag or branch (commit %s), not a commit with that id; deploy it by its full commit id", errConflict, ref, gitops.ShortSHA(got.Commit))
-	}
-	return got.Commit, nil
 }
 
 // queueDeploy queues d for c (who starts it) and wakes its environment's queue.
@@ -733,10 +736,11 @@ type deployRun struct {
 	// Tests: run the project's test command first (the environment needs
 	// passing tests, and the hub doesn't know they passed on the commit).
 	Tests bool `json:"tests,omitempty"`
-	// SkipBuild: a promotion, which deploys an artifact built already. Only
-	// a runner from before environments lost their build command (merged
-	// into the deploy command, model.MergeBuildCommand) reads it.
-	SkipBuild bool `json:"skip_build,omitempty"`
+	// Promoted: a promotion, which deploys an artifact made already. Only a
+	// runner from before environments lost their own build step (merged
+	// into the deploy command, model.MergeBuildCommand) reads it, under its
+	// old name.
+	Promoted bool `json:"skip_build,omitempty"`
 	// TagFormat is the project's tag format: the release tag on the commit
 	// is reported (deployStarted.Tag). ReleaseTagsOnly: a commit without
 	// one isn't deployed (the environment's source is releases; never for
@@ -838,7 +842,7 @@ func (s *Server) startDeploy(ctx context.Context, p model.Project, env model.Env
 	prev, hasPrev := s.Store.LiveDeploy(p.ID, env.Name)
 	known := env.NeedsTests() && !d.Rollback && s.testsKnown(p, d.Ref)
 	req := deployRun{ID: d.ID, Environment: env.Name, Commit: d.Ref, Artifact: d.Artifact, Rollback: d.Rollback,
-		Tests: env.NeedsTests() && !d.Rollback && !known, SkipBuild: d.Promote,
+		Tests: env.NeedsTests() && !d.Rollback && !known, Promoted: d.Promote,
 		TagFormat: p.TagFormat, ReleaseTagsOnly: env.TakesReleasesOnly() && d.Trigger != model.DeployByRelease}
 	if req.TagFormat == "" {
 		req.TagFormat = release.DefaultFormat
@@ -894,7 +898,7 @@ func (s *Server) startDeploy(ctx context.Context, p model.Project, env model.Env
 		x.TestsPassed = known
 		first := model.DeployDeploying
 		if req.Tests {
-			first = model.DeployBuilding
+			first = model.DeployTesting
 		}
 		x.SetStatus(first, time.Now())
 		return nil

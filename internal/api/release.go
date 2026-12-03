@@ -443,106 +443,54 @@ type tagRequest struct {
 	Version string `json:"version"` // "1.4.0" or a tag in the format
 	Bump    string `json:"bump"`    // patch | minor | major, instead of version
 	Notes   string `json:"notes"`
-	// Deploy names an environment to deploy the tagged commit to (Deploy's
-	// picker: "Tag 1.4.1 and deploy"). One that deploys each release tag
-	// on its own is left to that: it gets no second deploy.
+	// Deploy (an environment to deploy the tag to) was removed: tagging
+	// only tags. The environments that deploy each release on their own
+	// do; any other deploys from POST /api/projects/{pid}/deploys.
 	Deploy string `json:"deploy,omitempty"`
 }
 
+// errRemovedTagDeploy refuses a tag request with the removed field "deploy".
+var errRemovedTagDeploy = fmt.Errorf(`%w: the field "deploy" was removed: tagging only tags, and the environments that deploy each release on their own do; `+
+	`deploy the tag elsewhere with POST /api/projects/{pid}/deploys once it is pushed`, errBadRequest)
+
 // taggedRelease answers POST /api/projects/{pid}/tags: the release, and
-// with Deploy the deploy of it to that environment, if one was queued.
+// the deploys of it the environments that deploy each release on their
+// own queued (each waiting for the release build; one refused is there,
+// failed, with why).
 type taggedRelease struct {
 	mcptools.Release
-	Deploy *model.Deploy `json:"deploy,omitempty"`
-	// Triggered: the environment's own "on each release tag" trigger
-	// queued Deploy, not this request.
-	Triggered bool `json:"triggered,omitempty"`
-	// DeployError says why no deploy was queued, when the tag was pushed
-	// but the deploy was refused (a requirement it doesn't meet, say).
-	DeployError string `json:"deploy_error,omitempty"`
+	Deploys []model.Deploy `json:"deploys,omitempty"`
 }
 
-// checkReleaseDeploy refuses, before anything is tagged, a release to
-// environment env that sv's caller may not deploy to (who may tag is
-// canRelease's): their role, or a freeze. The deploy's other checks
-// (requirements, release tags only) need the tagged commit, and run after.
-func (sv *service) checkReleaseDeploy(p model.Project, env string) error {
-	if env == "" {
-		return nil
-	}
-	e, ok := p.Environment(env)
-	if !ok {
-		return fmt.Errorf("%w: the project has no environment %q (Project settings → Deploy)", errBadRequest, env)
-	}
-	if err := sv.canRelease(); err != nil {
-		return err
-	}
-	if err := sv.s.mayDeploy(sv.c, e); err != nil {
-		return err
-	}
-	if why := e.FreezeReason(time.Now()); why != "" {
-		return blockedErr([]string{why})
-	}
-	return nil
-}
-
-// releaseDeploys queues what release rel of p deploys: the environments
-// that deploy each release tag do, on their own (a pre-release not where
-// pre-releases aren't included), and env ("" none), when
-// it isn't one of them, gets a deploy of the tagged commit for sv's caller.
-// The release tag deploys once wherever it goes.
-func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release, env string) taggedRelease {
+// releaseDeploys queues what release rel of p deploys on its own: to the
+// environments with source releases that deploy on their own (a
+// pre-release only where pre-releases are included), for sv's caller.
+func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release) taggedRelease {
 	out := taggedRelease{Release: rel}
 	started := sv.s.deployRelease(p, rel.Tag, rel.SHA, sv.c)
-	if env == "" {
-		return out
-	}
-	e, ok := p.Environment(env)
-	f, _ := release.ParseFormat(p.TagFormat)
-	switch {
-	case !ok:
-		out.DeployError = fmt.Sprintf("the project has no environment %q", env)
-	case e.DeploysRelease(f.IsPre(rel.Tag)):
-		out.Triggered = true
+	for _, e := range p.Environments {
 		if d, ok := started[e.Name]; ok {
-			out.Deploy = &d
-			if d.Status == model.DeployFailed {
-				out.DeployError = d.Error
-			}
-		} else {
-			out.DeployError = fmt.Sprintf("%s deploys each release tag, but its deploy of %s couldn't be queued", e.Name, rel.Tag)
+			out.Deploys = append(out.Deploys, d)
 		}
-	default:
-		d, err := sv.requestDeploy(p, deployAsk{Environment: e.Name, Commit: rel.SHA, Trigger: model.DeployByUser, Tag: rel.Tag})
-		if err != nil {
-			out.DeployError = plainErr(err)
-		} else {
-			out.Deploy = &d
-		}
-	}
-	if out.DeployError != "" {
-		slog.Warn("release: deploy", "project", p.Name, "tag", rel.Tag, "environment", env, "err", out.DeployError)
 	}
 	return out
 }
 
-// createTag handles POST /api/projects/{pid}/tags: tag a commit as a release
-// and push the tag, then deploy it where it goes (releaseDeploys).
+// createTag handles POST /api/projects/{pid}/tags, the one way to tag a
+// release: tag a commit and push the tag; the environments that deploy
+// each release on their own then do (releaseDeploys).
 func (s *Server) createTag(w http.ResponseWriter, r *http.Request) {
-	var req tagRequest
-	if err := decode(r, &req); err != nil {
-		writeErr(w, err)
-		return
-	}
 	sv, p, ok := s.releaseProject(w, r)
 	if !ok {
 		return
 	}
-	if p.LinkedFromHub() {
-		req.Deploy = "" // the hub deploys its projects, and asked for this one itself
-	}
-	if err := sv.checkReleaseDeploy(p, req.Deploy); err != nil {
+	var req tagRequest
+	if err := decodeStrict(r, &req); err != nil {
 		writeErr(w, err)
+		return
+	}
+	if req.Deploy != "" {
+		writeErr(w, errRemovedTagDeploy)
 		return
 	}
 	out, err := sv.createRelease(r.Context(), p, mcptools.NewRelease{SHA: req.SHA, Version: req.Version, Bump: req.Bump, Notes: req.Notes})
@@ -550,7 +498,7 @@ func (s *Server) createTag(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, sv.releaseDeploys(p, out, req.Deploy))
+	writeJSON(w, http.StatusCreated, sv.releaseDeploys(p, out))
 }
 
 // tagFormatInfo handles GET /api/projects/{pid}/tag-format?format=: whether a

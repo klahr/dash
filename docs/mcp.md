@@ -364,17 +364,18 @@ chat asks before it uses the others.
 Dash's chats' `dash_board` reads and starts a project's [deploys](releases.md#deploy):
 
 - `list_deploys(project?, environment?, limit?)`: the environments, with what is live on each and
-  since when, the trigger (and `trigger_conflicts`: settings that keep it from deploying), who may
-  deploy (`claude_may_deploy` says whether Claude may), what a deploy needs and what blocks one
-  now, where `promote` goes and what `rollback` would go back to; and the latest deploys (default
-  20), newest first.
-- `deploy(project?, environment, commit?)`: deploy a commit or a release tag (default: the tip of
-  the default branch, as origin has it). An environment with `release_tags_only` refuses a commit
-  without a release tag.
+  since when, its `source` (`main`, `releases` or `promote` with `promote_from`), whether it
+  deploys on its own, who may deploy (`claude_may_deploy` says whether Claude may), what a deploy
+  needs and what blocks one now, where `promote` goes and what `rollback` would go back to; and the
+  latest deploys (default 20), newest first.
+- `deploy(project?, environment, commit?)`: deploy one of the environment's candidates. Source
+  `main`: a commit on the default branch (default: its tip, as origin has it). Source `releases`:
+  a release tag (a pre-release only with `include_prereleases`). Source `promote`: leave `commit`
+  out to deploy what is live on `promote_from`. A release whose build still runs waits for it.
 - `rollback(project?, environment)`: roll back what the environment runs now to its last good
   deploy.
-- `promote(project?, from, to?)`: deploy what is live on `from` to `to` (default: `from`'s next
-  environment), with no build.
+- `promote(project?, from, to?)`: deploy what is live on `from`, as it is, to the next environment
+  in the chain: `to`, whose source promotes from `from` (default: the first such).
 
 Claude may deploy, roll back and promote only to an environment whose **Who may deploy** is
 **Members**, whatever its user's role, and never approve a deploy: one that needs an approval waits

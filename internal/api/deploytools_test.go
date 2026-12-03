@@ -97,9 +97,9 @@ func TestDeployToolsAgentRules(t *testing.T) {
 	holdDeploys(s)
 	h := s.Routes()
 	p = withEnvs(t, s, p,
-		model.Environment{Name: "staging", DeployCommand: "true"},                                                         // members deploy, no approval
-		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"}, // admins deploy and approve
-		model.Environment{Name: "qa", DeployCommand: "true", ApproveRole: model.RoleAdmin})                                // members deploy, an admin approves
+		model.Environment{Name: "staging", DeployCommand: "true"},                                                                               // members deploy, no approval
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"},                       // admins deploy and approve
+		model.Environment{Name: "qa", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging", ApproveRole: model.RoleAdmin}) // members deploy, an admin approves
 	token, release := s.Board.Register(chatCaller(t, s), p.ID, nil)
 	defer release()
 	call := func(tool, args string) (string, bool) { return toolCall(h, token, tool, args) }
@@ -139,7 +139,9 @@ func TestDeployToolsAgentRules(t *testing.T) {
 	if row.Status != string(model.DeployQueued) || row.Trigger != model.DeployByAgent || row.TriggerRef != "chat" || row.By != "u" || row.Commit != sha {
 		t.Errorf("staging deploy: %+v", row)
 	}
-	// Where a deploy needs an approval, Claude's waits for a person.
+	// Where a deploy needs an approval, Claude's waits for a person. (qa
+	// deploys what is live on staging: no commit.)
+	liveDeploy(t, s, p, "staging", sha, time.Now().Add(-2*time.Hour))
 	out, isErr = call("deploy", `{"environment":"qa"}`)
 	if isErr {
 		t.Fatalf("deploy to qa: %s", out)
@@ -164,10 +166,14 @@ func TestDeployToolsAgentRules(t *testing.T) {
 		t.Errorf("after the agent tried: %s", d.Status)
 	}
 
-	// Promote: to production (which promotes from staging) no; to qa yes, awaiting approval.
+	// Promote: to production (which promotes from staging) no; to qa yes,
+	// awaiting approval; nowhere that doesn't promote from staging.
 	liveDeploy(t, s, p, "staging", sha, time.Now().Add(-time.Hour))
 	if out, isErr := call("promote", `{"from":"staging"}`); !isErr || !strings.Contains(out, "production") {
 		t.Errorf("promote to production: %v %s", isErr, out)
+	}
+	if out, isErr := call("promote", `{"from":"qa","to":"staging"}`); !isErr || !strings.Contains(out, "staging doesn't promote") {
+		t.Errorf("promote to staging: %v %s", isErr, out)
 	}
 	out, isErr = call("promote", `{"from":"staging","to":"qa"}`)
 	if isErr {
