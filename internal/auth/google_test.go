@@ -1161,3 +1161,22 @@ func TestGoogleThenTOTP(t *testing.T) {
 		t.Fatalf("session %+v %v", s, err)
 	}
 }
+
+func TestCleanClientID(t *testing.T) {
+	t.Parallel()
+
+	for raw, want := range map[string]string{
+		"":                        "",
+		"  ":                      "",
+		" 123.apps.example.com\n": "123.apps.example.com",
+	} {
+		if got, err := cleanClientID(raw); err != nil || got != want {
+			t.Errorf("cleanClientID(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"a b", "a/b", "a\tb", strings.Repeat("x", 201)} {
+		if _, err := cleanClientID(raw); err != errBadClientID {
+			t.Errorf("cleanClientID(%q): %v", raw, err)
+		}
+	}
+}

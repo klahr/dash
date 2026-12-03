@@ -21,7 +21,7 @@ import (
 func (a *Auth) erasureRoutes(mux Mux) {
 	mux.HandleFunc("GET /api/account/export", a.sessionOnly(a.exportAccount))
 	mux.HandleFunc("DELETE /api/account", a.sessionOnly(a.deleteOwnAccount))
-	mux.HandleFunc("DELETE /api/admin/users/{uid}", a.sessionOnly(a.adminDeleteUser))
+	mux.HandleFunc("DELETE /api/admin/users/{uid}", a.platformAdmin(a.adminDeleteUser))
 }
 
 func (a *Auth) exportAccount(w http.ResponseWriter, r *http.Request, id *Identity) {
@@ -48,10 +48,6 @@ func (a *Auth) deleteOwnAccount(w http.ResponseWriter, r *http.Request, id *Iden
 }
 
 func (a *Auth) adminDeleteUser(w http.ResponseWriter, r *http.Request, id *Identity) {
-	if !id.User.PlatformAdmin {
-		writeError(w, http.StatusForbidden, errAdminsOnly.Error())
-		return
-	}
 	uid, err := pathID(r, "uid")
 	if err != nil {
 		accountError(w, err)

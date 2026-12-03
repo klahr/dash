@@ -74,6 +74,13 @@ func TestAdminRoutesArePlatformAdminsOnly(t *testing.T) {
 		{"GET", fmt.Sprintf("/api/admin/orgs/%d", e.org), ""},
 		{"PATCH", fmt.Sprintf("/api/admin/orgs/%d", e.org), `{"name":"Mine","password":"x"}`},
 		{"DELETE", fmt.Sprintf("/api/admin/orgs/%d", e.two), `{"name":"Two","password":"x"}`},
+		{"DELETE", fmt.Sprintf("/api/admin/users/%d", e.dan), `{"password":"x"}`},
+		{"GET", "/api/admin/sso", ""},
+		{"PUT", "/api/admin/sso/google", `{"client_id":"c","client_secret":"s","password":"x"}`},
+		{"POST", "/api/admin/sso/domains/verify", fmt.Sprintf(`{"org_id":%d,"domain":"example.com","password":"x"}`, e.org)},
+		// A bad body is refused for not being an admin, not for the body.
+		{"PUT", "/api/admin/sso/google", `{"client_id":`},
+		{"POST", "/api/admin/sso/domains/verify", `not json`},
 	}
 	for _, rt := range routes {
 		for name, c := range map[string]*client{"member": bea, "org admin": ada} {

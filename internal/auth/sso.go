@@ -40,9 +40,9 @@ func (a *Auth) ssoRoutes(mux Mux) {
 	mux.HandleFunc("POST /api/orgs/{oid}/members/{uid}/sign-out", a.sessionOnly(a.signOutMember))
 	mux.HandleFunc("GET /api/account/google", a.sessionOnly(a.accountGoogle))
 	mux.HandleFunc("DELETE /api/account/google", a.sessionOnly(a.unlinkGoogle))
-	mux.HandleFunc("GET /api/admin/sso", a.sessionOnly(a.adminSSO))
-	mux.HandleFunc("PUT /api/admin/sso/google", a.sessionOnly(a.putInstanceGoogle))
-	mux.HandleFunc("POST /api/admin/sso/domains/verify", a.sessionOnly(a.adminVerifyDomain))
+	mux.HandleFunc("GET /api/admin/sso", a.platformAdmin(a.adminSSO))
+	mux.HandleFunc("PUT /api/admin/sso/google", a.platformAdmin(a.putInstanceGoogle))
+	mux.HandleFunc("POST /api/admin/sso/domains/verify", a.platformAdmin(a.adminVerifyDomain))
 }
 
 // googleRequiredIn reports whether the org of m, the membership of the user
@@ -207,6 +207,16 @@ var (
 	errNeedRoleHigh = errors.New("you can't sign out someone with a higher role than yours")
 )
 
+// cleanClientID trims a Google OAuth client ID and checks it looks like one.
+// An empty ID (no client) is fine.
+func cleanClientID(raw string) (string, error) {
+	cid := strings.TrimSpace(raw)
+	if cid != "" && (len(cid) > 200 || strings.ContainsAny(cid, " \t\r\n/")) {
+		return "", errBadClientID
+	}
+	return cid, nil
+}
+
 func (a *Auth) updateOrgSSO(w http.ResponseWriter, r *http.Request, id *Identity) {
 	var req struct {
 		ClientID      *string     `json:"client_id"`
@@ -240,9 +250,9 @@ func (a *Auth) updateOrgSSO(w http.ResponseWriter, r *http.Request, id *Identity
 	}
 	var changed []string
 	if req.ClientID != nil {
-		cid := strings.TrimSpace(*req.ClientID)
-		if cid != "" && (len(cid) > 200 || strings.ContainsAny(cid, " \t\r\n/")) {
-			writeError(w, http.StatusBadRequest, errBadClientID.Error())
+		cid, err := cleanClientID(*req.ClientID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		if cid != s.GoogleClient {
@@ -607,10 +617,6 @@ func (a *Auth) unlinkGoogle(w http.ResponseWriter, r *http.Request, id *Identity
 // ---- platform admins ----
 
 func (a *Auth) adminSSO(w http.ResponseWriter, r *http.Request, id *Identity) {
-	if !id.User.PlatformAdmin {
-		writeError(w, http.StatusForbidden, errAdminsOnly.Error())
-		return
-	}
 	cid, sealed, err := a.acc.InstanceGoogle()
 	if err != nil {
 		accountError(w, err)
@@ -641,17 +647,13 @@ func (a *Auth) putInstanceGoogle(w http.ResponseWriter, r *http.Request, id *Ide
 		accountError(w, err)
 		return
 	}
-	if !id.User.PlatformAdmin {
-		writeError(w, http.StatusForbidden, errAdminsOnly.Error())
-		return
-	}
 	if a.Google.ClientID != "" && a.Google.ClientSecret != "" {
 		writeError(w, http.StatusConflict, errEnvClient.Error())
 		return
 	}
-	cid := strings.TrimSpace(req.ClientID)
-	if cid != "" && (len(cid) > 200 || strings.ContainsAny(cid, " \t\r\n/")) {
-		writeError(w, http.StatusBadRequest, errBadClientID.Error())
+	cid, err := cleanClientID(req.ClientID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	_, sealed, err := a.acc.InstanceGoogle()
@@ -691,10 +693,6 @@ func (a *Auth) adminVerifyDomain(w http.ResponseWriter, r *http.Request, id *Ide
 	}
 	if err := decodeBody(w, r, &req); err != nil {
 		accountError(w, err)
-		return
-	}
-	if !id.User.PlatformAdmin {
-		writeError(w, http.StatusForbidden, errAdminsOnly.Error())
 		return
 	}
 	if err := a.ConfirmPassword(r, req.Password); err != nil {
