@@ -114,7 +114,21 @@ function dropped(p, sock, tries) {
   }, 300);
 }
 
-export async function startProc(req, show = true) {
+// A quick start (Run, Run tests) or stop in flight, per project and spec, until
+// the process list shows it: a second click meanwhile would start it twice.
+const quickBusy = new Set();
+async function holding(key, fn) {
+  if (quickBusy.has(key)) return;
+  quickBusy.add(key);
+  try { return await fn(); } finally { quickBusy.delete(key); }
+}
+
+export function startProc(req, show = true) {
+  if (!req.preset || req.todo_id) return launch(req, show);
+  return holding(`${state.project.id}:${req.kind}:${req.preset}`, () => launch(req, show));
+}
+
+async function launch(req, show) {
   const pid = state.project.id, pname = state.project.name;
   const p = await api("POST", `/api/projects/${pid}/processes`, { ...req, cols: term.cols, rows: term.rows });
   if (req.preset && !req.todo_id) quickStarted.set(`${req.kind}:${req.preset}`, p.id);
@@ -129,8 +143,9 @@ export async function startProc(req, show = true) {
   closeDetail();
   attach(p);
   showView("run");
-  loadProcs().catch(() => {}); // listed now, so Run says Stop without waiting for its event
+  const listed = loadProcs().catch(() => {}); // listed now, so Run says Stop without waiting for its event
   if (p.url && !p.warning) toast(`Server starting at ${p.url}`);
+  await listed;
 }
 
 // Why no terminal opens for project p (on a task's runner, with runnerID) on the hub,
@@ -305,9 +320,11 @@ export const serverRunning = () => !!state.project && !!quickProc("web:run")?.ru
 export async function toggleServer() {
   const proc = quickProc("web:run");
   if (!proc?.running) return startProc({ kind: "web", preset: "run" });
-  await api("DELETE", `/api/processes/${proc.id}`);
-  toast("Stopping");
-  return loadProcs();
+  return holding(`${state.project.id}:web:run`, async () => {
+    await api("DELETE", `/api/processes/${proc.id}`);
+    toast("Stopping");
+    await loadProcs();
+  });
 }
 
 // The latest server/test/deploy process started from the project's own checkout (not a worktree).
