@@ -371,20 +371,28 @@ export function cardProgress(t) {
 // setViewed marks file of task t viewed (or not): the file folds (or
 // unfolds) at once, and the server's answer follows. It starts from the
 // task as it is now: a Viewed box keeps the task its diff was drawn with.
+// If the server refuses, only this file goes back: its fold and its mark,
+// on the task as it is then, so marks on other files made since stay.
 const setViewed = attempt(async (t, file, viewed) => {
   t = state.todos.get(t.id) || t;
+  const me = myID();
+  const mine = (v) => (v.user || 0) === me && v.file === file;
+  const wasOpen = state.diffOpen.has(file);
+  const before = (t.viewed || []).find(mine);
   if (viewed) state.diffOpen.delete(file);
   else state.diffOpen.add(file);
   const f = (t.review_files || []).find((x) => x.path === file);
   if (f) {
-    const me = myID();
-    const others = (t.viewed || []).filter((v) => (v.user || 0) !== me || v.file !== file);
+    const others = (t.viewed || []).filter((v) => !mine(v));
     applyTodo({ ...t, viewed: viewed ? [...others, { user: me, file, hash: f.hash }] : others }, { viewed: true });
   }
   try {
     applyTodo(await api("PUT", `/api/todos/${t.id}/viewed`, { file, viewed }), { viewed: true });
   } catch (e) {
-    applyTodo(t, { viewed: true });
+    if (state.detail === t.id) state.diffOpen[wasOpen ? "add" : "delete"](file);
+    const now = state.todos.get(t.id) || t;
+    const others = (now.viewed || []).filter((v) => !mine(v));
+    applyTodo({ ...now, viewed: before ? [...others, before] : others }, { viewed: true });
     throw e;
   }
 });
