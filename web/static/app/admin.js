@@ -81,15 +81,35 @@ export async function openAdmin(section) {
     railOf("admin-sheet").show(section || "users");
     closeDetail("users", false);
     closeDetail("orgs", false);
-    await loadSection();
+    // Open first: a section that fails to load says so in the sheet, and the
+    // other sections (Incident response) still work.
     sheet.showModal();
+    await loadSection();
   } else if (section) {
     railOf("admin-sheet").show(section);
   }
 }
 
 const current = () => railOf("admin-sheet")?.current || "users";
-const loadSection = () => ({ orgs: loadOrgs, lockdown: loadLockdown }[current()] || loadUsers)();
+
+// loadSection loads the section shown now. One that fails says so at the top
+// of its section (as the Account and Organization sheets do); the line goes
+// when it loads again.
+async function loadSection() {
+  const key = current();
+  const sec = sheet.querySelector(`.rail-section[data-section="${key}"]`);
+  let failed = null;
+  try {
+    await ({ orgs: loadOrgs, lockdown: loadLockdown }[key] || loadUsers)();
+  } catch (err) {
+    failed = err;
+  }
+  sec?.querySelector(":scope > .section-load-error")?.remove();
+  if (!failed) return;
+  if (!sec) throw failed;
+  sec.prepend(h("p", { class: "hint err-text section-load-error", role: "alert" },
+    `Couldn't load this section: ${failed.message || String(failed)}`));
+}
 sheet?.addEventListener("railchange", attempt(() => {
   sheet.classList.toggle("pane-open", detailOf(current())?.hidden === false);
   return sheet.open && loadSection();
@@ -182,7 +202,7 @@ async function loadUsers() {
       h("span", { class: "admin-row-meta" }, `${signInText(u)} · created ${dateText(u.created)} · ${u.last_login ? `last sign-in ${dateText(u.last_login)}` : "no sign-in yet"}`))))) :
     [h("li", { class: "hint admin-empty" }, q ? "No account matches." : "No accounts.")]);
 }
-$("#admin-users-q")?.addEventListener("input", debounce((e) => { admin.users.q = e.target.value.trim(); attempt(loadUsers)(); }));
+$("#admin-users-q")?.addEventListener("input", debounce((e) => { admin.users.q = e.target.value.trim(); attempt(loadSection)(); }));
 
 async function showUser(id) {
   admin.users.sel = id;
@@ -340,7 +360,7 @@ async function loadOrgs() {
         h("span", { class: "admin-row-meta" }, `${plural(o.member_count, "member")} · ${plural(o.project_count, "project")} · created ${dateText(o.created)}`))))) :
     [h("li", { class: "hint admin-empty" }, q ? "No organization matches." : "No organizations.")]);
 }
-$("#admin-orgs-q")?.addEventListener("input", debounce((e) => { admin.orgs.q = e.target.value.trim(); attempt(loadOrgs)(); }));
+$("#admin-orgs-q")?.addEventListener("input", debounce((e) => { admin.orgs.q = e.target.value.trim(); attempt(loadSection)(); }));
 
 async function showOrg(id) {
   admin.orgs.sel = id;
