@@ -105,7 +105,7 @@ function renderBranches() {
 
   // Every branch, filtered by what's typed; a name that isn't one offers to create it.
   const q = $("#branch-filter").value.trim();
-  const list = res?.branches || [{ name: cur, local: true }];
+  const list = branchList(s, cur);
   const shown = list.filter((b) => !q || b.name.toLowerCase().includes(q.toLowerCase()));
   const items = shown.map((b) => {
     const tags = [b.name === def && "default", b.name === cur && "current", !b.local && "on origin"].filter(Boolean);
@@ -115,13 +115,17 @@ function renderBranches() {
     }, ico(b.name === cur ? "check" : "branch"), h("span", { class: "branch-item-name" }, b.name),
     ...tags.map((t) => h("span", { class: `branch-tag ${t.replace(/ /g, "-")}` }, t))));
   });
-  if (q && !list.some((b) => b.name === q)) {
+  if (q && res && !list.some((b) => b.name === q)) {
     items.push(h("li", {}, ib({ type: "button", class: "branch-item branch-create", onclick: attempt(() => switchBranch(q, true)) },
       "plus", h("span", {}, "Create branch ", h("code", {}, q), " from ", h("code", {}, cur)))));
   }
   if (!items.length) items.push(h("li", { class: "hint" }, "No branches match."));
   $("#branch-list").replaceChildren(...items);
 }
+
+// The switcher's branches: GET /branches' answer, or just the current branch
+// until it comes (or when it failed).
+const branchList = (s, cur) => s.res?.branches || [{ name: cur, local: true }];
 
 // Point new tasks at another branch (creating it from the current one with create).
 async function switchBranch(name, create = false) {
@@ -158,13 +162,15 @@ $("#branch-filter").addEventListener("keydown", (e) => {
   e.preventDefault();
   const q = e.currentTarget.value.trim(), s = branchSheet;
   if (!q || !s) return;
-  const names = (s.res?.branches || []).map((b) => b.name);
+  const cur = s.res?.current || baseBranch(s.p);
+  const names = branchList(s, cur).map((b) => b.name);
   const match = names.includes(q) ? q : names.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
-  if (typeof match === "string") { if (match !== (s.res?.current || baseBranch(s.p))) attempt(() => switchBranch(match))(); }
+  if (typeof match === "string") { if (match !== cur) attempt(() => switchBranch(match))(); }
   else if (match.length === 1) attempt(() => switchBranch(match[0]))();
-  else if (!match.length) attempt(async () => {
+  // Until the branches are known, a name that matches none may still be one: don't offer to create it.
+  else if (!match.length && s.res) attempt(async () => {
     // Enter on a name that matches no branch would make one: ask first.
-    if (await ask({ title: `Create the branch ${q}?`, body: `It starts from ${s.res?.current || baseBranch(s.p) || "the current branch"}, and new tasks land on it.`, ok: "Create branch" })) await switchBranch(q, true);
+    if (await ask({ title: `Create the branch ${q}?`, body: `It starts from ${cur || "the current branch"}, and new tasks land on it.`, ok: "Create branch" })) await switchBranch(q, true);
   })();
 });
 $("#branch-sheet").addEventListener("close", () => { branchSheet = null; });
