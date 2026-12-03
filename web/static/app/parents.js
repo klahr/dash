@@ -1,7 +1,7 @@
 import { h, ib, ico, plural } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, openSheet, toast } from "./dialogs.js";
-import { state, taskProject } from "./state.js";
+import { LANES, state, taskProject } from "./state.js";
 import * as store from "./store.js";
 import { renderBoard, title } from "./branches.js";
 import { popMenu } from "./popmenu.js";
@@ -16,9 +16,10 @@ import { SEVERITIES } from "./tags.js";
 // Open, its draft children show in place under it, indented; a child that
 // leaves Drafts is a card of its own in its lane, labelled "in <parent>".
 // A parent queued as one (Queue all) is held (held: true): its tasks stay
-// under it in Drafts whatever their status, and it moves to Done, its tasks
-// with it, only once they are all merged. Whether a parent is open is remembered in this browser; a new one starts
-// closed.
+// under it whatever their status, and its card follows them (parentLane):
+// it is in the lane of the least advanced of them, so in Running once they
+// all run, and in Done once they are all merged. Whether a parent is open is
+// remembered in this browser; a new one starts closed.
 
 export const isParent = (t) => t?.kind === "parent";
 
@@ -36,6 +37,21 @@ export function holderOf(t) {
   if (!isParent(p)) return null;
   if (p.status === "draft") return t.status === "draft" || p.held ? p : null;
   return p.held && p.status === "merged" ? p : null;
+}
+
+// parentLane is the key of the lane parent p's card is in: Drafts, but for
+// a held one, whose card follows its tasks: the lane of the least advanced
+// of them (all running: Running; one in review, the rest merged: Review),
+// Done once it has closed.
+export function parentLane(p) {
+  if (p.status === "merged") return "done";
+  if (!p.held) return "draft";
+  let i = -1;
+  for (const k of childrenOf(p.id)) {
+    const j = LANES.findIndex((l) => l.statuses.includes(k.status));
+    if (j >= 0 && (i < 0 || j < i)) i = j;
+  }
+  return i < 0 ? "draft" : LANES[i].key;
 }
 
 // nested reports whether t shows inside its parent's card list (holderOf).
@@ -143,9 +159,10 @@ export function parentCard(t, cls = "", forced = false) {
   const kids = childrenOf(t.id);
   const r = rollup(kids);
   const open = forced || parentOpen(t.id);
+  const lane = parentLane(t);
   const editing = renaming?.id === t.id;
   return h("div", {
-    class: `todo parent-card s-${t.status === "merged" ? "merged" : "draft"}${t.held ? " held" : ""}${open ? " open" : ""}${cls}`, "data-id": t.id, "data-project": t.project_id,
+    class: `todo parent-card s-${lane === "done" ? "merged" : lane}${t.held ? " held" : ""}${open ? " open" : ""}${cls}`, "data-id": t.id, "data-project": t.project_id,
     onclick: (e) => { if (!e.target.closest("a, button:not(.todo-open), label, input")) toggleParent(t.id); },
   },
   h("span", { class: "node", "aria-hidden": "true" }),
@@ -158,7 +175,7 @@ export function parentCard(t, cls = "", forced = false) {
     h("span", { class: "todo-sub parent-summary" }, r.summary),
     t.prompt ? h("span", { class: "todo-sub parent-desc" }, t.prompt.split("\n")[0]) : null),
   h("span", { class: "todo-side" },
-    t.held && t.status === "draft" ? h("span", { class: "meta-chip parent-held", title: "Queued as a group: its tasks stay here until they are all done" }, ico("queue"), "queued") : null,
+    t.held && t.status === "draft" ? h("span", { class: "meta-chip parent-held", title: "Queued as a group: its tasks stay together on its card, which moves with them" }, ico("queue"), "queued") : null,
     h("span", { class: "parent-count", title: plural(kids.length, "task") }, ico("box"), String(kids.length)),
     r.severity ? h("span", { class: `tag-chip sev sev-${r.severity}` }, r.severity) : null,
     ib({ type: "button", class: "icon-btn parent-menu", "aria-label": `Actions for ${title(t)}`, title: "Group actions", "aria-haspopup": "menu",
@@ -179,14 +196,14 @@ export function inParent(t) {
   }, ico("box"), "in ", h("span", { class: "in-parent-name" }, title(p)));
 }
 
-// showParent opens parent id on the board, in Drafts (a held one that
-// closed: in Done), and scrolls to it.
+// showParent opens parent id on the board, in its lane (parentLane), and
+// scrolls to it.
 export function showParent(id) {
   const p = state.todos.get(id);
   if (!isParent(p)) return;
   const done = p.held && p.status === "merged";
   if (p.status === "draft" || done) setParentOpen(id, true);
-  state.lane = done ? "done" : "draft";
+  state.lane = parentLane(p);
   renderBoard();
   document.querySelector(`.todo[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
 }

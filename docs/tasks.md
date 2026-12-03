@@ -116,9 +116,9 @@ branch, diff or review, only a title and an optional description.
 - A task that leaves *Drafts* (queued, running, done) is a card of its own in its column, with a
   small **in <parent>** label. Click the label to show the parent.
 - To queue the whole group, use **⋯ → Queue all**, or press <kbd>s</kbd> on its card. The group
-  is then marked **queued** and stays where it is in *Drafts*: its tasks stay under it as they
-  run, each showing its own status. Once they are all merged, the group moves to *Merged*, its
-  tasks with it.
+  is then marked **queued**, and its tasks stay under it as they run, each showing its own
+  status. The group's card moves with its tasks: it is in the column of the one furthest behind.
+  When they are all running it is in *Running*; when they are all merged, in *Merged*.
 - A search or tag that matches a task inside a closed parent opens the parent, so the match shows.
 - A parent closes by itself once all its tasks are merged or deleted.
 - **⋯** on the card has **Queue all** (its drafts), **Combine…** ([Group & combine](#group--combine)

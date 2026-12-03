@@ -32,7 +32,7 @@ import { creator, mineOn, multiMember, myID, people, setMine } from "./people.js
 import { isQuestion } from "./chatparts.js";
 import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, filtering, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
-import { holderOf, inParent, isParent, nested, parentCard, parentOpen } from "./parents.js";
+import { holderOf, inParent, isParent, nested, parentCard, parentLane, parentOpen } from "./parents.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
 import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, rowFolded, shownProjects, swimHead, swimRows } from "./allboard.js";
@@ -179,9 +179,10 @@ const isOld = (t) => t.status === "merged" && Date.now() - new Date(t.finished_a
 // laneItems is the board's tasks by lane, as shown: only the goal filtered
 // to, if any, only the user's own with Mine on, and only those the tag
 // filter and search let through. Drafts hold parent tasks (parents.js),
-// each followed by its draft children (a held one's: all its tasks) while it
-// is open, so a child is a row of its own for the keyboard and the drag. A
-// held parent closed with all its tasks merged is in Done the same way.
+// each followed by its draft children while it is open, so a child is a row
+// of its own for the keyboard and the drag. A held parent, followed by all
+// its tasks, is in the lane its tasks put it in (parentLane): Running once
+// they all run, Done once they are all merged.
 // all: every task, as the review count and priorities need, without parents.
 export function laneItems(all = false) {
   const out = Object.fromEntries(LANES.map((l) => [l.key, []]));
@@ -223,20 +224,23 @@ export function laneItems(all = false) {
     out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : k === "merging" ? byMergeQueue : byPriority);
   }
   if (all) return out;
-  // A parent sits in Drafts where its first child would (a closed held
-  // one in Done, by when it closed); one with no child shown is shown only
-  // while it matches the filters itself (and nothing filters to a goal or
-  // the user's own tasks).
+  // A parent sits in its lane (parentLane) where its first child would (a
+  // closed held one in Done, by when it closed); one with no child shown is
+  // shown only while it matches the filters itself (and nothing filters to
+  // a goal or the user's own tasks).
   const lead = new Map();
-  const tops = { draft: [...out.draft], done: [...out.done] };
+  const tops = {};
   for (const p of parents) {
     const list = (kids.get(p.id) || []).sort(byPriority);
     if (!list.length && (!onBoard(p) || state.goalFilter || mine || (state.all && !allShows(p.project_id)))) continue;
     lead.set(p.id, list[0] || p);
-    tops[p.status === "draft" ? "draft" : "done"].push(p);
+    const k = parentLane(p);
+    (tops[k] ||= [...out[k]]).push(p);
   }
-  tops.draft.sort((a, b) => byPriority(lead.get(a.id) || a, lead.get(b.id) || b));
-  tops.done.sort((a, b) => byTime(b.updated_at, a.updated_at));
+  for (const k in tops) {
+    if (k === "done") tops[k].sort((a, b) => byTime(b.updated_at, a.updated_at));
+    else tops[k].sort((a, b) => (k === "merging" ? byMergeQueue : byPriority)(lead.get(a.id) || a, lead.get(b.id) || b));
+  }
   for (const k in tops) out[k] = tops[k].flatMap((t) => (lead.has(t.id) && (parentOpen(t.id) || opened.has(t.id)) ? [t, ...(kids.get(t.id) || [])] : [t]));
   forcedOpen = opened;
   return out;
@@ -247,8 +251,8 @@ export function laneItems(all = false) {
 let forcedOpen = new Set();
 
 // laneCount is how many tasks lane list has, as its head counts them: a
-// parent counts as its tasks of the lane's statuses (a held one's queued
-// or running tasks under it in Drafts aren't Drafts').
+// parent counts as its tasks of the lane's statuses (a held one's tasks
+// under it that are further on count in no lane's head).
 function laneCount(key, list) {
   const statuses = LANES.find((l) => l.key === key)?.statuses || [];
   const parents = list.filter(isParent);
@@ -542,7 +546,7 @@ function laneColumn(l, li, items, gi = 0) {
   const one = !state.all;
   const n = laneCount(l.key, items);
   // What Select and Group & combine take: the lane's own tasks (not a held
-  // parent's queued or running ones under it in Drafts).
+  // parent's queued or running ones under it).
   const tasks = items.filter((t) => !isParent(t) && l.statuses.includes(t.status));
   return h("section", {
     "data-lane": l.key, hidden: laneHidden(l.key), id: laneId(l.key, gi), role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
