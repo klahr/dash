@@ -55,6 +55,15 @@ async function saveDiffEdit() {
   if (state.detail === id) loadDiff();
 }
 
+// While it commits, the sheet stays open: the commit lands either way, so
+// offering to discard it would be wrong. These run before guardDiscard's.
+const blockWhileSaving = (e) => {
+  if (!diffEdit.saving) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+};
+$("#diff-edit-sheet").addEventListener("cancel", blockWhileSaving);
+$("#diff-edit-form").addEventListener("submit", blockWhileSaving);
 // Closing with unsaved changes asks first (the × and Cancel, or Escape).
 // Closing clears diffEdit.path, so diffEditDirty() is false afterwards.
 guardDiscard($("#diff-edit-sheet"), $("#diff-edit-form"), diffEditDirty, () => `Discard your changes to ${diffEdit.path}?`);
