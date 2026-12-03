@@ -1,4 +1,4 @@
-import { $, $$, avatarURL, dateText, dateTimeText, debounce, enterSubmits, fill, fitHeight, h, ib, ico, nameHue, plural, rovingKey, searchBox, sizeText } from "./dom.js";
+import { $, $$, dateText, dateTimeText, debounce, enterSubmits, fill, fillAvatar, fitHeight, h, ib, ico, nameHue, plural, projectIconEl, rovingKey, searchBox, sizeText } from "./dom.js";
 import { previewText, renderMarkdown } from "../markdown.js";
 import { agoText } from "../time.js";
 import { popMenu } from "./popmenu.js";
@@ -8,6 +8,7 @@ import { detailPane, paneClose } from "./detailpane.js";
 import { changed, linkTo } from "./routes.js";
 import * as store from "./store.js";
 import { desktop } from "./viewport.js";
+import { wireLaneSwipe } from "./swipe.js";
 import { dropBefore } from "./glide.js";
 import { makeCardDrag } from "./carddrag.js";
 import { ACCEPT, clip, postFile } from "./attachments.js";
@@ -317,14 +318,8 @@ export function followProject(id) {
 // (Filter), the ones picked beside it with × to take them off (on a desktop),
 // and Mine. On a phone, Mine is in the menu too, and Filter counts them all.
 
-// planningIcon is a project's icon, or its initial on its color, as the
-// sidebar shows it (style.css: .side-project-icon).
-function planningIcon(p) {
-  const el = h("span", { class: "side-project-icon", "aria-hidden": "true" });
-  el.style.setProperty("--project", p.color || "");
-  el.append(p.icon ? h("img", { src: p.icon, alt: "" }) : [...p.name][0]?.toUpperCase() || "?");
-  return el;
-}
+// planningIcon is a project's icon, or its initial on its color (dom.js).
+const planningIcon = (p) => projectIconEl(p, p.icon);
 
 // pickFilter shows the cards of project id ("": every project's); it
 // resolves once they're in.
@@ -675,13 +670,7 @@ export function initials(name) {
 // their id, the same everywhere), in a circle; cls adds classes.
 function face(u, cls = "") {
   const el = h("span", { class: `avatar pl-face${cls ? ` ${cls}` : ""}`, "aria-hidden": "true", title: u.username, style: `--face-h: ${nameHue(String(u.id))}` });
-  const letters = () => { el.classList.add("pl-initials"); el.replaceChildren(initials(u.username)); };
-  const url = avatarURL(u);
-  if (!url) { letters(); return el; }
-  const img = h("img", { src: url, alt: "", decoding: "async", draggable: false });
-  img.addEventListener("error", letters, { once: true });
-  el.replaceChildren(img);
-  return el;
+  return fillAvatar(el, u, { letters: (u) => { el.classList.add("pl-initials"); return initials(u.username); } });
 }
 
 // membersEl is the card's members' faces, overlapping, with their names for
@@ -826,44 +815,18 @@ function dropCard(x, y) {
   return () => moveCard(id, ol.dataset.col, index).catch(fail);
 }
 
-// ---- swiping between columns (phones), as the task board does
-// (branches.js): a clear sideways swipe on the board moves to the next
-// column (left) or the previous one (right), as the tabs do. Passive, so
-// vertical scrolling is never held up. Not from the screen's edges (iOS's
-// back gesture), nor in a field, nor once a long press drags a card.
-const SWIPE = { min: 50, edge: 20 };
-
+// ---- swiping between columns (phones), as the task board does (swipe.js)
 function wireSwipe(board) {
-  let s = null;
-  board.addEventListener("touchstart", (e) => {
-    s = null;
-    if (desktop.matches || e.touches.length !== 1 || cardDrag.active) return;
-    const t = e.touches[0];
-    if (t.clientX < SWIPE.edge || t.clientX > innerWidth - SWIPE.edge) return;
-    if (e.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
-    s = { x: t.clientX, y: t.clientY };
-  }, { passive: true });
-  board.addEventListener("touchcancel", () => { s = null; }, { passive: true });
-  board.addEventListener("touchend", (e) => {
-    const start = s;
-    s = null;
-    if (!start || cardDrag.active || desktop.matches) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    const dx = t.clientX - start.x, dy = t.clientY - start.y;
-    // Clearly sideways: well past the threshold and mostly horizontal.
-    if (Math.abs(dx) <= SWIPE.min || Math.abs(dx) < 2 * Math.abs(dy)) return;
-    const d = dx < 0 ? 1 : -1;
-    const next = COLUMNS[COLUMNS.findIndex((col) => col.key === pl.lane) + d];
-    if (!next) return;
-    pl.lane = next.key;
-    renderBoard();
-    $(".pl-lanes .lane-tab[aria-selected=true]", pl.root)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (reduceMotion.matches) return;
-    $(".pl-col.active", pl.root)?.animate(
-      [{ transform: `translateX(${d * 48}px)`, opacity: 0.4 }, { transform: "none", opacity: 1 }],
-      { duration: 220, easing: EASE });
-  }, { passive: true });
+  wireLaneSwipe(board, {
+    blocked: () => cardDrag.active,
+    next: (d) => COLUMNS[COLUMNS.findIndex((col) => col.key === pl.lane) + d]?.key ?? null,
+    go: (key) => {
+      pl.lane = key;
+      renderBoard();
+      $(".pl-lanes .lane-tab[aria-selected=true]", pl.root)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    },
+    activeCol: () => $(".pl-col.active", pl.root),
+  });
 }
 
 // cardKeys: Alt+Left/Right moves a card to the column beside, Alt+Up/Down

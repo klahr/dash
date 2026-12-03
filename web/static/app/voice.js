@@ -10,7 +10,7 @@ import { openDetail } from "./detail.js";
 import { toggleChatPane } from "./chatpane.js";
 import { hasReadAll, readAll, speakable, speechOn } from "./speech.js";
 import { describePerm, isQuestion } from "./chatparts.js";
-import { matchAlternatives, normalize, phrases } from "../voiceloop.js";
+import { matchAlternatives, micErrorText, newRecognition, normalize, phrases } from "../voiceloop.js";
 
 // ------------------------------------------------------------------ voice commands (docs/dictation.md)
 // Spoken commands that run what Dash's buttons and keys run, with the
@@ -31,7 +31,6 @@ import { matchAlternatives, normalize, phrases } from "../voiceloop.js";
 
 const KEY = "dash.voice";
 export const voiceOn = () => dictationSupported && store.flag(KEY);
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 // ---- the commands
 // say: the phrases (normalize() drops "the", "this", "please" and such).
@@ -197,14 +196,6 @@ speech.fieldCommand = (result, ctl) => {
 // ---- command mode
 const btn = $("#voice-open");
 const SHORTCUT = isApple ? "⌘-Shift-," : "Ctrl-Shift-,";
-const MESSAGES = {
-  "not-allowed": "Dash can't use the microphone. Allow it in the browser's site settings.",
-  "service-not-allowed": "This browser doesn't allow speech recognition here.",
-  "audio-capture": "No microphone found.",
-  "no-speech": "No speech heard, so voice commands stopped.",
-  "network": "Voice commands need the network, and it failed.",
-  "language-not-supported": `Voice commands don't support your browser's language (${navigator.language}).`,
-};
 
 let session = null;
 const statusEl = h("span", { class: "voice-status", "aria-live": "polite" });
@@ -234,11 +225,7 @@ function startCommands() {
   stopDictation();
   const s = session = { rec: null, off: new AbortController(), restarts: [] };
   const listen = () => {
-    const rec = s.rec = new Recognition();
-    rec.lang = navigator.language || "en-US";
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    const rec = s.rec = newRecognition({ alternatives: 3 });
     rec.onresult = (e) => {
       if (session !== s) return;
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -251,7 +238,7 @@ function startCommands() {
     };
     rec.onerror = (e) => {
       if (e.error === "aborted" || session !== s) return;
-      toast(MESSAGES[e.error] || `Voice commands stopped (${e.error}).`, true);
+      toast(micErrorText(e.error, "Voice commands"), true);
       stopCommands();
     };
     // The browser ends a long listen on its own: listen again, unless it

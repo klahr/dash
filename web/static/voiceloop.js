@@ -1,7 +1,8 @@
 // The logic of voice mode (app/voicemode.js, docs/dictation.md#voice-mode)
 // and the phrase matching voice commands share (app/voice.js): what is said
 // moves one state machine, and recognition is restarted with backoff. It
-// touches no DOM and no browser API, so Node tests can load it.
+// touches no DOM, and a browser API only when newRecognition is called, so
+// Node tests can load it.
 
 // ---- matching what is said
 // Words recognizers hear for the command words, and words around a command.
@@ -321,6 +322,39 @@ export function classify(error) {
   if (FATAL.has(error)) return "fatal";
   if (error === "no-speech" || error === "aborted") return "quiet";
   return "retry";
+}
+
+// ---- the browser's speech recognition
+// Dictation (app/dictation.js), voice commands (app/voice.js) and voice mode
+// (app/voicemode.js) listen the same way and explain a failure the same way.
+// Recognition is undefined where the browser has none (and in Node).
+export const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+
+// newRecognition is a continuous listen in the browser's language, with
+// interim results; alternatives > 1 asks for that many guesses per result.
+export function newRecognition({ alternatives = 1 } = {}) {
+  const rec = new Recognition();
+  rec.lang = globalThis.navigator?.language || "en-US";
+  rec.continuous = true;
+  rec.interimResults = true;
+  if (alternatives > 1) rec.maxAlternatives = alternatives;
+  return rec;
+}
+
+// micErrorText is what to tell the user when a listen of feature ("Dictation",
+// "Voice commands", "Voice mode") fails with error code. retryHint adds how to
+// get going again, for a feature that stays open (voice mode).
+export function micErrorText(code, feature, { retryHint = false } = {}) {
+  const again = retryHint ? `, then start ${feature.toLowerCase()} again.` : ".";
+  switch (code) {
+    case "not-allowed": return `Dash can't use the microphone. Allow it in the browser's site settings${again}`;
+    case "service-not-allowed": return "This browser doesn't allow speech recognition here.";
+    case "audio-capture": return retryHint ? `No microphone found. Connect one${again}` : "No microphone found.";
+    case "no-speech": return `No speech heard, so ${feature.toLowerCase()} stopped.`;
+    case "network": return `${feature} stopped: the network failed.`;
+    case "language-not-supported": return `Speech recognition doesn't support your browser's language (${globalThis.navigator?.language || "unknown"}).`;
+    default: return `${feature} stopped (${code}).`;
+  }
 }
 
 // A listen that ends this soon after it started, without hearing anything,

@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED, afterEnd, backoff, classify, hints, initial, isQuestion, matchAlternatives, modeWord, normalize, phrases, readBack, shorten, statusLine, step } from "./static/voiceloop.js";
+import { CONFIRMED, afterEnd, backoff, classify, hints, initial, isQuestion, matchAlternatives, micErrorText, modeWord, normalize, phrases, readBack, shorten, statusLine, step } from "./static/voiceloop.js";
 
 // A context with a project open and an approval waiting.
 const ctx = {
@@ -255,6 +255,17 @@ test("errors: fatal ones stop, the rest listen again", () => {
   for (const e of ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"]) assert.equal(classify(e), "fatal");
   for (const e of ["no-speech", "aborted"]) assert.equal(classify(e), "quiet");
   for (const e of ["network", "bad-grammar", "something-new"]) assert.equal(classify(e), "retry");
+});
+
+test("mic errors: one text per error, named for the feature", () => {
+  assert.equal(micErrorText("no-speech", "Dictation"), "No speech heard, so dictation stopped.");
+  assert.equal(micErrorText("network", "Voice commands"), "Voice commands stopped: the network failed.");
+  assert.equal(micErrorText("bad-grammar", "Dictation"), "Dictation stopped (bad-grammar).");
+  assert.equal(micErrorText("not-allowed", "Dictation"), "Dash can't use the microphone. Allow it in the browser's site settings.");
+  assert.equal(micErrorText("not-allowed", "Voice mode", { retryHint: true }), "Dash can't use the microphone. Allow it in the browser's site settings, then start voice mode again.");
+  assert.equal(micErrorText("audio-capture", "Voice mode", { retryHint: true }), "No microphone found. Connect one, then start voice mode again.");
+  // Every fatal error has its own text, not the fallback.
+  for (const e of ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"]) assert.doesNotMatch(micErrorText(e, "Voice mode"), /stopped \(/);
 });
 
 test("a listen's end: failed, fine or neither", () => {

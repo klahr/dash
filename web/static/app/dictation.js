@@ -1,6 +1,7 @@
 import { h, ico } from "./dom.js";
 import { toast } from "./dialogs.js";
 import * as store from "./store.js";
+import { Recognition, micErrorText, newRecognition } from "../voiceloop.js";
 
 // ------------------------------------------------------------------ dictation (docs/dictation.md)
 // A mic button on a prompt field that types what you say, with the browser's
@@ -20,7 +21,6 @@ import * as store from "./store.js";
 // With them on, a command said on its own while dictating ("send", "stop
 // listening") runs instead of being typed; see speech.fieldCommand.
 
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const dictationSupported = !!Recognition;
 const KEY = "dash.dictation";
 export const dictationOn = () => dictationSupported && store.flag(KEY);
@@ -79,15 +79,6 @@ function editorTarget(ed) {
     focus: () => v.focus(),
   };
 }
-
-const MESSAGES = {
-  "not-allowed": "Dash can't use the microphone. Allow it in the browser's site settings.",
-  "service-not-allowed": "This browser doesn't allow speech recognition here.",
-  "audio-capture": "No microphone found.",
-  "no-speech": "No speech heard, so dictation stopped.",
-  "network": "Dictation needs the network, and it failed.",
-  "language-not-supported": `Dictation doesn't support your browser's language (${navigator.language}).`,
-};
 
 const fields = new WeakMap(); // a field's element or its button → its control, for the shortcut
 let session = null;
@@ -171,10 +162,7 @@ function start(ctl) {
   if (!dictationOn() || target.readOnly()) return;
   speech.stopCommands?.();
   if (!target.owner.contains(document.activeElement)) target.focus();
-  const rec = new Recognition();
-  rec.lang = navigator.language || "en-US";
-  rec.continuous = true;
-  rec.interimResults = true;
+  const rec = newRecognition();
   const [from, to] = target.range();
   // [from, to) is what the next words replace: the selection at first, then
   // the interim text shown (interim true).
@@ -202,7 +190,7 @@ function start(ctl) {
   };
   rec.onerror = (e) => {
     if (e.error === "aborted") return;
-    toast(MESSAGES[e.error] || `Dictation stopped (${e.error}).`, true);
+    toast(micErrorText(e.error, "Dictation"), true);
     end(true);
   };
   rec.onend = () => { if (session === s) end(true); };

@@ -11,7 +11,7 @@ import { projectChatFor, toggleChatPane } from "./chatpane.js";
 import { showNewTasks } from "./todos.js";
 import { desktop } from "./viewport.js";
 import { renderMarkdown } from "../editor.js";
-import { afterEnd, backoff, classify, hints, initial, modeWord, statusLine, step } from "../voiceloop.js";
+import { Recognition, afterEnd, backoff, classify, hints, initial, micErrorText, modeWord, newRecognition, statusLine, step } from "../voiceloop.js";
 
 // ------------------------------------------------------------------ voice mode (docs/dictation.md#voice-mode)
 // A full-screen view for working hands-free. Starting it (⋯ → Start voice
@@ -39,15 +39,8 @@ import { afterEnd, backoff, classify, hints, initial, modeWord, statusLine, step
 // about (renderPane): the open task, the project's tasks, an answer, a
 // read-back. It follows the app's own renders, not a timer.
 
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const dlg = $("#voice-mode");
 const LABEL = { listening: "Listening", asking: "Asking…", dictating: "Dictating", confirming: "Say yes or no", speaking: "Speaking", paused: "Paused", off: "Not listening" };
-const FATAL = {
-  "not-allowed": "Dash can't use the microphone. Allow it in the browser's site settings, then start voice mode again.",
-  "service-not-allowed": "This browser doesn't allow speech recognition here.",
-  "audio-capture": "No microphone found. Connect one, then start voice mode again.",
-  "language-not-supported": `Speech recognition doesn't support your browser's language (${navigator.language}).`,
-};
 
 // vm is voice mode while it is on: { m (the machine), rec, run (the current
 // listen), timer, bo (backoff), fatal, interim, audio, off, ticker, asked
@@ -266,11 +259,7 @@ function listen() {
   const s = vm;
   if (!s || s.fatal || s.rec) return;
   clearTimeout(s.timer);
-  const rec = new Recognition();
-  rec.lang = navigator.language || "en-US";
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.maxAlternatives = 3;
+  const rec = newRecognition({ alternatives: 3 });
   const run = { startedAt: Date.now(), heard: false, error: "", restart: false };
   const mine = () => vm === s && s.run === run;
   s.rec = rec;
@@ -295,7 +284,7 @@ function listen() {
   rec.onerror = (e) => {
     if (!mine()) return;
     run.error = e.error;
-    if (classify(e.error) === "fatal") fatal(FATAL[e.error]);
+    if (classify(e.error) === "fatal") fatal(micErrorText(e.error, "Voice mode", { retryHint: true }));
   };
   rec.onend = () => {
     if (!mine()) return;

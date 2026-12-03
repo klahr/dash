@@ -1,6 +1,6 @@
 import { BG, DEFAULT as DEFAULT_BRAND, RAISED, SURFACE, brandColors, luminance } from "../brandcolor.js";
 import { projectGroups as groupProjects, isShared, LABEL_ANY, parseLabels, projectRunnerNames, projectSubtitle, runnerBadge as badgeFor, servesProject, starKey, starSections, uniqueProjects } from "../groups.js";
-import { $, $$, h, ib, ico, plural, resizeHandle, setLabel, sizeText } from "./dom.js";
+import { $, $$, fillProjectIcon, h, ib, ico, plural, projectIconEl, resizeHandle, setLabel, sizeText } from "./dom.js";
 import * as store from "./store.js";
 import { desktop } from "./viewport.js";
 import { setStatus } from "./status.js";
@@ -1109,11 +1109,10 @@ $("#new-project").machine.addEventListener("change", () => {
   else syncHubMode();
 });
 
-// A project's image icon, or its initial on its color.
-export function projectIcon(p, el = h("span", { class: "side-project-icon", "aria-hidden": "true" })) {
-  el.style.setProperty("--project", p.color || "");
-  el.replaceChildren(p.icon ? h("img", { src: on(p.prefix || "", `/api/uploads/${p.icon}`), alt: "" }) : [...p.name][0]?.toUpperCase() || "?");
-  return el;
+// A project's image icon, or its initial on its color (dom.js).
+const iconSrc = (p) => p.icon ? on(p.prefix || "", `/api/uploads/${p.icon}`) : "";
+export function projectIcon(p, el) {
+  return el ? fillProjectIcon(el, p, iconSrc(p)) : projectIconEl(p, iconSrc(p));
 }
 // The top bar's brand: the active project's icon and name, or Dash's own without one.
 // Phones show only the icon (CSS hides the name).

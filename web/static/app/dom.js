@@ -382,16 +382,35 @@ export const focusName = (el) => el.dataset?.focus
 export const avatarURL = (u) => u?.avatar ? `/api/users/${u.id}/avatar?v=${u.avatar}` : "";
 
 // fillAvatar shows u's picture in el, or their initial when they have none
-// (or it doesn't load).
-export function fillAvatar(el, u) {
-  const initial = () => el.replaceChildren([...(u?.username || "?")][0].toUpperCase());
+// (or it doesn't load). letters(u) gives other text than the initial.
+export function fillAvatar(el, u, { letters = (u) => [...(u?.username || "?")][0].toUpperCase() } = {}) {
+  const initial = () => el.replaceChildren(letters(u));
   const url = avatarURL(u);
   if (!url) { initial(); return el; }
   const img = h("img", { src: url, alt: "", decoding: "async", draggable: false });
-  img.addEventListener("error", initial, { once: true });
+  img.addEventListener("error", () => { if (img.parentNode === el) initial(); }, { once: true });
   el.replaceChildren(img);
   return el;
 }
+
+// ---- project icons
+// fillProjectIcon shows project p's icon in el, its image at src, or its
+// initial on its colour when it has none or the image doesn't load (an
+// upload since deleted).
+export function fillProjectIcon(el, p, src) {
+  el.style.setProperty("--project", p.color || "");
+  const initial = () => el.replaceChildren([...(p.name || "")][0]?.toUpperCase() || "?");
+  if (!src) { initial(); return el; }
+  const img = h("img", { src, alt: "" });
+  img.addEventListener("error", () => { if (img.parentNode === el) initial(); }, { once: true });
+  el.replaceChildren(img);
+  return el;
+}
+
+// projectIconEl is a new project icon, as the sidebar shows it (style.css:
+// .side-project-icon); cls adds classes.
+export const projectIconEl = (p, src, cls = "") =>
+  fillProjectIcon(h("span", { class: `side-project-icon${cls ? ` ${cls}` : ""}`, "aria-hidden": "true" }), p, src);
 
 // nameHue is a name's colour, as a hue: the same every time, on every
 // computer, and different names mostly far apart (goals, tags, faces).
