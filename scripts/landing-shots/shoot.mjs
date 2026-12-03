@@ -33,7 +33,8 @@ const click = (sel, text = '') => js(`(() => {
   if (!el) throw new Error('no ' + ${JSON.stringify(sel + ' ' + text)});
   el.click();
 })()`);
-const cardOf = (title) => `[...document.querySelectorAll('#board .todo')].find((c) => c.textContent.includes(${JSON.stringify(title)}))`;
+// cardOf finds a card by its title (not by a related task named on it).
+const cardOf = (title) => `[...document.querySelectorAll('#board .todo')].find((c) => c.querySelector('.todo-title')?.textContent.includes(${JSON.stringify(title)}))`;
 
 async function signIn() {
   await viewport(1680, 1000, 2);
@@ -48,17 +49,21 @@ const shots = {
     await wait('the board', `document.querySelectorAll('#board .todo').length > 8`);
     await shot('board');
   },
-  // A task in review, with a file's diff open in the detail pane.
+  // A task in review, with a file's diff open in the detail pane. 895 high
+  // so the pane (680 wide) has the shape make.sh crops it to.
   async review() {
-    await viewport(1680, 1000, 2);
+    await viewport(1680, 895, 2);
     await go('/');
     await wait('the card', cardOf('Add discount codes'));
-    await js(`${cardOf('Add discount codes')}.click()`);
+    await js(`${cardOf('Add discount codes')}.querySelector('.todo-open').click()`);
     await wait('the detail pane', `document.querySelector('.pane-tabs button[data-pane=diff]')`);
     await js(`document.querySelector('.pane-tabs button[data-pane=diff]').click()`);
     await wait('the diff', `document.querySelector('#d-diff details.diff-file')`);
     await js(`(() => { const d = [...document.querySelectorAll('#d-diff details.diff-file')].find((d) => d.textContent.includes('checkout.js')); if (d) d.open = true; })()`);
     await sleep(500);
+    // The first-review tips are for a new reviewer, not for the picture.
+    await js(`(document.querySelector('.tip .tip-skip') || document.querySelector('.tip .tip-actions button'))?.click()`);
+    await sleep(300);
     await js(`document.querySelectorAll('.detail, .detail *').forEach((e) => { if (e.scrollTop) e.scrollTop = 0; })`);
     await shot('review');
   },
@@ -90,11 +95,16 @@ const shots = {
     await wait('the board', `document.querySelector('#board .todo')`);
     await js(`document.querySelector('#lane-tabs .lane-tab[data-lane=review]').click()`);
     await wait('the Review lane', `document.querySelector('#board .col.active[data-lane=review] .todo')`);
-    await js(`(() => {
+    // Centre the Review tab in the lane strip. The board scrolls the strip
+    // itself after a render, so do it again just before the picture.
+    const centre = `(() => {
       const strip = document.querySelector('#lane-tabs'), tab = strip.querySelector('[data-lane=review]');
-      strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+      strip.scrollTo({ left: tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'instant' });
       window.scrollTo(0, 0);
-    })()`);
+    })()`;
+    await js(centre);
+    await sleep(700);
+    await js(centre);
     await shot('phone');
   },
 };

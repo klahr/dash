@@ -4360,11 +4360,12 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 #review-badge .rb-goals { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
 #review-badge .rb-goals:hover { text-decoration-color: currentColor; }
 .goal-list:empty { display: none; }
-.goal-open {
+/* button.goal-open: the row's button, not .app.goal-open (a goal's pane is open). */
+button.goal-open {
   display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 12px 14px; text-align: left;
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); transition: border-color .15s, background-color .15s;
 }
-.goal-open:hover { border-color: var(--faint); }
+button.goal-open:hover { border-color: var(--faint); }
 .goal.selected .goal-open { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--surface)); box-shadow: inset 3px 0 0 var(--brand); }
 .goal-row { display: flex; align-items: baseline; gap: 10px; }
 .goal-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }

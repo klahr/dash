@@ -136,9 +136,24 @@ the rework, without starting a Dash. `go test ./scripts/landing-shots` runs it.
 
 ## The landing page's screenshots
 
+You also need Chrome or `chrome-headless-shell`, and ImageMagick 7 (`magick`) with WebP. From the
+repository root:
+
 ```sh
 scripts/landing-shots/demo.sh
+CHROME=/path/to/chrome-headless-shell node scripts/landing-shots/shoot.mjs /tmp/landing-png
+scripts/landing-shots/make.sh /tmp/landing-png
 ```
 
-The default scene, `landing`, fills every lane and adds goals. `shoot.mjs` takes the screenshots
-and `make.sh` turns them into the landing page's WebP files.
+The default scene, `landing`, fills every lane and adds goals. `shoot.mjs` signs in at
+<http://127.0.0.1:7791> and saves `board`, `review`, `goals`, `wall` and `phone` as PNGs. To take
+again only some of them, name them after the folder. `make.sh` turns the PNGs into the WebP files in
+`web/static/img/landing/` and prints each one's size.
+
+The crops in `make.sh` keep the sizes that `web/landing.html` gives its images. They follow the
+app's layout at 1680 wide: the sidebar, the lanes, the task pane and the goal pane. If the layout
+changes, measure these again and fix the crops, or the review shot's window height in `shoot.mjs`.
+
+Before you commit, look at each image. Check that it shows what the landing page's text and alt
+text say, and open the landing page (`DASH_LANDING=1`, signed out) in a wide and a phone-sized
+window.

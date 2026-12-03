@@ -244,7 +244,7 @@ pre .p{color:var(--merged);user-select:none}
       <div class="window glow">
         <figure class="shot">
           <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>{{.Name}} · acme-shop</span></div>
-          <picture><source media="(max-width:640px)" srcset="/img/landing/board-crop.webp" width="1100" height="670"><img src="/img/landing/board.webp" width="2400" height="1429" alt="The {{.Name}} board for the acme-shop project: two drafts, three queued tasks, three running, three ready for review and four done, some tagged with their goal. The sidebar shows the runner busy with 3 of 3 tasks and the Claude usage meters for the 5-hour and 7-day windows."></picture>
+          <picture><source media="(max-width:640px)" srcset="/img/landing/board-crop.webp" width="1100" height="670"><img src="/img/landing/board.webp" width="2400" height="1429" alt="The {{.Name}} board for the acme-shop project: two drafts, three queued tasks, three running, three ready for review and four done, some tagged with their goal. Two queued tasks wait for the runner, busy with 3 of 3 tasks, and each task in review shows that its tests pass, with Review and Approve buttons."></picture>
         </figure>
       </div>
     </div>
@@ -286,7 +286,7 @@ pre .p{color:var(--merged);user-select:none}
           <li><span class="dot" style="--c:var(--merged)"><i></i></span><div><b>Approve</b><p>{{.Name}} merges approved tasks through the merge queue, once the tests pass on the merged code. Or it opens a pull request.</p></div></li>
         </ol>
       </div>
-      <div class="glow"><figure class="shot"><img src="/img/landing/review.webp" width="1140" height="1500" loading="lazy" decoding="async" alt="The task &quot;Add discount codes at checkout&quot; ready for review in the detail pane: tests pass, the token use of its one run, and the diff of src/checkout.js, with Rework and Approve buttons."></figure></div>
+      <div class="glow"><figure class="shot"><img src="/img/landing/review.webp" width="1140" height="1500" loading="lazy" decoding="async" alt="The task &quot;Add discount codes at checkout&quot; ready for review in the detail pane: the other task that also changes src/checkout.js, the cost of its one run, and the diff of src/checkout.js, with Preview, Rework and Approve buttons."></figure></div>
     </div>
   </section>
 
@@ -313,7 +313,7 @@ pre .p{color:var(--merged);user-select:none}
       </div>
 
       <div class="point split flip">
-        <div class="phone"><img src="/img/landing/phone.webp" width="780" height="1280" loading="lazy" decoding="async" alt="{{.Name}} on a phone: the Review lane with three tasks, each with Review, Ask Claude and Approve buttons."></div>
+        <div class="phone"><img src="/img/landing/phone.webp" width="780" height="1280" loading="lazy" decoding="async" alt="{{.Name}} on a phone: the Review lane with three tasks, each with Review, Approve, Ask Claude and Preview buttons."></div>
         <div>
           <h3>Unblock from anywhere.</h3>
           <p class="sub">Approve a fix or answer a permission prompt from your phone, so a run doesn&#39;t stall while you&#39;re away from your desk.</p>

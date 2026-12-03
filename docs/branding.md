@@ -81,7 +81,8 @@ Dash doesn't bill anyone from these; they are words on a page.
 
 The page is one HTML file built into the binary, with its styles inline: no JavaScript,
 web fonts or anything else from other sites, and it fits a phone's screen. Its screenshots
-are in `web/static/img/landing/` (public, like the rest of `/img/`). Its text lives
+are in `web/static/img/landing/` (public, like the rest of `/img/`); to take them again from
+a demo Dash, see [the landing shots' README](../scripts/landing-shots/README.md). Its text lives
 in `web/landing.html`; change it there and rebuild if yours should say something else.
 
 ## Example
