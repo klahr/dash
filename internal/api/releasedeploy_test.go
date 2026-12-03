@@ -32,7 +32,7 @@ func TestTagAndDeploy(t *testing.T) {
 	holdDeploys(rr.s)
 	rr.p = withEnvs(t, rr.s, rr.p,
 		model.Environment{Name: "staging", DeployCommand: "true"},
-		model.Environment{Name: "production", DeployCommand: "true", Trigger: model.EnvTriggerRelease})
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true})
 	rgit(t, rr.repo, "tag", "1.0.0")
 	rgit(t, rr.repo, "push", "-q", "origin", "1.0.0")
 	sha := rr.commit(t, "Add login", "", true)
@@ -96,7 +96,7 @@ func TestTagAndDeployRefusedAfterTagging(t *testing.T) {
 	holdDeploys(rr.s)
 	rr.p = withEnvs(t, rr.s, rr.p,
 		model.Environment{Name: "staging", DeployCommand: "true"},
-		model.Environment{Name: "production", DeployCommand: "true", RequireLiveOn: "staging"})
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"})
 	rr.commit(t, "Add login", "", true)
 	w := rr.call(t, "POST", "/tags", `{"bump":"minor","deploy":"production"}`)
 	out := tagged(t, w, http.StatusCreated)
@@ -154,7 +154,7 @@ func TestTagAndDeployPermissions(t *testing.T) {
 	}
 }
 
-// The chain of environments: staging promotes to production, so
+// The chain of environments: production promotes from staging, so
 // production's picker offers what is live on staging when it is ahead,
 // and staging (first in the chain) has nothing to promote from.
 func TestPromoteChain(t *testing.T) {
@@ -163,7 +163,7 @@ func TestPromoteChain(t *testing.T) {
 	holdDeploys(rr.s)
 	rr.p = withEnvs(t, rr.s, rr.p,
 		model.Environment{Name: "staging", DeployCommand: "true"},
-		model.Environment{Name: "production", DeployCommand: "true"})
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"})
 	sha1 := rr.commit(t, "One", "", true)
 	sha2 := rr.commit(t, "Two", "", true)
 	envs := func() map[string]envStatus {
@@ -212,21 +212,19 @@ func TestPromoteChain(t *testing.T) {
 	}
 }
 
+// The promote chain is the environments' sources, not their order: dev,
+// listed first, is in no chain.
 func TestPromoteSource(t *testing.T) {
-	envs := []model.Environment{{Name: "dev"}, {Name: "staging"}, {Name: "production", RequireLiveOn: "staging"}}
-	for i, want := range []string{"", "dev", "staging"} {
+	envs := []model.Environment{{Name: "dev"}, {Name: "production", Source: model.SourcePromote, PromoteFrom: "staging"}, {Name: "staging"},
+		{Name: "loose", PromoteFrom: "staging"}} // not its source: no chain
+	for i, want := range []string{"", "staging", "", ""} {
 		if got := promoteSource(envs, i); got != want {
 			t.Errorf("promoteSource(%s) = %q, want %q", envs[i].Name, got, want)
 		}
 	}
-}
-
-func TestPromoteTargetVia(t *testing.T) {
-	envs := []model.Environment{{Name: "dev"}, {Name: "staging"}, {Name: "production", RequireLiveOn: "staging"}}
-	for i, want := range [][2]string{{"staging", promoteViaOrder}, {"production", promoteViaLiveOn}, {"", ""}} {
-		to, via := promoteTargetVia(envs, i)
-		if to != want[0] || via != want[1] {
-			t.Errorf("promoteTargetVia(%s) = %q, %q, want %q, %q", envs[i].Name, to, via, want[0], want[1])
+	for i, want := range []string{"", "", "production", ""} {
+		if got := promoteTarget(envs, i); got != want {
+			t.Errorf("promoteTarget(%s) = %q, want %q", envs[i].Name, got, want)
 		}
 	}
 }

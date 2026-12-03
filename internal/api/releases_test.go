@@ -48,7 +48,7 @@ func relCI(conclusion string) *ci.Status {
 // first: listed the other way round, so the chain order shows.
 func relProject() model.Project {
 	return model.Project{ID: "p1", Name: "shop", DefaultBranch: "main", Environments: []model.Environment{
-		{Name: "production", RequireLiveOn: "staging"},
+		{Name: "production", Source: model.SourcePromote, PromoteFrom: "staging"},
 		{Name: "staging"},
 	}}
 }

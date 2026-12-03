@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klahr/dash/internal/deploy"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 )
@@ -96,9 +97,9 @@ func TestDeployToolsAgentRules(t *testing.T) {
 	holdDeploys(s)
 	h := s.Routes()
 	p = withEnvs(t, s, p,
-		model.Environment{Name: "staging", DeployCommand: "true"},                          // members deploy, no approval
-		model.Environment{Name: "production", DeployCommand: "true"},                       // admins deploy and approve
-		model.Environment{Name: "qa", DeployCommand: "true", ApproveRole: model.RoleAdmin}) // members deploy, an admin approves
+		model.Environment{Name: "staging", DeployCommand: "true"},                                                         // members deploy, no approval
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"}, // admins deploy and approve
+		model.Environment{Name: "qa", DeployCommand: "true", ApproveRole: model.RoleAdmin})                                // members deploy, an admin approves
 	token, release := s.Board.Register(chatCaller(t, s), p.ID, nil)
 	defer release()
 	call := func(tool, args string) (string, bool) { return toolCall(h, token, tool, args) }
@@ -163,7 +164,7 @@ func TestDeployToolsAgentRules(t *testing.T) {
 		t.Errorf("after the agent tried: %s", d.Status)
 	}
 
-	// Promote: to production (staging's next) no; to qa yes, awaiting approval.
+	// Promote: to production (which promotes from staging) no; to qa yes, awaiting approval.
 	liveDeploy(t, s, p, "staging", sha, time.Now().Add(-time.Hour))
 	if out, isErr := call("promote", `{"from":"staging"}`); !isErr || !strings.Contains(out, "production") {
 		t.Errorf("promote to production: %v %s", isErr, out)
@@ -219,7 +220,7 @@ func TestDeployToolsAgentRules(t *testing.T) {
 
 	// A person, through the API, still deploys to production.
 	ownerH := loggedIn(t, h)
-	if w := do(t, ownerH, "POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"production"}`); w.Code != http.StatusCreated {
+	if w := do(t, ownerH, "POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"production","promote_from":"staging"}`); w.Code != http.StatusCreated {
 		t.Errorf("the owner's deploy to production: %d %s", w.Code, w.Body)
 	}
 }
@@ -244,16 +245,16 @@ func TestDeployTriggers(t *testing.T) {
 	s, _, p := boardServer(t)
 	holdDeploys(s)
 	p = withEnvs(t, s, p,
-		model.Environment{Name: "staging", DeployCommand: "true", Trigger: model.EnvTriggerMerge},
-		model.Environment{Name: "frozen", DeployCommand: "true", Trigger: model.EnvTriggerMerge,
+		model.Environment{Name: "staging", DeployCommand: "true", AutoDeploy: true},
+		model.Environment{Name: "frozen", DeployCommand: "true", AutoDeploy: true,
 			Freezes: []model.Freeze{{From: "2000-01-01 00:00", To: "2999-01-01 00:00", Note: "code freeze"}}},
-		model.Environment{Name: "production", DeployCommand: "true", Trigger: model.EnvTriggerRelease},
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true},
 		model.Environment{Name: "manual", DeployCommand: "true"})
-	if e, _ := p.Environment("manual"); e.Trigger != model.EnvTriggerManual {
-		t.Errorf("default trigger: %q", e.Trigger)
+	if e, _ := p.Environment("manual"); e.Source != model.SourceMain || e.AutoDeploy {
+		t.Errorf("default source: %q, on its own %v", e.Source, e.AutoDeploy)
 	}
-	if _, err := model.CleanEnvironments([]model.Environment{{Name: "x", DeployCommand: "true", Trigger: "push"}}); err == nil {
-		t.Error("an unknown trigger was taken")
+	if _, err := model.CleanEnvironments([]model.Environment{{Name: "x", DeployCommand: "true", Source: "push"}}); err == nil {
+		t.Error("an unknown source was taken")
 	}
 
 	old, err := raw(s).CreateTodo(model.Todo{ProjectID: p.ID, Prompt: "old"})
@@ -302,15 +303,15 @@ func TestDeployTriggers(t *testing.T) {
 		t.Errorf("a merge deployed elsewhere: %d", n)
 	}
 
-	// A release: production deploys the tag's commit, waiting for an admin
-	// (production's default), recorded with the tag and who tagged.
+	// A release: production deploys the tag's commit once its release build
+	// passed (it waits for it), recorded with the tag and who tagged.
 	owner := testOwner(t, s)
 	s.deployRelease(p, "1.0.0", sha2, Caller{Org: owner.Org, User: owner.User})
 	prod := raw(s).ListDeploys(p.ID, "production")
 	if len(prod) != 1 {
 		t.Fatalf("release deploys: %+v", prod)
 	}
-	if d := prod[0]; d.Status != model.DeployAwaiting || d.Trigger != model.DeployByRelease || d.TriggerRef != "1.0.0" || d.Ref != sha2 || d.ByName != "u" {
+	if d := prod[0]; d.Status != model.DeployWaitingBuild || d.Trigger != model.DeployByRelease || d.TriggerRef != "1.0.0" || d.Ref != sha2 || d.ByName != "u" {
 		t.Errorf("release deploy: %+v", d)
 	}
 	if n := len(raw(s).ListDeploys(p.ID, "staging")); n != 1 {
@@ -324,14 +325,14 @@ func TestDeployTriggers(t *testing.T) {
 	}
 }
 
-// A pre-release tag deploys where each release tag does, but not where
-// final releases only do; the final release deploys to both.
+// A pre-release tag deploys where pre-releases are included, but not
+// where they aren't; the final release deploys to both.
 func TestDeployTriggersPreRelease(t *testing.T) {
 	s, _, p := boardServer(t)
 	holdDeploys(s)
 	p = withEnvs(t, s, p,
-		model.Environment{Name: "staging", DeployCommand: "true", Trigger: model.EnvTriggerRelease, ApproveRole: model.RoleNone},
-		model.Environment{Name: "production", DeployCommand: "true", Trigger: model.EnvTriggerRelease, FinalReleasesOnly: true})
+		model.Environment{Name: "staging", DeployCommand: "true", Source: model.SourceReleases, IncludePrereleases: true, AutoDeploy: true, ApproveRole: model.RoleNone},
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true})
 	owner := testOwner(t, s)
 	sha := strings.Repeat("3", 40)
 	got := s.deployRelease(p, "1.4.1-rc.1", sha, Caller{Org: owner.Org, User: owner.User})
@@ -344,6 +345,59 @@ func TestDeployTriggersPreRelease(t *testing.T) {
 	got = s.deployRelease(p, "1.4.1", sha, Caller{Org: owner.Org, User: owner.User})
 	if _, ok := got["production"]; !ok {
 		t.Errorf("final release deploys: %+v", got)
+	}
+}
+
+// Promote on its own: a deploy going live on staging deploys what went
+// live to the environments that promote from staging and deploy on their
+// own (as a promotion: the same commit and artifact), through approvals
+// like any deploy; one still waiting moves on to what went live later. One
+// that promotes by hand, or from another environment, gets nothing, and a
+// rollback going live promotes nothing.
+func TestDeployTriggersPromote(t *testing.T) {
+	s, _, p := boardServer(t)
+	holdDeploys(s)
+	p = withEnvs(t, s, p,
+		model.Environment{Name: "staging", DeployCommand: "true"},
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging", AutoDeploy: true},
+		model.Environment{Name: "qa", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"},
+		model.Environment{Name: "dev", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "production", AutoDeploy: true})
+	goLive := func(commit string, rollback bool) model.Deploy {
+		t.Helper()
+		d, err := raw(s).CreateDeploy(model.Deploy{ProjectID: p.ID, Environment: "staging", Ref: commit, Commit: commit, Trigger: model.DeployByUser,
+			Rollback: rollback, Status: model.DeployDeploying})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.finishDeploy(d.ID, deploy.State{Phase: model.DeployLive, Outputs: map[string]string{"artifact": "app-" + commit[:1]}}, "")
+		return d
+	}
+	sha1, sha2, sha3 := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40)
+	first := goLive(sha1, false)
+	var prod []model.Deploy
+	eventually(t, "the promotion", func() bool {
+		prod = raw(s).ListDeploys(p.ID, "production")
+		return len(prod) == 1
+	})
+	if d := prod[0]; d.Status != model.DeployAwaiting || d.Trigger != model.DeployByPromote || d.TriggerRef != first.ID || !d.Promote ||
+		d.PromotedEnv != "staging" || d.PromotedFrom != first.ID || d.Ref != sha1 || d.Artifact != "app-1" {
+		t.Errorf("promotion: %+v", d)
+	}
+	second := goLive(sha2, false)
+	eventually(t, "the waiting promotion to move on", func() bool {
+		prod = raw(s).ListDeploys(p.ID, "production")
+		return len(prod) == 1 && prod[0].Ref == sha2
+	})
+	if d := prod[0]; d.TriggerRef != second.ID || d.PromotedFrom != second.ID || d.Artifact != "app-2" {
+		t.Errorf("moved on: %+v", d)
+	}
+	goLive(sha3, true)
+	time.Sleep(50 * time.Millisecond) // promoteLive runs on its own goroutine
+	if prod = raw(s).ListDeploys(p.ID, "production"); len(prod) != 1 || prod[0].Ref != sha2 {
+		t.Errorf("a rollback promoted: %+v", prod)
+	}
+	if n := len(raw(s).ListDeploys(p.ID, "qa")) + len(raw(s).ListDeploys(p.ID, "dev")); n != 0 {
+		t.Errorf("promoted where it shouldn't: %d", n)
 	}
 }
 

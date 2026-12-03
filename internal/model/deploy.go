@@ -23,11 +23,10 @@ type Environment struct {
 	// (~/.dash/env/<name>.env). See ValidEnvName.
 	Name string `json:"name"`
 	// DeployCommand deploys: a bash script, one line or several, run in a
-	// checkout of the commit it deploys.
+	// checkout of the commit it deploys. It builds what it deploys too: an
+	// environment has no build command of its own (a promotion or a
+	// rollback hands it the artifact to deploy again in DASH_ARTIFACT).
 	DeployCommand string `json:"deploy_command"`
-	// BuildCommand, if any, runs first, in the same place: a deploy whose
-	// build fails stops there.
-	BuildCommand string `json:"build_command,omitempty"`
 	// RunsOn are the runner labels (see labels.go) its deploys run on: of
 	// the runners that work on the project, only those with every one of
 	// them. Empty: any of them. A deploy never runs elsewhere.
@@ -68,60 +67,37 @@ type Environment struct {
 	ApproveRole  string `json:"approve_role,omitempty"`
 	SettingsRole string `json:"settings_role,omitempty"`
 	// RequireTests: a deploy runs only once the project's tests passed on
-	// its commit (Dash runs them first when it doesn't know they did).
+	// its commit (Dash runs them first when it doesn't know they did). Only
+	// with SourceMain: a release deploy waits for its release build, and a
+	// promotion takes what passed on the environment it comes from.
 	RequireTests bool `json:"require_tests,omitempty"`
-	// RequireLiveOn names another environment a deploy's commit must have
-	// been live on first ("staging"), "" none.
-	RequireLiveOn string `json:"require_live_on,omitempty"`
 	// Freezes are when nothing deploys here (rollbacks still do), read in
 	// TimeZone (an IANA name; "": UTC).
 	Freezes  []Freeze `json:"freezes,omitempty"`
 	TimeZone string   `json:"time_zone,omitempty"`
-	// Trigger is what deploys here on its own besides a person pressing
-	// Deploy: EnvTriggerManual (nothing), EnvTriggerMerge (each merge to
-	// the default branch) or EnvTriggerRelease (each release tag). A
-	// triggered deploy goes through the queue, the requirements, the
-	// approvals and the freezes like any other. "": manual.
-	Trigger string `json:"trigger,omitempty"`
-	// ReleaseTagsOnly: a deploy here must be of a commit with a release tag
-	// (in the project's tag format), whatever asks for it; a rollback too.
-	// Merges deploy nothing while it is on (see DeploysOnMerge), and a release
-	// tag's own deploy always may.
-	ReleaseTagsOnly bool `json:"release_tags_only,omitempty"`
-	// WaitForBuild: a deploy a release tag triggers (Trigger
-	// EnvTriggerRelease) waits (DeployWaitingBuild) until the GitHub
-	// Actions runs the tag started pass, then goes on as any deploy; if they
-	// fail, or none ran, it doesn't deploy. Other deploys don't wait.
-	WaitForBuild bool `json:"wait_for_build,omitempty"`
-	// FinalReleasesOnly: with Trigger EnvTriggerRelease, a pre-release tag
-	// (1.4.1-rc.1) deploys nothing here on its own; only final releases
-	// (1.4.1) do. Off, each release tag deploys, pre-releases too.
-	FinalReleasesOnly bool `json:"final_releases_only,omitempty"`
+	// Source is where what deploys here comes from (its candidates):
+	// SourceMain, SourceReleases or SourcePromote (from PromoteFrom). "":
+	// SourceMain. See envsource.go.
+	Source string `json:"source,omitempty"`
+	// PromoteFrom names the environment a SourcePromote environment takes
+	// what is live on ("staging"); "" with any other source.
+	PromoteFrom string `json:"promote_from,omitempty"`
+	// IncludePrereleases: with SourceReleases, a pre-release tag
+	// (1.4.1-rc.1) is a candidate too, not only final releases (1.4.1).
+	IncludePrereleases bool `json:"include_prereleases,omitempty"`
+	// AutoDeploy ("Deploys on its own"): a new candidate deploys here
+	// without anyone pressing Deploy: each merge to the default branch
+	// (SourceMain), each release tag once its release build passed
+	// (SourceReleases), each deploy that goes live on PromoteFrom
+	// (SourcePromote). It goes through the queue, the requirements, the
+	// approvals and the freezes like any other deploy.
+	AutoDeploy bool `json:"auto_deploy,omitempty"`
+
+	// legacy holds the settings Source replaced, when e was read from JSON
+	// that had them (an older client, or an older hub's wire): CleanEnvironments
+	// maps them onto Source (UpgradeLegacy). Never written.
+	legacy *LegacyEnvSettings
 }
-
-// Environment.Trigger.
-const (
-	EnvTriggerManual  = "manual"
-	EnvTriggerMerge   = "merge"
-	EnvTriggerRelease = "release"
-)
-
-// DeploysOnMerge reports whether e deploys each merge to the default branch
-// (not while it takes release tags only).
-func (e Environment) DeploysOnMerge() bool { return e.Trigger == EnvTriggerMerge && !e.ReleaseTagsOnly }
-
-// DeploysOnRelease reports whether e deploys each release tag.
-func (e Environment) DeploysOnRelease() bool { return e.Trigger == EnvTriggerRelease }
-
-// DeploysRelease reports whether a release tag, pre a pre-release or not,
-// deploys to e on its own.
-func (e Environment) DeploysRelease(pre bool) bool {
-	return e.DeploysOnRelease() && !(pre && e.FinalReleasesOnly)
-}
-
-// WaitsForBuild reports whether e's release-triggered deploys wait for the
-// tag's release build to pass.
-func (e Environment) WaitsForBuild() bool { return e.WaitForBuild && e.DeploysOnRelease() }
 
 // Limits of an environment's checks.
 const (
@@ -132,11 +108,11 @@ const (
 
 // HasCommands reports whether e runs anything.
 func (e Environment) HasCommands() bool {
-	return e.DeployCommand != "" || e.BuildCommand != "" || e.VerifyCommand != ""
+	return e.DeployCommand != "" || e.VerifyCommand != ""
 }
 
 // ClearCommands empties what e runs (held on a runner that mustn't run it).
-func (e *Environment) ClearCommands() { e.DeployCommand, e.BuildCommand, e.VerifyCommand = "", "", "" }
+func (e *Environment) ClearCommands() { e.DeployCommand, e.VerifyCommand = "", "" }
 
 // HealthWait is how long e's health check keeps trying.
 func (e Environment) HealthWait() time.Duration {
@@ -168,11 +144,16 @@ func ValidEnvName(name string) bool { return envNameRe.MatchString(name) }
 
 // CleanEnvironments checks a project's environments and returns them in
 // their stored form: names trimmed and lowercased, scripts cleaned
-// (CleanScript), labels cleaned. Names must be valid and unique.
+// (CleanScript), labels cleaned, old settings mapped onto Source
+// (UpgradeLegacy). Names must be valid and unique, and the promote chain
+// must name environments of the project without going round in a circle
+// (checkSources): any other combination of settings is valid.
 func CleanEnvironments(envs []Environment) ([]Environment, error) {
 	if len(envs) > MaxEnvironments {
 		return nil, fmt.Errorf("a project has at most %d environments", MaxEnvironments)
 	}
+	envs = slices.Clone(envs)
+	UpgradeLegacy(envs)
 	out := make([]Environment, 0, len(envs))
 	seen := map[string]bool{}
 	for _, e := range envs {
@@ -184,7 +165,7 @@ func CleanEnvironments(envs []Environment) ([]Environment, error) {
 			return nil, fmt.Errorf("two environments are named %q", e.Name)
 		}
 		seen[e.Name] = true
-		e.DeployCommand, e.BuildCommand, e.VerifyCommand = CleanScript(e.DeployCommand), CleanScript(e.BuildCommand), CleanScript(e.VerifyCommand)
+		e.DeployCommand, e.VerifyCommand = CleanScript(e.DeployCommand), CleanScript(e.VerifyCommand)
 		if e.DeployCommand == "" {
 			return nil, fmt.Errorf("environment %s: give it a deploy command", e.Name)
 		}
@@ -213,13 +194,8 @@ func CleanEnvironments(envs []Environment) ([]Environment, error) {
 		}
 		out = append(out, e)
 	}
-	for _, e := range out {
-		if e.RequireLiveOn == "" {
-			continue
-		}
-		if e.RequireLiveOn == e.Name || !seen[e.RequireLiveOn] {
-			return nil, fmt.Errorf("environment %s: \"live on first\" must name another of the project's environments", e.Name)
-		}
+	if err := checkSources(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -284,9 +260,6 @@ func DeployScripts(envs []Environment) string {
 			fmt.Fprintf(&b, " on %s", strings.Join(e.RunsOn, ","))
 		}
 		b.WriteString("\n")
-		if e.BuildCommand != "" {
-			b.WriteString("build: " + e.BuildCommand + "\n")
-		}
 		b.WriteString(e.DeployCommand + "\n")
 		if e.VerifyCommand != "" {
 			b.WriteString("verify: " + e.VerifyCommand + "\n")
@@ -334,8 +307,9 @@ func (p Project) DeployHeld(env string) string {
 //	   │           │            │             │           │
 //	   └───────────┴────────────┴─────────────┴──▶ failed └──▶ rolled_back
 //
-// A deploy with no build command skips building; one with no checks (no
-// URL, verify command or soak time) skips verifying. The deploy command
+// Building is Dash running the project's tests first (RequireTests); a
+// deploy that needn't skips it. One with no checks (no URL, verify command
+// or soak time) skips verifying. The deploy command
 // exiting 0 means "deployed" (Deploy.Deployed); the checks decide "live".
 type DeployStatus string
 
@@ -353,7 +327,7 @@ const (
 	DeployAwaiting DeployStatus = "awaiting_approval"
 	DeployRejected DeployStatus = "rejected"
 	// DeployWaitingBuild: a release tag's deploy waits for the tag's
-	// release build to pass (Environment.WaitForBuild); the queue doesn't
+	// release build to pass (every release deploy does); the queue doesn't
 	// run it.
 	DeployWaitingBuild DeployStatus = "waiting_build"
 )
@@ -380,6 +354,9 @@ const (
 	DeployByUser    = "user"
 	DeployByMerge   = "merge"
 	DeployByRelease = "release"
+	// DeployByPromote: a deploy went live on the environment this one
+	// promotes from (Environment.AutoDeploy with SourcePromote).
+	DeployByPromote = "promote"
 	// DeployByAutoRollback: Dash rolled back a deploy whose checks failed
 	// (Environment.AutoRollback).
 	DeployByAutoRollback = "auto_rollback"
@@ -637,7 +614,7 @@ func LiveShipped(deploys []Deploy) map[string]time.Time {
 	return after[live]
 }
 
-// The environment variables a deploy's build and deploy commands get (the
+// The environment variables a deploy's deploy command gets (the
 // script contract, see docs/releases.md). A script that ignores them all
 // still works.
 const (

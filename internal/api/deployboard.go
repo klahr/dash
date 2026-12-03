@@ -62,7 +62,8 @@ func (b board) Environments(projectID string) ([]mcptools.EnvRow, error) {
 	out := []mcptools.EnvRow{}
 	for i, e := range p.Environments {
 		deploys := b.sv.data.ListDeploys(p.ID, e.Name)
-		row := mcptools.EnvRow{Name: e.Name, Trigger: e.WithDefaults().Trigger, ReleaseTagsOnly: e.ReleaseTagsOnly, WaitForBuild: e.WaitsForBuild(), FinalReleasesOnly: e.FinalReleasesOnly && e.DeploysOnRelease(), WhoDeploys: e.WhoDeploys(), NeedsApproval: e.WhoApproves(),
+		row := mcptools.EnvRow{Name: e.Name, Source: e.SourceKind(), PromoteFrom: e.PromotesFrom(), IncludePrereleases: e.IncludePrereleases && e.TakesReleasesOnly(),
+			AutoDeploy: e.AutoDeploy, WhoDeploys: e.WhoDeploys(), NeedsApproval: e.WhoApproves(),
 			AgentMayDeploy: s.mayDeploy(b.sv.c, e) == nil}
 		var live *model.Deploy
 		for _, d := range deploys {
@@ -79,9 +80,6 @@ func (b board) Environments(projectID string) ([]mcptools.EnvRow, error) {
 		}
 		pol := s.policyFor(b.sv.c, p, i, deploys, live, now)
 		row.Needs, row.Blocked, row.PromoteTo = pol.Needs, pol.Blocked, pol.PromoteTo
-		for _, c := range model.TriggerConflicts(p.Environments, i) {
-			row.Conflicts = append(row.Conflicts, c.Message)
-		}
 		if rb := rollbackFor(deploys); rb != nil {
 			row.RollbackTo = rb.To.Commit
 		}

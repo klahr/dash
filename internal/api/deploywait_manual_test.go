@@ -10,14 +10,15 @@ import (
 
 	"github.com/klahr/dash/internal/ci"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
 )
 
 // A deploy started by hand (POST …/deploys: Deploy…, Deploy to…, Promote,
 // Deploy again) follows the release trigger's rule for the release build,
-// on an environment that doesn't wait for it itself: a running build
-// refuses it until they choose to wait (it then waits, and goes once the
-// build passed) or to deploy anyway; a failed build refuses it, with a link
-// to the runs, until they choose to deploy anyway. A build that passed, or
+// whatever the environment's source: a running build refuses it until they
+// choose to wait (it then waits, and goes once the build passed) or, an
+// admin, to deploy anyway; a failed build refuses it, with a link to the
+// runs, until an admin chooses to deploy anyway. A build that passed, or
 // none known, lets it go at once.
 func TestManualDeployReleaseBuild(t *testing.T) {
 	s, _, p := boardServer(t)
@@ -121,6 +122,16 @@ func TestManualDeployReleaseBuild(t *testing.T) {
 	}
 	if count() != n {
 		t.Fatal("a refused deploy was recorded")
+	}
+	// Deploy anyway is an admin's override: a member may deploy to staging,
+	// but not a release whose build failed.
+	member := joinAs(t, s, s.Routes(), "mia", store.RoleMember)
+	if w := do(t, member, "POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"staging","commit":"`+sha("c")+`","build":"anyway"}`); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), "only an admin (or owner) of the org may deploy it anyway") {
+		t.Fatalf("a member's anyway: %d %s", w.Code, w.Body)
+	}
+	if count() != n {
+		t.Fatal("a member's refused deploy was recorded")
 	}
 	if code, out := deploy("staging", sha("c"), BuildAnyway); code != http.StatusCreated || out["status"] != string(model.DeployQueued) || out["tag"] != "1.2.0" {
 		t.Fatalf("failed, anyway: %d %v", code, out)

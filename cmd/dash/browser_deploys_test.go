@@ -295,9 +295,10 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the checks fit the phone", `[...document.querySelectorAll("#settings-envs .env-checks")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth)`)
 	shot("settings-deploy-narrow")
 
-	// The promote chain: production listed first sends nowhere, so there
-	// is none; with Live on first, staging → production shows above the
-	// cards, with the version live on each and where the order comes from.
+	// The promote chain: while nothing promotes there is none; with
+	// production promoting from staging (sent as an older client sends it,
+	// Live on first), staging → production shows above the cards, with the
+	// version live on each and where the order comes from.
 	// Closing it goes Back a moment later (router.js): navigating before that lands aborts the load.
 	b.until("close the settings", `!document.querySelector("#settings-sheet").open && !new URLSearchParams(location.search).has("sheet")`, chromedp.KeyEvent(kb.Escape))
 	b.waitJS("no chain while nothing promotes", `document.querySelector("#env-chain").hidden`)
@@ -310,7 +311,7 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the pipeline", pipeline)
 	b.waitJS("the chain staging → production", `!`+chain+`.hidden && [...`+chain+`.querySelectorAll(".env-chain-name")].map((e) => e.textContent).join() === "staging,production"`)
 	b.waitJS("the version live on each", `[...`+chain+`.querySelectorAll(".env-chain-steps code")].map((e) => e.textContent).join() === "1.1.1,1.0.0"`)
-	b.waitJS("named by Live on first", chain+`.querySelector(".env-chain-hint").textContent.includes("Live on first (on production)")`)
+	b.waitJS("named by its source", chain+`.querySelector(".env-chain-hint").textContent.includes("Source: Promote (on production)")`)
 	b.waitJS("the chain fits the phone", chain+`.scrollWidth <= `+chain+`.clientWidth + 1 && `+chain+`.getBoundingClientRect().bottom <= document.querySelector("#env-cards").getBoundingClientRect().top`)
 	shot("deploys-chain-narrow")
 	b.do("a desktop's screen again", chromedp.EmulateViewport(1600, 1000))

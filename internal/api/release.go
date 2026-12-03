@@ -488,7 +488,7 @@ func (sv *service) checkReleaseDeploy(p model.Project, env string) error {
 
 // releaseDeploys queues what release rel of p deploys: the environments
 // that deploy each release tag do, on their own (a pre-release not where
-// final releases only deploy), and env ("" none), when
+// pre-releases aren't included), and env ("" none), when
 // it isn't one of them, gets a deploy of the tagged commit for sv's caller.
 // The release tag deploys once wherever it goes.
 func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release, env string) taggedRelease {

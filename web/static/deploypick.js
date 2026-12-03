@@ -39,22 +39,22 @@ export const ROLE_WORD = { member: "members", admin: "admins", owner: "owners" }
 
 // envBlocked says why the caller can't deploy to environment e (as GET
 // …/environments has it, with its policy) now, "" when they can: their
-// role, a release-tags-only environment for a commit with no release tag
-// (tagged false), or a freeze.
+// role, an environment whose source is releases for a commit with no
+// release tag (tagged false), or a freeze.
 export function envBlocked(e, { tagged = true } = {}) {
   const pol = e?.policy || {};
   if (!pol.can_deploy) return `Only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`;
-  if (e.release_tags_only && !tagged) return `${e.name} only deploys release tags`;
+  if (e.source === "releases" && !tagged) return `${e.name} only deploys release tags`;
   return pol.frozen || "";
 }
 
 // acceptsUntagged reports whether any of envs deploys a commit with no release tag.
-export const acceptsUntagged = (envs) => (envs || []).some((e) => !e.release_tags_only);
+export const acceptsUntagged = (envs) => (envs || []).some((e) => e.source !== "releases");
 
 // envChains are the environments in the order Promote follows, one list per
 // chain of two or more: each starts where nothing promotes to it and goes on
-// by its policy's promote_to, the server's pick (Live on first, else the
-// order in settings). Environments Promote neither sends to nor from are left out.
+// by its policy's promote_to, the server's pick (the first environment that
+// promotes from it). Environments Promote neither sends to nor from are left out.
 export function envChains(envs) {
   const by = new Map(envs.map((e) => [e.name, e]));
   const out = [];
@@ -80,19 +80,21 @@ export const productionLike = (e) => needsApproval(e) || /^prod(uction)?\b/i.tes
 
 // releaseTargets says where pushing a new release tag deploys, as
 // releaseDeploys on the server does it: each environment that deploys each
-// release tag on its own (trigger "release"; with final_releases_only, not
-// a pre-release, pre), and picked, the environment Deploy's picker deploys
-// it to ("" for Tag release…), which gets a deploy of its own when its
-// trigger doesn't. envs as GET …/environments has them, in their order.
-// targets are { name, picked, prod, approval }; skipped names the
-// environments that deploy final releases only, which a pre-release skips.
+// release tag on its own (source "releases" and auto_deploy; a pre-release,
+// pre, only with include_prereleases), and picked, the environment Deploy's
+// picker deploys it to ("" for Tag release…), which gets a deploy of its
+// own when it doesn't deploy the tag on its own. envs as GET
+// …/environments has them, in their order. targets are { name, picked,
+// prod, approval }; skipped names the environments that don't include
+// pre-releases, which a pre-release skips.
 export function releaseTargets(envs, { pre = false, picked = "" } = {}) {
-  const onTag = (e) => e.trigger === "release" && !(pre && e.final_releases_only);
+  const onRelease = (e) => e.source === "releases" && e.auto_deploy;
+  const onTag = (e) => onRelease(e) && !(pre && !e.include_prereleases);
   const targets = [], skipped = [];
   for (const e of envs || []) {
     if (onTag(e) || e.name === picked) {
       targets.push({ name: e.name, picked: e.name === picked && !onTag(e), prod: productionLike(e), approval: needsApproval(e) });
-    } else if (e.trigger === "release") {
+    } else if (onRelease(e)) {
       skipped.push(e.name);
     }
   }

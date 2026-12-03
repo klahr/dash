@@ -1,6 +1,7 @@
 // Package deploy runs a deploy where the project's code is: on a runner (or
 // a Dash that isn't a hub), in a checkout of the commit it deploys. It runs
-// the environment's build command, then its deploy command, then checks
+// the project's tests when the environment needs them, then the
+// environment's deploy command (which builds what it deploys), then checks
 // the environment's URL, and keeps the output with the secrets in it masked.
 //
 // The hub keeps the record of every deploy (model.Deploy) and never sees a
@@ -133,9 +134,9 @@ type Job struct {
 	ID string
 	// Dir is where the commands run: a checkout of the commit deployed.
 	Dir string
-	// Build, Deploy and Verify are the environment's commands (Build and
-	// Verify optional). Verify runs once deployed, with DASH_URL.
-	Build, Deploy, Verify string
+	// Deploy and Verify are the environment's commands (Verify optional).
+	// Verify runs once deployed, with DASH_URL.
+	Deploy, Verify string
 	// Test, if any, is the project's test command, run first (building)
 	// when the environment needs passing tests and Dash doesn't know they
 	// passed on the commit: a deploy whose tests fail stops there.
@@ -390,7 +391,7 @@ func (m *Manager) run(ctx context.Context, r *job, j Job) {
 		phase model.DeployStatus
 		cmd   string
 		what  string
-	}{{model.DeployBuilding, j.Test, "the tests"}, {model.DeployBuilding, j.Build, "the build command"}, {model.DeployDeploying, j.Deploy, "the deploy command"}}
+	}{{model.DeployBuilding, j.Test, "the tests"}, {model.DeployDeploying, j.Deploy, "the deploy command"}}
 	for i, st := range steps {
 		if st.cmd == "" {
 			continue

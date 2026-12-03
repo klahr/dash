@@ -13,18 +13,17 @@ import (
 	"github.com/klahr/dash/internal/model"
 )
 
-// An environment that waits for the release build: a release tag's deploy
+// Every release deploy waits for the release build: a release tag's deploy
 // is recorded waiting, goes on (queued, or awaiting an approval) once the
 // tag's build passed, and fails with why when it failed, none ran, Dash
-// found none, or it took too long. One that doesn't wait is queued at once.
+// found none, or it took too long.
 func TestReleaseDeployWaitsForBuild(t *testing.T) {
 	s, _, p := boardServer(t)
 	holdDeploys(s)
 	s.CI = &ci.Watcher{Store: raw(s)}
 	p = withEnvs(t, s, p,
-		model.Environment{Name: "staging", DeployCommand: "true", Trigger: model.EnvTriggerRelease, WaitForBuild: true},
-		model.Environment{Name: "production", DeployCommand: "true", Trigger: model.EnvTriggerRelease, WaitForBuild: true},
-		model.Environment{Name: "fast", DeployCommand: "true", Trigger: model.EnvTriggerRelease})
+		model.Environment{Name: "staging", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true},
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true})
 	owner := testOwner(t, s)
 	sha := func(c string) string { return strings.Repeat(c, 40) }
 	build := func(tag, commit, state string, runs ...model.CIRun) {
@@ -46,16 +45,13 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 		s.deployRelease(p, tag, commit, Caller{Org: owner.Org, User: owner.User})
 	}
 
-	// Building: the waiting deploys wait, the other is queued.
+	// Building: the deploys wait.
 	build("1.0.0", sha("a"), ci.ReleaseBuilding)
 	release("1.0.0", sha("a"))
 	for _, env := range []string{"staging", "production"} {
 		if d := newest(env); d.Status != model.DeployWaitingBuild || d.Tag != "1.0.0" || d.Ref != sha("a") || d.Trigger != model.DeployByRelease || d.By != owner.User {
 			t.Fatalf("%s: %+v", env, d)
 		}
-	}
-	if d := newest("fast"); d.Status != model.DeployQueued {
-		t.Fatalf("fast: %+v", d)
 	}
 	s.checkWaits(time.Now(), "", nil)
 	if d := newest("staging"); d.Status != model.DeployWaitingBuild {
@@ -168,19 +164,6 @@ func TestReleaseDeployWaitsForBuild(t *testing.T) {
 		t.Fatalf("removed meanwhile: %+v", d)
 	}
 	p = withEnvs(t, s, p, envs...)
-
-	// Turning the setting off lets a waiting deploy go.
-	build("1.0.7", sha("2"), ci.ReleaseBuilding)
-	release("1.0.7", sha("2"))
-	envs = p.Environments
-	for i := range envs {
-		envs[i].WaitForBuild = false
-	}
-	p = withEnvs(t, s, p, envs...)
-	s.checkWaits(time.Now(), "", nil)
-	if d := newest("staging"); d.Status != model.DeployQueued || d.Tag != "1.0.7" {
-		t.Fatalf("setting off: %+v", d)
-	}
 }
 
 // A waiting release deploy that a newer deploy to its environment
@@ -191,7 +174,7 @@ func TestWaitingDeploySuperseded(t *testing.T) {
 	holdDeploys(s)
 	s.CI = &ci.Watcher{Store: raw(s)}
 	p = withEnvs(t, s, p,
-		model.Environment{Name: "staging", DeployCommand: "true", Trigger: model.EnvTriggerRelease, WaitForBuild: true})
+		model.Environment{Name: "staging", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true})
 	owner := testOwner(t, s)
 	sha := func(c string) string { return strings.Repeat(c, 40) }
 	build := func(tag, commit, state string) {
@@ -252,9 +235,6 @@ func TestWaitingBuildStatus(t *testing.T) {
 	s := model.DeployWaitingBuild
 	if s.Done() || s.Active() || !s.Pending() {
 		t.Fatalf("waiting_build: done %v active %v pending %v", s.Done(), s.Active(), s.Pending())
-	}
-	if (model.Environment{WaitForBuild: true}).WaitsForBuild() {
-		t.Error("an environment that doesn't deploy on release waits for a build")
 	}
 }
 

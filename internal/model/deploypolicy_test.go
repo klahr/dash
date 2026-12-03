@@ -18,14 +18,14 @@ func TestEnvironmentDefaultRoles(t *testing.T) {
 	if prod.WhoApproves() != "" || prod.WithDefaults().ApproveRole != RoleNone {
 		t.Errorf("production without approval: %q", prod.WhoApproves())
 	}
-	envs, err := CleanEnvironments([]Environment{{Name: "staging", DeployCommand: "x", DeployRole: " Admin "}, {Name: "production", DeployCommand: "x", RequireLiveOn: "Staging"}})
+	envs, err := CleanEnvironments([]Environment{{Name: "staging", DeployCommand: "x", DeployRole: " Admin "}, {Name: "production", DeployCommand: "x", Source: " Promote ", PromoteFrom: "Staging"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e := envs[0]; e.DeployRole != RoleAdmin || e.ApproveRole != RoleNone || e.SettingsRole != RoleAdmin {
 		t.Errorf("staging cleaned: %+v", e)
 	}
-	if e := envs[1]; e.RequireLiveOn != "staging" || e.ApproveRole != RoleAdmin {
+	if e := envs[1]; e.Source != SourcePromote || e.PromoteFrom != "staging" || e.ApproveRole != RoleAdmin {
 		t.Errorf("production cleaned: %+v", e)
 	}
 }

@@ -285,6 +285,17 @@ func (s *Store) EnvChanges(projectID string, limit int) ([]model.EnvChange, erro
 	}, "SELECT id, user_id, data FROM environment_changes WHERE project_id = ? ORDER BY id DESC LIMIT ?", projectID, limit)
 }
 
+// EnvUpgradeNotes are what moving a project's environments to sources (the
+// 0054 migration, model.UpgradeLegacy) changed that its people should know,
+// by environment and kind.
+func (s *Store) EnvUpgradeNotes(projectID string) ([]model.EnvUpgradeNote, error) {
+	return queryKept(s.db, func(row scanner) (model.EnvUpgradeNote, bool, error) {
+		var n model.EnvUpgradeNote
+		err := row.Scan(&n.Environment, &n.Kind)
+		return n, err == nil, err
+	}, "SELECT environment, kind FROM environment_upgrade_notes WHERE project_id = ? ORDER BY environment, kind", projectID)
+}
+
 // ---- in one org ----
 
 func (o *OrgStore) ownsDeploy(id string) bool {

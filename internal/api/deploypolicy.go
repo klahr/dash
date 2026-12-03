@@ -3,7 +3,7 @@ package api
 // Deploy policy: who may deploy to an environment, approve its deploys and
 // change its settings (the org roles, store.Role: owner > admin > member;
 // a planner none of it), what a deploy needs first (passing tests, being
-// live on another environment), its freeze windows, and the history of
+// live on the environment it promotes from), its freeze windows, and the history of
 // its settings. See model/deploypolicy.go for the settings themselves.
 
 import (
@@ -68,11 +68,11 @@ func (s *Server) mayDeploy(c Caller, e model.Environment) error {
 }
 
 // mayDeployAs is mayDeploy for a deploy started by trigger: an
-// environment's own triggers (a merge, a release) need no role, their
+// environment's own triggers (a merge, a release, a promotion) need no role, their
 // settings having been changed by someone who had it.
 func (s *Server) mayDeployAs(c Caller, e model.Environment, trigger string) error {
 	switch trigger {
-	case model.DeployByMerge, model.DeployByRelease:
+	case model.DeployByMerge, model.DeployByRelease, model.DeployByPromote:
 		return nil
 	}
 	return s.mayDeploy(c, e)
@@ -143,35 +143,6 @@ func (s *Server) envHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// envConflicts handles POST /api/projects/{pid}/environments/conflicts
-// {"environments"}: for each of the environments given (the settings'
-// draft, saved or not), which of its settings keep its trigger from
-// deploying (model.TriggerConflicts). Nothing is saved or checked else.
-func (s *Server) envConflicts(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := s.project(w, r); !ok {
-		return
-	}
-	var req struct {
-		Environments []model.Environment `json:"environments"`
-	}
-	if err := decode(r, &req); err != nil {
-		writeErr(w, err)
-		return
-	}
-	if len(req.Environments) > model.MaxEnvironments {
-		writeErr(w, fmt.Errorf("%w: a project has at most %d environments", errBadRequest, model.MaxEnvironments))
-		return
-	}
-	out := make([][]model.TriggerConflict, len(req.Environments))
-	for i := range req.Environments {
-		out[i] = model.TriggerConflicts(req.Environments, i)
-		if out[i] == nil {
-			out[i] = []model.TriggerConflict{}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"conflicts": out})
-}
-
 // ---- what a deploy needs ----
 
 // sameCommit reports whether full is the commit ref names (a full sha, or
@@ -225,7 +196,7 @@ func (s *Server) deployBlocksIn(p model.Project, e model.Environment, ref string
 	if why := e.FreezeReason(now); why != "" {
 		out = append(out, why)
 	}
-	if src := e.RequireLiveOn; src != "" {
+	if src := e.PromotesFrom(); src != "" {
 		switch {
 		case ref == "":
 			out = append(out, fmt.Sprintf("%s takes only commits that were live on %s: promote %s's, or pick one", e.Name, src, src))
@@ -233,7 +204,7 @@ func (s *Server) deployBlocksIn(p model.Project, e model.Environment, ref string
 			out = append(out, fmt.Sprintf("%s has not been live on %s, which %s needs first", gitops.ShortSHA(ref), src, e.Name))
 		}
 	}
-	if e.RequireTests && strings.TrimSpace(p.TestCommand) == "" && !s.testsKnownIn(p, ref, all) {
+	if e.NeedsTests() && strings.TrimSpace(p.TestCommand) == "" && !s.testsKnownIn(p, ref, all) {
 		out = append(out, fmt.Sprintf("%s needs passing tests, and the project has no test command (Project settings → Tests) and no passing CI run of the commit", e.Name))
 	}
 	return out
@@ -383,17 +354,14 @@ type envPolicy struct {
 	// Blocked says why a deploy of the branch's tip would be refused now.
 	Blocked []string `json:"blocked,omitempty"`
 	// PromoteTo is the environment Promote deploys what is live here to:
-	// the one that needs it live here first, else the next one.
+	// the first that promotes from this one (Environment.PromoteFrom).
 	PromoteTo string `json:"promote_to,omitempty"`
-	// PromoteVia says what picked PromoteTo: "live_on" (its Live on first
-	// names this one) or "order" (it is next in Project settings → Deploy).
-	PromoteVia string `json:"promote_via,omitempty"`
 	// PromoteBlocked says why that promotion would be refused now.
 	PromoteBlocked []string `json:"promote_blocked,omitempty"`
 	// Awaiting are the deploys waiting for an approval.
 	Awaiting []model.Deploy `json:"awaiting,omitempty"`
 	// PromoteFrom is the environment before this one in the chain (the
-	// one whose Promote sends here; "" for the first). Deploy's picker
+	// one it promotes from; "" for the first). Deploy's picker
 	// offers a new release first on the chain's first environment, and
 	// promoting from the one before on the others.
 	PromoteFrom string `json:"promote_from,omitempty"`
@@ -419,13 +387,13 @@ func (s *Server) policyFor(c Caller, p model.Project, i int, deploys []model.Dep
 		out.CanApprove = s.hasRole(c, r)
 		out.Needs = append(out.Needs, "approval from "+roleWord(r))
 	}
-	if e.RequireTests {
+	if e.NeedsTests() {
 		out.Needs = append(out.Needs, "passing tests")
 	}
-	if e.RequireLiveOn != "" {
-		out.Needs = append(out.Needs, "live on "+e.RequireLiveOn+" first")
+	if from := e.PromotesFrom(); from != "" {
+		out.Needs = append(out.Needs, "live on "+from+" first")
 	}
-	if e.ReleaseTagsOnly {
+	if e.TakesReleasesOnly() {
 		out.Needs = append(out.Needs, "a release tag")
 	}
 	for _, d := range deploys {
@@ -433,7 +401,7 @@ func (s *Server) policyFor(c Caller, p model.Project, i int, deploys []model.Dep
 			out.Awaiting = append(out.Awaiting, d)
 		}
 	}
-	out.PromoteTo, out.PromoteVia = promoteTargetVia(p.Environments, i)
+	out.PromoteTo = promoteTarget(p.Environments, i)
 	out.PromoteFrom = promoteSource(p.Environments, i)
 	if live != nil && out.PromoteTo != "" {
 		to, _ := p.Environment(out.PromoteTo)
@@ -445,15 +413,10 @@ func (s *Server) policyFor(c Caller, p model.Project, i int, deploys []model.Dep
 	return out
 }
 
-// promoteSource is the environment whose Promote sends what is live there
-// to envs[i] ("" none: envs[i] is first in its chain).
+// promoteSource is the environment envs[i] promotes from ("" none: envs[i]
+// is first in its chain).
 func promoteSource(envs []model.Environment, i int) string {
-	for j := range envs {
-		if j != i && promoteTarget(envs, j) == envs[i].Name {
-			return envs[j].Name
-		}
-	}
-	return ""
+	return envs[i].PromotesFrom()
 }
 
 // offerPromotions sets each environment's Promote: what is live on the
@@ -475,33 +438,13 @@ func offerPromotions(envs []envStatus) {
 }
 
 // promoteTarget is where Promote sends what is live on envs[i]: the first
-// environment that needs it live there first, else the next one ("" for
-// the last, and for production: nothing goes on from there).
+// environment that promotes from it ("" none). The chain is the
+// environments' sources (Environment.PromoteFrom), nothing else.
 func promoteTarget(envs []model.Environment, i int) string {
-	to, _ := promoteTargetVia(envs, i)
-	return to
-}
-
-// Where promoteTargetVia found the target: the target's Live on first, or
-// the order of the environments in the settings.
-const (
-	promoteViaLiveOn = "live_on"
-	promoteViaOrder  = "order"
-)
-
-// promoteTargetVia is promoteTarget, and what picked it (promoteViaLiveOn
-// or promoteViaOrder; "" with no target).
-func promoteTargetVia(envs []model.Environment, i int) (string, string) {
-	if envs[i].Production() {
-		return "", ""
-	}
 	for _, e := range envs {
-		if e.RequireLiveOn == envs[i].Name {
-			return e.Name, promoteViaLiveOn
+		if e.PromotesFrom() == envs[i].Name {
+			return e.Name
 		}
 	}
-	if i+1 < len(envs) && envs[i+1].RequireLiveOn == "" {
-		return envs[i+1].Name, promoteViaOrder
-	}
-	return "", ""
+	return ""
 }

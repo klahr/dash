@@ -14,8 +14,8 @@ import (
 
 // An environment's policy: who may deploy to it, approve its deploys and
 // change its settings (the org roles: owner > admin > member, see
-// store.Role), what a deploy needs first (passing tests, being live on
-// another environment) and when nothing deploys (freezes). The API
+// store.Role), what a deploy needs first (passing tests; its source, see
+// envsource.go) and when nothing deploys (freezes). The API
 // enforces it; rollbacks need only the right to deploy.
 
 // The roles an environment's policy names (store.Role's values), and
@@ -34,7 +34,7 @@ var policyRoles = []string{RoleMember, RoleAdmin, RoleOwner}
 func RoleRank(role string) int { return slices.Index(policyRoles, role) + 1 }
 
 // Production reports whether e is, by its name, a production environment:
-// its defaults are stricter, and nothing is promoted from it.
+// its defaults are stricter.
 func (e Environment) Production() bool { return e.Name == DefaultEnvironment || e.Name == "prod" }
 
 // WhoDeploys is the lowest role that may deploy to e (a rollback too):
@@ -79,8 +79,8 @@ func (e Environment) WithDefaults() Environment {
 	if e.ApproveRole = e.WhoApproves(); e.ApproveRole == "" {
 		e.ApproveRole = RoleNone
 	}
-	if e.Trigger == "" {
-		e.Trigger = EnvTriggerManual
+	if e.Source == "" {
+		e.Source = SourceMain
 	}
 	return e
 }
@@ -98,14 +98,10 @@ func (e *Environment) cleanPolicy() error {
 			return fmt.Errorf("%s must be member, admin or owner", r.what)
 		}
 	}
-	e.Trigger = strings.ToLower(strings.TrimSpace(e.Trigger))
-	switch e.Trigger {
-	case "", EnvTriggerManual, EnvTriggerMerge, EnvTriggerRelease:
-	default:
-		return fmt.Errorf("the trigger must be manual, merge or release")
+	if err := e.cleanSource(); err != nil {
+		return err
 	}
 	*e = e.WithDefaults()
-	e.RequireLiveOn = strings.ToLower(strings.TrimSpace(e.RequireLiveOn))
 	e.TimeZone = strings.TrimSpace(e.TimeZone)
 	if e.TimeZone != "" {
 		if _, err := time.LoadLocation(e.TimeZone); err != nil || strings.EqualFold(e.TimeZone, "local") {
@@ -380,6 +376,9 @@ func envFieldOrder() []string {
 	out := make([]string, 0, t.NumField())
 	for i := range t.NumField() {
 		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if !t.Field(i).IsExported() || name == "" || name == "-" {
+			continue
+		}
 		out = append(out, name)
 	}
 	return out

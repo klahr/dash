@@ -467,7 +467,7 @@ func (s *Store) DeleteProject(id string) ([]model.Todo, error) {
 			}
 		}
 		for _, table := range []string{"todos", "scan_runs", "scan_settings", "scan_templates", "webhooks",
-			"tracker_projects", "tracker_links", "project_events", "goals", "deploys", "environment_changes", "release_builds"} {
+			"tracker_projects", "tracker_links", "project_events", "goals", "deploys", "environment_changes", "environment_upgrade_notes", "release_builds"} {
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 				return err
 			}

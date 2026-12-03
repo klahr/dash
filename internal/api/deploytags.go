@@ -2,10 +2,10 @@ package api
 
 // Deploys and release tags: the Deploys page's Deploy picks a release tag
 // (GET /api/projects/{pid}/deploys/tags), each deploy records the release
-// tag on its commit (model.Deploy.Tag), and an environment with "Deploys:
-// release tags only" (model.Environment.ReleaseTagsOnly) refuses any other
-// commit, whatever asks: the API, History's "Deploy to…", the deploy
-// tool, Promote, Deploy again and rollbacks. A release tag's own deploy
+// tag on its commit (model.Deploy.Tag), and an environment whose source is
+// releases (model.Environment.TakesReleasesOnly) refuses any other commit,
+// whatever asks: the API, History's "Deploy to…", the deploy tool,
+// Promote, Deploy again and rollbacks. A release tag's own deploy
 // (model.DeployByRelease) always may; merges deploy nothing there.
 //
 // Tags live in the project's clone, where its code is: on a hub, a runner
@@ -190,7 +190,7 @@ func (s *Server) fetchTagsNow(ctx context.Context, p model.Project) bool {
 // error when it is someone else's choice ("the deploy to roll back to").
 // It returns the release tag on ref, if it looked.
 func (sv *service) tagsOnlyCheck(p model.Project, e model.Environment, ref, what string) (string, error) {
-	if !e.ReleaseTagsOnly {
+	if !e.TakesReleasesOnly() {
 		return "", nil
 	}
 	if ref == "" {

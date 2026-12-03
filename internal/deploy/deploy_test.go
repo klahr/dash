@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -85,17 +86,18 @@ func wait(t *testing.T, m *Manager, id string) State {
 	return State{}
 }
 
-// A deploy runs the build, then the deploy command, with the DASH_
-// variables and the secrets; its output has the secrets masked; what the
-// script writes to $DASH_OUTPUT comes back, and its URL is checked.
+// A deploy runs the deploy command (a build command merged into it first,
+// model.MergeBuildCommand), with the DASH_ variables and the secrets; its
+// output has the secrets masked; what the script writes to $DASH_OUTPUT
+// comes back, and its URL is checked.
 func TestRunBuildDeployVerify(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	var checked string
 	m := &Manager{Health: func(_ context.Context, url string, _ int, _ time.Duration) error { checked = url; return nil }}
 	j := Job{ID: "d1", Dir: dir,
-		Build:   `echo building $DASH_COMMIT > built.txt`,
-		Deploy:  "echo deploying $DASH_ENV with $API_TOKEN\necho url=https://example.com/v2 >> \"$DASH_OUTPUT\"\necho version=1.2 >> \"$DASH_OUTPUT\"",
+		Deploy: model.MergeBuildCommand(`echo building $DASH_COMMIT > built.txt`,
+			"echo deploying $DASH_ENV with $API_TOKEN\necho url=https://example.com/v2 >> \"$DASH_OUTPUT\"\necho version=1.2 >> \"$DASH_OUTPUT\""),
 		Env:     append(os.Environ(), "API_TOKEN=supersecret", model.DeployVarEnv+"=staging", model.DeployVarCommit+"=abc123"),
 		Secrets: []string{"API_TOKEN=supersecret"},
 		URL:     "https://example.com",
@@ -121,23 +123,28 @@ func TestRunBuildDeployVerify(t *testing.T) {
 	for _, p := range st.Phases {
 		steps = append(steps, string(p.Status))
 	}
-	if strings.Join(steps, ",") != "building,deploying,verifying" {
+	if strings.Join(steps, ",") != "deploying,verifying" {
 		t.Errorf("phases: %v", steps)
 	}
 }
 
-// A failing build stops the deploy; a failing check fails it.
+// A failing build (merged into the deploy command) stops the deploy with
+// its exit code; a failing check fails it.
 func TestRunFails(t *testing.T) {
 	t.Parallel()
 	m := &Manager{Health: func(context.Context, string, int, time.Duration) error {
 		return errors.New("it answers 502 Bad Gateway")
 	}}
-	if err := m.Start(context.Background(), "p/a", Job{ID: "b", Dir: t.TempDir(), Build: "exit 3", Deploy: "touch deployed", Env: os.Environ()}); err != nil {
+	dir := t.TempDir()
+	if err := m.Start(context.Background(), "p/a", Job{ID: "b", Dir: dir, Deploy: model.MergeBuildCommand("false\nexit 3", "touch deployed"), Env: os.Environ()}); err != nil {
 		t.Fatal(err)
 	}
 	st := wait(t, m, "b")
-	if st.Phase != model.DeployFailed || st.ExitCode == nil || *st.ExitCode != 3 || !strings.Contains(st.Error, "build command exited with 3") {
+	if st.Phase != model.DeployFailed || st.ExitCode == nil || *st.ExitCode != 3 || !strings.Contains(st.Error, "deploy command exited with 3") {
 		t.Errorf("failed build: %+v", st)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deployed")); err == nil {
+		t.Error("deployed after the build failed")
 	}
 	if err := m.Start(context.Background(), "p/a", Job{ID: "v", Dir: t.TempDir(), Deploy: "true", Env: os.Environ(), URL: "https://example.com"}); err != nil {
 		t.Fatal(err)
@@ -154,7 +161,7 @@ func TestRunTestsFirst(t *testing.T) {
 	t.Parallel()
 	m := &Manager{}
 	dir := t.TempDir()
-	if err := m.Start(context.Background(), "p/t", Job{ID: "f", Dir: dir, Test: "exit 4", Build: "touch built", Deploy: "touch deployed", Env: os.Environ()}); err != nil {
+	if err := m.Start(context.Background(), "p/t", Job{ID: "f", Dir: dir, Test: "exit 4", Deploy: model.MergeBuildCommand("touch built", "touch deployed"), Env: os.Environ()}); err != nil {
 		t.Fatal(err)
 	}
 	st := wait(t, m, "f")
@@ -169,6 +176,37 @@ func TestRunTestsFirst(t *testing.T) {
 	}
 	if st := wait(t, m, "ok"); st.Phase != model.DeployLive || !st.TestsPassed {
 		t.Errorf("passing tests: %+v", st)
+	}
+}
+
+// A build merged into the deploy command is skipped when Dash hands over a
+// built artifact (a promotion, a rollback: DASH_ARTIFACT), and runs, in a
+// shell of its own, when it doesn't.
+func TestMergedBuildSkippedWithArtifact(t *testing.T) {
+	t.Parallel()
+	m := &Manager{}
+	script := model.MergeBuildCommand("cd /\nX=fromthebuild\ntouch \"$OLDPWD/built\"", `echo "artifact=${DASH_ARTIFACT:-new}" > deployed; echo "x=$X" >> deployed; pwd >> deployed`)
+	for _, c := range []struct {
+		artifact string
+		built    bool
+	}{{"", true}, {"app-1.4.tar", false}} {
+		dir := t.TempDir()
+		id := "a" + c.artifact
+		if err := m.Start(context.Background(), "p/"+id, Job{ID: id, Dir: dir, Deploy: script, Env: append(os.Environ(), model.DeployVarArtifact+"="+c.artifact)}); err != nil {
+			t.Fatal(err)
+		}
+		if st := wait(t, m, id); st.Phase != model.DeployLive {
+			t.Fatalf("artifact %q: %+v", c.artifact, st)
+		}
+		_, err := os.Stat(filepath.Join(dir, "built"))
+		if built := err == nil; built != c.built {
+			t.Errorf("artifact %q: built %v, want %v", c.artifact, built, c.built)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "deployed"))
+		want := "artifact=" + cmp.Or(c.artifact, "new") + "\nx=\n"
+		if !strings.HasPrefix(string(b), want) || strings.Contains(string(b), "\n/\n") {
+			t.Errorf("artifact %q: the deploy saw %q (the build's shell must not leak into it)", c.artifact, b)
+		}
 	}
 }
 

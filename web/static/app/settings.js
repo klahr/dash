@@ -236,16 +236,16 @@ const roleDefaults = (e) => {
   };
 };
 const cleanEnvs = (list) => list.map((e) => ({
-  name: (e.name || "").trim().toLowerCase(), deploy_command: script(e.deploy_command), build_command: script(e.build_command),
+  name: (e.name || "").trim().toLowerCase(), deploy_command: script(e.deploy_command),
   runs_on: (e.runs_on || []).filter((l) => l.toLowerCase() !== "any"), url: (e.url || "").trim(),
   health_path: (e.health_path || "").trim(), health_status: num(e.health_status), health_timeout: num(e.health_timeout),
   verify_command: script(e.verify_command), soak: num(e.soak), auto_rollback: !!e.auto_rollback,
-  ...roleDefaults(e), require_tests: !!e.require_tests, require_live_on: (e.require_live_on || "").trim().toLowerCase(),
+  ...roleDefaults(e), require_tests: !!e.require_tests,
   freezes: (e.freezes || []).map((f) => ({ from: (f.from || "").trim(), to: (f.to || "").trim(), note: (f.note || "").trim() })).filter((f) => f.from || f.to || f.note),
-  time_zone: (e.time_zone || "").trim(), trigger: e.trigger || "manual", release_tags_only: !!e.release_tags_only,
-  wait_for_build: !!e.wait_for_build, final_releases_only: !!e.final_releases_only,
+  time_zone: (e.time_zone || "").trim(), source: e.source || "main", promote_from: (e.promote_from || "").trim().toLowerCase(),
+  include_prereleases: !!e.include_prereleases, auto_deploy: !!e.auto_deploy,
 }));
-const TRIGGER_OPTS = [["manual", "No, only when someone deploys"], ["merge", "On each merge to the default branch"], ["release", "On each release tag"]];
+const SOURCE_OPTS = [["main", "Main: each merge, or a commit you pick"], ["releases", "Releases: release tags only"], ["promote", "Promote: what is live on another environment"]];
 const ROLE_OPTS = [["member", "Members"], ["admin", "Admins"], ["owner", "Owners"]];
 
 // envDrafts keeps, per project, environments left unfinished when the sheet
@@ -269,13 +269,14 @@ function renderEnvEditor(p) {
 // History, under the environments: each change to one, who made it, when,
 // and each setting before and after.
 const ENV_FIELD = {
-  deploy_command: "Deploy command", build_command: "Build command", runs_on: "Runs on", url: "URL", health_path: "Health check path",
+  deploy_command: "Deploy command", runs_on: "Runs on", url: "URL", health_path: "Health check path",
   health_status: "Expected status", health_timeout: "Health check timeout", verify_command: "Verify command", soak: "Soak time",
   auto_rollback: "Roll back on its own", deploy_role: "Who may deploy", approve_role: "Needs approval from", settings_role: "Who may change settings",
-  require_tests: "Tests must pass", require_live_on: "Live on first", freezes: "Freeze windows", time_zone: "Time zone",
-  trigger: "Deploys on its own", release_tags_only: "Deploys: release tags only",
-  wait_for_build: "Wait for the release build before deploying",
-  final_releases_only: "Final releases only",
+  require_tests: "Tests must pass", freezes: "Freeze windows", time_zone: "Time zone",
+  source: "Source", promote_from: "Promotes from", include_prereleases: "Include pre-releases", auto_deploy: "Deploys on its own",
+  // Settings from before sources, in older history.
+  build_command: "Build command", require_live_on: "Live on first", trigger: "Deploys on its own", release_tags_only: "Deploys: release tags only",
+  wait_for_build: "Wait for the release build before deploying", final_releases_only: "Final releases only",
 };
 const ENV_ACTION = { added: "added", changed: "changed", removed: "removed" };
 
@@ -301,22 +302,20 @@ function drawEnvs() {
   const list = $("#settings-envs");
   list.replaceChildren(...(envDraft.length ? envDraft.map(envEditor) : [h("li", { class: "hint" }, "No environments: the project isn't deployed from Dash.")]));
   renderEnvHints();
-  checkConflicts();
 }
 
 function envEditor(e, i) {
   const field = (label, em, control) => h("label", { class: "field" }, h("span", {}, label, " ", h("em", {}, em)), control);
   const text = (k, props) => h(props.rows ? "textarea" : "input", { ...props, value: e[k] || "", spellcheck: false, autocomplete: "off", autocapitalize: "off",
-    oninput: (ev) => { e[k] = ev.target.value; if (k === "name") { renderEnvHints(); checkConflicts(); } } });
+    oninput: (ev) => { e[k] = ev.target.value; if (k === "name") renderEnvHints(); } });
   const runsOn = envOnHub() ? labelPicker({ value: (e.runs_on || []).join(", "), label: `${e.name || "Environment"} runs on`, placeholder: "e.g. prod",
     onChange: (ls) => { e.runs_on = ls; renderEnvHints(); saveEnvs(); } }) : null;
   return h("li", { class: "env-edit" },
     h("div", { class: "env-edit-head" },
       field("Name", "a lowercase word", text("name", { placeholder: "production", maxlength: 32, pattern: "[a-z0-9][a-z0-9_\\-]*" })),
       ib({ type: "button", class: "btn small danger", title: `Remove ${e.name || "this environment"}`, onclick: () => removeEnv(i) }, "trash", "Remove")),
-    field("Deploy command", ["a bash script · ", docsLink("releases.md#the-script-contract", "Variables")],
+    field("Deploy command", ["a bash script that builds and deploys; skip the build when $DASH_ARTIFACT is set · ", docsLink("releases.md#the-script-contract", "Variables")],
       text("deploy_command", { rows: 4, class: "script-field", placeholder: "set -e\n# $DASH_ENV, $DASH_COMMIT, $DASH_PREV_COMMIT\n./deploy.sh \"$DASH_ENV\" \"$DASH_COMMIT\"" })),
-    field("Build command", "optional; runs first, in the same checkout", text("build_command", { rows: 2, class: "script-field", placeholder: "npm ci && npm run build" })),
     field("URL", "optional; checked once a deploy is done", text("url", { type: "url", placeholder: "https://example.com" })),
     runsOn ? h("div", { class: "field" }, h("span", {}, "Runs on ", h("em", {}, "empty: any runner the project runs on")), runsOn.el) : null,
     h("fieldset", { class: "env-checks" },
@@ -338,21 +337,22 @@ function envEditor(e, i) {
 // needs first and e's freeze windows (the hub enforces them).
 function envPolicy(e, field) {
   Object.assign(e, roleDefaults(e));
-  // Waiting for the release build is about release-triggered deploys only.
-  const waitBuild = h("label", { class: "toggle env-wait-build" },
-    h("input", { type: "checkbox", checked: !!e.wait_for_build, onchange: (ev) => { e.wait_for_build = ev.target.checked; checkConflicts(); } }),
-    h("span", {}, "Wait for the release build before deploying ",
-      h("em", {}, "a release tag deploys once its GitHub Actions runs pass; if they fail, it doesn't deploy and you get a notice")));
-  // So is skipping pre-release tags (1.4.1-rc.1).
-  const finalOnly = h("label", { class: "toggle env-final-only" },
-    h("input", { type: "checkbox", checked: !!e.final_releases_only, onchange: (ev) => { e.final_releases_only = ev.target.checked; } }),
-    h("span", {}, "Final releases only ", h("em", {}, "a pre-release tag such as 1.4.1-rc.1 doesn't deploy here on its own; 1.4.1 does")));
-  const syncTrigger = () => { waitBuild.hidden = finalOnly.hidden = e.trigger !== "release"; };
-  syncTrigger();
-  const select = (k, opts) => h("select", { onchange: (ev) => { e[k] = ev.target.value; syncTrigger(); if (k === "trigger") checkConflicts(); } },
+  const toggle = (k, label, em) => h("label", { class: `toggle env-${k.replaceAll("_", "-")}` },
+    h("input", { type: "checkbox", checked: !!e[k], onchange: (ev) => { e[k] = ev.target.checked; } }),
+    h("span", {}, label, " ", h("em", {}, em)));
+  const prereleases = toggle("include_prereleases", "Include pre-releases", "a pre-release tag such as 1.4.1-rc.1 is a candidate too, not only 1.4.1");
+  const tests = toggle("require_tests", "Tests must pass on the commit", "Dash runs the test command first unless they passed already");
+  const promoteFrom = h("select", { class: "env-live-on", onchange: (ev) => { e.promote_from = ev.target.value; } });
+  fillLiveOn(promoteFrom, e);
+  const promoteField = h("label", { class: "field" }, h("span", {}, "Promotes from ", h("em", {}, "only what is live there deploys here")), promoteFrom);
+  const syncSource = () => {
+    prereleases.hidden = e.source !== "releases";
+    tests.hidden = e.source !== "main";
+    promoteField.hidden = e.source !== "promote";
+  };
+  syncSource();
+  const select = (k, opts) => h("select", { onchange: (ev) => { e[k] = ev.target.value; syncSource(); } },
     ...opts.map(([v, label]) => h("option", { value: v, selected: e[k] === v }, label)));
-  const liveOn = h("select", { class: "env-live-on", onchange: (ev) => { e.require_live_on = ev.target.value; checkConflicts(); } });
-  fillLiveOn(liveOn, e);
   const freezes = h("ul", { class: "env-freezes" });
   const drawFreezes = () => freezes.replaceChildren(...(e.freezes || []).map((f, i) => h("li", { class: "env-freeze" },
     h("input", { value: f.from || "", placeholder: "fri 15:00", "aria-label": "Frozen from", spellcheck: false, oninput: (ev) => { f.from = ev.target.value; } }),
@@ -368,18 +368,11 @@ function envPolicy(e, field) {
       field("Who may deploy", "and roll back", select("deploy_role", ROLE_OPTS)),
       field("Needs approval from", "not their own deploy", select("approve_role", [["none", "No one"], ...ROLE_OPTS])),
       field("Who may change settings", "of this environment", select("settings_role", ROLE_OPTS))),
-    field("Deploys on its own", "through the approvals, requirements and freezes below, like any deploy", select("trigger", TRIGGER_OPTS)),
-    waitBuild,
-    finalOnly,
-    h("label", { class: "toggle" },
-      h("input", { type: "checkbox", checked: !!e.release_tags_only, onchange: (ev) => { e.release_tags_only = ev.target.checked; checkConflicts(); } }),
-      h("span", {}, "Deploys: release tags only ", h("em", {}, "a commit without a release tag is refused, whoever asks (a rollback too); a new release tag always deploys"))),
-    conflictNote("release_tags_only"),
-    h("label", { class: "toggle" },
-      h("input", { type: "checkbox", checked: !!e.require_tests, onchange: (ev) => { e.require_tests = ev.target.checked; } }),
-      h("span", {}, "Tests must pass on the commit ", h("em", {}, "Dash runs the test command first unless they passed already"))),
-    field("Live on first", "a deploy's commit must have been live there", liveOn),
-    conflictNote("require_live_on"),
+    field("Source", "where what deploys here comes from; a release deploy waits for its release build", select("source", SOURCE_OPTS)),
+    promoteField,
+    prereleases,
+    toggle("auto_deploy", "Deploys on its own", "each new candidate, through the approvals, requirements and freezes below, like any deploy"),
+    tests,
     h("div", { class: "field" }, h("span", {}, "Freeze windows ", h("em", {}, "nothing deploys then; rollbacks still do. Weekly (fri 15:00 → mon 07:00) or dates (2026-12-23 12:00)")),
       freezes,
       ib({ type: "button", class: "btn small", onclick: () => {
@@ -391,44 +384,13 @@ function envPolicy(e, field) {
     field("Time zone", "freeze windows are read in it; empty: UTC", zone));
 }
 
-// conflictNote is where a setting's trigger conflict is said, beside it:
-// filled by checkConflicts, hidden while there is none.
-const conflictNote = (field) => h("p", { class: "hint warn env-conflict", "data-conflict": field, "aria-live": "polite", hidden: true });
-
-// checkConflicts asks the hub which of the environments' settings, as
-// they are being edited (saved or not), keep their trigger from deploying
-// (model.TriggerConflicts, which the Deploys page's cards show too), and
-// says so beside those settings. It doesn't block saving.
-let conflictTimer = 0, conflictSeq = 0;
-function checkConflicts() {
-  clearTimeout(conflictTimer);
-  conflictTimer = setTimeout(async () => {
-    const p = sheetProject(), draft = envDraft, seq = ++conflictSeq;
-    if (!p) return;
-    const environments = draft.map((e) => ({ name: (e.name || "").trim().toLowerCase(), trigger: e.trigger || "manual",
-      release_tags_only: !!e.release_tags_only, require_live_on: (e.require_live_on || "").trim().toLowerCase(), wait_for_build: !!e.wait_for_build }));
-    let res;
-    try {
-      res = environments.length ? await api("POST", `/api/projects/${p.id}/environments/conflicts`, { environments }, p.prefix || "") : { conflicts: [] };
-    } catch { return; }
-    if (seq !== conflictSeq || draft !== envDraft) return;
-    $$("#settings-envs .env-edit").forEach((li, i) => {
-      const found = res?.conflicts?.[i] || [];
-      $$(".env-conflict", li).forEach((el) => {
-        const text = found.filter((c) => c.field === el.dataset.conflict).map((c) => c.message).join(" ");
-        if (el.textContent !== text) el.textContent = text;
-        el.hidden = !text;
-      });
-    });
-  }, 120);
-}
-
-// fillLiveOn lists the other environments in sel, with e's choice picked.
+// fillLiveOn lists the other environments in sel, with the one e promotes
+// from picked.
 function fillLiveOn(sel, e) {
   const others = envDraft.map((x) => (x.name || "").trim().toLowerCase()).filter((n) => n && n !== (e.name || "").trim().toLowerCase());
-  sel.replaceChildren(h("option", { value: "" }, "No requirement"),
-    ...others.map((n) => h("option", { value: n, selected: e.require_live_on === n }, n)));
-  if (e.require_live_on && !others.includes(e.require_live_on)) sel.append(h("option", { value: e.require_live_on, selected: true }, e.require_live_on));
+  sel.replaceChildren(h("option", { value: "" }, "Pick one"),
+    ...others.map((n) => h("option", { value: n, selected: e.promote_from === n }, n)));
+  if (e.promote_from && !others.includes(e.promote_from)) sel.append(h("option", { value: e.promote_from, selected: true }, e.promote_from));
 }
 
 // renderEnvHints says, under each environment, where its deploys run and
@@ -452,7 +414,7 @@ function renderEnvHints() {
 function addEnv() {
   const names = envDraft.map((e) => e.name);
   const name = ["production", "staging", "preview"].find((n) => !names.includes(n)) || "";
-  envDraft.push({ name, deploy_command: "", build_command: "", runs_on: [], url: "" });
+  envDraft.push({ name, deploy_command: "", runs_on: [], url: "", source: "main" });
   drawEnvs();
   $$("#settings-envs .env-edit").at(-1)?.querySelector("textarea")?.focus();
 }

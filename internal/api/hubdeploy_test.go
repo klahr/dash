@@ -86,8 +86,11 @@ func TestHubDeploysOnlyOnRunnersWithItsLabels(t *testing.T) {
 	// C:\Users\... loses its backslashes as escapes: forward slashes, quoted.
 	target := "'" + filepath.ToSlash(marker) + "'"
 	script := "set -e\r\necho $DASH_ENV $DASH_PREV_COMMIT > " + target + "\r\n\r\n  echo token $API_TOKEN >> " + target + "\r\ncat built.txt\r\necho token $API_TOKEN\r\n"
-	envs := []model.Environment{{Name: " Production ", DeployCommand: script, BuildCommand: "echo built $DASH_COMMIT > built.txt", RunsOn: []string{" gpu ", "any", "GPU"},
-		ApproveRole: model.RoleNone}}
+	// Sent as an older client sends it, with a build command of its own:
+	// it is merged into the deploy command (model.MergeBuildCommand).
+	build := "echo built $DASH_COMMIT > built.txt"
+	envs := []map[string]any{{"name": " Production ", "deploy_command": script, "build_command": build, "runs_on": []string{" gpu ", "any", "GPU"},
+		"approve_role": model.RoleNone}}
 	b, _ := json.Marshal(map[string]any{"environments": envs})
 	w := call(owner.User, "PATCH", pp, string(b))
 	if w.Code != http.StatusOK {
@@ -97,7 +100,7 @@ func TestHubDeploysOnlyOnRunnersWithItsLabels(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
 		t.Fatal(err)
 	}
-	wantScript := "set -e\necho $DASH_ENV $DASH_PREV_COMMIT > " + target + "\n\n  echo token $API_TOKEN >> " + target + "\ncat built.txt\necho token $API_TOKEN"
+	wantScript := model.MergeBuildCommand(build, "set -e\necho $DASH_ENV $DASH_PREV_COMMIT > "+target+"\n\n  echo token $API_TOKEN >> "+target+"\ncat built.txt\necho token $API_TOKEN")
 	if len(saved.Environments) != 1 || saved.Environments[0].Name != "production" || saved.Environments[0].DeployCommand != wantScript ||
 		strings.Join(saved.Environments[0].RunsOn, ",") != "gpu" {
 		t.Fatalf("saved environments %+v", saved.Environments)
@@ -148,7 +151,7 @@ func TestHubDeploysOnlyOnRunnersWithItsLabels(t *testing.T) {
 	}
 
 	// Another member can't move the deploys to other runners.
-	moved := []model.Environment{{Name: "production", DeployCommand: wantScript, BuildCommand: envs[0].BuildCommand}}
+	moved := []model.Environment{{Name: "production", DeployCommand: wantScript}}
 	b, _ = json.Marshal(map[string]any{"environments": moved})
 	if w := call(other, "PATCH", pp, string(b)); w.Code != http.StatusForbidden {
 		t.Fatalf("environment changed by another member: %d %s", w.Code, w.Body)
@@ -176,7 +179,7 @@ func TestHubDeploysOnlyOnRunnersWithItsLabels(t *testing.T) {
 	for _, ph := range live.Phases {
 		phases = append(phases, string(ph.Status))
 	}
-	if strings.Join(phases, ",") != "queued,building,deploying,live" {
+	if strings.Join(phases, ",") != "queued,deploying,live" {
 		t.Errorf("phases: %v", phases)
 	}
 

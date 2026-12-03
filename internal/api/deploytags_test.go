@@ -103,12 +103,12 @@ func TestDeployTagsPicker(t *testing.T) {
 	}
 }
 
-// "Deploys: release tags only": saved and loaded with the environment, off
-// by default. With it on, an untagged commit is refused whatever asks (the
-// API, as History and Deploy again do; the deploy tool; promote; a
-// rollback to a commit deployed before it was on), a tagged one goes, a
-// release tag's own deploy always does, and merges deploy nothing. With it
-// off, nothing changes.
+// Source releases: saved and loaded with the environment, main by
+// default. With it, an untagged commit is refused whatever asks (the API,
+// as History and Deploy again do; the deploy tool; promote; a rollback to
+// a commit deployed before the source was releases), a tagged one goes, a
+// release tag's own deploy always does, and merges deploy nothing. With
+// source main, nothing changes.
 func TestReleaseTagsOnly(t *testing.T) {
 	s, _, _ := boardServer(t)
 	holdDeploys(s)
@@ -132,10 +132,14 @@ func TestReleaseTagsOnly(t *testing.T) {
 		}
 	}
 	envs := func(only bool) []model.Environment {
+		src := model.SourceMain
+		if only {
+			src = model.SourceReleases
+		}
 		return []model.Environment{
 			{Name: "dev", DeployCommand: "true"},
-			{Name: "staging", DeployCommand: "true", ReleaseTagsOnly: only},
-			{Name: "merged", DeployCommand: "true", Trigger: model.EnvTriggerMerge, ReleaseTagsOnly: only},
+			{Name: "staging", DeployCommand: "true", Source: src},
+			{Name: "merged", DeployCommand: "true", Source: src, AutoDeploy: true},
 		}
 	}
 	deploy := func(env, commit string) *httptest.ResponseRecorder {
@@ -153,8 +157,8 @@ func TestReleaseTagsOnly(t *testing.T) {
 	setEnvs(envs(false)...)
 	var loaded model.Project
 	_ = json.Unmarshal(call("GET", "/api/projects/"+p.ID, "").Body.Bytes(), &loaded)
-	if e, _ := loaded.Environment("staging"); e.ReleaseTagsOnly {
-		t.Fatalf("on by default: %+v", e)
+	if e, _ := loaded.Environment("staging"); e.TakesReleasesOnly() || e.Source != model.SourceMain {
+		t.Fatalf("releases by default: %+v", e)
 	}
 	if w := deploy("staging", c[1]); w.Code != http.StatusCreated {
 		t.Fatalf("off: untagged commit: %d %s", w.Code, w.Body)
@@ -170,17 +174,17 @@ func TestReleaseTagsOnly(t *testing.T) {
 	setEnvs(envs(true)...)
 	loaded = model.Project{}
 	_ = json.Unmarshal(call("GET", "/api/projects/"+p.ID, "").Body.Bytes(), &loaded)
-	if e, _ := loaded.Environment("staging"); !e.ReleaseTagsOnly {
+	if e, _ := loaded.Environment("staging"); !e.TakesReleasesOnly() {
 		t.Fatalf("not saved: %+v", e)
 	}
-	if e, _ := loaded.Environment("dev"); e.ReleaseTagsOnly {
+	if e, _ := loaded.Environment("dev"); e.TakesReleasesOnly() {
 		t.Fatalf("dev took it too: %+v", e)
 	}
 	changes, _ := raw(s).EnvChanges(p.ID, 10)
 	found := false
 	for _, ch := range changes {
 		for _, f := range ch.Diff {
-			found = found || ch.Environment == "staging" && f.Field == "release_tags_only" && f.To == "true"
+			found = found || ch.Environment == "staging" && f.Field == "source" && f.From == model.SourceMain && f.To == model.SourceReleases
 		}
 	}
 	if !found {
@@ -256,8 +260,8 @@ func TestReleaseTagsOnly(t *testing.T) {
 	if n := len(raw(s).ListDeploys(p.ID, "merged")); n != 1 { // the one from before
 		t.Errorf("on: merge deploys: %d", n)
 	}
-	if e, _ := p.Environment("merged"); e.Trigger != model.EnvTriggerMerge || !e.ReleaseTagsOnly || e.DeploysOnMerge() {
-		t.Errorf("merged: trigger %q, release tags only %v, deploys on merge %v", e.Trigger, e.ReleaseTagsOnly, e.DeploysOnMerge())
+	if e, _ := p.Environment("merged"); !e.AutoDeploy || !e.TakesReleasesOnly() || e.DeploysOnMerge() {
+		t.Errorf("merged: on its own %v, releases only %v, deploys on merge %v", e.AutoDeploy, e.TakesReleasesOnly(), e.DeploysOnMerge())
 	}
 	staging, _ := p.Environment("staging")
 	if d, err := s.as(Caller{Org: p.OrgID}).requestDeploy(p, deployAsk{Environment: "staging", Commit: c[3], Trigger: model.DeployByRelease, TriggerRef: "2.0.0"}); err != nil || d.Tag != "2.0.0" {
@@ -323,7 +327,7 @@ func TestDeployRefNamedLikeCommit(t *testing.T) {
 	}
 	p = withEnvs(t, s, p,
 		model.Environment{Name: "staging", DeployCommand: "true"},
-		model.Environment{Name: "qa", DeployCommand: "true", RequireLiveOn: "staging"},
+		model.Environment{Name: "qa", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging"},
 		model.Environment{Name: "dev", DeployCommand: "true"})
 	liveDeploy(t, s, p, "staging", c[0], time.Now())
 	sv := s.as(Caller{Org: p.OrgID})

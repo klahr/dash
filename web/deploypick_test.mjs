@@ -38,15 +38,15 @@ test("why an environment can't be deployed to", () => {
   assert.equal(envBlocked(env()), "");
   assert.equal(envBlocked(env({ policy: { can_deploy: false } })), "Only admins may deploy to production");
   assert.equal(envBlocked(env({ policy: { frozen: "Frozen until Monday" } })), "Frozen until Monday");
-  assert.equal(envBlocked(env({ release_tags_only: true })), "");
-  assert.equal(envBlocked(env({ release_tags_only: true }), { tagged: false }), "production only deploys release tags");
+  assert.equal(envBlocked(env({ source: "releases" })), "");
+  assert.equal(envBlocked(env({ source: "releases" }), { tagged: false }), "production only deploys release tags");
   // The role comes first: a member can't deploy there whatever the commit.
-  assert.equal(envBlocked(env({ release_tags_only: true, policy: { can_deploy: false } }), { tagged: false }), "Only admins may deploy to production");
+  assert.equal(envBlocked(env({ source: "releases", policy: { can_deploy: false } }), { tagged: false }), "Only admins may deploy to production");
 });
 
 test("whether any environment takes untagged commits", () => {
-  assert.equal(acceptsUntagged([{ release_tags_only: true }, { release_tags_only: false }]), true);
-  assert.equal(acceptsUntagged([{ release_tags_only: true }]), false);
+  assert.equal(acceptsUntagged([{ source: "releases" }, { source: "main" }]), true);
+  assert.equal(acceptsUntagged([{ source: "releases" }]), false);
   assert.equal(acceptsUntagged([]), false);
 });
 
@@ -54,7 +54,7 @@ test("the promote chain follows promote_to from where nothing promotes", () => {
   const env = (name, to = "", from = "") => ({ name, policy: { promote_to: to, promote_from: from } });
   const names = (envs) => envChains(envs).map((c) => c.map((e) => e.name));
   assert.deepEqual(names([env("dev", "staging"), env("staging", "production", "dev"), env("production", "", "staging")]), [["dev", "staging", "production"]]);
-  // Live on first reorders: production comes after staging though it is listed first.
+  // The chain is the sources: production comes after staging though it is listed first.
   assert.deepEqual(names([env("production", "", "staging"), env("staging", "production")]), [["staging", "production"]]);
   // Nothing is promoted: no chain; an environment outside the chain is left out.
   assert.deepEqual(names([env("production"), env("preview")]), []);
@@ -66,14 +66,15 @@ test("the promote chain follows promote_to from where nothing promotes", () => {
 test("a new release tag deploys where each release tag does, and to the picked environment", () => {
   const approve = { needs: ["approval from an admin"] };
   const envs = [
-    { name: "dev", trigger: "merge" },
-    { name: "staging", trigger: "release" },
-    { name: "live", trigger: "release", final_releases_only: true, policy: approve },
+    { name: "dev", source: "main", auto_deploy: true },
+    { name: "staging", source: "releases", auto_deploy: true, include_prereleases: true },
+    { name: "live", source: "releases", auto_deploy: true, policy: approve },
+    { name: "byhand", source: "releases" },
   ];
   const names = (r) => r.targets.map((t) => [t.name, t.picked, t.prod]);
   // Tag release…: no picked environment.
   assert.deepEqual(names(releaseTargets(envs)), [["staging", false, false], ["live", false, true]]);
-  // A pre-release skips the final-releases-only one.
+  // A pre-release skips the one that doesn't include pre-releases.
   const pre = releaseTargets(envs, { pre: true });
   assert.deepEqual(names(pre), [["staging", false, false]]);
   assert.deepEqual(pre.skipped, ["live"]);

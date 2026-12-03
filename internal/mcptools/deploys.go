@@ -18,22 +18,18 @@ type EnvRow struct {
 	Name string `json:"name"`
 	// Live is what runs there now, if anything.
 	Live *DeployRow `json:"live,omitempty"`
-	// Trigger: manual, merge (each merge to the default branch) or release
-	// (each release tag).
-	Trigger string `json:"trigger"`
-	// ReleaseTagsOnly: only commits with a release tag deploy here (a
-	// rollback too); merges don't.
-	ReleaseTagsOnly bool `json:"release_tags_only,omitempty"`
-	// WaitForBuild: a release tag's deploy here waits (status
-	// waiting_build) until the tag's GitHub Actions runs pass, and doesn't
-	// deploy if they fail.
-	WaitForBuild bool `json:"wait_for_build,omitempty"`
-	// FinalReleasesOnly: a pre-release tag (1.4.1-rc.1) doesn't deploy
-	// here on its own; only final releases do.
-	FinalReleasesOnly bool `json:"final_releases_only,omitempty"`
-	// Conflicts say which of its settings keep its trigger from deploying
-	// (merges with release tags only, say), and how to fix it.
-	Conflicts []string `json:"trigger_conflicts,omitempty"`
+	// Source is where what deploys here comes from: main (each merge to
+	// the default branch, or any commit picked), releases (release tags
+	// only; each release deploy waits, status waiting_build, until the
+	// tag's GitHub Actions runs pass) or promote (only what is live on
+	// PromoteFrom).
+	Source      string `json:"source"`
+	PromoteFrom string `json:"promote_from,omitempty"`
+	// IncludePrereleases: with source releases, pre-release tags
+	// (1.4.1-rc.1) are candidates too.
+	IncludePrereleases bool `json:"include_prereleases,omitempty"`
+	// AutoDeploy: a new candidate deploys here on its own.
+	AutoDeploy bool `json:"auto_deploy,omitempty"`
 	// WhoDeploys is the lowest org role that may deploy there; Claude may
 	// only where it is member (AgentMayDeploy).
 	WhoDeploys     string `json:"who_may_deploy"`
@@ -135,7 +131,7 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 			}},
 		{"deploy", "Deploy a commit of the project to one of its environments, with the environment's own scripts. " +
 			"It is queued behind other deploys there; where the environment needs an approval it waits for a person to approve it (Claude can't), " +
-			"and a freeze or an unmet requirement refuses it, with the reason. Prefer a release tag's commit; an environment with release_tags_only takes nothing else." + agentRule,
+			"and a freeze or an unmet requirement refuses it, with the reason. Prefer a release tag's commit; an environment with source releases takes nothing else." + agentRule,
 			[]Param{pProject, pEnv, {"commit", "string", "The commit to deploy, or a release tag (default: the tip of the default branch, as origin has it).", false}},
 			func(a Args) (any, error) {
 				p, err := project(b, a)

@@ -10,7 +10,8 @@ package api
 // is: on a hub, on a runner of the project with the labels the
 // environment deploys on; elsewhere, on this computer. There, in a
 // checkout of the commit kept per environment under DeployRoot, the
-// environment's build command and then its deploy command run with the
+// project's tests (when the environment needs them) and then the
+// environment's deploy command run with the
 // DASH_* variables (model.DeployVar…) and the secrets of the runner's
 // ~/.dash/env/<environment>.env (package deploy), and the environment's
 // URL is checked. The hub asks how it goes every so often, saving its
@@ -24,6 +25,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -50,7 +52,6 @@ func (s *Server) deployRoutes(mux routeMux) {
 	// The UI's.
 	mux.HandleFunc("GET /api/projects/{pid}/environments", s.listEnvironments)
 	mux.HandleFunc("GET /api/projects/{pid}/environments/history", s.envHistory)
-	mux.HandleFunc("POST /api/projects/{pid}/environments/conflicts", s.envConflicts)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys", s.listDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/live", s.liveDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/tags", s.deployTagsRoute)
@@ -116,6 +117,20 @@ func (sv *service) requestEnvironments(req projectRequest) ([]model.Environment,
 // what is on its way, and where its deploys run.
 type envStatus struct {
 	model.Environment
+	envState
+}
+
+// UnmarshalJSON reads an envStatus whole: model.Environment's own, which
+// envStatus would get with the embedded environment, reads only that.
+func (st *envStatus) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, &st.Environment); err != nil {
+		return err
+	}
+	return json.Unmarshal(b, &st.envState)
+}
+
+// envState is what envStatus adds to the environment.
+type envState struct {
 	Live   *model.Deploy `json:"live,omitempty"`
 	Active *model.Deploy `json:"active,omitempty"`
 	Queued int           `json:"queued"`
@@ -130,9 +145,6 @@ type envStatus struct {
 	EnvFile bool `json:"env_file,omitempty"`
 	// Warning says what keeps its deploys from going well, if anything.
 	Warning string `json:"warning,omitempty"`
-	// Conflicts are the settings that keep its trigger from deploying
-	// (model.TriggerConflicts): the settings say the same.
-	Conflicts []model.TriggerConflict `json:"trigger_conflicts,omitempty"`
 	// Rollback is what "Roll back" would do now, if anything.
 	Rollback *rollbackOption `json:"rollback,omitempty"`
 	// Policy is what its policy means for the one who asks.
@@ -211,7 +223,6 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		st.Policy = s.policyFor(sv.c, p, i, deploys, st.Live, now)
-		st.Conflicts = model.TriggerConflicts(p.Environments, i)
 		if s.hub() {
 			st.Runners, st.Warning = s.envRunners(p, e)
 		} else {
@@ -310,7 +321,7 @@ func (s *Server) listDeploys(w http.ResponseWriter, r *http.Request) {
 // environment, it deploys what is live there (its commit and artifact)
 // with no build. The caller needs the environment's deploy role, the
 // deploy must not be blocked (deployBlocks), and an environment that
-// deploys release tags only needs a tagged commit (tagsOnlyCheck). A
+// takes releases only needs a tagged commit (tagsOnlyCheck). A
 // release tag whose build still runs or failed is refused (409, code
 // "release_build", with the tag and its build) unless "build" says what to
 // do: "wait" for a running build (the deploy waits, as a release trigger's
@@ -360,7 +371,7 @@ type deployAsk struct {
 // requestDeploy checks and queues the deploy a asks of p for sv's caller:
 // they need the environment's deploy role (an agent: the member role, see
 // agentMayDeploy), the deploy must not be blocked (deployBlocks), and an
-// environment that deploys release tags only takes only a tagged commit
+// environment that takes releases only takes only a tagged commit
 // (but always a release tag's own deploy). It waits for an approval when
 // the environment needs one. With a.CheckBuild, a release build that still
 // runs or failed refuses it, or makes it wait, as a.Build says
@@ -371,7 +382,7 @@ func (sv *service) requestDeploy(p model.Project, a deployAsk) (model.Deploy, er
 		return d, err
 	}
 	if a.CheckBuild {
-		wait, err := sv.s.releaseBuildCheck(p, &d, a.Build)
+		wait, err := sv.s.releaseBuildCheck(p, &d, a.Build, !sv.c.Agent && sv.s.hasRole(sv.c, model.RoleAdmin))
 		if err != nil {
 			return model.Deploy{}, err
 		}
@@ -548,14 +559,14 @@ func (s *Server) queueRollback(c Caller, bad model.Deploy, trigger, ref string) 
 	if !ok {
 		return model.Deploy{}, fmt.Errorf("%w: %s has no earlier good deploy of another commit to roll back to", errConflict, bad.Environment)
 	}
-	// Release tags only: the commit rolled back to needs one too. One
-	// deployed before the setting was turned on may have none.
+	// Source releases: the commit rolled back to needs a release tag too.
+	// One deployed before the source was releases may have none.
 	tag := to.Tag
 	if p, err := s.deployProject(bad.ProjectID); err == nil {
-		if e, ok := p.Environment(bad.Environment); ok && e.ReleaseTagsOnly {
+		if e, ok := p.Environment(bad.Environment); ok && e.TakesReleasesOnly() {
 			if tag, err = s.as(Caller{Org: p.OrgID, User: c.User}).tagsOnlyCheck(p, e, to.Commit, "the deploy to roll back to"); err != nil {
 				if errors.As(err, new(untaggedError)) {
-					err = fmt.Errorf("%w; it was deployed before \"Deploys: release tags only\" was turned on, so it can't be rolled back to: deploy a release tag instead", err)
+					err = fmt.Errorf("%w; it was deployed before the environment took releases only, so it can't be rolled back to: deploy a release tag instead", err)
 				}
 				return model.Deploy{}, err
 			}
@@ -722,12 +733,14 @@ type deployRun struct {
 	// Tests: run the project's test command first (the environment needs
 	// passing tests, and the hub doesn't know they passed on the commit).
 	Tests bool `json:"tests,omitempty"`
-	// SkipBuild: a promotion, which deploys an artifact built already.
+	// SkipBuild: a promotion, which deploys an artifact built already. Only
+	// a runner from before environments lost their build command (merged
+	// into the deploy command, model.MergeBuildCommand) reads it.
 	SkipBuild bool `json:"skip_build,omitempty"`
 	// TagFormat is the project's tag format: the release tag on the commit
 	// is reported (deployStarted.Tag). ReleaseTagsOnly: a commit without
-	// one isn't deployed (the environment's setting; never for a release
-	// tag's own deploy).
+	// one isn't deployed (the environment's source is releases; never for
+	// a release tag's own deploy).
 	TagFormat       string `json:"tag_format,omitempty"`
 	ReleaseTagsOnly bool   `json:"release_tags_only,omitempty"`
 }
@@ -823,10 +836,10 @@ func (s *Server) runDeploy(ctx context.Context, id string) {
 func (s *Server) startDeploy(ctx context.Context, p model.Project, env model.Environment, d model.Deploy) (deployWhere, error) {
 	at := deployWhere{by: d.By}
 	prev, hasPrev := s.Store.LiveDeploy(p.ID, env.Name)
-	known := env.RequireTests && !d.Rollback && s.testsKnown(p, d.Ref)
+	known := env.NeedsTests() && !d.Rollback && s.testsKnown(p, d.Ref)
 	req := deployRun{ID: d.ID, Environment: env.Name, Commit: d.Ref, Artifact: d.Artifact, Rollback: d.Rollback,
-		Tests: env.RequireTests && !d.Rollback && !known, SkipBuild: d.Promote,
-		TagFormat: p.TagFormat, ReleaseTagsOnly: env.ReleaseTagsOnly && d.Trigger != model.DeployByRelease}
+		Tests: env.NeedsTests() && !d.Rollback && !known, SkipBuild: d.Promote,
+		TagFormat: p.TagFormat, ReleaseTagsOnly: env.TakesReleasesOnly() && d.Trigger != model.DeployByRelease}
 	if req.TagFormat == "" {
 		req.TagFormat = release.DefaultFormat
 	}
@@ -880,7 +893,7 @@ func (s *Server) startDeploy(ctx context.Context, p model.Project, env model.Env
 		}
 		x.TestsPassed = known
 		first := model.DeployDeploying
-		if env.BuildCommand != "" && !req.SkipBuild || req.Tests {
+		if req.Tests {
 			first = model.DeployBuilding
 		}
 		x.SetStatus(first, time.Now())
@@ -1103,6 +1116,7 @@ func (s *Server) finishDeploy(id string, st deploy.State, log string) {
 		}
 	}
 	slog.Info("deploy: live", "project", d.ProjectID, "environment", d.Environment, "id", d.ID, "commit", d.Commit, "rollback", d.Rollback)
+	go s.promoteLive(d)
 }
 
 // deployFailed handles deploy d failing (unless someone cancelled it; the
@@ -1343,7 +1357,7 @@ func (s *Server) startDeployHere(ctx context.Context, p model.Project, req deplo
 	}
 	out.Commit, out.Subject = c.SHA, c.Subject
 
-	// Its release tag; an environment that deploys release tags only takes
+	// Its release tag; an environment that takes releases only takes
 	// nothing else (checked again here: it may have been queued before).
 	out.Tag = s.releaseTagAt(ctx, p, req.TagFormat, c.SHA, req.ReleaseTagsOnly)
 	if req.ReleaseTagsOnly && out.Tag == "" {
@@ -1450,10 +1464,6 @@ func (s *Server) deployJob(p model.Project, e model.Environment, req deployRun, 
 			return deploy.Job{}, fmt.Errorf("%w: %s needs passing tests, and the project has no test command", errBadRequest, e.Name)
 		}
 	}
-	build := e.BuildCommand
-	if req.SkipBuild {
-		build = "" // a promotion: the artifact is built already
-	}
 	secrets, err := deploy.ReadEnvFile(s.envDir(), e.Name)
 	if err != nil {
 		return deploy.Job{}, fmt.Errorf("%w: the %s env file: %v", errBadRequest, e.Name, err)
@@ -1474,7 +1484,7 @@ func (s *Server) deployJob(p model.Project, e model.Environment, req deployRun, 
 		vars = append(vars, model.DeployVarRollback+"=1")
 	}
 	env := append(append(base, secrets...), vars...)
-	return deploy.Job{ID: req.ID, Dir: dir, Test: test, Build: build, Deploy: e.DeployCommand, Verify: e.VerifyCommand, Env: env, Secrets: secrets,
+	return deploy.Job{ID: req.ID, Dir: dir, Test: test, Deploy: e.DeployCommand, Verify: e.VerifyCommand, Env: env, Secrets: secrets,
 		URL: e.URL, HealthPath: e.HealthPath, HealthStatus: e.HealthStatus, HealthWait: e.HealthWait(), Soak: time.Duration(e.Soak) * time.Second}, nil
 }
 

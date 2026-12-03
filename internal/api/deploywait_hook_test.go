@@ -16,7 +16,7 @@ func waitSetup(t *testing.T) (s *Server, evs *events, p, q model.Project, releas
 	s, evs, p = boardServer(t)
 	holdDeploys(s)
 	s.CI = &ci.Watcher{Store: raw(s)}
-	env := model.Environment{Name: "staging", DeployCommand: "true", Trigger: model.EnvTriggerRelease, WaitForBuild: true}
+	env := model.Environment{Name: "staging", DeployCommand: "true", Source: model.SourceReleases, AutoDeploy: true}
 	p = withEnvs(t, s, p, env)
 	for _, x := range raw(s).ListProjects() {
 		if x.Name == "other" {

@@ -38,7 +38,17 @@ export const DEPLOY_STATUS = {
 const PENDING = ["queued", "awaiting_approval", "waiting_build"];
 const ACTIVE = ["building", "deploying", "verifying"];
 const TRIGGER = { user: "", merge: "after a merge", release: "for a release", auto_rollback: "automatically, its checks failed", agent: "by Claude" };
-const ENV_TRIGGER = { merge: "Deploys each merge to the default branch", release: "Deploys each release tag" };
+// envSourceLine says, on an environment's card, where what deploys there
+// comes from and whether it deploys on its own.
+function envSourceLine(e) {
+  switch (e.source) {
+    case "releases":
+      return `Takes release tags${e.include_prereleases ? ", pre-releases too" : ""}; ${e.auto_deploy ? "deploys each one on its own once its release build passes" : "deploys one when someone does"}.`;
+    case "promote":
+      return `Promotes what is live on ${e.promote_from}${e.auto_deploy ? ", on its own as it goes live there" : ", when someone does"}.`;
+  }
+  return e.auto_deploy ? "Deploys each merge to the default branch." : "";
+}
 
 // startedBy says who or what started deploy d: "by ana", "by Claude for
 // ana", "after a merge", "for release 1.4.0".
@@ -197,17 +207,13 @@ export function renderDeploys() {
   renderList();
 }
 
-// chainSource says where a chain's order comes from: Live on first (on the
-// environments it names), the order in Project settings → Deploy, or both.
+// chainSource says where a chain's order comes from: the source of each
+// environment after the first (Promote from …).
 function chainSource(chain) {
-  const steps = chain.slice(0, -1);
-  const liveOn = steps.filter((e) => e.policy.promote_via === "live_on").map((e) => e.policy.promote_to);
+  const promoting = chain.slice(1).map((e) => e.name);
   const settings = h("button", { type: "button", class: "link inline", onclick: () => openDeploySettings() }, "Project settings → Deploy");
-  const parts = [];
-  if (liveOn.length) parts.push(h("strong", {}, "Live on first"), ` (on ${liveOn.join(", ")})`);
-  if (liveOn.length < steps.length) parts.push(liveOn.length ? " and the order in " : "the order in ", settings);
-  else parts.push(", in ", settings);
-  return h("p", { class: "hint env-chain-hint" }, "Promote sends a release to the next one. Set by ", ...parts, ".");
+  return h("p", { class: "hint env-chain-hint" }, "Promote sends a release to the next one. Set by ", h("strong", {}, "Source: Promote"),
+    ` (on ${promoting.join(", ")}), in `, settings, ".");
 }
 
 // renderChain shows the environments in the order Promote follows, with
@@ -218,8 +224,7 @@ function renderChain() {
   box.hidden = !chains.length;
   fill(box, chains.map((chain) => h("div", { class: "env-chain-row" },
     h("ol", { class: "env-chain-steps", "aria-label": `Promote order: ${chain.map((e) => e.name).join(" then ")}` },
-      ...chain.map((e, i) => h("li", { title: e.live ? `Live on ${e.name}: ${commitLabel(e.live)}` : `Nothing live on ${e.name}`,
-        "data-via": i ? chain[i - 1].policy.promote_via : null },
+      ...chain.map((e) => h("li", { title: e.live ? `Live on ${e.name}: ${commitLabel(e.live)}` : `Nothing live on ${e.name}` },
       h("span", { class: "env-chain-name" }, e.name), " ",
       e.live ? h("code", {}, e.live.tag || e.live.version || short(e.live.commit)) : h("span", { class: "hint" }, "none")))),
     chainSource(chain))));
@@ -274,12 +279,7 @@ function envCard(e) {
     ...dp.list.filter((d) => d.environment === e.name && d.status === "waiting_build").map((d) => h("p", { class: "env-line" },
       h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
       " ", h("span", { class: "hint" }, `${d.tag || short(d.ref)} deploys once its release build passes`))),
-    ENV_TRIGGER[e.trigger] ? h("p", { class: "env-line hint" }, `${ENV_TRIGGER[e.trigger]}.`) : null,
-    // Settings that keep the trigger from deploying: the hub's words, as Project settings → Deploy shows them.
-    ...(e.trigger_conflicts || []).map((c) => h("p", { class: "env-line hint warn env-conflict" }, c.message)),
-    e.release_tags_only ? h("p", { class: "env-line hint" }, "Deploys release tags only.") : null,
-    e.trigger === "release" && e.wait_for_build ? h("p", { class: "env-line hint" }, "Waits for the release build to pass before deploying a release tag.") : null,
-    e.trigger === "release" && e.final_releases_only ? h("p", { class: "env-line hint" }, "Pre-release tags (1.4.1-rc.1) don't deploy here on their own; final releases do.") : null,
+    envSourceLine(e) ? h("p", { class: "env-line hint" }, envSourceLine(e)) : null,
     pol.awaiting?.length ? h("ul", { class: "env-line env-awaiting", "aria-label": `Deploys to ${e.name} awaiting approval` }, ...pol.awaiting.map((d) => h("li", {},
       h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
       h("code", {}, short(d.ref || d.commit) || "tip"),
@@ -510,7 +510,7 @@ export async function deployCommit(c, { env: chosen = "", tags: known = null, pr
   const why = (e) => {
     const pol = e.policy || {};
     if (!pol.can_deploy) return `only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`;
-    if (e.release_tags_only && !tag) return `${e.name} only deploys release tags`;
+    if (e.source === "releases" && !tag) return `${e.name} only deploys release tags`;
     return pol.frozen || "";
   };
   const live = (e) => e.live?.commit === sha ? "live there now" : e.live ? `runs ${commitLabel(e.live)}` : "nothing deployed yet";

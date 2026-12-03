@@ -71,10 +71,13 @@ func TestDeployPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	staging := model.Environment{Name: "staging", BuildCommand: "echo built >> " + mark("built-staging"),
-		DeployCommand: `echo "artifact=art-$DASH_COMMIT" > "$DASH_OUTPUT"`}
-	production := model.Environment{Name: "production", BuildCommand: "echo built >> " + mark("built-production"),
-		DeployCommand: "echo $DASH_COMMIT $DASH_ARTIFACT > " + mark("production"), RequireTests: true, RequireLiveOn: "staging"}
+	// The builds are merged into the deploy commands, as the 0054 migration
+	// merged a build command: a promotion hands over the artifact, so
+	// production's build doesn't run.
+	staging := model.Environment{Name: "staging", RequireTests: true,
+		DeployCommand: model.MergeBuildCommand("echo built >> "+mark("built-staging"), `echo "artifact=art-$DASH_COMMIT" > "$DASH_OUTPUT"`)}
+	production := model.Environment{Name: "production", Source: model.SourcePromote, PromoteFrom: "staging",
+		DeployCommand: model.MergeBuildCommand("echo built >> "+mark("built-production"), "echo $DASH_COMMIT $DASH_ARTIFACT > "+mark("production"))}
 	setEnvs := func(as http.Handler, envs ...model.Environment) *httptest.ResponseRecorder {
 		t.Helper()
 		b, _ := json.Marshal(map[string]any{"environments": envs})
@@ -126,10 +129,13 @@ func TestDeployPolicy(t *testing.T) {
 		t.Fatalf("the only admin approves their own: %d %s", w.Code, w.Body)
 	}
 	self = finished(self.ID)
-	if self.Status != model.DeployLive || !self.TestsPassed || self.Approval == nil || !self.Approval.Approved || self.Approval.ByName != "u" {
+	if self.Status != model.DeployLive || self.Approval == nil || !self.Approval.Approved || self.Approval.ByName != "u" {
 		t.Fatalf("approved promotion: %+v", self)
 	}
-	if read("production") != commits[0]+" art-"+commits[0] || read("built-production") != "" || read("tested") != "production" {
+	if d0.TestsPassed != true || read("built-staging") != "built" {
+		t.Errorf("staging deploy: tests passed %v, built %q", d0.TestsPassed, read("built-staging"))
+	}
+	if read("production") != commits[0]+" art-"+commits[0] || read("built-production") != "" || read("tested") != "staging" {
 		t.Errorf("promotion ran with %q, built %q, tested %q", read("production"), read("built-production"), read("tested"))
 	}
 

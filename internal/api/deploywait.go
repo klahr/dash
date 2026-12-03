@@ -1,10 +1,9 @@
 package api
 
-// Waiting for the release build: an environment that deploys each release
-// tag may wait for the GitHub Actions runs the tag started to pass first
-// ("Wait for the release build before deploying",
-// model.Environment.WaitForBuild), so it doesn't deploy before the release
-// workflow has published what it deploys. The tag's deploy is recorded at
+// Waiting for the release build: a release tag's deploy (an environment
+// with source releases that deploys on its own) always waits for the
+// GitHub Actions runs the tag started to pass first, so it doesn't deploy
+// before the release workflow has published what it deploys. The tag's deploy is recorded at
 // once, waiting (model.DeployWaitingBuild), which the queue doesn't run.
 // The waiting deploys look at their tag's build, as the CI watcher keeps it
 // (ci.Watcher.ReleaseBuild, saved in the store), as soon as the watcher
@@ -18,11 +17,11 @@ package api
 // a newer one. The record is the wait: a restart picks it up again.
 //
 // A deploy someone starts by hand (Deploy…, Deploy to…, Promote, Deploy
-// again) follows the same rule, whatever the environment's setting
-// (releaseBuildCheck): one of a tag whose build still runs is refused until
-// they choose to wait for it (then it is recorded waiting, as above, and
-// goes once the build passed) or to deploy it anyway; one whose build
-// failed is refused until they choose to deploy it anyway. The Deploy…
+// again) follows the same rule (releaseBuildCheck): one of a tag whose
+// build still runs is refused until they choose to wait for it (then it is
+// recorded waiting, as above, and goes once the build passed) or, as an
+// admin, to deploy it anyway; one whose build failed is refused until an
+// admin chooses to deploy it anyway. The Deploy…
 // picker shows each release tag's build too (tagBuild).
 
 import (
@@ -106,7 +105,8 @@ const (
 	// BuildWait records it waiting for a running build (queueWaiting).
 	// A failed build is refused all the same.
 	BuildWait = "wait"
-	// BuildAnyway deploys it now, however the build went.
+	// BuildAnyway deploys it now, however the build went: an admin's
+	// override (releaseBuildCheck).
 	BuildAnyway = "anyway"
 )
 
@@ -129,7 +129,9 @@ func (e *releaseBuildError) Unwrap() error { return errConflict }
 // whether d waits for it, or refuses it (releaseBuildError) until choice
 // says what to do. A build that passed, or none Dash knows of, lets d go.
 // d.Tag is filled in when the build names d's tag and d had none.
-func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, choice string) (bool, error) {
+// BuildAnyway, when the build didn't pass, is an admin's override: admin
+// says whether the one deploying is one.
+func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, choice string, admin bool) (bool, error) {
 	switch choice {
 	case BuildAsk, BuildWait, BuildAnyway:
 	default:
@@ -149,18 +151,27 @@ func (s *Server) releaseBuildCheck(p model.Project, d *model.Deploy, choice stri
 		case BuildWait:
 			return true, nil
 		case BuildAnyway:
-			return false, nil
+			return false, anywayCheck(admin, b.Tag)
 		}
 		return false, &releaseBuildError{Tag: b.Tag, Build: tb, msg: fmt.Sprintf(
 			"the release build of %s is still running on GitHub Actions: wait for it to pass, or deploy it anyway", b.Tag)}
 	case TagFailed:
 		if choice == BuildAnyway {
-			return false, nil
+			return false, anywayCheck(admin, b.Tag)
 		}
 		return false, &releaseBuildError{Tag: b.Tag, Build: tb, msg: fmt.Sprintf(
 			"the release build of %s failed%s on GitHub Actions, so what it publishes may be missing or broken: deploy it anyway only if you mean to", b.Tag, failedWorkflows(b))}
 	}
 	return false, nil
+}
+
+// anywayCheck refuses "Deploy anyway" of tag, whose release build didn't
+// pass, to one who isn't an admin.
+func anywayCheck(admin bool, tag string) error {
+	if admin {
+		return nil
+	}
+	return fmt.Errorf("%w: the release build of %s hasn't passed, and only %s of the org may deploy it anyway", errForbidden, tag, roleWord(model.RoleAdmin))
 }
 
 // deployBuildOf is the release build of d's tag, or (with no tag) of a
@@ -337,12 +348,8 @@ func (s *Server) supersedeWaiting(p model.Project, d, newer model.Deploy) {
 // buildVerdict says what becomes of d, waiting for its release build, now:
 // it goes (true), it fails (why), or it waits on (false, "").
 func (s *Server) buildVerdict(p model.Project, d model.Deploy, now time.Time) (bool, string) {
-	e, ok := p.Environment(d.Environment)
-	if !ok {
+	if _, ok := p.Environment(d.Environment); !ok {
 		return false, "the environment was removed while it waited"
-	}
-	if d.Trigger == model.DeployByRelease && !e.WaitsForBuild() {
-		return true, "" // the setting was turned off: it waits no more
 	}
 	tag := cmp.Or(d.Tag, d.TriggerRef)
 	waited := now.Sub(d.CreatedAt)
