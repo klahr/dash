@@ -169,8 +169,8 @@ They follow the same rules as the board: the chat's user must belong to the task
 read-only board (an unpaid org) refuses them.
 
 `create_release(project, version | bump, sha?, notes?)` tags a commit (default: the tip of
-origin's default branch) in the project's tag format and pushes the tag, like **Tag release…** in
-the History view ([Tag a release](releases.md#tag-a-release)): `bump` is `patch`, `minor` or
+origin's default branch) in the project's tag format and pushes the tag, like the pipeline's **Release**
+section ([Tag a release](releases.md#tag-a-release)): `bump` is `patch`, `minor` or
 `major` from the latest release tag, `notes` default to the tasks merged since then. Only the
 org's owners and admins can. `dash-mcp` and the connector have it too, for every computer in the
 dashboard, and `update_project` sets `tag_format`.

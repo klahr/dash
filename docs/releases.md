@@ -1,668 +1,201 @@
 # Releases
 
-**Releases** is where a project goes from a commit to production: its builds, its release tags,
-and its deploys. It has two parts:
+**Releases** is where a project goes from a commit to production. There is one path:
 
-- [The Releases page](#the-releases-page): every project on one page, a row each.
-- [The pipeline](#the-pipeline): one project's [build](#build), [release](#tag-a-release) and
-  [environments](#environments), in a pane beside the list.
+`commit → release → environments in a row`
+
+1. Work lands on the default branch. Its CI is the [build](#build).
+2. You [tag a release](#tag-a-release) in one place, the pipeline's **Release** section.
+3. Each [environment](#environments) deploys from its **Source**: the default branch, the release
+   tags, or what is live on the environment before it. You deploy in one place too, the
+   environment card's **Deploy…**.
 
 Your own scripts do the deploying. Dash runs them on a runner, tells them what they deploy, and
 keeps a record of each deploy, so you can see what is live where.
 
-To connect a project to GitHub and set up its CI, see [GitHub](github.md) and
-[Builds](github.md#builds). To release Dash itself, see [Dash's releases](dash-releases.md).
+To connect a project to GitHub and set up its CI, see [GitHub](github.md#builds). To release Dash
+itself, see [Dash's releases](dash-releases.md). If you set up environments before this page was
+rewritten, see [Upgrading](#upgrading).
 
 ## The Releases page
 
-### Open it
+Open it with **Releases** in the sidebar (on a phone, in the menu), <kbd>g</kbd> <kbd>r</kbd>,
+the build count in the top bar (such as **1 failing**), or `/releases`. One project's row is at
+`/p/<project>/releases`.
 
-- Click **Releases** in the sidebar, under **Organization**. On a phone it is in the menu.
-- Or press <kbd>g</kbd> <kbd>r</kbd>.
-- Or click the build count in the top bar, such as **1 failing** or **2 running**. It shows while
-  a project's build on the default branch fails or runs.
-- Or open `/releases`, for example `https://dash.example.com/releases`. One project's row is at
-  `/p/<project>/releases`.
+A row shows:
 
-### What a row shows
+- **Project**, with a stripe in the project's color.
+- **Build**: how the latest build of the default branch went, such as **Passed · 4m ago**. Click it
+  to open the run on GitHub.
+- **Unreleased**: the commits on the default branch since the last release tag.
+- A column for each environment, in promote order. Each shows the version live there and its
+  state: **live 2h**, **up to date**, **1 behind staging**, **Awaiting approval**,
+  **Waiting for build**, **Deploying 1.4.1** or **Deploy failed**.
 
-- **Project**, with a stripe in the project's color, as on **All projects**.
-- **Build**: how the latest build of the default branch went, such as **Passed · 4m ago**,
-  **Failed · test** or **Running · ~2m**. Click it to open the run on GitHub.
-- **Unreleased**: the commits on the default branch since the last release tag, such as
-  **3 commits**.
-- A column for each environment, in promote order (**staging** before **production**). Each
-  shows the version live there in bold and, under it, its state: **live 2h**, **up to date**,
-  **1 behind staging**, **Awaiting approval**, **Deploying 1.4.1** or **Deploy failed**.
-
-A project with CI but no environments shows only its build column, and its environment cells stay
-empty. A project with neither isn't listed: give it a GitHub repository (see [GitHub](github.md)),
-or add [environments](#environments) in **Project settings → Deploy**.
-
-The rows update on their own as builds and deploys move on.
-
-### Act on a row
+A project with neither a GitHub repository nor environments isn't listed.
 
 Each row has one button for the next step:
 
-| Button                   | When                                          | Does |
-|--------------------------|-----------------------------------------------|------|
-| **Ask Claude to fix it** | the build failed                              | queues a task for Claude to find out why and fix it |
-| **Approve x.y.z**        | a deploy waits for your approval              | approves it, as an environment's **Approve** does |
-| **Deploy to X**          | the latest release isn't on X, an environment with source **Releases** that doesn't deploy on its own | opens X's **Deploy…** with the release chosen |
-| **Promote to Y**         | Y is behind the environment it promotes from  | opens Y's **Deploy…** with the promotion chosen |
-| **New release**          | the build passed and there are unreleased commits | opens the project's pipeline at **Release** |
+| Button                   | When                                              | Does |
+|--------------------------|---------------------------------------------------|------|
+| **Ask Claude to fix it** | the build failed                                  | queues a task to find out why and fix it |
+| **Approve x.y.z**        | a deploy waits for your approval                  | approves it |
+| **Deploy to X**          | the latest release isn't on X, which takes releases and doesn't deploy on its own | opens X's **Deploy…** with the release chosen |
+| **Promote to Y**         | Y is behind the environment it promotes from      | opens Y's **Deploy…** with the promotion chosen |
+| **New release**          | the build passed and there are unreleased commits | opens the pipeline at **Release** |
 
-The **…** beside it has the rest: **Retry failed jobs** or **Re-run build**, the build on
-GitHub, other approvals, **New release…**, and **Deploy…**, which opens the project's pipeline at
-**Environments**.
-
-### Show and hide projects
-
-**Projects** above the list is the same filter as on **All projects**, and hides the same
-projects. See [Show and hide projects](all-projects.md#show-and-hide-projects). On
-`/p/<project>/releases`, **All projects** shows every project again.
+The **…** beside it has the rest, such as **Re-run build** and **Deploy…**. **Projects** above the
+list hides projects, as on [All projects](all-projects.md#show-and-hide-projects).
 
 ## The pipeline
 
-Click a row to open the project's pipeline in a pane beside the list (full screen on a phone,
-with **Back**). Close it with the X, or <kbd>Esc</kbd>. On the page, <kbd>j</kbd> and <kbd>k</kbd>
-move between the rows and <kbd>Enter</kbd> opens one.
+Click a row to open the project's pipeline in a pane beside the list (full screen on a phone, with
+**Back**). Close it with the X, or <kbd>Esc</kbd>. You also get there with <kbd>g</kbd>
+<kbd>d</kbd>, `:ci`, **Builds…** in the **▾** menu beside **Run**, **Releases →** in **History**,
+or **Open on Releases** on a deploy in **Needs you**. Its address is
+`/p/<project>/releases/pipeline`.
 
-You also get there from:
-
-- <kbd>g</kbd> <kbd>d</kbd> for the open project, at **Environments**.
-- `:ci`, or **Builds…** in the **▾** menu beside **Run**, at **Build**. So does the ring on the
-  project in the sidebar while a build runs.
-- **Releases →** in **History**.
-- A deploy waiting for approval on **Needs you**: **Open on Releases**.
-
-Its address is `/p/<project>/releases/pipeline`, or `/releases/<project>` from every project's
-page. Old addresses of **History → Deploys** open it too.
-
-### The strip
-
-The top of the pane shows the steps from commit to production, for example:
-
-`main (3 new) → 1.4.0 built → staging live → production 1 behind`
-
-- `main (3 new)`: the default branch, and its commits since the last release tag. Its dot is the
-  build's color.
-- `1.4.0 built`: the last release tag, and how its release build went (**building**, **built** or
-  **build failed**).
-- One step per environment, in promote order: **live**, **1 behind**, **awaiting approval**,
-  **deploying** or **failed**.
-
-Click a step to go to its section.
-
-Below the strip are three sections: [Build](#build), **Release** ([Tag a release](#tag-a-release))
-and [Environments](#environments).
+The strip at the top shows the steps, such as `main (3 new) → 1.4.0 built → staging live →
+production 1 behind`. Click one to go to its section: [Build](#build), **Release** and
+[Environments](#environments).
 
 ## Build
 
-The **Build** section shows the default branch's GitHub Actions runs, newest first. It shows for
-a project on GitHub. To set up the workflows, see [Builds](github.md#builds).
+"Build" means two things only: CI on the default branch, and the release build a release tag
+starts. Everything an environment does to ship (compiling, packaging, uploading) is its
+[deploy script](#the-deploy-script).
 
-- A running build shows a bar and how long it has left, such as "about 3m left". See
-  [How long a build takes](#how-long-a-build-takes).
-- **Ask Claude to fix it** queues a task to find out why the build failed and fix it.
-- **Retry failed jobs** runs the failed jobs again on GitHub. **Re-run build** runs a build that
-  passed again.
-- **Check now** reads the builds from GitHub now.
-
-"Build" means only this: CI, and the [release build](#release-builds). To deploy what built, use
-**Deploy…** on an environment's card (see [Deploy](#deploy)).
-
-Outside the pipeline, a build shows here:
-
-- **Running**: a small pulsing ring beside the project's name in the sidebar. Hover it to see the
-  branch ("Build running on main"). Click it to open the pipeline at **Build**.
-- **Running or failing, in any project**: the top bar counts them, such as **1 failing** or
-  **2 running**. Click it to open **Releases**.
-- **Failing**: the **▾** beside **Run** in the header gets a red dot, and **Builds…** in its menu
-  says **Build failing**, in red.
-- **Passing**: nothing shows.
-
-### How long a build takes
-
-The estimate is the median time of the workflow's last 10 successful runs: those listed, and
-those of the last 5 release builds before the one building now. So a workflow that runs only on
-release tags gets a bar from the second release on. With no successful run to go by, there is no
-bar. A build that takes longer than that says **longer than usual**.
+The **Build** section shows the default branch's GitHub Actions runs, newest first, with a bar and
+the time left on a running one. **Ask Claude to fix it** queues a task for a failed build, **Retry
+failed jobs** and **Re-run build** run it again on GitHub, and **Check now** reads the builds now.
+To set up the workflows, see [Builds](github.md#builds).
 
 ### When a build fails
 
-Dash queues a task asking Claude to fix it ("Fix failing build: …"), unless **Project settings →
-Approval & push → Fix failed builds automatically** is off. The task shows as made by Dash. On a
-hub it runs on the runners of a member: who turned that setting on, else who added the project,
-else the org's owner ([whose work a runner does](several-computers.md#whose-work-a-runner-does)).
-
-A project has one such task at a time. If the build fails again while it is open, Dash waits for
-it to end (merged, closed, or finished without changes because the failure was flaky). If that
-newer build is still the newest one and still failing then, Dash queues a fix for it. If a newer
-build of the same workflow is already running, Dash waits for that build instead of fixing the
-older failure.
+Dash queues a task asking Claude to fix it, unless **Project settings →
+Approval & push → Fix failed builds automatically** is off.
 
 ### Release builds
 
-Dash also follows the workflow runs a release tag starts: the ones it pushed, and tags pushed
-outside it (from a terminal, on GitHub, or by an agent's `git push`). A run for a tag in the
-project's [tag format](#tag-format) is a release build.
-
-- The project's row in the sidebar shows the pulsing ring ("Building v1.2.3").
-- **Builds…** in the **Run ▾** menu says **Release v1.2.3 failed** for a failed release.
-- The **Build** section shows it building, published (with a link to the GitHub release) or
-  failed, with **Ask Claude to fix it** for a failure.
-
-Without a webhook, Dash checks a release build every 15 seconds. On a hub with a working
-[GitHub webhook](github-webhooks.md), GitHub tells Dash, and it checks only every 3 minutes.
-
-Dash saves each release tag's build state: building, published, failed, or no workflow started,
-with its runs. After a restart it shows the latest release again and goes on following a build
-that is still running.
+Dash also follows the runs a release tag starts, whether Dash pushed the tag or you did. A run for
+a tag in the project's [tag format](#tag-format) is a release build, shown in **Build** as building,
+published or failed, and saved across restarts. Dash checks it every 15 seconds, or every 3
+minutes with a working [GitHub webhook](github-webhooks.md).
 
 ## Tag a release
 
 A release is a git tag in the project's [tag format](#tag-format), such as `1.4.0`. Only the
-organization's owners and admins, who may push, can tag releases.
+organization's owners and admins can tag.
 
-### From the pipeline
-
-The pipeline's **Release** section is the one place to tag. It tags the tip of the default
-branch, as origin has it, or a commit you chose in **History**:
+The pipeline's **Release** section is the one place to tag. It tags the tip of the default branch,
+as origin has it, or a commit you chose:
 
 1. Pick **Patch**, **Minor** or **Major**, or type another version. Tick **Pre-release** for a
-   release candidate (see [Pre-releases](#pre-releases)).
-2. Edit the notes.
-3. Check the warnings and where the tag deploys.
+   release candidate.
+2. Edit the notes. They start out as the Dash tasks merged since the previous release, and become
+   the tag's message.
+3. Read the warnings, such as a commit whose build isn't green.
 4. Press **Tag … and push**.
 
-Dash fetches origin's tags first, then offers the next patch, minor and major version after the
-latest release tag (the highest version, not the newest tag), or 0.1.0 for the first one. A tag
-that already exists, here or on origin, is refused.
+The button names the environments the tag deploys to on its own, such as **Tag 1.4.1 · deploys to
+staging, production**. With none, it says **Tag 1.4.1 · nothing deploys**: the tag is only pushed,
+and you deploy it from an environment's **Deploy…**. Dash makes an annotated tag, pushes it, then
+follows its [release build](#release-builds).
 
-The notes start out as the Dash tasks merged since the previous release: each task's title and
-Claude's summary of it. Edit them freely. They become the tag's message.
+To tag an older commit, open **History → Commits**, click the commit and choose **Tag release…**.
+It opens **Release** with that commit chosen.
 
-Warnings say when to wait, such as a commit whose build isn't green, or tasks still running.
-
-The section lists the environments that deploy the tag on their own once its release build
-passes (source **Releases** with **Deploys on its own**), with production-like ones called out:
-those whose deploys need an approval, and those named `production` or `prod…`. The button names
-them too, such as **Tag 1.4.1 · deploys to staging, production**. With none, it says **Tag 1.4.1 ·
-nothing deploys**: the tag is only pushed. Deploy it from an environment's **Deploy…** then.
-
-Confirming creates an annotated tag (`git tag -a <tag> <sha>`) and pushes it
-(`git push origin <tag>`). Dash then follows its [release build](#release-builds).
-
-### Tag an older commit in History
-
-To tag a commit other than the tip of the default branch, use **History**:
-
-1. Open **History → Commits** (the commit graph of the branch tasks land on).
-2. Click a commit, or move to it with <kbd>j</kbd> and <kbd>k</kbd>. It opens in a pane beside the
-   graph (full screen on a phone): its message, author, parents and changed files.
-3. Choose **Tag release…** in the pane's head.
-
-The project's pipeline opens at its **Release** section, with that commit chosen. **Tag the tip of
-origin/main instead** goes back to the tip. The tag shows up in the graph. Commits origin doesn't
-have yet (the dimmed "Not pushed yet" rows) can't be tagged: push first.
-
-### Where the tag is made
-
-For a project on another computer, the tag is made and pushed there, in its own clone. On a hub,
-a runner makes and pushes the tag, and the hub follows its build.
-
-Dash fetches origin's tags along with its default branch, and when **History** is shown, so tags
-pushed from elsewhere appear too.
+On a hub, a runner makes and pushes the tag. For a project on another computer, it is made there.
 
 ### Tag format
 
-Each project names its tags with a format, in **Project settings → Deploy → Release tags → Tag
-format**: `X`, `Y` and `Z` stand for the major, minor and patch version (each exactly once, in that
-order) and anything else is kept as it is, e.g. `X.Y.Z` (the default), `vX.Y.Z`, `release-X.Y.Z`
-or `app/X.Y.Z`. It must make a valid git tag name. Tags in another format are ignored when working
-out the latest version. A tag may carry a semver pre-release right after the patch number:
-`1.4.1-rc.1`, `v2.0.0-beta.2` (see [Pre-releases](#pre-releases)). Build metadata (`+build.5`)
-isn't supported.
-
-To tag `v1.2.0` rather than `1.2.0`, set the format to `vX.Y.Z`. With the default `X.Y.Z`, a
-version typed as `v1.2.0` is refused rather than tagged as `1.2.0`. A bare `1.2.0` gets the
-format's prefix, so it tags `v1.2.0` under `vX.Y.Z`.
-
-If the repository has a GitHub Actions workflow that runs on pushed tags (`on.push.tags` in
-`.github/workflows/*.yml`) and the format's tags wouldn't match it, the settings say so and offer a
-matching format: with `X.Y.Z` and a workflow on `v*`, pushing a tag wouldn't start the release.
+**Project settings → Deploy → Release tags → Tag format** names the tags. `X`, `Y` and `Z` stand for
+the major, minor and patch version, each once and in that order, and anything else stays as it is:
+`X.Y.Z` (the default), `vX.Y.Z`, `release-X.Y.Z`. Tags in another format are ignored. If a GitHub
+Actions workflow runs on pushed tags and the format wouldn't match it, the settings say so.
 
 ### Pre-releases
 
-A pre-release is a release candidate to try before the final release, such as `1.4.1-rc.1`. Dash
-orders tags as semver does: `1.4.1-rc.1` < `1.4.1-rc.2` < `1.4.1-rc.10` < `1.4.1`, and
-`beta` < `rc`.
-
-To tag a pre-release:
-
-1. Tick **Pre-release**. **Patch**, **Minor** and **Major** turn into their first release
-   candidate, e.g. `1.4.1-rc.1`.
-2. Pick one and tag it as usual.
-
-When the latest tag is a pre-release, the choices start with:
-
-- **Next pre-release**: `1.4.1-rc.2` after `1.4.1-rc.1`.
-- **Final release**: `1.4.1`. Its notes cover every task merged since the last final release
-  (`1.4.0`), not only those since the release candidate.
-
-**Minor** and **Major** are still offered, and **Other** takes any version, such as `1.4.1-beta.1`.
-With `{"bump": "patch"}`, a pre-release's patch is its final release (`1.4.1-rc.2` → `1.4.1`), as
-npm's semver does.
-
-The release that shipped a commit (a card's "Shipped in") is the first final release that has it,
-or a pre-release while no final release has it yet.
-
-Pushing a pre-release tag starts the release workflow when its tag filter matches it:
-`[0-9]+.[0-9]+.[0-9]+*` and `v*` do, `v[0-9]+.[0-9]+.[0-9]+` doesn't. Environments that deploy
-each release tag deploy pre-releases too, unless they take
-[final releases only](#final-releases-only).
-
-### From Claude or the API
-
-A release can also be tagged with `POST /api/projects/{id}/tags` (see [API](#api)) or the
-`create_release` tool ([MCP](mcp.md)).
+A pre-release is a release candidate, such as `1.4.1-rc.1`. Dash orders tags as semver does:
+`1.4.1-rc.1` < `1.4.1-rc.10` < `1.4.1`. Tick **Pre-release** to tag one. After a pre-release, the
+choices start with **Next pre-release** and **Final release**. An environment takes pre-releases
+only with **Include pre-releases**.
 
 ## Environments
 
-An environment is a place the project is deployed to, such as `production` or `staging`. Add
-them in **Project settings → Deploy**. Each has:
+An environment is a place the project is deployed to, such as `staging` or `production`. Add them
+in **Project settings → Deploy**. Each has:
 
 - **Name**: a lowercase word (`a-z`, `0-9`, `-`, `_`), up to 32 characters.
-- **Deploy command**: a bash script, one line or several, that runs the whole build and deploy.
-  On a promotion or a rollback, `$DASH_ARTIFACT` names what was built: skip the build then.
-- **URL** (optional): where the environment is reached. Its health is checked once the deploy
-  command is done.
-- **Runs on** (on a hub): the runner labels its deploys run on. Empty runs on any runner the
-  project runs on. See [Where deploys run](several-computers.md#where-deploys-run).
+- **Deploy script**: the bash script that does the whole build and deploy. See
+  [The deploy script](#the-deploy-script).
+- **URL** (optional): where it is reached. Its health is checked once the script is done.
+- **Runs on** (on a hub): the runner labels its deploys run on. Empty runs on any runner of the
+  project. See [Where deploys run](several-computers.md#where-deploys-run).
 - **Checks** (optional): what decides that a deploy is live. See [Checks](#checks).
-- **Who and when**: who may deploy, approve and change settings, where what it deploys comes
-  from, whether it deploys on its own, and freeze windows. See [Roles and approvals](#roles-and-approvals).
+- **Who and when**: **Source**, **Deploys on its own**, who may deploy and approve, and freezes.
+
+Nothing goes in the repository: Dash keeps the environments.
 
 ### Source
 
-**Source**, under **Who and when**, says what an environment may deploy:
+**Source** says what an environment may deploy:
 
-- **Main**: commits on the default branch. **Deploys on its own** deploys each merge. **Tests must
-  pass on the commit** shows only here.
-- **Releases**: release tags only. Tick **Include pre-releases** to take tags such as
-  `1.4.1-rc.1` too. **Deploys on its own** deploys each new tag once its release build passes.
-- **Promote from ▾ env**: only what is live on the environment you pick beside it. **Deploys on
-  its own** promotes each deploy that goes live there. This makes the
-  [promote chain](#promote).
+- **Main**: commits on the default branch. **Tests must pass on the commit** shows only here.
+- **Releases**: release tags only. Tick **Include pre-releases** to take tags such as `1.4.1-rc.1`
+  too. Anything else is refused, a rollback to an untagged commit too.
+- **Promote from ▾ env**: only what is live on the environment you pick. This makes the promote
+  chain. A chain in a circle, or naming a missing environment, isn't saved.
 
-Every combination is valid. A chain that goes round in a circle, or names a missing environment,
-isn't saved.
+**Deploys on its own** says whether each new candidate deploys without anyone pressing
+**Deploy…**. It is off by default:
 
-The environments are settings kept by Dash. Nothing goes in the repository.
+- **Main**: each merged task deploys its commit. While one such deploy still waits to start, the
+  next merge moves it on to the newer commit.
+- **Releases**: each tag it takes deploys once its release build passes.
+- **Promote from**: each deploy that goes live there is promoted.
 
-A project that had a **Deploy command** before environments now has one environment,
-`production`, with that command and its **Deploy runs on** labels.
+A deploy it starts goes through the same queue, requirements, approvals and freezes as yours. One
+a freeze blocks is recorded as **Failed**, with why. On a hub, the hub starts it.
 
-**Settings…** in the pipeline's **Environments** section opens **Project settings → Deploy**.
+A typical setup: `staging` with source **Releases** and **Deploys on its own**, and `production`
+with source **Promote from ▾ staging**. Tag once, and `staging` deploys it. Press **Deploy…** on
+`production` when you're ready.
 
-## Deploy
+### The deploy script
 
-The pipeline's **Environments** section has a card for each environment:
+The script runs the whole build and the deploy, in a checkout of the commit that Dash keeps for
+the environment on the runner. Files git ignores stay between deploys.
 
-- what is live there, since when, and its version. A deploy of a release tag shows the tag and
-  its commit, such as `1.4.0 (a1b2c3d4)`;
-- where what it deploys comes from, and whether it deploys on its own, such as "Takes release
-  tags; deploys each one on its own once its release build passes";
-- how far it is ahead of the others ("staging is 3 commits ahead of production");
-- a deploy that is running or queued, or waiting for its release build;
-- on a hub, the runners its deploys may run on, and a warning when none of them can.
-
-A card has **Deploy…**, **Roll back** and **Approve**, when they apply. When **Deploy…** is
-greyed out, the card says why: your role, or a freeze.
-
-### Deploy…
-
-**Deploy…** on a card is the one place to deploy, and to promote. Its picker lists only what the
-environment's [source](#source) allows, newest first:
-
-- **Main**: the default branch's newest commits, each with its release tag if it has one.
-- **Releases**: the release tags, pre-releases only when included.
-- **Promote from**: what is live on that environment, as **Promote 1.4.1 from staging**.
-
-Each shows how far it is from what the environment runs now, such as "4 commits ahead of
-production", "2 commits behind production" or "live on production now". What is live there now
-can't be picked. Press the button, such as **Deploy 1.4.1 to staging**, to deploy it.
-
-Each release tag also shows its [release build](#release-builds):
-
-- **Building**: the runs haven't finished. The picker updates it while it is open.
-- **Build passed**: they all passed.
-- **Build failed**: one of them failed.
-- **No build found**: Dash knows of no runs of the tag (none ran, or the project isn't on GitHub).
-
-Click the state to open the runs on GitHub. A requirement the tag doesn't meet refuses the
-deploy, with the reason.
-
-### A release whose build isn't done or failed
-
-Every deploy you start checks the release build of what it deploys: **Deploy…**, the API and
-the `deploy` tool:
-
-- **Build still running**: the button reads **Deploy 1.4.1 once built**. Dash doesn't ask: the
-  deploy waits, as **Waiting for build**. It shows on the environment's card, in the list and in
-  its pane, with the build's state. It goes on once the build passes, and fails with why if the
-  build fails.
-- **Build failed**: the tag says so, and only admins may pick it. The button reads **Deploy 1.4.1
-  anyway**.
-- **Build passed**, or no build known (an untagged commit, a project not on GitHub): the deploy
-  goes as usual.
-
-Admins also get **Deploy anyway** for a running build: tick it in the picker, or press it on a
-waiting deploy (on its card or in its pane) to deploy at once. A promotion doesn't wait: what it
-deploys was checked on its way into the chain.
-
-The picker doesn't tag. To make a new release, tag it in the pipeline's **Release** section, then
-deploy it.
-
-### Promote
-
-The environments form a chain, in the order a release is promoted (such as `staging` →
-`production`). Set it with **Source: Promote from ▾ staging** on `production`. The
-**Environments** section shows the chain above the cards, with the version live on each, such as
-`staging 1.4.1 → production 1.4.0`. With no chain, nothing is shown.
-
-To promote, press **Deploy…** on the later environment. Its picker offers **Promote 1.4.1 from
-staging**: what is live there, the same commit, and the same artifact in `DASH_ARTIFACT`. Have the
-deploy script report its artifact (see [The script contract](#the-script-contract)) and skip its
-build when `DASH_ARTIFACT` is set, so a promotion deploys the very same build. On **Releases**, the
-row's **Promote to production** opens that picker.
-
-So the usual path is: tag once, deploy to `staging`, then promote to `production`.
-
-### The deploys
-
-One deploy runs at a time per environment. The others wait in the queue in order.
-
-Below the cards are the deploys, newest first. A deploy opens in a pane over the pipeline (full
-screen with **Back** on a phone). Close it with the X, or <kbd>Esc</kbd>, to go back to the
-pipeline. Its address is `/p/<project>/deploys/<id>`. The pane shows:
-
-- the commit, with its release tag when it has one (`1.4.0 (a1b2c3d4)`), and the deploy it
-  replaced;
-- who or what started it ("by ana", "by Claude for ana", "after a merge", "for release 1.4.0"),
-  with the task a merge or Claude deployed for, the runner it ran on, its exit code;
-- its phases and how long each took: **Waiting for build** (see
-  [Wait for the release build](#wait-for-the-release-build)), **Awaiting approval** (when it needs
-  one), **Queued**, **Building**, **Deploying**, **Verifying**,
-  then **Live** or **Failed**. A live deploy becomes **Replaced** when the next one goes live, or
-  **Rolled back** when a rollback replaces it;
-- how its checks went;
-- the tasks and Planning cards it shipped: those the commits since the previous deploy name;
-- its log, with secrets masked. While it runs, the log's heading says how long it has left, such
-  as "about 3m left". The estimate is the median time the environment's last 10 successful
-  deploys of the same kind took to go live. Promotions and rollbacks skip the build, so they are
-  timed apart. With no successful deploy yet, there is no estimate. Past the usual time, it says
-  "taking longer than usual".
-
-To deploy a commit again, pick it in the card's **Deploy…**. **Stop** stops a running deploy
-where it runs. **Cancel** takes a queued or waiting one off the queue. You may stop or cancel your own
-deploys, and others' where you may deploy.
-
-## Roles and approvals
-
-Each environment says, in **Project settings → Deploy → Who and when**, who may do what. The roles
-are the org's: owner, admin, member. Planners only look.
-
-| Setting                     | Default for `production` | Default for the others |
-|-----------------------------|--------------------------|------------------------|
-| **Who may deploy**          | admins                   | members                |
-| **Needs approval from**     | admins                   | no one                 |
-| **Who may change settings** | admins                   | admins                 |
-
-Each lets that role and the roles above it. Dash checks them on the hub, whatever sends the request.
-
-- **Who may deploy** also may roll back. A rollback needs no approval, and a freeze or a
-  requirement doesn't stop it.
-- **Needs approval from**: a deploy waits as **Awaiting approval** on the environment's card, in
-  the list, on its row on the **Releases** page, and in [**Needs you**](tasks.md#needs-you) of
-  everyone who may approve it. Someone with that role presses **Approve** (it is queued) or
-  **Reject** (it doesn't run; they may say why). You can't approve your own deploy, unless the
-  org has only one admin.
-- **Who may change settings**: changing or removing an environment needs it. You can't set a role
-  above your own.
-
-## Triggers
-
-**Who and when → Deploys on its own** says whether a new candidate of the environment's
-[source](#source) deploys without anyone pressing **Deploy…**. It is off by default.
-
-- **Main**: each task Dash merges, here or as a pull request merged on GitHub, deploys its merged
-  commit. While one such deploy still waits to start (queued, or awaiting approval), the next merge
-  moves it on to the newer commit instead of queueing another.
-- **Releases**: each release tag it takes (see [Tag a release](#tag-a-release)) deploys once its
-  release build passes. A pre-release only with **Include pre-releases**.
-- **Promote from**: each deploy that goes live on the environment it promotes from is promoted.
-
-A release tag is a tag in the project's tag format. Set it in **Project settings → Deploy →
-Release tags → Tag format**, under the environments (see [Tag format](#tag-format)).
-
-A triggered deploy goes through the same queue, requirements, approvals and freezes as one you
-start. One that a freeze or a requirement blocks is recorded as **Failed**, with the reason, so the
-list shows it didn't go. Dash records what started it: the merged task, or the tag and who tagged
-it.
-
-On a hub, the hub triggers the deploys: it keeps the records. A typical setup: `staging` with
-source **Releases** and **Deploys on its own**, and `production` with source **Promote from ▾
-staging**.
-
-### Wait for the release build
-
-Every deploy of a release waits for its release build, so it doesn't start before your release
-workflow has published what it deploys (an image, a package). That holds for the deploys an
-environment with source **Releases** starts on its own, and for the ones you start yourself.
-
-A release's deploy shows as **Waiting for build** on the environment's card and in the
-list. The deploy goes on, or fails, as soon as Dash learns that the tag's GitHub Actions runs
-ended. With a [GitHub webhook](github-webhooks.md) that is within seconds of the build ending.
-Dash also looks at waiting deploys every 15 seconds, or every 3 minutes while the project's webhook
-works:
-
-- When they all pass, the deploy goes on as any deploy: the requirements, the freezes, an approval,
-  then the queue.
-- When one fails, it doesn't deploy. The deploy is recorded as **Failed** with why ("the release
-  build of 1.4.0 failed (Release), so it didn't deploy"), and you get a notice, as for any failed
-  deploy.
-- When no workflow ran for the tag, when Dash finds no build of it within 15 minutes, or when the
-  build doesn't finish within 6 hours, it doesn't deploy either, and says why.
-- When a newer deploy to the environment is waiting, queued, running or live, the older one is
-  cancelled ("superseded by 1.4.1, a newer deploy to production"). An older release never goes out
-  after a newer one.
-
-A waiting deploy survives a restart of Dash. **Cancel** in its pane takes it off. An admin can
-deploy a release anyway, without waiting (see
-[A release whose build isn't done or failed](#a-release-whose-build-isnt-done-or-failed)).
-
-### Final releases only
-
-An environment with source **Releases** takes final releases (`1.4.1`) only, unless you tick
-**Include pre-releases**. To try release candidates on `staging` but deploy only final releases to
-`production`, tick it on `staging` only. A pre-release isn't offered in `production`'s
-**Deploy…**, and doesn't deploy there on its own.
-
-## Release tags only
-
-An environment with source **Releases** takes only commits with a release tag. Dash refuses any
-other commit, whatever asks: the API and the `deploy` tool. The error says why: "production only
-deploys release tags; a1b2c3d4 isn't tagged".
-
-- **Roll back** goes when the commit it goes back to has a release tag. A commit deployed before
-  the source was **Releases** may have none: then the rollback is refused, and the error says so.
-  Deploy a release tag instead.
-
-The runner checks again when a deploy starts, so a deploy queued before the source changed doesn't
-go either.
-
-## Requirements and freezes
-
-Also under **Who and when**:
-
-- **Tests must pass on the commit** (source **Main** only): Dash knows they did when a deploy of
-  the commit ran them, or the project's GitHub Actions passed on it. Otherwise the deploy runs the
-  project's **Test command** first, in its checkout; if they fail, nothing is built or deployed.
-- **Freeze windows**: when nothing deploys. Weekly, as a day and a time:
-
-  ```text
-  fri 15:00 → mon 07:00
-  ```
-
-  or once, as dates:
-
-  ```text
-  2026-12-23 12:00 → 2027-01-02 00:00
-  ```
-
-  Add a note to say why. **Time zone** is where the times are read, such as `Europe/Stockholm`.
-  Adding a freeze window fills in your browser's. Empty is UTC.
-
-A blocked deploy is refused, with the reason: "production is frozen until Mon 23 Nov 07:00
-(Europe/Stockholm): weekend". Approving one is refused the same way. A deploy whose turn comes
-during a freeze fails with the reason.
-
-## Where it is live
-
-Dash works out from its deploy records what each environment runs, so it shows:
-
-- in **History → Commits**, a marker with the environment's name on the commit each environment
-  runs, and on other commits a marker for each environment they were deployed to, with how that
-  deploy went (failed, rolled back…). An open commit lists its deploys; click one to open it over
-  the project's pipeline on **Releases**;
-- on a merged task, **Live in production since 4 Nov 2026** (production when it is live there,
-  else the environment furthest along; point at it to see all of them);
-- on a [planning card](planning.md#status), the same once all its work is live.
-
-A task is live in an environment once a deploy that shipped it (its commit names the task, see
-the deploy's pane) went live there, and until a rollback goes back to before it. This works on a
-hub whose projects live on runners: the hub holds the records.
-
-## From Claude
-
-The chats' `dash_board` tools deploy too (see [MCP](mcp.md#deploys)): `list_deploys`, `deploy`,
-`rollback` and `promote`. Claude acts for the chat's user, with more limits:
-
-- it may deploy, roll back and promote only to an environment whose **Who may deploy** is
-  **Members**, whatever the user's role;
-- it can never approve or reject a deploy: its deploys wait for a person where approval is needed;
-- freezes and requirements hold its deploys like anyone's.
-
-A shell chat asks you before each `deploy`, `rollback` and `promote`; a read-only chat only has
-`list_deploys`. Claude's deploys show "by Claude for <you>". Your own rule on approvals holds: in
-an org with more than one admin, someone else approves the deploys Claude makes for you.
-
-## Settings history
-
-Each change to an environment is kept: who made it, when, and each setting before and after.
-See **History** at the bottom of **Project settings → Deploy**.
-
-## Checks
-
-The deploy command exiting with 0 means the deploy is *deployed*. The checks then decide whether
-it is *live*. While they run, the deploy is **Verifying**. If one fails, the deploy is **Failed**,
-though the environment may now run it. Set the checks in **Project settings → Deploy**, under
-**Checks**:
-
-- **Health check path**: the path on the environment's URL to ask for, such as `/healthz`. Empty
-  asks for the URL itself. The check needs a URL.
-- **Expected status**: the HTTP status it wants, such as `200`. Empty passes any status below 500.
-- **Timeout**: how long, in seconds, the check keeps trying while the deploy comes up. Empty is 60.
-- **Verify command**: smoke tests, a bash script run after the health check, in the same checkout.
-  It gets the URL as `$DASH_URL`. Exit code 0 passes.
-- **Soak time**: how long, in seconds, to watch a deploy that passed before it is live. Its health
-  is checked again every 15 seconds. Empty: no soak.
-- **Roll back on its own when the checks fail**: see [Roll back](#roll-back).
-
-A verify command, for example:
-
-```sh
-curl -fsS "$DASH_URL/api/status"
-npm run smoke -- --base-url "$DASH_URL"
-```
-
-The checks run in that order: health check, verify command, soak. The first that fails fails the
-deploy. With no URL, verify command or soak time, a deploy is live once its deploy command exits
-with 0.
-
-## Roll back
-
-A card shows **Roll back to <commit>** when the environment has a good deploy to go back to. So
-does the pane of the deploy it would replace. Dash picks the last good deploy: the newest one
-before it that went live, of a commit that was never rolled back, and of another commit than the
-one it replaces.
-
-It replaces what the environment may be running now: the live deploy, or a newer one that failed
-its checks.
-
-A rollback is a deploy. It runs the environment's commands on the old commit, with
-`DASH_ROLLBACK=1` and the old deploy's artifact in `DASH_ARTIFACT`. It goes ahead of queued
-deploys, and is checked like any other. Once it is live, the deploy it replaced is **Rolled back**.
-
-Tick **Roll back on its own when the checks fail** to have Dash roll back as soon as a deploy fails
-its checks. A deploy whose build or deploy command fails isn't rolled back, nor is a rollback.
-
-## When a deploy fails
-
-Dash sends a `deploy.failed` notification, to the browsers and webhooks that want it (see
-[Notifications](notifications.md)). A deploy you cancel or stop doesn't notify.
-
-A deploy whose scripts ran also gets a draft task, **Fix failed deploy to <environment>**. Its
-prompt says why the deploy failed and which checks failed, with the end of the log. The whole log
-is attached, with secrets masked. The deploy's pane links to it. While that task is still a draft,
-the next failure in the same environment updates it, instead of adding another. Queue the task when
-you want Claude to look into it.
-
-## Where it runs
-
-On a hub, a deploy runs on a runner of the project with the environment's labels, for the person
-who started it: one of their own runners, or a shared one. A Dash that isn't a hub runs it on its
-own computer.
-
-There, Dash keeps a checkout of the project for each environment, under its data folder
-(`deploys/<project>/<environment>`). Each deploy checks out the commit in it, then runs the build
-and deploy commands there. Files git ignores (installed dependencies, build caches) stay between
-deploys. The project's own checkout is never touched.
-
-## The script contract
-
-The build and deploy commands get these environment variables:
+It gets these environment variables:
 
 | Variable           | Value                                                        |
 |--------------------|--------------------------------------------------------------|
 | `DASH_ENV`         | the environment's name                                       |
 | `DASH_COMMIT`      | the commit deployed                                          |
 | `DASH_PREV_COMMIT` | the commit live before (empty for the first deploy)          |
-| `DASH_ARTIFACT`    | the artifact to deploy again, on a rollback or a promotion   |
+| `DASH_ARTIFACT`    | what was built, on a promotion or a rollback                 |
 | `DASH_DEPLOY_ID`   | the deploy's id                                              |
 | `DASH_ROLLBACK`    | `1` on a rollback; unset otherwise                           |
-| `DASH_URL`         | the environment's URL (the verify command: the deploy's)     |
+| `DASH_URL`         | the environment's URL (in the verify command: the deploy's)  |
 | `DASH_OUTPUT`      | a file the script may write results to                       |
 
-A script may write `key=value` lines to `$DASH_OUTPUT`. Dash keeps these:
+When `DASH_ARTIFACT` is set, skip the build: the script deploys what was already built. A script
+may write `key=value` lines to `$DASH_OUTPUT`:
 
 ```sh
 echo "url=https://staging.example.com" >> "$DASH_OUTPUT"
-echo "version=1.4.2" >> "$DASH_OUTPUT"
 echo "artifact=web-1.4.2.tar.gz" >> "$DASH_OUTPUT"
 ```
 
-`url` replaces the environment's URL for this deploy (and is the one checked). A script that
-ignores all of this still works.
+`url` replaces the environment's URL for this deploy (and is the one checked). `artifact` is what a
+promotion or rollback hands on. A script that ignores all of this still works.
 
-## Secrets
+### Secrets
 
-Secrets stay on the runners. An environment that needs secrets gets a file on each runner that
-deploys it. The file is optional: with none, deploys run with no extra secrets, and Dash doesn't
-warn.
+Secrets stay on the runners. An environment that needs them gets a file on each runner that
+deploys it, named after the environment. With none, deploys run with no extra secrets.
 
 ```sh
 mkdir -p ~/.dash/env
@@ -674,92 +207,208 @@ EOF
 chmod 600 ~/.dash/env/production.env
 ```
 
-One `KEY=VALUE` per line. `export ` before a key and quotes around a value are allowed; blank
-lines and `#` comments are skipped. The file is named after the environment.
+One `KEY=VALUE` per line (`#` comments and blank lines are skipped). The script gets them as
+environment variables, and the runner masks their values in the log. The hub never sees them.
 
-The build and deploy commands get these as environment variables. The runner masks their values
-(those of 4 characters or more) in the log before it sends it to the hub.
+## Deploy
 
-The hub never sees the values. A runner only tells it which environments it has a file for.
+The pipeline's **Environments** section has a card for each environment: what is live there, since
+when, and its version (`1.4.0 (a1b2c3d4)`); its source and whether it deploys on its own; how far
+it is ahead of the others; a deploy that is running, queued or waiting; and on a hub, its runners.
+The chain shows above the cards, such as `staging 1.4.1 → production 1.4.0`.
+
+A card has **Deploy…**, **Roll back** and **Approve**, when they apply. When **Deploy…** is greyed
+out, the card says why: your role, or a freeze.
+
+### Deploy…
+
+**Deploy…** on a card is the one place to deploy and to promote. Its picker lists only what the
+environment's [source](#source) allows, newest first: commits on the default branch, release tags,
+or **Promote 1.4.1 from staging**. Each shows how far it is from what the environment runs now.
+What is live there now can't be picked. Press the button, such as **Deploy 1.4.1 to staging**.
+
+The picker doesn't tag. To make a new release, tag it in **Release**, then deploy it.
+
+Promoting deploys what is live on the environment before it: the same commit, and the same
+artifact in `DASH_ARTIFACT`. Have the script report its artifact and skip its build when
+`DASH_ARTIFACT` is set, so a promotion deploys the very same build.
+
+### A release's build
+
+A deploy of a release tag always waits for its release build:
+
+- **Build still running**: the button reads **Deploy 1.4.1 once built**. The deploy waits as
+  **Waiting for build**. It goes on once the build passes, and fails with why if the build fails,
+  if no build starts within 15 minutes, or if it runs over 6 hours.
+- **Build failed**: only admins may pick the tag, with **Deploy 1.4.1 anyway**.
+- **Build passed**, or no build known (an untagged commit, a project not on GitHub): the deploy
+  goes as usual.
+
+Admins also get **Deploy anyway** for a waiting deploy, on its card or in its pane, to deploy at
+once. A promotion doesn't wait: what it deploys was checked on its way into the chain.
+
+When a newer deploy to the environment is waiting, queued, running or live, an older waiting one is
+cancelled ("superseded by 1.4.1"). An older release never goes out after a newer one. A waiting
+deploy survives a restart of Dash.
+
+### The deploys
+
+One deploy runs at a time per environment; the others wait in order. Below the cards are the
+deploys, newest first. One opens in a pane at `/p/<project>/deploys/<id>` with who started it
+("by ana", "by Claude for ana", "after a merge"), its phases (**Waiting for build**, **Awaiting
+approval**, **Queued**, **Deploying**, **Verifying**, then **Live** or **Failed**), its checks, the
+tasks it shipped, and its log with secrets masked. **Stop** stops a running deploy. **Cancel** takes
+a queued or waiting one off. Each change to an environment is kept under **History** at the bottom
+of **Project settings → Deploy**.
+
+## Roles and approvals
+
+Each environment says, in **Project settings → Deploy → Who and when**, who may do what. Planners
+only look.
+
+| Setting                     | Default for `production` | Default for the others |
+|-----------------------------|--------------------------|------------------------|
+| **Who may deploy**          | admins                   | members                |
+| **Needs approval from**     | admins                   | no one                 |
+| **Who may change settings** | admins                   | admins                 |
+
+Each lets that role and the roles above it. Dash checks them on the hub, whatever sends the request.
+
+- **Who may deploy** also may roll back. A rollback needs no approval, and a freeze doesn't stop it.
+- **Needs approval from**: a deploy waits as **Awaiting approval** on the card, on **Releases** and
+  in [**Needs you**](tasks.md#needs-you), until someone with that role presses **Approve** or
+  **Reject**. You can't approve your own deploy, unless the org has one admin.
+
+## Requirements and freezes
+
+Also under **Who and when**:
+
+- **Tests must pass on the commit** (source **Main** only): Dash knows they did when a deploy of the
+  commit ran them, or the project's GitHub Actions passed on it. Otherwise the deploy runs the
+  project's **Test command** first. If they fail, nothing is deployed.
+- **Freeze windows**: when nothing deploys. Weekly, or once:
+
+  ```text
+  fri 15:00 → mon 07:00
+  2026-12-23 12:00 → 2027-01-02 00:00
+  ```
+
+  Add a note to say why. **Time zone** is where the times are read, such as `Europe/Stockholm`.
+  Empty is UTC.
+
+A blocked deploy is refused with the reason, and so is approving one.
+
+## Checks
+
+The script exiting with 0 means the deploy is *deployed*. The checks then decide whether it is
+*live*. While they run, the deploy is **Verifying**. If one fails, the deploy is **Failed**. Set
+them under **Checks**:
+
+- **Health check path**: the path on the URL to ask for, such as `/healthz`. Needs a URL.
+- **Expected status**: such as `200`. Empty passes any status below 500.
+- **Timeout**: seconds to keep trying while the deploy comes up. Empty is 60.
+- **Verify command**: smoke tests run after the health check, with `$DASH_URL`. Exit code 0 passes.
+- **Soak time**: seconds to watch a deploy that passed before it is live. Empty: no soak.
+- **Roll back on its own when the checks fail**: see [Roll back](#roll-back).
+
+The checks run in that order, and the first that fails fails the deploy. With no URL, verify
+command or soak time, a deploy is live once the script exits with 0.
+
+## Roll back
+
+A card shows **Roll back to <commit>** when the environment has a good deploy to go back to: the
+newest earlier one that went live, of a commit that was never rolled back and isn't the live one.
+
+A rollback is a deploy: it runs the script on the old commit with `DASH_ROLLBACK=1` and the old
+deploy's artifact in `DASH_ARTIFACT`, ahead of queued deploys. Tick **Roll back on its own when the
+checks fail** to roll back as soon as a deploy fails its checks.
+
+## When a deploy fails
+
+Dash sends a `deploy.failed` notification (see [Notifications](notifications.md)) and, when the
+script ran, makes a draft task, **Fix failed deploy to <environment>**, with why and the end of
+the log. Queue it when you want Claude to look into it.
+
+## Where it runs
+
+On a hub, a deploy runs on a runner of the project with the environment's labels. A Dash that isn't
+a hub runs it on its own computer.
+
+## Where it is live
+
+Dash works out from its deploy records what each environment runs. **History → Commits** marks the
+commit each environment runs, and a merged task says **Live in production since 4 Nov 2026**.
+A [planning card](planning.md#status) says the same once all its work is live.
+
+## From Claude
+
+The chats' `dash_board` tools `list_deploys`, `deploy`, `rollback`, `promote` and `create_release`
+(see [MCP](mcp.md#deploys)) act for the chat's user, with more limits: only to an environment whose
+**Who may deploy** is **Members**, never approving, and with freezes and requirements holding.
+
+## Upgrading
+
+Earlier versions had six overlapping settings. Dash maps each environment onto **Source** and
+**Deploys on its own** when it upgrades:
+
+| Before                                          | Now |
+|-------------------------------------------------|-----|
+| Deploy trigger: each merge                      | **Source: Main**, **Deploys on its own** |
+| Deploy trigger: manual                          | **Source: Main**, not on its own |
+| Deploy trigger: each release tag                | **Source: Releases**, **Deploys on its own** |
+| **Release tags only**                           | **Source: Releases**, not on its own |
+| **Final releases only**                         | **Source: Releases**, **Include pre-releases** off |
+| **Live on first** *x*                           | **Source: Promote from ▾ x**, not on its own |
+| **Wait for build**                              | gone: a release deploy always waits for its build |
+| **Build command**                               | joined to the **Deploy script**, and skipped when `DASH_ARTIFACT` is set |
+| conflict warnings                               | gone |
+
+Some environments change in ways to check:
+
+- **Never deployed on its own**: its old settings kept what it deployed on its own from ever
+  deploying (a merge trigger that needed a release tag, or a commit live elsewhere first). It still
+  deploys nothing on its own. Turn on **Deploys on its own** if you want it to. Dash flags these in
+  the upgrade.
+- **Deployed release tags on its own after they were live elsewhere**: it promotes from that
+  environment now, by hand. Turn on **Deploys on its own** to promote everything that goes live
+  there, not only release tags.
+- **Needed passing tests but doesn't take Main now**: **Tests must pass** applies to **Main**
+  only. The release build, or the environment it promotes from, stands in for it.
+
+An environment that already had a source is left as it is. The API still reads the old fields
+(`trigger`, `release_tags_only`, `final_releases_only`, `wait_for_build`, `require_live_on`,
+`build_command`) from older clients and maps them the same way, but never writes them.
 
 ## API
 
-- `GET /api/releases`: one summary per project you can see, as on the all-projects board.
-  `?hide=<id>,<id>` leaves projects out, as the **Projects** filter does. A project with
-  neither builds (a GitHub remote) nor environments is left out. Each has:
-  - `build`: the default branch's build. `state` is `passed`, `failed`, `running` or `none`, with
-    `failed_job`, `at` (when it ended, or started while it runs), `eta` and the run's `url`. No
-    `build` without a GitHub remote.
-  - `unreleased`: `commits` on the default branch since the last release `tag`.
-  - `environments`, in promote-chain order: the `version` live there, `live_since`, and `state`:
-    `up_to_date`, `behind` (`behind` commits behind `from`), `waiting_build`,
-    `awaiting_approval` (`can_approve` says whether you may), `deploying`, `failed` or `none`.
-    `deploy` is the deploy the state is about.
-  - `next_action`: `kind` is `fix_build`, `approve` (`environment`, `deploy`, `version`),
-    `promote` (`version` from `from` to `environment`), `release` (`from` the last tag) or `none`,
-    in that order of precedence.
-
-  It reads only what Dash keeps: the commit counts are made in the background, and are `null`
-  until then. Read it again on the `ci.updated`, `deploy.updated` and `releases.updated` events.
-- `GET /api/projects/{id}/ci/releases`: the release builds Dash saved, newest first (`?limit=`,
-  default 50). With `?tag=1.4.0`, the one for that tag (`state`: `building`, `published`,
-  `failed` or `no_build`, with its `runs`).
-- `POST /api/projects/{id}/tags` with `{"bump": "minor"}`, `{"version": "1.4.0"}` or
-  `{"version": "1.4.1-rc.1"}`, and optional `sha` and `notes`: tag the tip of the default branch
-  (or `sha`) and push the tag. This is the one way to tag a release, and it only tags. You need to
-  be an owner or admin. The answer has the release, and in `deploys` the deploys of it that the
-  environments with source **Releases** and **Deploys on its own** queued (each `waiting_build`).
-  The field `deploy` was removed: it gets `400`. Deploy the tag with `POST …/deploys`.
-- `GET /api/projects/{id}/environments`: each environment with what is live, what runs, how far
-  it is ahead of the others, (on a hub) its runners, and in `policy` what you may do there, what
-  blocks a deploy, the deploys awaiting approval and where **Promote** goes. `policy.promote_from`
-  is the environment before it in the chain, and `policy.promote` (`{"from", "deploy",
-  "blocked"}`) what is live there when it is ahead of what is live here.
-- `GET /api/projects/{id}/deploys?environment=`: the deploys, newest first, without logs. A
-  deploy's `trigger` is what started it: `user`, `agent` (Claude), `merge`, `release`,
-  `auto_rollback`; `trigger_ref` the task, tag or rolled-back deploy behind it.
-- `GET /api/projects/{id}/deploys/live`: what is live where. `environments` has each
-  environment's live `commit`, `deploy` and `since`; `tasks` maps a task id to the environments
-  it is live in (`{"environment", "since"}`).
-- `GET /api/projects/{id}/environments/{env}/candidates`: what a deploy to the environment may
-  deploy, from its source, newest first. Source `main`: the default branch's newest commits.
-  Source `releases`: the release tags, pre-releases only when included. Source `promote`: what is
-  live on `promote_from`, with that deploy in `promote`. Each candidate has `commit`, `subject`,
-  `tag`, `prerelease`, `build` and `live` (it runs there now).
-- `GET /api/projects/{id}/deploys/tags?environment=production`: the release tags the environment
-  takes, newest first (at most 30), as `{"tag", "commit", "compared", "ahead", "behind"}`: the
-  commits the tag has that the environment's live commit (`live`) hasn't, and the other way round.
-  Each tag has `build` (`{"state", "url", "runs"}`): `state` is `building`, `passed`, `failed` or
-  `unknown`, and `url` the tag's runs on GitHub. `?commit=` was removed: it gets `400`.
+- `GET /api/releases`: one summary per project you can see (`?hide=<id>,<id>` leaves projects
+  out): its `build`, `unreleased` commits, `environments` in promote order, and `next_action`.
+  Read it again on the `ci.updated`, `deploy.updated` and `releases.updated` events.
+- `POST /api/projects/{id}/tags` with `{"bump": "minor"}` or `{"version": "1.4.0"}`, and optional
+  `sha` and `notes`: tag the tip of the default branch (or `sha`) and push. This is the one way to
+  tag, and it only tags. You must be an owner or admin. The answer has the release, and in
+  `deploys` those the environments that deploy on their own queued.
+- `GET /api/projects/{id}/environments`: each environment with what is live, how far it is ahead of
+  the others, its runners, and in `policy` what you may do there and what blocks a deploy.
+- `GET /api/projects/{id}/environments/{env}/candidates`: what a deploy there may deploy, from its
+  source, newest first. Each has `commit`, `subject`, `tag`, `prerelease`, `build` and `live`.
 - `POST /api/projects/{id}/deploys` with `{"environment": "production", "commit": "<sha>"}`: queue
-  a deploy. This is the one way to deploy. `commit` may also be a tag. It must be one of the
-  environment's candidates, or the deploy gets `409` with the reason:
-  - Source `main`: a commit on the default branch. An empty `commit` deploys its tip.
-  - Source `releases`: a release tag. A pre-release only with **Include pre-releases**.
-  - Source `promote`: leave `commit` out. It promotes what is live on the environment it promotes
-    from. `"promote_from"`, if you send it, must name that environment.
-
-  A deploy that needs an approval has the status `awaiting_approval`. A blocked one gets `409`
-  with the reason. A deploy's `tag` is the release tag on its commit, if any. When that release's
-  build is still running, the deploy waits for it (`waiting_build`) and goes once it passes. When
-  the build failed, it gets `409` with `"code": "release_build"`, the `tag` and its `build`
-  (`{"state", "url", "runs"}`). An admin can add `"anyway": true` to deploy either at once. The
-  field `build` was removed: it gets `400`.
-- `POST /api/deploys/{id}/approve`, and `POST /api/deploys/{id}/reject` with `{"note": ""}`:
-  decide on a deploy awaiting approval.
-- `GET /api/projects/{id}/environments/history`: the settings history, newest first.
-- `GET /api/deploys/{id}`: one deploy, with its log.
-- `DELETE /api/deploys/{id}`: cancel a queued or waiting deploy, or stop a running one.
-- `POST /api/deploys/{id}/rollback`: roll back deploy `{id}` to the last good deploy before it.
-  `GET /api/projects/{id}/environments` has the rollback each environment allows now in `rollback`
-  (`{"of", "to"}`), and `GET /api/deploys/{id}` in `rollback_target`.
+  a deploy. This is the one way to deploy. `commit` may be a tag, and must be one of the
+  environment's candidates, or the deploy gets `409` with the reason. Source `main` with no
+  `commit` deploys the tip; source `promote` takes no `commit`. A release whose build is running
+  waits (`waiting_build`). If it failed, it gets `409` with `"code": "release_build"`. An admin can
+  add `"anyway": true` to deploy either at once. The old fields `build` and `deploy` get `400`.
+- `GET /api/projects/{id}/deploys?environment=`: the deploys, newest first. `trigger` is `user`,
+  `agent`, `merge`, `release`, `promote` or `auto_rollback`. `GET /api/deploys/{id}` has the log;
+  `DELETE` cancels or stops it; `POST /api/deploys/{id}/approve`, `/reject` and `/rollback` act on it.
+- `GET /api/projects/{id}/ci/releases` (`?tag=1.4.0`): the saved release builds.
 
 The environments are the `environments` field of `PATCH /api/projects/{id}` and of the
-`update_project` tool: a list of `{"name", "deploy_command", "build_command", "runs_on", "url",
-"health_path", "health_status", "health_timeout", "verify_command", "soak", "auto_rollback",
-"deploy_role", "approve_role", "settings_role", "require_tests", "require_live_on", "freezes",
-"time_zone", "trigger", "release_tags_only", "wait_for_build", "final_releases_only"}`, which replaces the project's environments. Roles are `member`, `admin` or
-`owner` (`approve_role` also `none`). `freezes` is a list of `{"from", "to", "note"}`. `trigger` is
-`manual` (the default), `merge` or `release`.
+`update_project` tool: a list of `{"name", "deploy_command", "runs_on", "url", "health_path",
+"health_status", "health_timeout", "verify_command", "soak", "auto_rollback", "deploy_role",
+"approve_role", "settings_role", "require_tests", "freezes", "time_zone", "source",
+"promote_from", "include_prereleases", "auto_deploy"}`, which replaces the project's environments.
+`source` is `main`, `releases` or `promote`. Roles are `member`, `admin` or `owner` (`approve_role`
+also `none`). `freezes` is a list of `{"from", "to", "note"}`.
 
-Planners may use the `GET` routes above, without the deploys' logs, except `deploys/live`.
+Planners may use the `GET` routes, without the deploys' logs.

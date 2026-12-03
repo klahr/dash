@@ -89,6 +89,11 @@ of changes is in each GitHub release's changelog.
 - **Releases replaces the Builds sheet, History → Deploys and the docs' Deploys page.** Builds,
   tagging and environments are now on each project's pipeline on **Releases**. Old Deploys
   addresses open it. See [Releases](releases.md).
+- **Environments have one Source.** The old trigger, release-tag, wait-for-build and live-first
+  settings are now **Source** (Main, Releases or Promote from) and **Deploys on its own**. The
+  **Build command** is part of the deploy script. Dash converts your environments, and an
+  environment whose old settings kept it from ever deploying on its own still deploys nothing on
+  its own until you turn it on. See [Upgrading](releases.md#upgrading).
 
 ### 0.9.0
 
