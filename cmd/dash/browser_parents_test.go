@@ -101,17 +101,19 @@ func TestBrowserParentTasks(t *testing.T) {
 		return /in Login fixes/.test(q?.querySelector(".in-parent")?.textContent || "") && /1 draft · 1 queued|1 draft · 1 running/.test(document.querySelector(%q).textContent);
 	})()`, b2, cardSel(parent.ID)))
 
-	// Queue all holds the group: its tasks stay under it in Drafts, whatever their status.
+	// Queue all holds the group: its tasks stay under it, whatever their
+	// status, and its card moves with them; once the runner has run both,
+	// it is in Review.
 	api.must("POST", "/api/todos/"+parent.ID+"/queue-all", nil, http.StatusOK, nil)
-	b.waitJS("the group held in Drafts", fmt.Sprintf(`(() => {
-		const kid = (id) => document.querySelector('#board .col[data-lane=draft] li.child-item[data-parent=%q] .todo[data-id="' + id + '"]');
-		return !!kid(%q) && !!kid(%q) && !!document.querySelector(%q + " .parent-held") &&
-			!document.querySelector('#board .col:not([data-lane=draft]) .todo[data-id=%q]') && !document.querySelector(".in-parent");
-	})()`, parent.ID, a, b2, cardSel(parent.ID), b2))
+	b.waitJS("the group held, in Review with its tasks", fmt.Sprintf(`(() => {
+		const kid = (id) => document.querySelector('#board .col[data-lane=review] li.child-item[data-parent=%q] .todo[data-id="' + id + '"]');
+		return !!kid(%q) && !!kid(%q) && !!document.querySelector('#board .col[data-lane=review] .todo[data-id=%q] .parent-held') &&
+			!document.querySelector('#board .col[data-lane=draft] .todo[data-id=%q]') && !document.querySelector(".in-parent");
+	})()`, parent.ID, a, b2, parent.ID, parent.ID))
 
-	// A phone: the parent's card in Drafts, opening and closing with a tap.
+	// A phone: the parent's card in its lane, opening and closing with a tap.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
-	b.until("the drafts lane", `document.querySelector('#board .col[data-lane="draft"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="draft"]`)))
+	b.until("the review lane", `document.querySelector('#board .col[data-lane="review"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="review"]`)))
 	b.waitJS("the parent fits the screen", fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()`, cardSel(parent.ID)))
 	b.until("tap closes it", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
 	b.do("a wide screen", chromedp.EmulateReset())
