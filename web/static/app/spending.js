@@ -1,6 +1,6 @@
 import { $, browserZone, h, money, timeLocale } from "./dom.js";
 import { api } from "./api.js";
-import { attempt } from "./dialogs.js";
+import { attempt, fail } from "./dialogs.js";
 import { state } from "./state.js";
 import { openSettings } from "./settings.js";
 
@@ -45,7 +45,16 @@ export async function loadSpendTrend() {
   const p = state.project, box = $("#spend-trend");
   if (!p) return;
   box.replaceChildren(h("p", { class: "hint" }, "Loading…"));
-  const v = await api("GET", `/api/projects/${p.id}/spending`, null, p.prefix || "");
+  let v;
+  try {
+    v = await api("GET", `/api/projects/${p.id}/spending`, null, p.prefix || "");
+  } catch (e) {
+    // Say so in the box, with Retry, rather than leave "Loading…" there.
+    if (state.project?.id !== p.id) return;
+    box.replaceChildren(h("p", { class: "hint warn", role: "alert" }, `Couldn't load the spending: ${e.message || e} · `,
+      h("button", { type: "button", class: "link", onclick: () => loadSpendTrend().catch(fail) }, "Retry")));
+    return;
+  }
   if (state.project?.id !== p.id) return;
   box.replaceChildren(...trend(v));
 }

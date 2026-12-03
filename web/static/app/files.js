@@ -12,7 +12,7 @@ import { diffEditDirty } from "./diffedit.js";
 // own worktree and goes to review. Files git doesn't track (untracked or
 // ignored, like .env) are listed too and saved straight to the checkout.
 // Each project keeps its open file, so switching projects loses nothing.
-const fileSessions = new Map(); // project key → { list, local, tree, open, path, isLocal, blob, original, text, note, size, saved }
+const fileSessions = new Map(); // project key → { list, error, local, tree, open, path, isLocal, blob, original, text, note, size, saved }
 const fileText = $("#file-text");
 const fileEditor = codeEditor(fileText);
 let fileShown = {}; // the session and path the editor holds; another one starts a fresh undo history
@@ -26,10 +26,22 @@ const fileDirty = (s) => !!s?.path && !s.note && s.text !== s.original;
 
 export async function loadFiles() {
   const s = fileSession(), p = state.project;
+  if (s) s.error = null;
   renderFileTree();
   renderFile();
   if (!s) return;
-  const res = await api("GET", `/api/projects/${p.id}/files`);
+  let res;
+  try {
+    res = await api("GET", `/api/projects/${p.id}/files`);
+  } catch (e) {
+    // With no list yet the tree would say "Loading…" for good: say what
+    // failed there, with Retry. A list already shown stays; the caller toasts.
+    if (s.list) throw e;
+    s.error = e.message || String(e);
+    if (fileSession() === s) renderFileTree();
+    return;
+  }
+  s.error = null;
   s.local = new Set(res.local || []);
   s.list = [...res.files, ...s.local].sort();
   s.tree = null;
@@ -75,6 +87,10 @@ export function renderFileTree() {
   const s = fileSession(), tree = $("#file-tree");
   const note = (text) => h("p", { class: "file-note" }, text);
   if (!s) return tree.replaceChildren(note("Select a project to browse its files."));
+  if (!s.list && s.error) {
+    return tree.replaceChildren(h("p", { class: "file-note", role: "alert" }, `Couldn't list the files: ${s.error} · `,
+      h("button", { type: "button", class: "link", onclick: () => loadFiles().catch(fail) }, "Retry")));
+  }
   if (!s.list) return tree.replaceChildren(note("Loading…"));
   if (!s.list.length) return tree.replaceChildren(note("No files on the default branch yet."));
   const q = $("#file-filter").value.trim().toLowerCase();
