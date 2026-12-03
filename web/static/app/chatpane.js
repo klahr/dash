@@ -624,8 +624,16 @@ function showChatTab(tab) {
   renderChatPane();
   if (desktop.matches) activeChat()?.input.focus();
 }
+// chatOpener is what had focus when the pane opened: closing it from inside
+// puts focus back there (or on the top bar's Chat button), as the detail pane does.
+let chatOpener = null;
+const focusable = (el) => !!el?.isConnected && el.getClientRects().length > 0 && !el.closest("[inert]");
 // open: true/false, or toggle. tab: the tab to show, or the last one.
 export function toggleChatPane(open = !pane.open, tab = null) {
+  if (open && !pane.open) {
+    const a = document.activeElement;
+    chatOpener = a && a !== document.body && !$("#chat-pane").contains(a) ? a : null;
+  }
   pane.open = open;
   if (tab) pane.tab = tab;
   if (!open) { setChatTabPicker(false); setPastList(false); }
@@ -633,7 +641,14 @@ export function toggleChatPane(open = !pane.open, tab = null) {
   renderChatPane();
   // On mobile the chat is a page: opening it doesn't pop the keyboard up over the nav.
   if (open) { if (desktop.matches) activeChat()?.input.focus(); }
-  else if ($("#chat-pane").contains(document.activeElement)) document.activeElement.blur();
+  else {
+    if ($("#chat-pane").contains(document.activeElement)) {
+      const back = [chatOpener, $("#pc-open"), $("#nav-chat")].find(focusable);
+      if (back) back.focus();
+      else document.activeElement.blur();
+    }
+    chatOpener = null;
+  }
   // The phone's chat page hid the shell's view, and the tablet's chat beside it
   // narrows it: fit its terminal again.
   if (!desktop.matches && state.view === "run") requestAnimationFrame(fitTerm);

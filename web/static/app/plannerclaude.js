@@ -12,7 +12,7 @@ import { ask, attempt, fail, railOf, toast } from "./dialogs.js";
 import { runnerCodePane } from "./install.js";
 import { wsURL } from "./viewport.js";
 import { renderMarkdown } from "../editor.js";
-import { applyChatDelta, chatCloseReason, endPending, sendStopButton, sendWhenOpen } from "./chatparts.js";
+import { STOP_GRACE, applyChatDelta, chatCloseReason, endPending, sendStopButton, sendWhenOpen } from "./chatparts.js";
 
 const call = (method, path, body) => api(method, path, body, "");
 // onPage: this is planning.html. The app (app.js) imports this module too,
@@ -144,7 +144,7 @@ if (onPage) {
 
 // ch: the conversation as saved (GET /api/chat), the socket, and the reply
 // streaming now (cur).
-const ch = { history: [], ws: null, cur: null, loaded: false };
+const ch = { history: [], ws: null, cur: null, stopSince: 0, loaded: false };
 
 const log = () => $("#pl-chat-log");
 
@@ -263,10 +263,13 @@ function stop() {
   busyButton();
 }
 
-// busyButton shows the send button as Stop while a reply streams.
+// busyButton shows the send button as Stop while a reply streams;
+// ch.stopSince is when it last turned into Stop.
 let sendLook = null;
 function busyButton() {
   sendLook ||= sendStopButton($("#pl-chat-send"));
+  if (ch.cur && !sendLook.on) ch.stopSince = performance.now();
+  sendLook.on = !!ch.cur;
   sendLook(!!ch.cur);
 }
 
@@ -292,7 +295,13 @@ if (onPage) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const q = input.value.trim();
-    if (ch.cur) { if (!q) stop(); return; }
+    // While a reply streams, only a press of the button (Stop) stops it,
+    // whatever the box holds; not Enter, nor the second click of a
+    // double-click on Send.
+    if (ch.cur) {
+      if (e.submitter === $("#pl-chat-send") && performance.now() - ch.stopSince >= STOP_GRACE) stop();
+      return;
+    }
     if (!q) return;
     if (/^\/(clear|new|reset)$/i.test(q)) { input.value = ""; grow(); clearChat().catch(fail); return; }
     input.value = "";

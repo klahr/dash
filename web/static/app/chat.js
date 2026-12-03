@@ -9,7 +9,7 @@ import { attachBox, attachThumb, clip } from "./attachments.js";
 import { STATUS_LABEL, state } from "./state.js";
 import { showView } from "./nav.js";
 import { projectKey } from "./events.js";
-import { applyChatDelta, chatCloseReason, duration, endPending, placeToolCall, savedToolCall, sendStopButton, sendWhenOpen } from "./chatparts.js";
+import { STOP_GRACE, applyChatDelta, chatCloseReason, duration, endPending, placeToolCall, savedToolCall, sendStopButton, sendWhenOpen } from "./chatparts.js";
 import { closeDetail } from "./detail.js";
 import { canRework, reworkLabel, reworkTodo, takeReviewNext } from "./drawmode.js";
 import { commentsFor } from "./review.js";
@@ -95,7 +95,7 @@ export function makeChat({ log, empty, form, target, actions, clear, scroller = 
   const composer = chatComposer(c, { form, mode, shell, clear });
   const turns = chatTurns(c, { stale, onState });
   shellRunner(c);
-  chatEdits(c, edit);
+  chatEdits(c, edit, mode);
   chatJump(c);
   c.socket = chatSocket(c, { saved, resume, onRunner, onStream: chatStreamHandler(c) });
   // post sends q as a message without the composer (what is written or
@@ -213,9 +213,6 @@ function savedReply(el, m) {
 // wire is a message as sent with a turn: without its saved tool calls,
 // which the server keeps (and Claude doesn't see).
 const wire = ({ tools, ...m }) => m;
-// stopGrace (ms): how long after the send button turns into Stop a press of it
-// is taken as the rest of a double-click on Send, not as Stop.
-const stopGrace = 400;
 
 // chatComposer wires up the composer, form: its send button (mode() says
 // where it sends, see makeChat), dictation, shell mode (with shell), the
@@ -258,9 +255,13 @@ function chatComposer(c, { form, mode, shell, clear }) {
   const recall = c.recall = chatRecall(c, input, autoGrow);
   input.addEventListener("input", () => { recall.end(); autoGrow(); if (c.current) c.busyButton(); });
   const draft = composerDraft(c, input, att, recall, queue, autoGrow);
+  let elsewhere = !!mode()?.send;
   c.modeChanged = () => {
-    // A message sent elsewhere (Rework) replaces nothing in the chat.
-    if (mode()?.send) c.endEdit();
+    // A message sent elsewhere (Rework) replaces nothing in the chat: an edit
+    // under way ends, with the composer's draft put back, and the pencil goes.
+    const now = !!mode()?.send;
+    if (now) c.endEdit(true);
+    if (now !== elsewhere) { elsewhere = now; c.markLast(); }
     c.busyButton(); suggestion.show(); shellMode();
   };
   composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue, commands, draft });
@@ -364,7 +365,7 @@ function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue,
     // With nothing written, only a press of the button stops a reply: Enter in the text field doesn't.
     // A press just after the button turned into Stop is the second click of a
     // double-click on Send: it doesn't stop the reply that click asked for.
-    if (c.current && !c.composing()) return e.submitter === sendBtn && performance.now() - (c.stopSince || 0) >= stopGrace ? c.stop() : undefined;
+    if (c.current && !c.composing()) return e.submitter === sendBtn && performance.now() - (c.stopSince || 0) >= STOP_GRACE ? c.stop() : undefined;
     await att.settled();
     const files = att.items();
     // An empty composer sends the suggested message, if it shows.
@@ -889,13 +890,13 @@ function chatStreamHandler(c) {
 
 // chatEdits lets the user take back the conversation's last turn, with edit
 // (a chat whose saved conversation can lose it): the pencil on their last
-// message puts it in the composer, where sending replaces it and its answer
+// message (not while mode() sends elsewhere) puts it in the composer, where sending replaces it and its answer
 // (Esc or × keeps them), and Retry under the last answer asks for it again.
 // It sets c.markLast() (puts the two on the last turn, while no turn runs),
 // c.editing (the edit under way: {m, draft, files}), c.endEdit(restore)
 // (ends it, with restore putting back what the composer had) and
 // c.resend(q, files) (sends the edited message).
-function chatEdits(c, edit) {
+function chatEdits(c, edit, mode) {
   const { input, att, form, log } = c;
   const plain = (m) => m?.role === "user" && !m.shell && !m.action;
   // The last turn: its question q and answer a, if it has one. An answer that
@@ -913,14 +914,14 @@ function chatEdits(c, edit) {
 
   c.markLast = () => {
     for (const b of log.querySelectorAll(".msg-edit, .msg-retry")) b.remove();
-    const t = edit && !c.current && lastTurn();
+    const t = edit && !c.current && !mode()?.send && lastTurn();
     if (!t) return;
     c.nodes.get(t.q)?.append(h("button", { type: "button", class: "msg-edit", "aria-label": "Edit", title: "Edit", onclick: () => startEdit(t.q) }, ico("edit")));
     if (t.a) c.nodes.get(t.a)?.querySelector(".msg-actions")?.prepend(msgIcon({ class: "msg-retry", onclick: retry }, "redo", "Retry"));
   };
 
   function startEdit(m) {
-    if (c.current || lastTurn()?.q !== m) return;
+    if (c.current || mode()?.send || lastTurn()?.q !== m) return;
     // Uploads still under way are kept too: they join the draft once it is put back.
     if (!c.editing) { const n = att.pending(); c.editing = { draft: input.value, files: att.items(), late: n ? att.carry() : null, n }; }
     c.editing.m = m;

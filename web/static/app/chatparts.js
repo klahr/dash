@@ -449,6 +449,10 @@ export const permStatus = (decision) => ({ allow: "Approved", deny: "Denied", ti
 // internal/api/ws.go). Else it's "": the connection was just lost.
 export const chatCloseReason = (e) => e?.code === 1009 ? "This conversation is too long to send. Clear it, or start a new one." : "";
 
+// STOP_GRACE (ms): how long after a chat's send button turns into Stop a
+// press of it is taken as the rest of a double-click on Send, not as Stop.
+export const STOP_GRACE = 400;
+
 // The stop square a chat's send button shows while a reply streams.
 const STOP_LOOK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>`;
 
