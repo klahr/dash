@@ -399,6 +399,9 @@ func hubSettings(req dispatch.Link, mode string) func(*model.Project) {
 		if req.MergeBatch != nil {
 			x.MergeBatch = max(0, min(*req.MergeBatch, model.MaxMergeBatch))
 		}
+		if req.MergeTests != nil {
+			x.MergeTests = model.CleanMergeTests(*req.MergeTests)
+		}
 	}
 }
 

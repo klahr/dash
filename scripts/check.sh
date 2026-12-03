@@ -5,7 +5,9 @@
 #
 #   ./scripts/check.sh
 #
-# Set DASH_CHECK_SHORT=1 to run `go test -short` (skips the end-to-end tests).
+# Set DASH_CHECK_SHORT=1 to run `go test -short` (skips the end-to-end tests)
+# and skip staticcheck. Dash sets it for the merge queue's run when the
+# project's Tests at merge is Short; CI runs the full checks.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,8 +22,12 @@ fi
 echo "== go vet"
 go vet ./...
 
-echo "== staticcheck"
-go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... # the version CI pins
+if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then
+	echo "== staticcheck: skipped (DASH_CHECK_SHORT=1)"
+else
+	echo "== staticcheck"
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... # the version CI pins
+fi
 
 echo "== go test"
 # On Windows the test cache costs more than it saves: the tests run git

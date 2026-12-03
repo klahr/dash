@@ -1565,6 +1565,10 @@
                 <option value="10">Up to 10 together</option>
               </select></label>
             </div>
+            <label class="field"><span>Tests at merge <em>Short sets DASH_CHECK_SHORT=1 for the merge queue's run only; a task's run before review stays full. <a data-docs="merge-queue.md#short-tests-at-merge" target="_blank" rel="noopener">Learn more</a></em></span><select name="merge_tests">
+              <option value="">Full</option>
+              <option value="short">Short</option>
+            </select></label>
             <label class="toggle"><input type="checkbox" name="investigate_ci"><span>Fix failed builds automatically <em>a task for Claude when GitHub Actions fails on the default branch</em></span></label>
           </section>
           <section class="rail-section" data-section="webhooks">

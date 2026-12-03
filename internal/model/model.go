@@ -175,6 +175,11 @@ type Project struct {
 	// commit each (0 or 1: one at a time). Only direct merges batch, not
 	// pull requests; a runner takes its hub's. See MergeBatchSize.
 	MergeBatch int `json:"merge_batch,omitempty"`
+	// MergeTests is how the merge queue runs TestCommand before a task
+	// lands: MergeTestsFull ("") as before review, or MergeTestsShort, with
+	// ShortChecksEnv set so the command can skip its slow parts (a task's
+	// own run before review is always full). See ShortMergeTests.
+	MergeTests string `json:"merge_tests,omitempty"`
 	// Limits for one Claude run; 0 means the default. Time spent waiting
 	// for a human to answer a permission prompt doesn't count.
 	MaxRunMinutes int `json:"max_run_minutes,omitempty"`
@@ -443,6 +448,29 @@ func (p Project) DashOwnsCheckout() bool {
 // pushes it, and when origin moved meanwhile merges again on top of it.
 // Nobody else would ever see a commit that stayed in one runner's clone.
 func (p Project) LandsOnOrigin() bool { return p.RemoteURL != "" && !p.UsesPR() && p.Shared() }
+
+// Project.MergeTests values.
+const (
+	MergeTestsFull  = ""
+	MergeTestsShort = "short"
+)
+
+// ShortChecksEnv is set in the environment of a short run of TestCommand
+// (Project.MergeTests): Dash's own scripts/check.sh then runs
+// `go test -short` and skips staticcheck.
+const ShortChecksEnv = "DASH_CHECK_SHORT=1"
+
+// ShortMergeTests reports whether the merge queue runs TestCommand short.
+func (p Project) ShortMergeTests() bool { return p.MergeTests == MergeTestsShort }
+
+// CleanMergeTests is v as a Project.MergeTests value: anything but
+// MergeTestsShort is MergeTestsFull.
+func CleanMergeTests(v string) string {
+	if strings.TrimSpace(strings.ToLower(v)) == MergeTestsShort {
+		return MergeTestsShort
+	}
+	return MergeTestsFull
+}
 
 // MergeBatchSize is how many approved tasks the merge queue tests together
 // here: MergeBatch, but 1 (one at a time) for pull requests, which GitHub
@@ -942,6 +970,9 @@ type Checks struct {
 	// Batch, for checks the merge queue ran on several approved tasks at
 	// once, are those tasks' ids, in the order they land.
 	Batch []string `json:"batch,omitempty"`
+	// Short is set when they ran short (Project.MergeTests): a pass then
+	// doesn't stand in for the full run before review.
+	Short bool `json:"short,omitempty"`
 }
 
 // Attachment is an uploaded file attached to a todo or a rework note.

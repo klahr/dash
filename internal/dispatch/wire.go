@@ -97,6 +97,10 @@ type Link struct {
 	// approved tasks the runner's merge queue may test together. Nil (older
 	// hubs) keeps the runner's setting.
 	MergeBatch *int `json:"merge_batch,omitempty"`
+	// MergeTests is the hub project's model.Project.MergeTests: whether the
+	// merge queue runs the test command short. Nil (older hubs) keeps the
+	// runner's setting.
+	MergeTests *string `json:"merge_tests,omitempty"`
 	// The hub project's shell commands (setup, test, run, deploy), which
 	// the runner's clone takes.
 	SetupCommand string `json:"setup_command,omitempty"`

@@ -14,6 +14,7 @@ Each project has its own queue, so a long test run in one project never holds up
    (from #12 Fix login)". So does a task whose identical change another task merged first.
 3. **Test.** The project's **Test command** runs on the result, unless it already passed on
    exactly that code (the same commit, or the same files). Failing tests go back to Claude the same way, so a red build never lands.
+   This run can be lighter: see [Short tests at merge](#short-tests-at-merge).
 4. **Land.** Dash squashes the branch onto the default branch (one commit per task) and pushes
    it, or, in pull request mode, pushes the branch and opens a pull request (see
    [GitHub](github.md)).
@@ -71,6 +72,30 @@ saves few runs, and a task has to fail on its own before it is blamed anyway.
 
 Each task's **Timeline** tab shows its batch: the tasks it was tested with, the test run and how long
 it took, and why it landed or went back.
+
+## Short tests at merge
+
+Every task already passed the full **Test command** before review. The merge queue runs it
+again on the merged result, in full by default. To make that run lighter, set **Project settings
+→ Approval & push → Tests at merge** to **Short**.
+
+With **Short**, Dash sets `DASH_CHECK_SHORT=1` in the environment of the merge queue's test run,
+batches included. Nothing else changes:
+
+- The task's own run before review is always full.
+- The command decides what to skip. One that doesn't read `DASH_CHECK_SHORT` runs in full.
+- A short pass never counts as the full run before review.
+- On runners, the hub's setting applies.
+
+Dash's own `scripts/check.sh` reads it. With `DASH_CHECK_SHORT=1` it skips staticcheck and runs
+`go test -short`, which skips the end-to-end tests. To run it that way yourself:
+
+```sh
+DASH_CHECK_SHORT=1 ./scripts/check.sh
+```
+
+The default branch should still get the full suite, for example in CI on every push. A task can
+pass the short run and still break a check that only the full run has.
 
 ## Conflicts found early
 

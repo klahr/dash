@@ -469,7 +469,9 @@ type projectUpdate struct {
 	MergeMode       *string `json:"merge_mode"`
 	MergeMethod     *string `json:"merge_method"`
 	MergeBatch      *int    `json:"merge_batch"`
-	InvestigateCI   *bool   `json:"investigate_ci"`
+	// MergeTests is model.Project.MergeTests: "short" or "" (full).
+	MergeTests    *string `json:"merge_tests"`
+	InvestigateCI *bool   `json:"investigate_ci"`
 	// CommitPreviews is model.Project.CommitPreviews.
 	CommitPreviews *bool `json:"commit_previews"`
 	// LiveEditModel and LiveEditRestart are model.Project's.
@@ -814,6 +816,9 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	}
 	if req.MergeBatch != nil {
 		p.MergeBatch = max(0, min(*req.MergeBatch, model.MaxMergeBatch))
+	}
+	if req.MergeTests != nil {
+		p.MergeTests = model.CleanMergeTests(*req.MergeTests)
 	}
 	if req.MaxTurns != nil {
 		p.MaxTurns = max(0, *req.MaxTurns)

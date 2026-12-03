@@ -19,6 +19,7 @@ import (
 	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
@@ -1173,7 +1174,7 @@ func (r *todoRun) commitAndCheck() (step, error) {
 	if cur, err := e.Store.GetTodo(r.t.ID); err == nil {
 		r.t.Checks = cur.Checks
 	}
-	if c := r.t.Checks; c != nil && c.Passed {
+	if c := r.t.Checks; c != nil && c.Passed && !c.Short {
 		if head, tree, err := testedState(ctx, e.Git, p.ID, wt.Path); err == nil && checksPassedOn(c, p.TestCommand, head, tree) {
 			r.log("✔ tests already passed on " + gitops.ShortSHA(head) + "; not running them again")
 			return stepHandOff, nil
@@ -1896,12 +1897,18 @@ func runChecksLog(ctx context.Context, g *gitops.Git, line func(string), sh *Sha
 		return model.Checks{Command: p.TestCommand, ExitCode: -1, Output: err.Error(), Stage: stage, At: time.Now()}
 	}
 	env, _ := sh.shellEnv(t)
-	line("▶ tests: " + p.TestCommand)
+	short := stage == "merge" && p.ShortMergeTests()
+	if short {
+		env = shortEnv(env)
+		line("▶ tests (short, " + model.ShortChecksEnv + "): " + p.TestCommand)
+	} else {
+		line("▶ tests: " + p.TestCommand)
+	}
 	commit := checkedCommit(ctx, g, p.ID, dir)
 	tree := workTree(ctx, g, p.ID, dir)
 	start := time.Now()
 	code, tail, err := runShell(ctx, dir, p.TestCommand, timeout, env, func(s string) { line("│ " + s) })
-	c := model.Checks{Command: p.TestCommand, ExitCode: code, Output: tail, Stage: stage, At: time.Now(), Duration: time.Since(start).Seconds()}
+	c := model.Checks{Command: p.TestCommand, ExitCode: code, Output: tail, Stage: stage, At: time.Now(), Duration: time.Since(start).Seconds(), Short: short}
 	if commit != "" {
 		if after, herr := g.Head(ctx, p.ID, dir, "HEAD"); herr == nil && after == commit {
 			c.Commit = commit // nothing committed while they ran
@@ -1924,6 +1931,15 @@ func runChecksLog(ctx context.Context, g *gitops.Git, line func(string), sh *Sha
 		line(fmt.Sprintf("✖ tests failed (exit %d, %.0fs)", code, c.Duration))
 	}
 	return c
+}
+
+// shortEnv is env (nil: runShell's default) with model.ShortChecksEnv set,
+// for a short run of the test command.
+func shortEnv(env []string) []string {
+	if env == nil {
+		env = localrun.Environ("CI=1")
+	}
+	return append(slices.Clip(env), model.ShortChecksEnv)
 }
 
 // checkedCommit is the commit checked out in dir when it has no uncommitted

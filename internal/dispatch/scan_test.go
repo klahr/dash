@@ -8,6 +8,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/scan"
 )
 
@@ -66,7 +67,7 @@ func TestLinkCarriesReviewSettings(t *testing.T) {
 	fx := newFixture(t)
 	fx.fleet.set(runnerOf("laptop", fx.orgA, true))
 	p := fx.project(t, fx.orgA, "laptop")
-	p.AutoApprove, p.MaxAutoFixes, p.TestTimeoutMinutes, p.MergeBatch = true, 5, 90, 4
+	p.AutoApprove, p.MaxAutoFixes, p.TestTimeoutMinutes, p.MergeBatch, p.MergeTests = true, 5, 90, 4, model.MergeTestsShort
 	if _, err := fx.d.Link(context.Background(), "laptop", p); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +83,9 @@ func TestLinkCarriesReviewSettings(t *testing.T) {
 	}
 	if l.MergeBatch == nil || *l.MergeBatch != 4 {
 		t.Errorf("link merge batch %v, want 4", l.MergeBatch)
+	}
+	if l.MergeTests == nil || *l.MergeTests != model.MergeTestsShort {
+		t.Errorf("link merge tests %v, want short", l.MergeTests)
 	}
 	// Turned off, it is sent as false, not left out.
 	p.AutoApprove = false
