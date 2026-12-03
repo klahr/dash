@@ -252,9 +252,7 @@ setupGoogle();
     history.replaceState(null, "", location.pathname + location.search);
     totpForm.reset();
     show(totpForm);
-    return;
-  }
-  if (hash.has("google_link")) {
+  } else if (hash.has("google_link")) {
     googleLink = hash.get("google_link");
     history.replaceState(null, "", location.pathname + location.search);
     loginForm.querySelector("p").textContent = "Sign in with your password once to link your Google account. After that, Google signs you in.";
@@ -266,6 +264,9 @@ setupGoogle();
   } catch {}
   $("#to-signup").hidden = !status.open;
   $("#to-forgot").hidden = !status.password_reset;
+  // The links are set even for the two-factor step, which falls back to the
+  // login form when its ticket expires; but that step stays on screen.
+  if (hash.has("google_totp")) return;
   if (hash.has("verify")) {
     verifyToken = hash.get("verify");
     history.replaceState(null, "", location.pathname);
