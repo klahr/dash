@@ -88,7 +88,9 @@ export let editing = null;
 export let pickProject = false;
 // pick lets you choose the project, for todos made outside a project (the
 // global chat, the all-projects board); project is the one picked first.
-export function openTodoForm(t = null, { pick = false, project = null } = {}) {
+// text, for a new task, goes into the instructions: after a restored draft's,
+// so the draft isn't lost.
+export function openTodoForm(t = null, { pick = false, project = null, text = "" } = {}) {
   editing = t;
   pickProject = (pick || state.all) && !t;
   const f = $("#todo-form");
@@ -119,6 +121,12 @@ export function openTodoForm(t = null, { pick = false, project = null } = {}) {
   tagPicker.reset(t?.tags || []);
   promptEditor.render();
   draft.open(draftKey(t));
+  if (text && !t) {
+    const kept = f.prompt.value.trim();
+    f.prompt.value = kept ? `${kept}\n\n${text}` : text;
+    promptEditor.render();
+    draft.changed();
+  }
   $("#todo-sheet").returnValue = ""; // Esc keeps the previous close's value
   $("#todo-sheet").showModal();
   f.prompt.focus(); // the instructions are the form's main field, and its first

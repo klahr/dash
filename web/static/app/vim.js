@@ -246,7 +246,7 @@ export async function runCommand(line) {
     case "org": case "organization": return openOrg();
     case "account": return openAccount();
     case "new": case "o":
-      need(); openTodoForm(); if (arg) $("#todo-form").prompt.value = arg; return;
+      need(); openTodoForm(null, { text: arg }); return;
     case "todo": case "task":
       if (!arg) throw new Error("Usage: :task <instructions>");
       await api("POST", `/api/projects/${need().id}/todos`, { prompt: arg, enqueue: true });
