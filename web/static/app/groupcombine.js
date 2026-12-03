@@ -118,15 +118,35 @@ function openProposal(p, ids, pid) {
   form.addEventListener("submit", (e) => {
     if (e.submitter === keep) {
       e.preventDefault();
-      attempt(() => busy(keep, async () => {
-        const send = ready();
-        for (const g of send) await api("POST", `/api/projects/${pid}/todos/group-into`, { ids: g.ids, title: g.name });
-        for (const g of send) for (const id of g.ids) picked.delete(id);
+      // One POST per group. Each group that goes through leaves the sheet at
+      // once, so if a later one fails, a retry sends only what's left
+      // (sending a done group again would make a second parent for it).
+      let parents = 0, drafts = 0;
+      attempt(async () => {
+        try {
+          await busy(keep, async () => {
+            for (const g of ready()) {
+              await api("POST", `/api/projects/${pid}/todos/group-into`, { ids: g.ids, title: g.name });
+              groups.splice(groups.indexOf(g), 1);
+              ids = ids.filter((id) => !g.ids.includes(id));
+              for (const id of g.ids) picked.delete(id);
+              parents++;
+              drafts += g.ids.length;
+            }
+          }, { label: "Grouping…" });
+        } catch (err) {
+          // After busy has put the buttons back, so the counts are right.
+          if (parents && dialog.open) {
+            renderBoard();
+            render();
+          }
+          throw err;
+        }
         edited = false;
         dialog.close("keep");
         renderBoard();
-        toast(`Grouped ${plural(send.reduce((s, g) => s + g.ids.length, 0), "draft")} under ${plural(send.length, "parent")}`, { tone: "ok", icon: "box" });
-      }, { label: "Grouping…" }))();
+        toast(`Grouped ${plural(drafts, "draft")} under ${plural(parents, "parent")}`, { tone: "ok", icon: "box" });
+      })();
       return;
     }
     if (e.submitter !== go) return;
