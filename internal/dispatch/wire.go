@@ -93,6 +93,10 @@ type Link struct {
 	// how long a run of TestCommand may take (0: the default). Nil (older
 	// hubs) keeps the runner's setting.
 	TestTimeoutMinutes *int `json:"test_timeout_minutes,omitempty"`
+	// MergeBatch is the hub project's model.Project.MergeBatch: how many
+	// approved tasks the runner's merge queue may test together. Nil (older
+	// hubs) keeps the runner's setting.
+	MergeBatch *int `json:"merge_batch,omitempty"`
 	// The hub project's shell commands (setup, test, run, deploy), which
 	// the runner's clone takes.
 	SetupCommand string `json:"setup_command,omitempty"`

@@ -36,10 +36,18 @@ import (
 //   - a failure two tasks cause only together needs no special case: the
 //     later one fails on top of the earlier one, as it would merged alone.
 //
+// A shared project (model.Project.LandsOnOrigin) batches the same way, on
+// top of the default branch as synced with origin. Its batch lands by one
+// push of the commits that passed to origin, before the default branch
+// here moves to them. When origin moved meanwhile, the push is rejected and
+// nothing lands: the default branch is synced again and the batch built and
+// tested again on top of it, as a task merged alone is.
+//
 // A batch of one is a task merged alone (process), with everything that
 // does, such as not running the tests again on a commit they passed on.
 
-// errBatchMoved is the default branch moving on while a batch was tested.
+// errBatchMoved is the default branch moving on while a batch was tested
+// (landBatch tells it with the branch's name).
 var errBatchMoved = errors.New("the default branch moved during the batch")
 
 // maxBatchAttempts is how many times a batch is built and tested again when
@@ -234,6 +242,15 @@ func (m *MergeQueue) mergeBatch(ctx context.Context, p model.Project, members []
 			}
 			return res, append(alone, members...)
 		}
+		if attempt > 1 && p.LandsOnOrigin() {
+			// The default branch, or origin, moved: start from origin's new tip.
+			for _, b := range members {
+				m.step(b.t.ID, model.MergeStepSyncing)
+			}
+			if err := m.syncRemote(ctx, p); err != nil {
+				return res, append(alone, members...) // merged alone, which says why it can't
+			}
+		}
 		base, err := m.Git.Head(ctx, p.ID, p.Path, p.Base())
 		if err != nil {
 			failAll(err)
@@ -284,12 +301,12 @@ func (m *MergeQueue) mergeBatch(ctx context.Context, p model.Project, members []
 			}
 			return res, alone
 		}
-		if !moved {
+		if moved == nil {
 			return res, alone
 		}
 		members = passed
 		for _, b := range members {
-			m.Log.Line(b.t, "↻ "+p.Base()+" moved during the batch; building and testing it again on top of it")
+			m.Log.Line(b.t, "↻ "+moved.Error()+"; building and testing it again on top of it")
 		}
 	}
 }
@@ -414,16 +431,45 @@ func onTopOf(passed []*batchMember) string {
 }
 
 // landBatch moves p's default branch from base to tip, the commits of
-// passed, and marks each of them merged. moved: the default branch isn't
-// at base any more, so nothing landed (build and test it again).
-func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip string, passed []*batchMember) (moved bool, err error) {
+// passed, and marks each of them merged. moved, when not nil, says why
+// nothing landed: the default branch isn't at base any more, or origin
+// moved before the push (build and test it again).
+func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip string, passed []*batchMember) (moved, err error) {
 	if len(passed) == 0 {
-		return false, nil
+		return nil, nil
 	}
 	for _, b := range passed {
 		m.step(b.t.ID, model.MergeStepLanding)
 	}
-	if tip != base {
+	batchMoved := fmt.Errorf("%s moved during the batch", p.Base())
+	if tip != base && p.LandsOnOrigin() {
+		// Pushed to origin, all of it in one push, before it counts.
+		for _, b := range passed {
+			m.step(b.t.ID, model.MergeStepPushing)
+		}
+		_, err := m.landPushed(ctx, p, func(dir string) (string, error) {
+			old, err := m.Git.Head(ctx, p.ID, dir, "HEAD")
+			if err != nil {
+				return "", err
+			}
+			if old != base {
+				return "", errBatchMoved
+			}
+			return tip, m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, tip)
+		})
+		var om *originMoved
+		switch {
+		case errors.Is(err, errBatchMoved):
+			return batchMoved, nil
+		case errors.As(err, &om):
+			return om, nil
+		case err != nil:
+			return nil, err // a *syncError or *gitops.ErrDirtyCheckout, as for a task merged alone
+		}
+		for _, b := range passed {
+			m.Log.Line(b.t, "⇡ pushed "+p.Base())
+		}
+	} else if tip != base {
 		_, err := m.land(ctx, p, func(dir string) error {
 			old, err := m.Git.Head(ctx, p.ID, dir, "HEAD")
 			if err != nil {
@@ -435,13 +481,13 @@ func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip s
 			return m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, tip)
 		})
 		if errors.Is(err, errBatchMoved) {
-			return true, nil
+			return batchMoved, nil
 		}
 		if errors.As(err, new(*gitops.ErrDirtyCheckout)) {
-			return false, err
+			return nil, err
 		}
 		if err != nil {
-			return false, fmt.Errorf("land the batch on %s: %w", p.Base(), err)
+			return nil, fmt.Errorf("land the batch on %s: %w", p.Base(), err)
 		}
 		if p.AutoPush && p.RemoteURL != "" {
 			for _, b := range passed {
@@ -474,12 +520,15 @@ func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip s
 			continue
 		}
 		msg := "✔ merged into " + p.Base()
+		if p.LandsOnOrigin() {
+			msg += " and pushed"
+		}
 		if o := others(passed, b); len(o) > 0 {
 			msg += ", tested in a batch with " + refList(o)
 		}
 		m.landed(ctx, b.t, p, b.commit, msg)
 	}
-	return false, nil
+	return nil, nil
 }
 
 // blame sends f, a member that failed the tests on its own, back to Claude

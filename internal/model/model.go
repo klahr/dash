@@ -172,8 +172,8 @@ type Project struct {
 	MergeMethod string `json:"merge_method,omitempty"`
 	// MergeBatch is how many approved tasks the merge queue may test
 	// together, in one run of TestCommand, and then land one squashed
-	// commit each (0 or 1: one at a time). Only direct merges batch: not
-	// pull requests, nor a project shared with runners. See MergeBatchSize.
+	// commit each (0 or 1: one at a time). Only direct merges batch, not
+	// pull requests; a runner takes its hub's. See MergeBatchSize.
 	MergeBatch int `json:"merge_batch,omitempty"`
 	// Limits for one Claude run; 0 means the default. Time spent waiting
 	// for a human to answer a permission prompt doesn't count.
@@ -446,9 +446,10 @@ func (p Project) LandsOnOrigin() bool { return p.RemoteURL != "" && !p.UsesPR() 
 
 // MergeBatchSize is how many approved tasks the merge queue tests together
 // here: MergeBatch, but 1 (one at a time) for pull requests, which GitHub
-// merges, and for a project shared with runners, which lands on origin.
+// merges. A project shared with runners batches too: the batch is pushed to
+// origin in one push (see LandsOnOrigin).
 func (p Project) MergeBatchSize() int {
-	if p.UsesPR() || p.Shared() || p.MergeBatch <= 1 {
+	if p.UsesPR() || p.MergeBatch <= 1 {
 		return 1
 	}
 	return min(p.MergeBatch, MaxMergeBatch)

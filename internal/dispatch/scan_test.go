@@ -66,7 +66,7 @@ func TestLinkCarriesReviewSettings(t *testing.T) {
 	fx := newFixture(t)
 	fx.fleet.set(runnerOf("laptop", fx.orgA, true))
 	p := fx.project(t, fx.orgA, "laptop")
-	p.AutoApprove, p.MaxAutoFixes, p.TestTimeoutMinutes = true, 5, 90
+	p.AutoApprove, p.MaxAutoFixes, p.TestTimeoutMinutes, p.MergeBatch = true, 5, 90, 4
 	if _, err := fx.d.Link(context.Background(), "laptop", p); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +79,9 @@ func TestLinkCarriesReviewSettings(t *testing.T) {
 	}
 	if l.TestTimeoutMinutes == nil || *l.TestTimeoutMinutes != 90 {
 		t.Errorf("link test timeout %v, want 90 minutes", l.TestTimeoutMinutes)
+	}
+	if l.MergeBatch == nil || *l.MergeBatch != 4 {
+		t.Errorf("link merge batch %v, want 4", l.MergeBatch)
 	}
 	// Turned off, it is sent as false, not left out.
 	p.AutoApprove = false

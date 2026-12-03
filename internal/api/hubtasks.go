@@ -396,6 +396,9 @@ func hubSettings(req dispatch.Link, mode string) func(*model.Project) {
 		if req.TestTimeoutMinutes != nil {
 			x.TestTimeoutMinutes = max(0, min(*req.TestTimeoutMinutes, model.MaxTestTimeoutMinutes))
 		}
+		if req.MergeBatch != nil {
+			x.MergeBatch = max(0, min(*req.MergeBatch, model.MaxMergeBatch))
+		}
 	}
 }
 

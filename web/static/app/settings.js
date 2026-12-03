@@ -553,8 +553,8 @@ function syncMergeHint() {
   // On runners, merging is pushing: there's no separate push to turn on.
   $("#auto-push-row").hidden = pr || onRunners;
   $("#merge-method-row").hidden = !pr;
-  // Only direct merges here batch: not pull requests, nor merges on runners.
-  $("#merge-batch-row").hidden = pr || onRunners;
+  // Only direct merges batch, here or on runners: not pull requests.
+  $("#merge-batch-row").hidden = pr;
   $("#auto-approve-hint").textContent = pr
     ? "Pull requests whose checks pass don't wait for an approving review on GitHub; you still merge them. The rules below apply only when tasks merge in Dash (Approval & push)."
     : "Tasks that meet every rule skip Review and merge as Approve does. The others wait in Review, with a note on the rule they missed.";
