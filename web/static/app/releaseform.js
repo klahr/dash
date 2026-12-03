@@ -5,8 +5,7 @@ import { githubURL } from "./history.js";
 import { releaseButtonText, releaseTargets } from "../deploypick.js";
 
 // ------------------------------------------------------------------ release form
-// The parts of making a release that History's Tag release… sheet and
-// Deploy's picker share: the next version (Patch, Minor, Major, or Other,
+// The parts of the pipeline's Release section (releases.js): the next version (Patch, Minor, Major, or Other,
 // checked against the project's tag format), the notes drafted from the
 // tasks merged since the last release, and the warnings (a red or running
 // build, tasks still running). info is GET /api/projects/{pid}/release's
@@ -180,21 +179,20 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
 }
 
 // releaseDeploysTo fills el with where pushing tag (r: releaseFields'
-// read()) deploys, of envs (GET …/environments): each environment by name,
-// production-like ones called out, or that nothing does. picked is the
-// environment Deploy's picker deploys it to ("" for Tag release…). It
-// returns the push button's label, which says the same in short.
-export function releaseDeploysTo(el, info, r, envs, { picked = "" } = {}) {
+// read()) deploys on its own, of envs (GET …/environments): each
+// environment by name, production-like ones called out, or that nothing
+// does. It returns the push button's label, which says the same in short.
+export function releaseDeploysTo(el, info, r, envs) {
   const tag = r.error ? "" : r.tag || "";
   const pre = !!(tag && tagFormat(info.format).parse(tag)?.[3]);
-  const { targets, skipped } = releaseTargets(envs, { pre, picked });
+  const { targets, skipped } = releaseTargets(envs, { pre });
   const what = tag || "the tag";
   const prods = targets.filter((t) => t.prod).map((t) => t.name);
-  const why = (t) => [t.picked ? "the one you're deploying to" : "deploys each release tag", t.approval ? "after an approval" : ""].filter(Boolean).join(", ");
+  const why = (t) => ["deploys each release tag", t.approval ? "after an approval" : ""].filter(Boolean).join(", ");
   fill(el,
     targets.length
-      ? h("p", { class: "release-targets-head" }, `Pushing ${what} deploys to:`)
-      : h("p", { class: "release-targets-head" }, h("strong", {}, "Tags only; nothing deploys."), " No environment deploys on each release tag."),
+      ? h("p", { class: "release-targets-head" }, `Once its release build passes, ${what} deploys to:`)
+      : h("p", { class: "release-targets-head" }, h("strong", {}, "Tags only; nothing deploys on its own."), " Deploy it from an environment's Deploy… afterwards."),
     targets.length ? h("ul", { class: "release-targets" }, ...targets.map((t) => h("li", { class: t.prod ? "prod" : null },
       t.prod ? h("strong", {}, t.name) : t.name, " ",
       h("em", {}, why(t))))) : null,

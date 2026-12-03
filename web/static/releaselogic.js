@@ -148,7 +148,8 @@ export function nextLabel(next) {
   switch (next?.kind) {
     case "fix_build": return "Ask Claude to fix it";
     case "approve": return next.version ? `Approve ${next.version}` : "Approve";
-    case "promote": return next.version ? `Promote ${next.version}` : "Promote";
+    case "deploy": return `Deploy to ${next.environment}`;
+    case "promote": return `Promote to ${next.environment}`;
     case "release": return "New release";
     default: return "";
   }
@@ -159,7 +160,8 @@ export function nextTitle(next) {
   switch (next?.kind) {
     case "fix_build": return "The build failed: queue a task for Claude to find out why and fix it";
     case "approve": return `Approve the deploy${next.version ? ` of ${next.version}` : ""} to ${next.environment}`;
-    case "promote": return `Deploy what is live on ${next.from}${next.version ? ` (${next.version})` : ""} to ${next.environment}`;
+    case "deploy": return `Pick what to deploy to ${next.environment}: ${next.version} is the latest release`;
+    case "promote": return `Promote what is live on ${next.from}${next.version ? ` (${next.version})` : ""} to ${next.environment}`;
     case "release": return `Tag a release of the default branch${next.from ? `: the commits since ${next.from}` : ""}`;
     default: return "";
   }

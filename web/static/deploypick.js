@@ -1,55 +1,8 @@
-// What Deploy… on a build offers to deploy, and where (app/pipeline.js,
-// app/deploys.js). It reads only run and environment records and imports
-// nothing, so Node tests can load it.
-
-// A workflow run that finished this way counts as passed.
-const PASSED = new Set(["success", "skipped", "neutral"]);
-
-// commitBuilds groups runs (newest first, as GET …/ci lists them) by commit,
-// newest commit first. Each commit has the latest run of each workflow (an
-// older attempt of a workflow doesn't count) and its state: "passed" when
-// every one finished and passed (at least one succeeded), "running" while
-// one hasn't finished, else "failed".
-export function commitBuilds(runs) {
-  const by = new Map();
-  for (const r of runs || []) {
-    if (!r?.sha) continue;
-    let c = by.get(r.sha);
-    if (!c) by.set(r.sha, c = { sha: r.sha, runs: [], seen: new Set() });
-    if (c.seen.has(r.workflow)) continue;
-    c.seen.add(r.workflow);
-    c.runs.push(r);
-  }
-  return [...by.values()].map(({ sha, runs }) => ({ sha, runs, state: buildState(runs) }));
-}
-
-function buildState(runs) {
-  if (runs.some((r) => r.status !== "completed")) return "running";
-  if (runs.every((r) => PASSED.has(r.conclusion)) && runs.some((r) => r.conclusion === "success")) return "passed";
-  return "failed";
-}
-
-// deployableCommit is the newest commit in runs whose every workflow
-// passed: the one the pipeline's Build offers Deploy… on ("" none).
-export function deployableCommit(runs) {
-  return commitBuilds(runs).find((c) => c.state === "passed")?.sha || "";
-}
+// What an environment's Deploy… picker offers (app/deploys.js), and where a
+// new release tag deploys (app/releaseform.js). It reads only environment
+// and candidate records and imports nothing, so Node tests can load it.
 
 export const ROLE_WORD = { member: "members", admin: "admins", owner: "owners" };
-
-// envBlocked says why the caller can't deploy to environment e (as GET
-// …/environments has it, with its policy) now, "" when they can: their
-// role, an environment whose source is releases for a commit with no
-// release tag (tagged false), or a freeze.
-export function envBlocked(e, { tagged = true } = {}) {
-  const pol = e?.policy || {};
-  if (!pol.can_deploy) return `Only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`;
-  if (e.source === "releases" && !tagged) return `${e.name} only deploys release tags`;
-  return pol.frozen || "";
-}
-
-// acceptsUntagged reports whether any of envs deploys a commit with no release tag.
-export const acceptsUntagged = (envs) => (envs || []).some((e) => e.source !== "releases");
 
 // envChains are the environments in the order Promote follows, one list per
 // chain of two or more: each starts where nothing promotes to it and goes on
@@ -78,22 +31,20 @@ export const needsApproval = (e) => !!e?.policy?.needs?.some((n) => n.startsWith
 // production ("production", "prod", "prod-eu"). Dash has no "protected" flag.
 export const productionLike = (e) => needsApproval(e) || /^prod(uction)?\b/i.test(e?.name || "");
 
-// releaseTargets says where pushing a new release tag deploys, as
-// releaseDeploys on the server does it: each environment that deploys each
-// release tag on its own (source "releases" and auto_deploy; a pre-release,
-// pre, only with include_prereleases), and picked, the environment Deploy's
-// picker deploys it to ("" for Tag release…), which gets a deploy of its
-// own when it doesn't deploy the tag on its own. envs as GET
-// …/environments has them, in their order. targets are { name, picked,
-// prod, approval }; skipped names the environments that don't include
-// pre-releases, which a pre-release skips.
-export function releaseTargets(envs, { pre = false, picked = "" } = {}) {
+// releaseTargets says where pushing a new release tag deploys on its own,
+// as releaseDeploys on the server does it: each environment that deploys
+// each release tag on its own (source "releases" and auto_deploy; a
+// pre-release, pre, only with include_prereleases), once its release build
+// passes. envs as GET …/environments has them, in their order. targets are
+// { name, prod, approval }; skipped names the environments that don't
+// include pre-releases, which a pre-release skips.
+export function releaseTargets(envs, { pre = false } = {}) {
   const onRelease = (e) => e.source === "releases" && e.auto_deploy;
   const onTag = (e) => onRelease(e) && !(pre && !e.include_prereleases);
   const targets = [], skipped = [];
   for (const e of envs || []) {
-    if (onTag(e) || e.name === picked) {
-      targets.push({ name: e.name, picked: e.name === picked && !onTag(e), prod: productionLike(e), approval: needsApproval(e) });
+    if (onTag(e)) {
+      targets.push({ name: e.name, prod: productionLike(e), approval: needsApproval(e) });
     } else if (onRelease(e)) {
       skipped.push(e.name);
     }
@@ -111,4 +62,33 @@ export function releaseButtonText(tag, targets) {
   const names = targets.map((t) => t.name);
   const list = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
   return `${head} · deploys to ${list}`;
+}
+
+// candidateChoice says how Deploy's picker offers candidate c (GET
+// …/environments/{env}/candidates) to someone who may deploy there:
+// anyway is whether they may skip a release build that hasn't passed
+// (policy.can_deploy_anyway: admins). It is { disabled, note, waits,
+// anyway }: a release whose build runs waits for it (an admin may deploy
+// it anyway instead); one whose build failed goes only anyway, so only an
+// admin may pick it. What runs there now can't be picked.
+export function candidateChoice(c, { anyway = false } = {}) {
+  const state = c?.build?.state || "";
+  if (c?.live) return { disabled: true, note: "live there now", waits: false, anyway: false };
+  if (state === "failed") {
+    return anyway
+      ? { disabled: false, note: "its release build failed: only Deploy anyway", waits: false, anyway: true }
+      : { disabled: true, note: "its release build failed; an admin may deploy it anyway", waits: false, anyway: false };
+  }
+  if (state === "building") return { disabled: false, note: "waits for its release build", waits: true, anyway: false };
+  return { disabled: false, note: "", waits: false, anyway: false };
+}
+
+// deployButtonText is the picker's button for choice (candidateChoice's)
+// of what (a tag or short commit) to env. now: an admin chose to skip a
+// running build; promote: it promotes what is live before env.
+export function deployButtonText(what, env, choice, { promote = false, now = false } = {}) {
+  if (choice?.anyway || now) return `Deploy ${what} anyway`;
+  if (promote) return `Promote ${what} to ${env}`;
+  if (choice?.waits) return `Deploy ${what} once built`;
+  return `Deploy ${what} to ${env}`;
 }

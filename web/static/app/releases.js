@@ -1,7 +1,6 @@
 import { $, h, setLabel, webURL } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, fail, toast } from "./dialogs.js";
-import { state } from "./state.js";
 import { githubURL, refreshGraph } from "./history.js";
 import { releaseDeploysTo, releaseFields, releaseWarnings } from "./releaseform.js";
 import { drafts } from "./sheetdraft.js";
@@ -12,13 +11,12 @@ import { openPipeline } from "./releasesview.js";
 // edit the notes, and Dash tags the commit and pushes the tag; the
 // project's pipeline on Releases then follows the release workflow. The
 // form lists the environments that deploy the tag on their own, and the
-// button names them. The version, notes and warnings are releaseform.js's,
-// as in Deploy's picker.
+// button names them. The version, notes and warnings are releaseform.js's.
 //
-// Two places tag: the Release section of a project's pipeline on Releases
-// (the tip of its default branch: the main place), and Tag release… on a
-// History commit (any pushed commit, an older one too), a sheet. tagForm
-// is what they share; els are the form's parts.
+// One place tags: the Release section of a project's pipeline on Releases
+// (pipeline.js), on the tip of its default branch, or on the commit Tag
+// release… in History chose (any pushed commit, an older one too). els
+// are the form's parts.
 
 // tagForm wires a release form: els { form, commit, loading, body, fields,
 // warnings, deploysTo, ok }. Edited notes (and an Other version) are kept
@@ -43,10 +41,11 @@ function tagForm(els, { onPushed }) {
   });
   els.fields.addEventListener("input", () => { if (cur?.fields) draft.changed(); });
 
-  const commitLine = (p, c) => {
+  const commitLine = (p, c, aside) => {
     const gh = githubURL(p.remote_url);
     const code = h("code", {}, c.short);
-    els.commit.replaceChildren(gh && c.sha ? h("a", { href: `${gh}/commit/${c.sha}`, target: "_blank", rel: "noopener" }, code) : code, c.subject ? ` ${c.subject}` : "");
+    els.commit.replaceChildren(gh && c.sha ? h("a", { href: `${gh}/commit/${c.sha}`, target: "_blank", rel: "noopener" }, code) : code, c.subject ? ` ${c.subject}` : "",
+      aside ? " · " : "", aside || "");
   };
 
   // sync fits the button to the version chosen (r: the fields' read()).
@@ -85,11 +84,12 @@ function tagForm(els, { onPushed }) {
   return {
     // open shows commit c ({ sha, short, subject }; sha "" is the tip of
     // origin's default branch, as the server resolves it) of project p.
-    async open(c, p) {
+    // aside goes after the commit (a way back to the tip).
+    async open(c, p, { aside = null } = {}) {
       const s = ++seq;
       if (cur?.fields) draft.close();
-      cur = { commit: { ...c }, project: p, info: null, seq: s };
-      commitLine(p, c);
+      cur = { commit: { ...c }, project: p, info: null, seq: s, aside };
+      commitLine(p, c, aside);
       els.loading.hidden = false;
       els.loading.textContent = "Fetching tags from origin…";
       els.body.hidden = true;
@@ -113,7 +113,7 @@ function tagForm(els, { onPushed }) {
       if (!cur.commit.sha) {
         // Asked for the branch's tip: tag the commit it is now.
         Object.assign(cur.commit, { sha: info.sha, short: info.sha.slice(0, 7) });
-        commitLine(p, cur.commit);
+        commitLine(p, cur.commit, cur.aside);
       }
       cur.info = info;
       cur.envs = envs;
@@ -139,26 +139,11 @@ function tagForm(els, { onPushed }) {
   };
 }
 
-// ---- History's Tag release… sheet
-
-const sheet = tagForm({
-  form: $("#release-form"), commit: $("#release-commit"), loading: $("#release-loading"), body: $("#release-body"),
-  fields: $("#release-fields"), warnings: $("#release-warnings"), deploysTo: $("#release-deploys-to"), ok: $("#release-ok"),
-}, { onPushed: () => $("#release-sheet").close() });
-$("#release-sheet").addEventListener("close", () => sheet.close());
-
-// openRelease is Tag release… on commit c ({ sha, short, subject }) of
-// project p (the open one by default): History's commit pane, and Deploy's
-// picker with no tag yet ("Tag a release first…").
-export async function openRelease(c, { project = state.project } = {}) {
-  $("#release-sheet").showModal();
-  await sheet.open(c, project);
-}
-
 // ---- the pipeline's Release section
 
-// releaseSection tags the tip of the pipeline's project's default branch
-// (pipeline.js shows it, and reads it again once a tag is pushed).
+// releaseSection tags the tip of the pipeline's project's default branch,
+// or the commit Tag release… chose (pipeline.js shows it, and reads it
+// again once a tag is pushed).
 export function releaseSection({ onPushed }) {
   return tagForm({
     form: $("#rr-form"), commit: $("#rr-commit"), loading: $("#rr-loading"), body: $("#rr-body"),

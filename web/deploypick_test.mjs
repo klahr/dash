@@ -1,54 +1,9 @@
-// Tests for what the Builds sheet offers to deploy (web/static/deploypick.js).
+// Tests for what Deploy's picker offers, and where a new release tag deploys
+// (web/static/deploypick.js).
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptsUntagged, commitBuilds, deployableCommit, envBlocked, envChains, productionLike, releaseButtonText, releaseTargets } from "./static/deploypick.js";
-
-let id = 0;
-const run = (sha, workflow, conclusion = "success", status = "completed") => ({ id: ++id, sha, workflow, status, conclusion });
-
-test("one entry per commit, not per workflow run", () => {
-  const runs = [run("b", "CI"), run("b", "Lint"), run("b", "Release"), run("a", "CI")];
-  const got = commitBuilds(runs);
-  assert.deepEqual(got.map((c) => [c.sha, c.runs.length, c.state]), [["b", 3, "passed"], ["a", 1, "passed"]]);
-  assert.equal(deployableCommit(runs), "b");
-});
-
-test("a running or failed commit is skipped for the newest that passed", () => {
-  assert.equal(deployableCommit([run("c", "CI", "", "in_progress"), run("c", "Lint"), run("b", "CI", "failure"), run("b", "Lint"), run("a", "CI"), run("a", "Lint")]), "a");
-  assert.equal(deployableCommit([run("c", "CI", "", "queued")]), "");
-  assert.equal(deployableCommit([run("b", "CI", "cancelled")]), "");
-  assert.equal(deployableCommit([]), "");
-  assert.equal(deployableCommit(undefined), "");
-});
-
-test("only the latest run of a workflow counts", () => {
-  // Newest first: the re-run passed after the first attempt failed.
-  assert.equal(deployableCommit([run("a", "CI"), run("a", "CI", "failure")]), "a");
-  assert.equal(deployableCommit([run("a", "CI", "failure"), run("a", "CI")]), "");
-});
-
-test("skipped runs pass, but a commit needs one that succeeded", () => {
-  assert.equal(deployableCommit([run("a", "CI"), run("a", "Docs", "skipped")]), "a");
-  assert.equal(deployableCommit([run("a", "Docs", "skipped")]), "");
-});
-
-test("why an environment can't be deployed to", () => {
-  const env = (o = {}) => ({ name: "production", deploy_role: "admin", ...o, policy: { can_deploy: true, ...o.policy } });
-  assert.equal(envBlocked(env()), "");
-  assert.equal(envBlocked(env({ policy: { can_deploy: false } })), "Only admins may deploy to production");
-  assert.equal(envBlocked(env({ policy: { frozen: "Frozen until Monday" } })), "Frozen until Monday");
-  assert.equal(envBlocked(env({ source: "releases" })), "");
-  assert.equal(envBlocked(env({ source: "releases" }), { tagged: false }), "production only deploys release tags");
-  // The role comes first: a member can't deploy there whatever the commit.
-  assert.equal(envBlocked(env({ source: "releases", policy: { can_deploy: false } }), { tagged: false }), "Only admins may deploy to production");
-});
-
-test("whether any environment takes untagged commits", () => {
-  assert.equal(acceptsUntagged([{ source: "releases" }, { source: "main" }]), true);
-  assert.equal(acceptsUntagged([{ source: "releases" }]), false);
-  assert.equal(acceptsUntagged([]), false);
-});
+import { candidateChoice, deployButtonText, envChains, productionLike, releaseButtonText, releaseTargets } from "./static/deploypick.js";
 
 test("the promote chain follows promote_to from where nothing promotes", () => {
   const env = (name, to = "", from = "") => ({ name, policy: { promote_to: to, promote_from: from } });
@@ -63,7 +18,7 @@ test("the promote chain follows promote_to from where nothing promotes", () => {
   assert.deepEqual(names([env("a", "b", "b"), env("b", "a", "a")]), []);
 });
 
-test("a new release tag deploys where each release tag does, and to the picked environment", () => {
+test("a new release tag deploys where each release tag does", () => {
   const approve = { needs: ["approval from an admin"] };
   const envs = [
     { name: "dev", source: "main", auto_deploy: true },
@@ -71,20 +26,33 @@ test("a new release tag deploys where each release tag does, and to the picked e
     { name: "live", source: "releases", auto_deploy: true, policy: approve },
     { name: "byhand", source: "releases" },
   ];
-  const names = (r) => r.targets.map((t) => [t.name, t.picked, t.prod]);
-  // Tag release…: no picked environment.
-  assert.deepEqual(names(releaseTargets(envs)), [["staging", false, false], ["live", false, true]]);
+  const names = (r) => r.targets.map((t) => [t.name, t.prod]);
+  assert.deepEqual(names(releaseTargets(envs)), [["staging", false], ["live", true]]);
   // A pre-release skips the one that doesn't include pre-releases.
   const pre = releaseTargets(envs, { pre: true });
-  assert.deepEqual(names(pre), [["staging", false, false]]);
+  assert.deepEqual(names(pre), [["staging", false]]);
   assert.deepEqual(pre.skipped, ["live"]);
-  // Deploy's picker on dev: dev gets a deploy of its own, the others still deploy.
-  assert.deepEqual(names(releaseTargets(envs, { picked: "dev" })), [["dev", true, false], ["staging", false, false], ["live", false, true]]);
-  // On staging, its own trigger is the deploy.
-  assert.deepEqual(names(releaseTargets(envs, { picked: "staging" })), [["staging", false, false], ["live", false, true]]);
-  // On live with a pre-release: live deploys it because it was picked.
-  assert.deepEqual(names(releaseTargets(envs, { pre: true, picked: "live" })), [["staging", false, false], ["live", true, true]]);
   assert.deepEqual(releaseTargets(undefined), { targets: [], skipped: [] });
+});
+
+test("a candidate whose release build runs waits; one that failed is an admin's", () => {
+  const c = (state, o = {}) => ({ commit: "a1b2c3d", tag: "1.4.1", build: state ? { state } : undefined, ...o });
+  assert.deepEqual(candidateChoice(c("passed")), { disabled: false, note: "", waits: false, anyway: false });
+  assert.deepEqual(candidateChoice(c("")), { disabled: false, note: "", waits: false, anyway: false });
+  assert.equal(candidateChoice(c("building")).waits, true);
+  assert.equal(candidateChoice(c("building"), { anyway: true }).waits, true);
+  assert.equal(candidateChoice(c("failed")).disabled, true);
+  assert.equal(candidateChoice(c("failed"), { anyway: true }).anyway, true);
+  assert.equal(candidateChoice(c("failed"), { anyway: true }).disabled, false);
+  assert.equal(candidateChoice(c("passed", { live: true })).disabled, true);
+});
+
+test("the picker's button says what pressing it does", () => {
+  assert.equal(deployButtonText("1.4.1", "staging", candidateChoice({ build: { state: "passed" } })), "Deploy 1.4.1 to staging");
+  assert.equal(deployButtonText("1.4.1", "staging", candidateChoice({ build: { state: "building" } })), "Deploy 1.4.1 once built");
+  assert.equal(deployButtonText("1.4.1", "staging", candidateChoice({ build: { state: "building" } }), { now: true }), "Deploy 1.4.1 anyway");
+  assert.equal(deployButtonText("1.4.1", "staging", candidateChoice({ build: { state: "failed" } }, { anyway: true })), "Deploy 1.4.1 anyway");
+  assert.equal(deployButtonText("1.4.1", "production", candidateChoice({}), { promote: true }), "Promote 1.4.1 to production");
 });
 
 test("production-like environments", () => {

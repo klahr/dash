@@ -87,8 +87,8 @@ func envNamedIn(t *testing.T, sum releaseSummary, name string) releaseEnv {
 }
 
 // next_action goes, in order: a failed build, an approval the caller may
-// give, a promotion to an environment behind, a release of commits that
-// built; else none.
+// give, a deploy of the latest release, a promotion to an environment
+// behind, a release of commits that built; else none.
 func TestReleaseNextActionPrecedence(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -108,6 +108,20 @@ func TestReleaseNextActionPrecedence(t *testing.T) {
 		{"not one the caller may give", func() releaseInput {
 			in := relInput(relCI("success"))
 			awaitOn(&in, "staging", false)
+			return in
+		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
+		{"then a deploy of the latest release", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Project.Environments = append(in.Project.Environments, model.Environment{Name: "beta", Source: model.SourceReleases})
+			in.Deploys["beta"] = []model.Deploy{relLive("d3", "beta", relA, "1.1.0", time.Hour)}
+			return in
+		}, releaseNext{Kind: relActDeploy, Environment: "beta", Version: "1.2.0"}},
+		{"not where it deploys on its own, or runs already", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Project.Environments = append(in.Project.Environments,
+				model.Environment{Name: "beta", Source: model.SourceReleases, AutoDeploy: true},
+				model.Environment{Name: "qa", Source: model.SourceReleases})
+			in.Deploys["qa"] = []model.Deploy{relLive("d3", "qa", relB, "1.2.0", time.Hour)}
 			return in
 		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
 		{"then a promotion", func() releaseInput { return relInput(relCI("success")) },

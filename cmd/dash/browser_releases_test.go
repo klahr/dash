@@ -83,8 +83,8 @@ func TestBrowserReleasesPage(t *testing.T) {
 	b.waitJS("the colour bar", `getComputedStyle(`+rows+`[0].querySelector(".rel-project")).boxShadow.includes("inset")`)
 	shot(b, "releases-wide")
 
-	// The … menu has the rest.
-	b.until("open …, with its choices", `[...document.querySelectorAll(".pop-menu [role^=menuitem]")].map((e) => e.textContent).join("|").includes("Promote 1.4.1 to production")`,
+	// The … menu has the rest; Promote is Deploy… on the environment, not here.
+	b.until("open …, with its choices", `(() => { const t = [...document.querySelectorAll(".pop-menu [role^=menuitem]")].map((e) => e.textContent).join("|"); return t.includes("Deploy…") && !t.includes("Promote"); })()`,
 		chromedp.Click(chromedp.CSS(`#releases-table tbody tr .rel-more`)))
 	shot(b, "releases-menu")
 	b.do("close it", chromedp.KeyEvent(kb.Escape))

@@ -52,6 +52,7 @@ const (
 const (
 	relActFixBuild = "fix_build"
 	relActApprove  = "approve"
+	relActDeploy   = "deploy"
 	relActPromote  = "promote"
 	relActRelease  = "release"
 	relActNone     = "none"
@@ -127,10 +128,10 @@ type releaseEnv struct {
 
 // releaseNext is the one action a row suggests.
 type releaseNext struct {
-	Kind        string `json:"kind"`                  // fix_build, approve, promote, release or none
-	Environment string `json:"environment,omitempty"` // approve, promote: where to
+	Kind        string `json:"kind"`                  // fix_build, approve, deploy, promote, release or none
+	Environment string `json:"environment,omitempty"` // approve, deploy, promote: where to
 	From        string `json:"from,omitempty"`        // promote: the environment; release: the last release tag
-	Version     string `json:"version,omitempty"`     // approve, promote: what
+	Version     string `json:"version,omitempty"`     // approve, deploy, promote: what
 	Deploy      string `json:"deploy,omitempty"`      // approve: the deploy
 	URL         string `json:"url,omitempty"`         // fix_build: the failed run
 }
@@ -242,8 +243,36 @@ func buildReleaseSummary(in releaseInput) releaseSummary {
 		e := p.Environments[i]
 		out.Environments = append(out.Environments, envSummary(in, e.Name, promoteSource(p.Environments, i), live))
 	}
-	out.NextAction = nextAction(out)
+	out.NextAction = nextAction(out, deployNext(p, in.Counts, live, out.Environments))
 	return out
+}
+
+// deployNext is the deploy of the latest release tag (counts.Tag) that a
+// row suggests, if any: to the first environment, in chain order, that
+// takes release tags, doesn't deploy them on its own, takes this one (a
+// pre-release only when it includes them), runs something else, and has
+// nothing on its way. nil: none.
+func deployNext(p model.Project, counts releaseGit, live map[string]*model.Deploy, envs []releaseEnv) *releaseNext {
+	tag := counts.Tag
+	if tag == "" {
+		return nil
+	}
+	f, err := release.ParseFormat(p.TagFormat)
+	pre := err == nil && f.IsPre(tag)
+	for _, re := range envs {
+		e, ok := p.Environment(re.Name)
+		if !ok || !e.TakesReleasesOnly() || e.AutoDeploy || pre && !e.IncludePrereleases {
+			continue
+		}
+		if re.State != relEnvUpToDate && re.State != relEnvNone && re.State != relEnvFailed {
+			continue
+		}
+		if l := live[e.Name]; l != nil && (l.Tag == tag || versionOf(*l) == tag) {
+			continue
+		}
+		return &releaseNext{Kind: relActDeploy, Environment: e.Name, Version: tag}
+	}
+	return nil
 }
 
 // liveDeployOf is the deploy live among deploys (newest first), if any.
@@ -489,10 +518,11 @@ func typicalRun(r gitops.Run, history []gitops.Run) time.Duration {
 }
 
 // nextAction is the one thing sum suggests doing, in this order: fix a
-// failed build, approve a deploy the caller may approve, promote to the
-// first environment behind the one before it, release unreleased commits
-// that built.
-func nextAction(sum releaseSummary) releaseNext {
+// failed build, approve a deploy the caller may approve, deploy the latest
+// release (deploy: deployNext's, nil none), promote to the first
+// environment behind the one before it, release unreleased commits that
+// built.
+func nextAction(sum releaseSummary, deploy *releaseNext) releaseNext {
 	if sum.Build != nil && sum.Build.State == relBuildFailed {
 		return releaseNext{Kind: relActFixBuild, URL: sum.Build.URL}
 	}
@@ -504,6 +534,9 @@ func nextAction(sum releaseSummary) releaseNext {
 		if e.State == relEnvAwaiting && e.CanApprove {
 			return releaseNext{Kind: relActApprove, Environment: e.Name, Deploy: e.Deploy, Version: e.DeployVersion}
 		}
+	}
+	if deploy != nil {
+		return *deploy
 	}
 	for _, e := range sum.Environments {
 		if e.State == relEnvBehind {

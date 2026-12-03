@@ -5,32 +5,32 @@ import { state } from "./state.js";
 import { title } from "./branches.js";
 import { agoText, durationText } from "../time.js";
 import { buildEtaText, buildHistory, buildProgress } from "../buildeta.js";
-import { deployableCommit } from "../deploypick.js";
 import { CI_LABEL, investigateBuild, limitHelp, limitText, loadCI, retryBuild, runState } from "./actions.js";
-import { deployFromBuilds } from "./deploys.js";
 import { releaseSection } from "./releases.js";
 import { href } from "./routes.js";
 import { go } from "./router.js";
 import { eventFor, projectKey } from "./events.js";
-import { renderPipelineStrip } from "./releasesview.js";
+import { openPipeline, renderPipelineStrip } from "./releasesview.js";
 
 // ------------------------------------------------------------------ pipeline: build and release
 // The Build and Release sections of a project's pipeline on Releases
 // (releasesview.js has the pane, its strip and the Environments section,
 // deploys.js's). Build is the default branch's builds on GitHub Actions:
 // the runs, newest first, a running one with its progress and how long it
-// has left, the latest release tag's build, Deploy… on what passed, Retry
-// and Ask Claude to fix it. Release tags the tip of the default branch
-// (releases.js's form). The project may be any of this Dash's, not only
-// the open one: what is read here is its own (pl), and its ci.updated
-// events keep it current.
-export const pl = { project: null, ci: null, ciSeq: 0, released: "" };
+// has left, the latest release tag's build, Retry and Ask Claude to fix
+// it. "Build" is only this: CI, and the release build. Release is the one
+// place to tag a release (releases.js's form): the tip of the default
+// branch, or a commit History's Tag release… chose (pl.pick). Deploying is
+// the Environments section's (deploys.js). The project may be any of this
+// Dash's, not only the open one: what is read here is its own (pl), and
+// its ci.updated events keep it current.
+export const pl = { project: null, ci: null, ciSeq: 0, released: "", pick: null };
 
 const RELEASE_LABEL = { building: "building", published: "published", failed: "failed", no_build: "pushed, but no workflow started for it" };
 
 // The Release section's form; once a tag is pushed it shows the tip again
 // (the next release's), and the pane's row reads the news.
-const release = releaseSection({ onPushed: (_out, p) => { if (pl.project === p) showRelease(p, { again: true }); } });
+const release = releaseSection({ onPushed: (_out, p) => { if (pl.project === p) { pl.pick = null; showRelease(p, { again: true }); } } });
 
 // showPipeline shows project p's builds and release form: once when its
 // pane opens (or opens on another project), again when its row changes.
@@ -42,6 +42,7 @@ export function showPipeline(p, row) {
     pl.project = p;
     pl.ci = null;
     pl.released = "";
+    if (pl.pick && pl.pick.key !== projectKey(p)) pl.pick = null;
     renderBuild();
     if (p.remote_url) loadPipelineCI().catch(() => {});
   }
@@ -56,6 +57,7 @@ export function hidePipeline() {
   pl.project = null;
   pl.ci = null;
   pl.released = "";
+  pl.pick = null;
   release.close();
   clearTimeout(progressTimer);
 }
@@ -92,11 +94,34 @@ export function onPipelineEvent(ev, m) {
   if (prevTag !== ev.data.release?.tag) loadPipelineCI().catch(() => {});
 }
 
+// showRelease shows the Release section's form for p: on the commit
+// History's Tag release… chose (pl.pick), else the tip of the branch.
 function showRelease(p, { again = false } = {}) {
   $("#rd-release").hidden = !p.remote_url;
   if (!p.remote_url) { release.close(); return; }
   const branch = p.default_branch || "main";
-  release.open({ sha: "", short: branch, subject: `the tip of origin/${branch}` }, p).catch(again ? () => {} : fail);
+  const tip = { sha: "", short: branch, subject: `the tip of origin/${branch}` };
+  const c = pl.pick?.key === projectKey(p) ? pl.pick.commit : null;
+  const back = c ? ib({ type: "button", class: "link inline rr-tip", onclick: () => { pl.pick = null; showRelease(p); } }, "", `Tag the tip of origin/${branch} instead`) : null;
+  release.open(c || tip, p, { aside: back }).catch(again ? () => {} : fail);
+}
+
+// openRelease is Tag release… on commit c ({ sha, short, subject }; sha ""
+// is the tip of origin's default branch) of project p (the open one by
+// default): History's commit pane, and Deploy's picker with no release tag
+// yet. It opens p's pipeline at its Release section with c chosen.
+export async function openRelease(c, { project = state.project } = {}) {
+  const p = project;
+  if (!p) return;
+  if (!p.remote_url) throw new Error(`${p.name} has no GitHub repository to tag.`);
+  pl.pick = c?.sha ? { key: projectKey(p), commit: { ...c } } : null;
+  await openPipeline(p, { at: "release" });
+  if (!pl.project || projectKey(pl.project) !== projectKey(p)) {
+    pl.pick = null;
+    throw new Error(`Releases doesn't show ${p.name}: show it under Projects there, then tag again.`);
+  }
+  // The pane was open already: show the commit now.
+  if ((release.shows()?.commit.sha || "") !== (c?.sha || "") || !c?.sha) showRelease(p, { again: true });
 }
 
 // ---- the builds
@@ -121,16 +146,6 @@ function runRow(r, actions = []) {
     acts.length ? h("div", { class: "run-actions" }, ...acts) : null);
   if (bar) renderProgress(bar, r);
   return li;
-}
-
-// Deploy… on a run (deploys.js's deployFromBuilds), for a project with
-// environments: on the release whose build passed, and on the newest commit
-// on the default branch whose every workflow passed.
-const canDeploy = () => !!pl.project?.environments?.length;
-function deployButton(key, title, target) {
-  const p = pl.project;
-  return ib({ type: "button", class: "btn small primary run-deploy", "aria-haspopup": "menu", "data-focus": key, title,
-    onclick: (e) => deployFromBuilds(e.currentTarget, target, p).catch(fail) }, "rocket", "Deploy…");
 }
 
 // A running build shows a bar of how far it has got, from the median time
@@ -211,15 +226,14 @@ export function renderBuild() {
   }
   const rel = st.release;
   $("#ci-release").hidden = !rel;
-  const released = rel?.state === "published" && canDeploy();
   if (rel) {
     $("#ci-release").replaceChildren(
       h("div", { class: "ci-release-head" },
         h("p", { class: `hint ci-release-${rel.state}` },
           h("strong", {}, `Release ${rel.tag}`), ` ${RELEASE_LABEL[rel.state] || rel.state}`,
           rel.state === "building" && !rel.runs.length ? " (waiting for its workflow to start)" : "",
-          ". ", rel.url ? h("a", { href: rel.url, target: "_blank", rel: "noopener" }, "GitHub release") : ""),
-        released ? deployButton("deploy:release", `Deploy ${rel.tag} to an environment`, { tag: rel.tag, sha: rel.sha }) : null),
+          rel.state === "building" && pl.project?.environments?.length ? "; a deploy of it waits for it" : "",
+          ". ", rel.url ? h("a", { href: rel.url, target: "_blank", rel: "noopener" }, "GitHub release") : "")),
       ...(rel.runs.length ? [h("ul", { class: "runs" }, ...rel.runs.map((r) => runRow(r)))] : []));
   }
   const fix = st.todo_id;
@@ -229,13 +243,7 @@ export function renderBuild() {
     st.sha ? ` at ${st.sha.slice(0, 8)}` : "", ". ",
     st.error ? h("span", { class: "err-text" }, st.error) : Date.parse(st.checked) > 0 ? `Checked ${agoText(st.checked)}.` : "", // Go's zero time: never
     fix ? h("span", { class: "ci-fix" }, " Claude is fixing it: ", ib({ type: "button", class: "link inline", onclick: () => go(href({ view: "board", task: fix }, p)).catch(fail) }, "right", fixTitle)) : "");
-  // Deploy… on the newest commit that passed: once, on its first row (it
-  // has one per workflow), unless it is the release just offered above.
-  const shown = (st.runs || []).slice(0, 12);
-  const sha = canDeploy() ? deployableCommit(st.runs) : "";
-  const at = sha && !(released && rel.sha === sha) ? shown.findIndex((r) => r.sha === sha) : -1;
-  $("#ci-runs").replaceChildren(...shown.map((r, i) => runRow(r, i === at
-    ? [deployButton(`deploy:${sha}`, `Deploy ${sha.slice(0, 7)}, the newest commit whose build passed`, { sha, subject: r.title })] : [])));
+  $("#ci-runs").replaceChildren(...(st.runs || []).slice(0, 12).map((r) => runRow(r)));
   if (focused && !section.contains(document.activeElement)) section.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   // A failed build can be handed to Claude, unless a task fixes it already.
   const failed = st.state === "failing" || rel?.state === "failed";

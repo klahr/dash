@@ -4532,18 +4532,15 @@ a.rel-build-state:hover > :last-child { text-decoration: underline; }
 .d-rolled_back, .d-superseded, .d-rejected { --c: var(--faint); }
 .d-awaiting_approval, .d-waiting_build { --c: var(--review); }
 .env-awaiting { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-/* Deploy's tag picker and History's "Deploy to…": a scrolling list of choices. */
+/* Deploy's picker (pickDeploy in deploys.js): what the environment's source
+   offers, a scrolling list of choices. */
 .tag-pick .choice { max-height: min(55vh, 28em); overflow-y: auto; margin-top: 8px; }
 .tag-pick .radio span { overflow-wrap: anywhere; }
 .tag-pick .radio em { display: block; font-style: normal; font-weight: 400; color: var(--muted); }
 .tag-pick .radio:has(input:disabled) { opacity: .65; }
-/* With a new release or a promotion beside them, the tags take less room. */
-.tag-pick:has(.tag-pick-release, .tag-pick-promote) .tag-pick-list { max-height: min(32vh, 16em); }
-.tag-pick .release-version { max-height: none; overflow: visible; }
-.tag-pick-release, .tag-pick-promote { display: block; margin-top: 8px; }
-.tag-pick-release:has(> .radio input:checked) { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-m); }
-.tag-pick-details { display: grid; gap: 4px; margin: 4px 0 0 26px; min-width: 0; }
-.tag-pick-cant { margin: 2px 0 0 26px; }
+.tag-pick-promote { display: block; }
+.tag-pick-subject { color: var(--muted); }
+.tag-pick-now { margin-top: 8px; }
 /* A release tag's build in Deploy's picker: building, passed, failed or unknown. */
 .tag-build { font-size: .85em; font-weight: 500; margin-left: 6px; white-space: nowrap; }
 .tag-build.b-building { --c: var(--running); }
@@ -4552,13 +4549,11 @@ a.rel-build-state:hover > :last-child { text-decoration: underline; }
 .tag-build.b-unknown { --c: var(--faint); }
 a.tag-build { text-decoration: none; }
 a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
-/* Deploying a release whose build still runs or failed (askBuild in deploys.js). */
+/* Deploying anyway a release whose build failed (askAnyway in deploys.js). */
 .build-ask-runs { display: inline-flex; align-items: center; gap: 4px; }
 .build-ask .tag-build { margin-left: 0; }
-@media (max-width: 600px) { .tag-pick-details, .tag-pick-cant { margin-left: 0; } }
 .env-awaiting li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .env-awaiting .env-subject { flex: 1 1 8em; }
-.env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .env-chain { display: grid; gap: 6px; margin: 0 0 10px; }
 .env-chain-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .env-chain-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; font-size: var(--fs-s); }
@@ -4628,6 +4623,10 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .env-policy { margin-top: 10px; }
 .env-role-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .env-policy select { width: 100%; }
+/* Source: Main / Releases / Promote from ▾ env, on one line (two on a phone). */
+.env-source-row { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.env-policy .env-source-row select { flex: 1 1 10em; width: auto; min-width: 0; }
+.env-policy .env-source-row select[hidden] { display: none; }
 .env-freezes { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 6px; }
 .env-freezes:empty { display: none; }
 .env-freeze { display: grid; grid-template-columns: minmax(0, 8em) auto minmax(0, 8em) minmax(0, 1fr) auto; align-items: center; gap: 6px; }

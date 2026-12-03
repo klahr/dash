@@ -787,8 +787,9 @@
     <!-- A project's pipeline on Releases: beside the list on desktop, full screen with Back on a
          phone (app/releasesview.js). The strip of its steps (each scrolls to its section), then
          Build (the default branch's runs, Retry, Ask Claude to fix it: app/pipeline.js), Release
-         (tag the branch's tip: app/releases.js, app/releaseform.js) and Environments (a card each,
-         Deploy, Promote, Roll back, Approve, then the deploys: app/deploys.js). A deploy opens in
+         (the one place to tag: the branch's tip, or the commit History's Tag release… chose:
+         app/releases.js, app/releaseform.js) and Environments (a card each, Deploy… — the one place
+         to deploy or promote — Roll back, Approve, then the deploys: app/deploys.js). A deploy opens in
          #deploy-detail over it. -->
     <aside class="detail release-detail" id="release-detail" hidden aria-labelledby="rd-title">
       <header class="detail-head">
@@ -823,7 +824,7 @@
             <p class="hint" id="rr-loading">Fetching tags from origin…</p>
             <div id="rr-body" hidden>
               <ul class="release-warnings" id="rr-warnings"></ul>
-              <!-- Version and notes: app/releaseform.js, as in Tag release and Deploy's picker -->
+              <!-- Version and notes: app/releaseform.js -->
               <div id="rr-fields"></div>
               <div class="release-deploys-to" id="rr-deploys-to" aria-live="polite" hidden></div>
               <p class="hint">Pushing the tag starts the repository's release workflow.</p>
@@ -1176,7 +1177,7 @@
                 <p class="hint" id="new-project-clone-hint"><a data-docs="several-computers.md" target="_blank" rel="noopener">How runners clone</a></p>
                 <label class="field"><span>Start server command <em>gets $PORT</em></span><input name="run_command" placeholder="npm run dev -- --port $PORT" spellcheck="false"></label>
                 <label class="field"><span>Test command</span><input name="test_command" placeholder="go test ./..." spellcheck="false"></label>
-                <label class="field"><span>Deploy command <em>a bash script; it becomes the environment production (more in Project settings → Deploy)</em></span><textarea name="deploy_command" class="script-field" rows="4" placeholder="set -e&#10;npm run build&#10;./deploy.sh production" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></label>
+                <label class="field"><span>Deploy command <em>a bash script that runs the whole build and deploy; it becomes the environment production (more in Project settings → Deploy)</em></span><textarea name="deploy_command" class="script-field" rows="4" placeholder="set -e&#10;npm run build&#10;./deploy.sh production" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></label>
                 <div class="field" id="new-project-deploy-runs-on-row"><span>Deploy runs on <em>empty: any runner above</em></span><input type="hidden" name="deploy_runs_on"></div>
                 <p class="hint" id="new-project-deploy-runs-on-hint"></p>
               </details>
@@ -1314,25 +1315,6 @@
       <footer class="sheet-actions">
         <a class="btn" id="claude-status-page" href="#" target="_blank" rel="noopener" data-icon="external">Status page</a>
         <button class="btn" type="button" id="claude-status-sync" hidden data-icon="redo">Check now</button>
-      </footer>
-    </form>
-  </dialog>
-
-  <!-- Tag a release from a commit in the History view -->
-  <dialog class="sheet" id="release-sheet" aria-labelledby="release-title">
-    <form method="dialog" id="release-form">
-      <header class="sheet-head"><h2 id="release-title" tabindex="-1" autofocus>Tag release</h2><button class="icon-btn" value="cancel" formnovalidate aria-label="Close" data-icon="x"></button></header>
-      <p class="hint" id="release-commit"></p>
-      <p class="hint" id="release-loading">Fetching tags from origin…</p>
-      <div id="release-body" hidden>
-        <ul class="release-warnings" id="release-warnings"></ul>
-        <!-- Version and notes: app/releaseform.js, shared with Deploy's picker -->
-        <div id="release-fields"></div>
-        <div class="release-deploys-to" id="release-deploys-to" aria-live="polite" hidden></div>
-        <p class="hint">Pushing the tag starts the repository's release workflow.</p>
-      </div>
-      <footer class="sheet-actions">
-        <button class="btn primary release-push" value="ok" data-icon="tag" id="release-ok" disabled>Tag and push</button>
       </footer>
     </form>
   </dialog>

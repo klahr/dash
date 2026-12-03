@@ -9,7 +9,7 @@ import { cp, hist, state, tryState } from "./state.js";
 import { baseBranch, projectKey } from "./events.js";
 import { detailBackground } from "./detail.js";
 import { diffImages, diffLines, isDiffImage, parseDiff } from "./drawmode.js";
-import { openRelease } from "./releases.js";
+import { openRelease } from "./pipeline.js";
 import { DEPLOY_STATUS, dp, loadDeploys } from "./deploys.js";
 import { openPipeline } from "./releasesview.js";
 import { showView } from "./nav.js";

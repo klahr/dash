@@ -347,6 +347,9 @@ func (s *Server) orgAdmins(org int64) int {
 type envPolicy struct {
 	CanDeploy  bool `json:"can_deploy"`
 	CanApprove bool `json:"can_approve"`
+	// CanDeployAnyway: the caller may deploy a release whose release build
+	// hasn't passed without waiting for it ("Deploy anyway": admins).
+	CanDeployAnyway bool `json:"can_deploy_anyway,omitempty"`
 	// Needs lists what a deploy needs, in words ("approval from an admin").
 	Needs []string `json:"needs,omitempty"`
 	// Frozen says why nothing deploys now, if so.
@@ -361,9 +364,7 @@ type envPolicy struct {
 	// Awaiting are the deploys waiting for an approval.
 	Awaiting []model.Deploy `json:"awaiting,omitempty"`
 	// PromoteFrom is the environment before this one in the chain (the
-	// one it promotes from; "" for the first). Deploy's picker
-	// offers a new release first on the chain's first environment, and
-	// promoting from the one before on the others.
+	// one it promotes from; "" for the first).
 	PromoteFrom string `json:"promote_from,omitempty"`
 	// Promote is what is live on PromoteFrom, when it is newer than what
 	// is live here: the picker's "Promote <tag> from <env>".
@@ -383,6 +384,7 @@ type promoteOffer struct {
 func (s *Server) policyFor(c Caller, p model.Project, i int, deploys []model.Deploy, live *model.Deploy, now time.Time) envPolicy {
 	e := p.Environments[i]
 	out := envPolicy{CanDeploy: s.mayDeploy(c, e) == nil, Frozen: e.FreezeReason(now), Blocked: s.deployBlocks(p, e, "", now)}
+	out.CanDeployAnyway = out.CanDeploy && !c.Agent && s.hasRole(c, model.RoleAdmin)
 	if r := e.WhoApproves(); r != "" {
 		out.CanApprove = s.hasRole(c, r)
 		out.Needs = append(out.Needs, "approval from "+roleWord(r))

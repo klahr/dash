@@ -57,7 +57,8 @@ test("a phone's env summary", () => {
 test("the row's main button", () => {
   assert.equal(nextLabel({ kind: "fix_build" }), "Ask Claude to fix it");
   assert.equal(nextLabel({ kind: "approve" }), "Approve");
-  assert.equal(nextLabel({ kind: "promote", version: "1.4.1" }), "Promote 1.4.1");
+  assert.equal(nextLabel({ kind: "deploy", environment: "staging", version: "1.4.1" }), "Deploy to staging");
+  assert.equal(nextLabel({ kind: "promote", environment: "production", from: "staging", version: "1.4.1" }), "Promote to production");
   assert.equal(nextLabel({ kind: "release" }), "New release");
   assert.equal(nextLabel({ kind: "none" }), "");
 });

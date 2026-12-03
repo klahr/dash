@@ -13,7 +13,7 @@ import { go } from "./router.js";
 import { showView } from "./nav.js";
 import { popMenu } from "./popmenu.js";
 import { investigateBuild, retryBuild } from "./actions.js";
-import { decide, deploysPane, dp, loadDeploys, promoteIn } from "./deploys.js";
+import { decide, deployIn, deploysPane, dp, loadDeploys } from "./deploys.js";
 import { hidePipeline, onPipelineEvent, pipelineCI, reloadPipelineCI, showPipeline } from "./pipeline.js";
 import { projectKey } from "./events.js";
 
@@ -269,7 +269,7 @@ function envCell(e, now) {
 
 // ---- the actions
 
-const NEXT_ICON = { fix_build: "wand", approve: "check", promote: "push", release: "tag" };
+const NEXT_ICON = { fix_build: "wand", approve: "check", deploy: "rocket", promote: "push", release: "tag" };
 
 // actionsEl is row r's main button (its next_action) and its … menu. where
 // names them apart for the focus across redraws (the row's, the pane's).
@@ -293,9 +293,18 @@ function runNext(r, p, next) {
   switch (next.kind) {
     case "fix_build": return investigateBuild(p);
     case "approve": return approve(p, r.environments.find((e) => e.deploy === next.deploy) || { name: next.environment, deploy: next.deploy, deploy_version: next.version });
-    case "promote": return promoteIn(p, next.from, next.environment);
+    case "deploy": return deployFrom(p, next.environment, next.version);
+    case "promote": return deployFrom(p, next.environment, "@promote");
     case "release": return newRelease(p);
   }
+}
+
+// deployFrom is the row's Deploy to X and Promote to Y: the one place to
+// deploy, environment env's Deploy… in the pipeline, opens with want (a
+// release tag, or "@promote") chosen.
+async function deployFrom(p, env, want) {
+  if (!await openReleaseRow(p.id, { at: `env:${env}` })) return;
+  await deployIn(p, env, { want });
 }
 
 // approve is the environment card's Approve of environment e's deploy awaiting
@@ -313,8 +322,8 @@ const newRelease = (p) => openReleaseRow(p.id, { at: "release" });
 const openDeploys = (p) => openReleaseRow(p.id, { at: "envs" });
 
 // menuGroups are row r's … menu: the build's actions, each environment's
-// approval and promotion, then a new release and the Environments. The
-// main button's own action isn't repeated.
+// approval, then a new release and the Environments (where Deploy… is, a
+// promotion too). The main button's own action isn't repeated.
 function menuGroups(r, p) {
   const b = r.build, next = r.next_action || { kind: "none" };
   const run = (fn) => attempt(fn);
@@ -326,10 +335,6 @@ function menuGroups(r, p) {
   for (const e of r.environments) {
     if (e.state === "awaiting_approval" && e.can_approve && !(next.kind === "approve" && next.deploy === e.deploy)) {
       envs.push(["check", `Approve ${e.deploy_version || "the deploy"} to ${e.name}`, run(() => approve(p, e))]);
-    }
-    if (e.state === "behind" && e.from && !(next.kind === "promote" && next.environment === e.name)) {
-      const v = r.environments.find((x) => x.name === e.from)?.version;
-      envs.push(["push", `Promote ${v || `${e.from}'s version`} to ${e.name}`, run(() => promoteIn(p, e.from, e.name))]);
     }
   }
   const more = [];

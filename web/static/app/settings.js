@@ -245,7 +245,19 @@ const cleanEnvs = (list) => list.map((e) => ({
   time_zone: (e.time_zone || "").trim(), source: e.source || "main", promote_from: (e.promote_from || "").trim().toLowerCase(),
   include_prereleases: !!e.include_prereleases, auto_deploy: !!e.auto_deploy,
 }));
-const SOURCE_OPTS = [["main", "Main: each merge, or a commit you pick"], ["releases", "Releases: release tags only"], ["promote", "Promote: what is live on another environment"]];
+const SOURCE_OPTS = [["main", "Main"], ["releases", "Releases"], ["promote", "Promote from"]];
+// SOURCE_HELP says what each source means, under Source.
+const SOURCE_HELP = {
+  main: "commits on the default branch: each merge, or one you pick in Deploy…",
+  releases: "release tags only; a deploy waits for the tag's release build to pass",
+  promote: "only what is live on the environment picked here",
+};
+// AUTO_HELP says, by source, what Deploys on its own deploys.
+const AUTO_HELP = {
+  main: "each merge to the default branch",
+  releases: "each release tag it takes, once its release build passes",
+  promote: "each deploy that goes live on the environment it promotes from",
+};
 const ROLE_OPTS = [["member", "Members"], ["admin", "Admins"], ["owner", "Owners"]];
 
 // envDrafts keeps, per project, environments left unfinished when the sheet
@@ -314,7 +326,7 @@ function envEditor(e, i) {
     h("div", { class: "env-edit-head" },
       field("Name", "a lowercase word", text("name", { placeholder: "production", maxlength: 32, pattern: "[a-z0-9][a-z0-9_\\-]*" })),
       ib({ type: "button", class: "btn small danger", title: `Remove ${e.name || "this environment"}`, onclick: () => removeEnv(i) }, "trash", "Remove")),
-    field("Deploy command", ["a bash script that builds and deploys; skip the build when $DASH_ARTIFACT is set · ", docsLink("releases.md#the-script-contract", "Variables")],
+    field("Deploy command", ["a bash script that runs the whole build and deploy. On a promotion or a rollback $DASH_ARTIFACT names what was built: skip the build then · ", docsLink("releases.md#the-script-contract", "Variables")],
       text("deploy_command", { rows: 4, class: "script-field", placeholder: "set -e\n# $DASH_ENV, $DASH_COMMIT, $DASH_PREV_COMMIT\n./deploy.sh \"$DASH_ENV\" \"$DASH_COMMIT\"" })),
     field("URL", "optional; checked once a deploy is done", text("url", { type: "url", placeholder: "https://example.com" })),
     runsOn ? h("div", { class: "field" }, h("span", {}, "Runs on ", h("em", {}, "empty: any runner the project runs on")), runsOn.el) : null,
@@ -329,30 +341,37 @@ function envEditor(e, i) {
       h("label", { class: "toggle" },
         h("input", { type: "checkbox", checked: !!e.auto_rollback, onchange: (ev) => { e.auto_rollback = ev.target.checked; } }),
         h("span", {}, "Roll back on its own when the checks fail ", h("em", {}, "to the last good deploy")))),
-    envPolicy(e, field),
+    envPolicy(e, i, field),
     h("p", { class: "hint env-hint" }));
 }
 
-// envPolicy edits who may deploy, approve and change e, what a deploy
-// needs first and e's freeze windows (the hub enforces them).
-function envPolicy(e, field) {
+// envPolicy edits who may deploy, approve and change e (the i-th), where
+// what it deploys comes from (its source), what a deploy needs first and
+// e's freeze windows (the hub enforces them).
+function envPolicy(e, i, field) {
   Object.assign(e, roleDefaults(e));
   const toggle = (k, label, em) => h("label", { class: `toggle env-${k.replaceAll("_", "-")}` },
     h("input", { type: "checkbox", checked: !!e[k], onchange: (ev) => { e[k] = ev.target.checked; } }),
     h("span", {}, label, " ", h("em", {}, em)));
   const prereleases = toggle("include_prereleases", "Include pre-releases", "a pre-release tag such as 1.4.1-rc.1 is a candidate too, not only 1.4.1");
   const tests = toggle("require_tests", "Tests must pass on the commit", "Dash runs the test command first unless they passed already");
-  const promoteFrom = h("select", { class: "env-live-on", onchange: (ev) => { e.promote_from = ev.target.value; } });
+  const auto = toggle("auto_deploy", "Deploys on its own", "");
+  const sourceHelp = h("em", {});
+  const promoteFrom = h("select", { class: "env-live-on", "aria-label": "Promote from which environment", onchange: (ev) => { e.promote_from = ev.target.value; } });
   fillLiveOn(promoteFrom, e);
-  const promoteField = h("label", { class: "field" }, h("span", {}, "Promotes from ", h("em", {}, "only what is live there deploys here")), promoteFrom);
   const syncSource = () => {
     prereleases.hidden = e.source !== "releases";
     tests.hidden = e.source !== "main";
-    promoteField.hidden = e.source !== "promote";
+    promoteFrom.hidden = e.source !== "promote";
+    sourceHelp.textContent = SOURCE_HELP[e.source] || "";
+    $("em", auto).textContent = `${AUTO_HELP[e.source] || "each new candidate"}, through the approvals, requirements and freezes below`;
   };
-  syncSource();
-  const select = (k, opts) => h("select", { onchange: (ev) => { e[k] = ev.target.value; syncSource(); } },
+  const select = (k, opts, props = {}) => h("select", { ...props, onchange: (ev) => { e[k] = ev.target.value; syncSource(); } },
     ...opts.map(([v, label]) => h("option", { value: v, selected: e[k] === v }, label)));
+  // Source: Main / Releases / Promote from ▾ env, on one line.
+  const source = h("div", { class: "field env-source" }, h("span", { id: `env-source-${i}` }, "Source ", sourceHelp),
+    h("div", { class: "env-source-row" }, select("source", SOURCE_OPTS, { "aria-labelledby": `env-source-${i}` }), promoteFrom));
+  syncSource();
   const freezes = h("ul", { class: "env-freezes" });
   const drawFreezes = () => freezes.replaceChildren(...(e.freezes || []).map((f, i) => h("li", { class: "env-freeze" },
     h("input", { value: f.from || "", placeholder: "fri 15:00", "aria-label": "Frozen from", spellcheck: false, oninput: (ev) => { f.from = ev.target.value; } }),
@@ -368,10 +387,9 @@ function envPolicy(e, field) {
       field("Who may deploy", "and roll back", select("deploy_role", ROLE_OPTS)),
       field("Needs approval from", "not their own deploy", select("approve_role", [["none", "No one"], ...ROLE_OPTS])),
       field("Who may change settings", "of this environment", select("settings_role", ROLE_OPTS))),
-    field("Source", "where what deploys here comes from; a release deploy waits for its release build", select("source", SOURCE_OPTS)),
-    promoteField,
+    source,
     prereleases,
-    toggle("auto_deploy", "Deploys on its own", "each new candidate, through the approvals, requirements and freezes below, like any deploy"),
+    auto,
     tests,
     h("div", { class: "field" }, h("span", {}, "Freeze windows ", h("em", {}, "nothing deploys then; rollbacks still do. Weekly (fri 15:00 → mon 07:00) or dates (2026-12-23 12:00)")),
       freezes,
@@ -388,7 +406,7 @@ function envPolicy(e, field) {
 // from picked.
 function fillLiveOn(sel, e) {
   const others = envDraft.map((x) => (x.name || "").trim().toLowerCase()).filter((n) => n && n !== (e.name || "").trim().toLowerCase());
-  sel.replaceChildren(h("option", { value: "" }, "Pick one"),
+  sel.replaceChildren(h("option", { value: "" }, "Pick an environment"),
     ...others.map((n) => h("option", { value: n, selected: e.promote_from === n }, n)));
   if (e.promote_from && !others.includes(e.promote_from)) sel.append(h("option", { value: e.promote_from, selected: true }, e.promote_from));
 }
