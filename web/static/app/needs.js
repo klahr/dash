@@ -277,14 +277,21 @@ let diff = null;
 // The changes #nd-diff shows: { id, text } (text null while they load).
 let drawnDiff = null;
 
-// diffOf is task t's changes, read again once t was updated since.
+// diffOf is task t's changes, read again once t was updated since. A failed
+// read is shown once and not kept: the next render reads them again (the
+// error stays drawn while that read is under way).
 function diffOf(t) {
   if (diff?.id === t.id && diff.at === t.updated_at) return diff.text;
   const mine = diff = { id: t.id, at: t.updated_at, text: null };
-  api("GET", `/api/todos/${t.id}/diff`, null, "").catch((e) => `error: ${e.message}`).then((text) => {
+  let failed = false;
+  api("GET", `/api/todos/${t.id}/diff`, null, "").catch((e) => {
+    failed = true;
+    return `error: ${e.message}`;
+  }).then((text) => {
     if (diff !== mine) return;
     mine.text = text;
     renderNeed();
+    if (failed && diff === mine) diff = null;
   });
   return null;
 }
