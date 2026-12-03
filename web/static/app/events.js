@@ -165,6 +165,8 @@ export async function latest(fetchIt) {
 }
 export const eventFor = (p, ev, m) => !!p && ev.project_id === p.id && m.name === p.machine;
 
+// onEvent handles live event ev from computer m: the parts every event shares
+// here, then its type's handler (HANDLERS).
 function onEvent(ev, m = { name: "" }) {
   for (const seen of inflight) seen.push({ ev, m });
   const sameMachine = !state.project || m.name === state.project.machine;
@@ -180,169 +182,201 @@ function onEvent(ev, m = { name: "" }) {
   if (m.local) onReleasesEvent(ev, m); // Releases: every project's builds and deploys, the top bar's count
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
   if (ev.type.startsWith("planning.")) { if (m.local) onPlanningEvent(ev); return; }
-  switch (ev.type) {
-    case "runners":
-      if (m.local) { refreshMachines().catch(fail); loadChatRunners(); }
-      break;
-    case "project.updated":
-    case "project.deleted":
-      // A runner linked or unlinked here, in another browser or on the
-      // runner's Projects screen shows on both sides.
-      loadProjects().then(async () => {
-        syncSettingsRunners();
-        renderNeeds(); // its projects' names
-        loadChatRunners({ general: false }); // its runs-on labels may have changed which runners its chat can pick
-        if ($("#runners-sheet").open) { await renderRunners({ background: true }); await refreshRunnerLinks(); }
-      }).catch(fail);
-      break;
-    case "todo.updated":
-      if (!cards) break;
-      {
-        const prev = state.todos.get(ev.todo_id);
-        state.todos.set(ev.todo_id, ev.data);
-        // Drop an activity whose end we missed: nothing runs for a task in drafts, the queue or merged, and Claude's command is over once the task is in review, failed or merging. Dash's own phases (tests) stay.
-        {
-          const cur = state.activity.get(ev.todo_id), keep = activityAfterStatus(cur, ev.data.status, prev?.status);
-          if (cur && !keep) state.activity.delete(ev.todo_id);
-        }
-        scheduleBoard(); // once a frame, however many tasks change at once
-        if (prev?.status !== ev.data.status) scanTasksChanged(ev.todo_id); // a run's draft merged, queued, …
-        if (ev.data.goal_id && prev?.status !== ev.data.status) goalTaskChanged(ev.data);
-        if (state.detail === ev.todo_id) {
-          renderDetail(); // its diff too, when something it shows changed (refreshPane)
-          if (prev?.status !== ev.data.status && ev.data.worktree) loadDiff();
-          // Dash explains the failure in the chat.
-          if (prev && prev.status !== ev.data.status && ev.data.status === "failed" && !todoChat.busy) loadTodoChat().catch(fail);
-        } else if (prev?.status !== ev.data.status && waitsFor(state.todos.get(state.detail), ev.todo_id)) {
-          renderDetail(); // the open task's "waiting for" line
-        }
-        if (prev && prev.status !== ev.data.status) {
-          if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where, head: "Ready for review", action: openTodo(ev.todo_id) }); notify("Ready for review", ev.data, "", !here(), "task.review"); speakStatus("Ready for review", ev.data); }
-          if (ev.data.status === "failed") { toast(title(ev.data), { tone: "error", where, head: "Failed", action: openTodo(ev.todo_id) }); notify("Failed", ev.data, ev.data.error, !here(), "task.failed"); speakStatus("Task failed", ev.data); }
-          if (ev.data.status === "merged" && closedNoChanges(ev.data)) { toast(title(ev.data), { tone: "ok", where, head: "Closed · no changes", icon: "check" }); notify("Closed", ev.data); speakStatus("Task finished with no changes", ev.data); }
-          else if (ev.data.status === "merged") { toast(title(ev.data), { tone: "ok", where, head: "Merged", icon: "merge" }); notify("Merged", ev.data); loadUnpushed().catch(fail); speakStatus("Task finished and merged", ev.data); }
-        }
-        if (prev && prev.revert?.commit !== ev.data.revert?.commit) loadUnpushed().catch(fail);
-        if (prev && !prev.revert && ev.data.revert) {
-          const url = ev.data.revert.pr_url;
-          toast(title(ev.data), { tone: "pr", icon: "undo", where, head: url ? "Revert pull request opened" : "Reverted", action: url ? { label: "View", run: () => window.open(url, "_blank", "noopener") } : openTodo(ev.todo_id) });
-        }
-        if (prev && !prev.pr && ev.data.pr) toast(title(ev.data), { tone: "pr", where, head: `Pull request #${ev.data.pr.number} opened`, action: { label: "View", run: () => window.open(ev.data.pr.url, "_blank", "noopener") } });
-      }
-      break;
-    case "project.chat":
-      projectChatEvent(ev, m); // the user's own chat, changed on this device or another
-      break;
-    case "goal.updated":
-      goalChatEvent(ev.data, m); // a wake-up added to the coordinator's conversation
-      onAllEvent(ev, m); // Goals → All projects
-      if (mine) onGoalEvent(ev);
-      break;
-    case "goal.deleted":
-      goalChatGone(ev.data, m);
-      onAllEvent(ev, m);
-      if (mine) onGoalDeleted(ev.data?.id);
-      break;
-    case "deploy.updated":
-      onDeployEvent(ev, m); // the pipeline's project's, or the open project's (History's markers)
-      if (mine && ev.data?.status === "live") { refreshGraph(); forgetLive(ev.project_id); } // History's markers, tasks' "Live in"
-      break;
-    case "scan.run":
-      if (mine) onScanRun(ev);
-      break;
-    case "scan.settings":
-    case "scan.template":
-      if (mine && scans.loaded) loadScans().catch(() => {});
-      break;
-    case "todo.deleted":
-      if (!cards) break;
-      state.todos.delete(ev.todo_id);
-      state.lastLine.delete(ev.todo_id);
-      if (state.detail === ev.todo_id) closeDetail();
-      scheduleBoard();
-      scanTasksChanged(ev.todo_id);
-      break;
-    case "todo.output":
-      // Only the open project's cards show it; selectProject clears the map.
-      if (!cards) break;
-      state.lastLine.set(ev.todo_id, String(ev.data).split("\n").pop());
-      updateLiveLine(ev.todo_id);
-      break;
-    case "todo.event":
-      if (cards) trackActivity(ev.todo_id, ev.data);
-      if (state.detail === ev.todo_id) addWorkerEvent(ev.todo_id, ev.data);
-      break;
-    case "git.op":
-      if (mine) refreshGraph(); // and a Run's preview: New commit · Update
-      break;
-    case "merge.queue":
-      if (sameMachine) {
-        setMergePending(ev.data.pending); // the row says more from the tasks' own merge steps
-      }
-      break;
-    case "process.updated":
-      if (mine) procsChanged(); // the processes, and a CLI project's run (it has no event of its own)
-      break;
-    case "preview.updated":
-      previewEvent(ev.data, m);
-      break;
-    case "permission.updated":
-      if (!cards) break;
-      state.perms = state.perms.filter((p) => p.id !== ev.data.id);
-      if (!ev.data.decision) {
-        state.perms.push(ev.data);
-        const t = state.todos.get(ev.data.todo_id);
-        toast(t ? `${permLine(ev.data)} · ${title(t)}` : permLine(ev.data), { tone: "approval", where, head: permHead(ev.data), action: t ? { label: isQuestion(ev.data) ? "Answer" : "Review", run: () => openDetail(t.id) } : null });
-        if (t) notify(permNote(ev.data), t, describePerm(ev.data).detail, !here(), "permission.needed");
-        speakApproval(ev.data);
-      }
-      renderPerms();
-      break;
-    case "usage.updated":
-      if (!sameMachine) break;
-      // On a hub that doesn't run Claude the usage shown is your runner's,
-      // which only GET /api/usage gives.
-      if (chatRunner.info?.local === false) loadUsage().then(paceChanged, () => {});
-      else { state.usage = ev.data; renderUsage(); paceChanged(); }
-      break;
-    case "claude.status":
-      if (m.local) onClaudeStatus(ev.data);
-      break;
-    case "ci.updated":
-      if (!mine) break;
-      if (state.ci?.state && state.ci.state !== "failing" && ev.data.state === "failing") {
-        toast(ev.data.todo_id ? "Claude is on it" : "", { tone: "error", where: projectName(state.project), head: `Build failing on ${ev.data.branch}`, action: ev.data.todo_id ? openTodo(ev.data.todo_id) : null });
-        notify(`Build failing on ${ev.data.branch}`, { title: state.project.name, prompt: "" }, "", !here(), "build.failing");
-      }
-      if (state.ci?.state === "failing" && ev.data.state === "passing") toast("", { tone: "ok", where: projectName(state.project), head: `Build passing again on ${ev.data.branch}` });
-      releaseNews(state.ci?.release, ev.data.release);
-      {
-        // The event leaves out the past release builds' runs (release_history,
-        // the progress bars' history): keep those, and read them again once
-        // a new release starts, as the one before it is now one of them.
-        const prevTag = state.ci?.release?.tag;
-        state.ci = { ...ev.data, release_history: state.ci?.release_history };
-        renderCI();
-        if (prevTag !== ev.data.release?.tag) loadCI().catch(() => {});
-      }
-      break;
-    case "remote.updated":
-      if (!mine) break;
-      if (state.remote?.ahead !== ev.data.ahead || state.remote?.behind !== ev.data.behind) loadUnpushed().catch(() => {});
-      state.remote = ev.data;
-      renderRemote();
-      refreshGraph(); // a fetch brought commits: History, and a Run's preview's Update
-      loadCheckouts().catch(() => {});
-      break;
-    case "checkouts.updated":
-      if (!mine) break;
-      state.checkouts = ev.data || [];
-      renderCheckouts();
-      // On a hub, a runner's fetch says origin moved only this way (no
-      // remote.updated): History, and a Run's preview's Update.
-      refreshGraph();
-      break;
+  if (Object.hasOwn(HANDLERS, ev.type)) HANDLERS[ev.type]({ ev, m, mine, cards, sameMachine, where });
+}
+
+// The handlers of onEvent, by event type. Each gets the event, its computer
+// and what onEvent worked out about it: ({ ev, m, mine, cards, sameMachine, where }).
+const HANDLERS = {
+  "runners": onRunners,
+  "project.updated": onProjectUpdated,
+  "project.deleted": onProjectUpdated,
+  "todo.updated": onTodoUpdated,
+  "todo.deleted": onTodoDeleted,
+  "todo.output": onTodoOutput,
+  "todo.event": onTodoEvent,
+  "project.chat": ({ ev, m }) => projectChatEvent(ev, m), // the user's own chat, changed on this device or another
+  "goal.updated": onGoalUpdated,
+  "goal.deleted": onGoalDeletedEvent,
+  "deploy.updated": onDeployUpdated,
+  "scan.run": ({ ev, mine }) => { if (mine) onScanRun(ev); },
+  "scan.settings": onScanSettings,
+  "scan.template": onScanSettings,
+  "git.op": ({ mine }) => { if (mine) refreshGraph(); }, // and a Run's preview: New commit · Update
+  "merge.queue": ({ ev, sameMachine }) => { if (sameMachine) setMergePending(ev.data.pending); }, // the row says more from the tasks' own merge steps
+  "process.updated": ({ mine }) => { if (mine) procsChanged(); }, // the processes, and a CLI project's run (it has no event of its own)
+  "preview.updated": ({ ev, m }) => previewEvent(ev.data, m),
+  "permission.updated": onPermission,
+  "usage.updated": onUsageUpdated,
+  "claude.status": ({ ev, m }) => { if (m.local) onClaudeStatus(ev.data); },
+  "ci.updated": onCiUpdated,
+  "remote.updated": onRemoteUpdated,
+  "checkouts.updated": onCheckoutsUpdated,
+};
+
+function onRunners({ m }) {
+  if (m.local) { refreshMachines().catch(fail); loadChatRunners(); }
+}
+
+// A runner linked or unlinked here, in another browser or on the runner's
+// Projects screen shows on both sides.
+function onProjectUpdated() {
+  loadProjects().then(async () => {
+    syncSettingsRunners();
+    renderNeeds(); // its projects' names
+    loadChatRunners({ general: false }); // its runs-on labels may have changed which runners its chat can pick
+    if ($("#runners-sheet").open) { await renderRunners({ background: true }); await refreshRunnerLinks(); }
+  }).catch(fail);
+}
+
+function onTodoUpdated({ ev, cards, where }) {
+  if (!cards) return;
+  const t = ev.data, prev = state.todos.get(ev.todo_id);
+  const moved = prev?.status !== t.status;
+  state.todos.set(ev.todo_id, t);
+  // Drop an activity whose end we missed: nothing runs for a task in drafts, the queue or merged, and Claude's command is over once the task is in review, failed or merging. Dash's own phases (tests) stay.
+  const cur = state.activity.get(ev.todo_id);
+  if (cur && !activityAfterStatus(cur, t.status, prev?.status)) state.activity.delete(ev.todo_id);
+  scheduleBoard(); // once a frame, however many tasks change at once
+  if (moved) scanTasksChanged(ev.todo_id); // a run's draft merged, queued, …
+  if (t.goal_id && moved) goalTaskChanged(t);
+  if (state.detail === ev.todo_id) {
+    renderDetail(); // its diff too, when something it shows changed (refreshPane)
+    if (moved && t.worktree) loadDiff();
+    // Dash explains the failure in the chat.
+    if (prev && moved && t.status === "failed" && !todoChat.busy) loadTodoChat().catch(fail);
+  } else if (moved && waitsFor(state.todos.get(state.detail), ev.todo_id)) {
+    renderDetail(); // the open task's "waiting for" line
   }
+  if (prev && moved) announceStatus(t, ev.todo_id, where);
+  if (prev && prev.revert?.commit !== t.revert?.commit) loadUnpushed().catch(fail);
+  if (prev && !prev.revert && t.revert) {
+    const url = t.revert.pr_url;
+    toast(title(t), { tone: "pr", icon: "undo", where, head: url ? "Revert pull request opened" : "Reverted", action: url ? { label: "View", run: () => window.open(url, "_blank", "noopener") } : openTodo(ev.todo_id) });
+  }
+  if (prev && !prev.pr && t.pr) toast(title(t), { tone: "pr", where, head: `Pull request #${t.pr.number} opened`, action: { label: "View", run: () => window.open(t.pr.url, "_blank", "noopener") } });
+}
+
+// STATUS_NEWS says how a task of the open project that moved to a status is
+// announced: the toast, the desktop notification and the spoken line. A
+// status without an entry isn't announced; news picks the entry for task t.
+const STATUS_NEWS = {
+  review: () => ({ head: "Ready for review", tone: "review", open: true, note: "Ready for review", kind: "task.review", say: "Ready for review" }),
+  failed: (t) => ({ head: "Failed", tone: "error", open: true, note: "Failed", detail: t.error, kind: "task.failed", say: "Task failed" }),
+  merged: (t) => closedNoChanges(t)
+    ? { head: "Closed · no changes", tone: "ok", icon: "check", note: "Closed", say: "Task finished with no changes" }
+    : { head: "Merged", tone: "ok", icon: "merge", note: "Merged", say: "Task finished and merged", unpushed: true },
+};
+
+// announceStatus tells the user task t (id) moved to its status, as STATUS_NEWS says.
+function announceStatus(t, id, where) {
+  const n = STATUS_NEWS[t.status]?.(t);
+  if (!n) return;
+  toast(title(t), { tone: n.tone, where, head: n.head, ...(n.icon ? { icon: n.icon } : {}), ...(n.open ? { action: openTodo(id) } : {}) });
+  if (n.kind) notify(n.note, t, n.detail || "", !here(), n.kind);
+  else notify(n.note, t);
+  if (n.unpushed) loadUnpushed().catch(fail);
+  speakStatus(n.say, t);
+}
+
+function onTodoDeleted({ ev, cards }) {
+  if (!cards) return;
+  state.todos.delete(ev.todo_id);
+  state.lastLine.delete(ev.todo_id);
+  if (state.detail === ev.todo_id) closeDetail();
+  scheduleBoard();
+  scanTasksChanged(ev.todo_id);
+}
+
+// Only the open project's cards show it; selectProject clears the map.
+function onTodoOutput({ ev, cards }) {
+  if (!cards) return;
+  state.lastLine.set(ev.todo_id, String(ev.data).split("\n").pop());
+  updateLiveLine(ev.todo_id);
+}
+
+function onTodoEvent({ ev, cards }) {
+  if (cards) trackActivity(ev.todo_id, ev.data);
+  if (state.detail === ev.todo_id) addWorkerEvent(ev.todo_id, ev.data);
+}
+
+function onGoalUpdated({ ev, m, mine }) {
+  goalChatEvent(ev.data, m); // a wake-up added to the coordinator's conversation
+  onAllEvent(ev, m); // Goals → All projects
+  if (mine) onGoalEvent(ev);
+}
+
+function onGoalDeletedEvent({ ev, m, mine }) {
+  goalChatGone(ev.data, m);
+  onAllEvent(ev, m);
+  if (mine) onGoalDeleted(ev.data?.id);
+}
+
+function onDeployUpdated({ ev, m, mine }) {
+  onDeployEvent(ev, m); // the pipeline's project's, or the open project's (History's markers)
+  if (mine && ev.data?.status === "live") { refreshGraph(); forgetLive(ev.project_id); } // History's markers, tasks' "Live in"
+}
+
+function onScanSettings({ mine }) {
+  if (mine && scans.loaded) loadScans().catch(() => {});
+}
+
+function onPermission({ ev, cards, where }) {
+  if (!cards) return;
+  const p = ev.data;
+  state.perms = state.perms.filter((x) => x.id !== p.id);
+  if (!p.decision) {
+    state.perms.push(p);
+    const t = state.todos.get(p.todo_id);
+    toast(t ? `${permLine(p)} · ${title(t)}` : permLine(p), { tone: "approval", where, head: permHead(p), action: t ? { label: isQuestion(p) ? "Answer" : "Review", run: () => openDetail(t.id) } : null });
+    if (t) notify(permNote(p), t, describePerm(p).detail, !here(), "permission.needed");
+    speakApproval(p);
+  }
+  renderPerms();
+}
+
+function onUsageUpdated({ ev, sameMachine }) {
+  if (!sameMachine) return;
+  // On a hub that doesn't run Claude the usage shown is your runner's,
+  // which only GET /api/usage gives.
+  if (chatRunner.info?.local === false) loadUsage().then(paceChanged, () => {});
+  else { state.usage = ev.data; renderUsage(); paceChanged(); }
+}
+
+function onCiUpdated({ ev, mine }) {
+  if (!mine) return;
+  const ci = ev.data, was = state.ci;
+  if (was?.state && was.state !== "failing" && ci.state === "failing") {
+    toast(ci.todo_id ? "Claude is on it" : "", { tone: "error", where: projectName(state.project), head: `Build failing on ${ci.branch}`, action: ci.todo_id ? openTodo(ci.todo_id) : null });
+    notify(`Build failing on ${ci.branch}`, { title: state.project.name, prompt: "" }, "", !here(), "build.failing");
+  }
+  if (was?.state === "failing" && ci.state === "passing") toast("", { tone: "ok", where: projectName(state.project), head: `Build passing again on ${ci.branch}` });
+  releaseNews(was?.release, ci.release);
+  // The event leaves out the past release builds' runs (release_history,
+  // the progress bars' history): keep those, and read them again once
+  // a new release starts, as the one before it is now one of them.
+  const prevTag = was?.release?.tag;
+  state.ci = { ...ci, release_history: was?.release_history };
+  renderCI();
+  if (prevTag !== ci.release?.tag) loadCI().catch(() => {});
+}
+
+function onRemoteUpdated({ ev, mine }) {
+  if (!mine) return;
+  if (state.remote?.ahead !== ev.data.ahead || state.remote?.behind !== ev.data.behind) loadUnpushed().catch(() => {});
+  state.remote = ev.data;
+  renderRemote();
+  refreshGraph(); // a fetch brought commits: History, and a Run's preview's Update
+  loadCheckouts().catch(() => {});
+}
+
+function onCheckoutsUpdated({ ev, mine }) {
+  if (!mine) return;
+  state.checkouts = ev.data || [];
+  renderCheckouts();
+  // On a hub, a runner's fetch says origin moved only this way (no
+  // remote.updated): History, and a Run's preview's Update.
+  refreshGraph();
 }
 
 // Keeps each project's running / ready-for-review todos current for the sidebar dots.

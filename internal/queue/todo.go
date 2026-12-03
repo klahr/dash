@@ -1365,61 +1365,14 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 	if err := e.overTaskCap(t, p); err != nil {
 		return "", err
 	}
-	dir, err := e.Shared.claudeDir(*t)
+	exec := e.execFor(p, *t)
+	run, err := e.prepareRun(t, p, wt, exec, log)
 	if err != nil {
 		return "", err
 	}
-	req := agent.ExecRequest{Dir: wt.Path, Shared: dir}
-	// A provider that can't continue a session starts each run fresh, with
-	// the full task and every note (BuildPrompt).
-	exec := e.execFor(p, *t)
-	resume := agent.CanResume(exec)
-	session := t.SessionID
-	if !resume {
-		session = ""
-	}
-	unsent := t.Feedback[min(t.FeedbackSent, len(t.Feedback)):]
-	given := len(t.Feedback) // notes added during the run (a conflict ahead in the merge queue) wait for the next one
-	stat := model.TodoRun{Kind: model.RunFirst}
-	switch {
-	case session != "" && len(unsent) > 0:
-		req.Resume, req.Prompt = session, agent.ContinuePrompt(unsent)
-		stat.Kind = model.RunNotes
-	case session != "":
-		req.Resume, req.Prompt = session, agent.ContinuePrompt([]string{"You were interrupted. Continue where you left off and finish the task."})
-		stat.Kind = model.RunInterrupted
-	default:
-		req.Prompt = agent.BuildPrompt(*t)
-		if t.BuildsOn != "" && !resume {
-			log("⚠ this agent can't continue the Claude session of the task this builds on; starting a fresh one with the full task")
-		} else if parent, ok := e.buildsOn(*t, log); ok {
-			// A follow-up: continue the earlier task's session in a fork of
-			// it, so that session stays as it is.
-			req.Resume, req.ForkSession, req.Prompt = parent.LatestSession(), true, agent.FollowUpPrompt(*t, parent)
-			log(fmt.Sprintf("▶ building on %q: continuing its Claude session %s in a new one", taskName(parent), req.Resume))
-		}
-		if t.Runs > 0 {
-			stat.Kind = model.RunRetry
-		}
-	}
-	if req.Resume != "" && !req.ForkSession {
-		log("▶ resuming Claude session " + req.Resume)
-	}
+	req, stat := run.req, run.stat
 	emit := func(ev model.RunEvent) { e.Log.Event(*t, ev) }
-	switch {
-	case req.ForkSession:
-		emit(model.RunEvent{Kind: "run_start", Text: "Started from an earlier task's session"})
-	case len(unsent) > 0 && req.Resume != "":
-		emit(model.RunEvent{Kind: "run_start", Text: "Rework"})
-	case req.Resume != "":
-		emit(model.RunEvent{Kind: "run_start", Text: "Resumed"})
-	default:
-		emit(model.RunEvent{Kind: "run_start", Text: "Started"})
-	}
-	e.deliverNotes(t, emit)
-	for _, n := range unsent {
-		emit(model.RunEvent{Kind: "prompt", Text: n})
-	}
+	e.announceRun(t, req, run.unsent, emit)
 	release := e.claudeArgs(&req, &stat, *t, p, log)
 	defer release()
 
@@ -1460,23 +1413,118 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 	stat.ChatUsage, stat.Turns, stat.CostUSD, stat.Estimated = res.Usage, res.Turns, res.CostUSD, res.Estimated
 	stat.Seconds = max(1, int(time.Since(stat.At).Seconds()))
 	overCap := capWatch.over.Load() && ctx.Err() == nil
-	switch {
-	case mem.OOMKilled():
-		err = mem.Err()
-		log("✖ " + err.Error())
-	case overCap:
-		err = errors.New(model.TaskCapError(capUSD))
-	case overTime.Load() && ctx.Err() == nil:
-		err = fmt.Errorf("stopped: Claude worked longer than the %d-minute limit; rework it to let Claude continue, or raise the limit in the project settings", p.RunMinutes())
-	case res.Stop == agent.StopMaxTurns:
-		err = fmt.Errorf("stopped: Claude used its %d-turn limit; rework it to let Claude continue, or raise the limit in the project settings", p.TurnLimit())
+	if why := stopReason(ctx, mem, overCap, overTime.Load(), capUSD, res, p); why != nil {
+		err = why
+		if mem.OOMKilled() {
+			log("✖ " + err.Error())
+		}
 	}
 	if err != nil {
 		emit(model.RunEvent{Kind: "run_end", Text: err.Error(), IsError: true})
 	} else {
 		emit(model.RunEvent{Kind: "run_end"})
 	}
-	nt, uerr := e.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+	e.recordRun(t, res, stat, overCap, capUSD, run.given, capWatch)
+	if err == nil {
+		e.summarize(t.ID, res.Result)
+	}
+	return strings.TrimSpace(res.Result), err
+}
+
+// preparedRun is what runClaude sends Claude (prepareRun).
+type preparedRun struct {
+	req    agent.ExecRequest
+	stat   model.TodoRun
+	unsent []string // the notes Claude hasn't seen yet
+	given  int      // how many notes this run hands over (FeedbackSent once it ends)
+}
+
+// prepareRun chooses how t's next run starts: resuming its session with the
+// notes Claude hasn't seen, resuming an interrupted one, forking the session
+// of the task it builds on, or fresh with the full task.
+func (e *TodoEngine) prepareRun(t *model.Todo, p model.Project, wt model.Worktree, exec agent.Executor, log func(string)) (preparedRun, error) {
+	dir, err := e.Shared.claudeDir(*t)
+	if err != nil {
+		return preparedRun{}, err
+	}
+	req := agent.ExecRequest{Dir: wt.Path, Shared: dir}
+	// A provider that can't continue a session starts each run fresh, with
+	// the full task and every note (BuildPrompt).
+	resume := agent.CanResume(exec)
+	session := t.SessionID
+	if !resume {
+		session = ""
+	}
+	unsent := t.Feedback[min(t.FeedbackSent, len(t.Feedback)):]
+	given := len(t.Feedback) // notes added during the run (a conflict ahead in the merge queue) wait for the next one
+	stat := model.TodoRun{Kind: model.RunFirst}
+	switch {
+	case session != "" && len(unsent) > 0:
+		req.Resume, req.Prompt = session, agent.ContinuePrompt(unsent)
+		stat.Kind = model.RunNotes
+	case session != "":
+		req.Resume, req.Prompt = session, agent.ContinuePrompt([]string{"You were interrupted. Continue where you left off and finish the task."})
+		stat.Kind = model.RunInterrupted
+	default:
+		req.Prompt = agent.BuildPrompt(*t)
+		if t.BuildsOn != "" && !resume {
+			log("⚠ this agent can't continue the Claude session of the task this builds on; starting a fresh one with the full task")
+		} else if parent, ok := e.buildsOn(*t, log); ok {
+			// A follow-up: continue the earlier task's session in a fork of
+			// it, so that session stays as it is.
+			req.Resume, req.ForkSession, req.Prompt = parent.LatestSession(), true, agent.FollowUpPrompt(*t, parent)
+			log(fmt.Sprintf("▶ building on %q: continuing its Claude session %s in a new one", taskName(parent), req.Resume))
+		}
+		if t.Runs > 0 {
+			stat.Kind = model.RunRetry
+		}
+	}
+	if req.Resume != "" && !req.ForkSession {
+		log("▶ resuming Claude session " + req.Resume)
+	}
+	return preparedRun{req: req, stat: stat, unsent: unsent, given: given}, nil
+}
+
+// announceRun puts the start of a run in t's log: how it starts, the notes
+// delivered with it, and the ones Claude is sent.
+func (e *TodoEngine) announceRun(t *model.Todo, req agent.ExecRequest, unsent []string, emit func(model.RunEvent)) {
+	switch {
+	case req.ForkSession:
+		emit(model.RunEvent{Kind: "run_start", Text: "Started from an earlier task's session"})
+	case len(unsent) > 0 && req.Resume != "":
+		emit(model.RunEvent{Kind: "run_start", Text: "Rework"})
+	case req.Resume != "":
+		emit(model.RunEvent{Kind: "run_start", Text: "Resumed"})
+	default:
+		emit(model.RunEvent{Kind: "run_start", Text: "Started"})
+	}
+	e.deliverNotes(t, emit)
+	for _, n := range unsent {
+		emit(model.RunEvent{Kind: "prompt", Text: n})
+	}
+}
+
+// stopReason is why a run was stopped by one of its guards (memory, the
+// spending cap, the time limit, the turn limit), or nil when none stopped
+// it. ctx is the task's: a run cancelled from outside isn't over a limit.
+func stopReason(ctx context.Context, mem *memlimit.Group, overCap, overTime bool, capUSD float64, res agent.ExecResult, p model.Project) error {
+	switch {
+	case mem.OOMKilled():
+		return mem.Err()
+	case overCap:
+		return errors.New(model.TaskCapError(capUSD))
+	case overTime && ctx.Err() == nil:
+		return fmt.Errorf("stopped: Claude worked longer than the %d-minute limit; rework it to let Claude continue, or raise the limit in the project settings", p.RunMinutes())
+	case res.Stop == agent.StopMaxTurns:
+		return fmt.Errorf("stopped: Claude used its %d-turn limit; rework it to let Claude continue, or raise the limit in the project settings", p.TurnLimit())
+	}
+	return nil
+}
+
+// recordRun stores what a run of t did: its session, cost, stats and the
+// notes it handed over (given), and whether it hit the spending cap.
+func (e *TodoEngine) recordRun(t *model.Todo, res agent.ExecResult, stat model.TodoRun, overCap bool, capUSD float64, given int, capWatch *capWatcher) {
+	nt, err := e.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 		if res.SessionID != "" {
 			x.SessionID, x.LastSessionID = res.SessionID, res.SessionID
 		}
@@ -1491,15 +1539,11 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 		x.FeedbackSent = min(given, len(x.Feedback))
 		return nil
 	})
-	if uerr == nil {
+	if err == nil {
 		*t = nt
 	}
 	capWatch.publish(*t)
 	e.spentChanged(t.ProjectID)
-	if err == nil {
-		e.summarize(t.ID, res.Result)
-	}
-	return strings.TrimSpace(res.Result), err
 }
 
 // buildsOn is the task t builds on, when t should start from its Claude
