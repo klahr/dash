@@ -153,7 +153,20 @@ func Setup(spec Spec) (uint64, error) {
 // methods do nothing on nil.
 type Group struct {
 	limit uint64
-	g     *group
+	g     *group // nil in a group FakeOOM made
+	oom   bool   // FakeOOM made it: it says the kernel killed its processes
+}
+
+// fake is the limit of the groups New makes while FakeOOM is on.
+var fake atomic.Pointer[uint64]
+
+// FakeOOM makes New return, until restore is called, groups that put no
+// process in a cgroup and say the kernel killed their processes for using
+// more than limit bytes. It is for tests of what callers do on an OOM kill;
+// such a test must not run in parallel with others that start processes.
+func FakeOOM(limit uint64) (restore func()) {
+	fake.Store(&limit)
+	return func() { fake.Store(nil) }
 }
 
 // New is a cgroup for a run of name (a task's id, say), or nil when the
@@ -161,6 +174,9 @@ type Group struct {
 // commands in it with Contain, see whether the kernel killed them with
 // OOMKilled, and Close it after.
 func New(name string) *Group {
+	if l := fake.Load(); l != nil {
+		return &Group{limit: *l, oom: true}
+	}
 	m := cur.Load()
 	if m == nil {
 		return nil
@@ -176,7 +192,7 @@ func New(name string) *Group {
 // Contain makes cmd start in the group. Call it before cmd.Start, after
 // whatever else sets cmd.SysProcAttr (localrun.Group).
 func (g *Group) Contain(cmd *exec.Cmd) {
-	if g != nil {
+	if g != nil && g.g != nil {
 		g.g.contain(cmd)
 	}
 }
@@ -191,7 +207,9 @@ func (g *Group) Limit() uint64 {
 
 // OOMKilled says whether the kernel killed processes of the group for
 // using more memory than allowed.
-func (g *Group) OOMKilled() bool { return g != nil && g.g.oomKilled() }
+func (g *Group) OOMKilled() bool {
+	return g != nil && (g.oom || g.g != nil && g.g.oomKilled())
+}
 
 // Err is Reason when the group was OOM-killed, else nil. The error is
 // ErrOOM (errors.Is).
@@ -216,7 +234,7 @@ func (e oomError) Is(target error) bool { return target == ErrOOM }
 // it waits a little for that (localrun.Reap), then kills what is left. It
 // returns at once.
 func (g *Group) Close() {
-	if g != nil {
+	if g != nil && g.g != nil {
 		g.g.close()
 	}
 }

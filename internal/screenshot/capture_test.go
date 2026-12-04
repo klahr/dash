@@ -2,6 +2,7 @@ package screenshot
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/testgit"
 )
@@ -167,6 +169,54 @@ func TestServerThatDoesntStart(t *testing.T) {
 	case <-srv.exited:
 	default:
 		t.Fatal("the server still runs")
+	}
+}
+
+// A server the kernel killed for using too much memory says so.
+func TestServerKilledForMemory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("bash scripts")
+	}
+	defer memlimit.FakeOOM(1 << 30)()
+	port, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := startServer(t.TempDir(), "echo starting; exit 137", nil, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-srv.exited:
+	case <-time.After(10 * time.Second):
+		srv.stop()
+		t.Fatalf("the script didn't exit: %q", srv.log.last())
+	}
+	err = srv.wait(context.Background(), port, 10*time.Second)
+	srv.stop()
+	if err == nil || !errors.Is(err, memlimit.ErrOOM) || !strings.Contains(err.Error(), "killed: out of memory") ||
+		!strings.Contains(err.Error(), "starting") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A setup command that fails is its exit code and the first line of its
+// errors; one that can't run is that error, not an exit code.
+func TestSetupThatFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("bash scripts")
+	}
+	j := Job{Project: model.Project{Screenshots: &model.ScreenshotSettings{On: true, SetupCommand: "echo 'Set-Cookie: a=b'; echo boom >&2; exit 4"}}}
+	cookies, err := runSetup(context.Background(), j, t.TempDir(), 1, "http://127.0.0.1:1")
+	if err == nil || err.Error() != "exited 4: boom" {
+		t.Fatalf("got %v", err)
+	}
+	if len(cookies) != 1 || cookies[0] != [2]string{"a", "b"} {
+		t.Errorf("cookies = %q", cookies)
+	}
+	_, err = runSetup(context.Background(), j, filepath.Join(t.TempDir(), "missing"), 1, "http://127.0.0.1:1")
+	if err == nil || strings.HasPrefix(err.Error(), "exited") {
+		t.Fatalf("in a missing folder: %v", err)
 	}
 }
 

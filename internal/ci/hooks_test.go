@@ -505,6 +505,11 @@ func TestHookUnreadableSecret(t *testing.T) {
 	if err := h.Deliver(0, "ping", sign(old, ping), ping); !errors.Is(err, ErrHookRefused) {
 		t.Fatalf("delivery to an unreadable webhook: %v", err)
 	}
+	// Its secret reads as "": a delivery signed with the empty key is no
+	// better.
+	if err := h.Deliver(0, "ping", sign("", ping), ping); !errors.Is(err, ErrHookRefused) {
+		t.Fatalf("delivery signed with the empty key: %v", err)
+	}
 	if st := h.Status(p); st.State != HookPending || !strings.Contains(st.Reason, "can't read") {
 		t.Fatalf("status = %+v", st)
 	}

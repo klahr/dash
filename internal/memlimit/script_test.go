@@ -42,6 +42,24 @@ func TestScript(t *testing.T) {
 	}
 }
 
+// When the kernel killed the script for using too much memory, finish says
+// so, whatever Wait returned.
+func TestScriptOOM(t *testing.T) {
+	defer FakeOOM(3 << 30)()
+	cmd, finish, err := Script(context.Background(), ScriptOpts{
+		What: "test", Dir: t.TempDir(), Script: "true", Signal: syscall.SIGKILL, Grace: time.Second, MemGroup: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := finish(nil); code != -1 || !errors.Is(err, ErrOOM) || err.Error() != Reason(3<<30) {
+		t.Errorf("finish = %d, %v", code, err)
+	}
+}
+
 func TestErrOOM(t *testing.T) {
 	err := error(oomError(3 << 30))
 	if !errors.Is(err, ErrOOM) || err.Error() != Reason(3<<30) {

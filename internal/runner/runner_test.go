@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
 )
 
@@ -217,6 +218,32 @@ func TestExitedRunsAreForgotten(t *testing.T) {
 	}
 	if n := len(m.List("proj")); n != 2 {
 		t.Fatalf("want 2 processes, got %d", n)
+	}
+}
+
+// A task the kernel killed for using too much memory says so at the end of
+// its output. Not parallel: FakeOOM is for every process started meanwhile.
+func TestTaskKilledForMemory(t *testing.T) {
+	defer memlimit.FakeOOM(1 << 30)()
+	m := NewManager(nopPub{})
+	p, err := m.StartTask("proj", t.TempDir(), "echo out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if got, err := m.Get(p.ID); err == nil && !got.Running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the task didn't end")
+		}
+	}
+	s, err := m.Attach(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := string(s.Scrollback); !strings.Contains(out, "[dash: killed: out of memory") {
+		t.Fatalf("output %q", out)
 	}
 }
 
