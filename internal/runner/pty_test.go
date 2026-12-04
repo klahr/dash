@@ -15,11 +15,18 @@ type nopPub struct{}
 
 func (nopPub) Publish(model.Event) {}
 
+// outputWait is how long readUntil and readSize wait for output. It is long
+// on purpose: under a full test run on a loaded Windows machine, bash on a
+// new ConPTY can take well over 10s to show its first prompt (the console
+// host's start-up sequences come first). Waiting longer costs nothing when
+// the output comes.
+const outputWait = time.Minute
+
 func readUntil(t *testing.T, s *Session, want string) string {
 	t.Helper()
 	var buf bytes.Buffer
 	buf.Write(s.Scrollback)
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(outputWait)
 	for !strings.Contains(buf.String(), want) {
 		select {
 		case b, ok := <-s.Output:
@@ -39,7 +46,7 @@ func readUntil(t *testing.T, s *Session, want string) string {
 func readSize(t *testing.T, s *Session) string {
 	t.Helper()
 	var buf bytes.Buffer
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(outputWait)
 	for {
 		for _, size := range []string{"30 100", "24 80"} {
 			if strings.Contains(buf.String(), size) {
@@ -58,6 +65,24 @@ func readSize(t *testing.T, s *Session) string {
 	}
 }
 
+// stopAndWait stops process id, if it still runs, and waits until it has
+// ended (Manager.Stop kills it after a grace period at the latest).
+func stopAndWait(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	if err := m.Stop(id); err != nil {
+		t.Errorf("Stop: %v", err)
+		return
+	}
+	deadline := time.Now().Add(outputWait)
+	for time.Now().Before(deadline) {
+		if got, _ := m.Get(id); !got.Running {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Errorf("process %s still running %v after Stop", id, outputWait)
+}
+
 // TestPTYEchoResizeStop runs on every system, Windows (ConPTY) included.
 func TestPTYEchoResizeStop(t *testing.T) {
 	t.Parallel()
@@ -70,6 +95,10 @@ func TestPTYEchoResizeStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Registered after t.TempDir, so it runs before TempDir's cleanup: if the
+	// test fails before its own Stop, the shell must not still hold its
+	// directory (Windows can't remove a directory a process is in).
+	t.Cleanup(func() { stopAndWait(t, m, p.ID) })
 	s, err := m.Attach(p.ID)
 	if err != nil {
 		t.Fatal(err)
