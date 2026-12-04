@@ -140,3 +140,39 @@ func TestHubLinkCarriesMergeTests(t *testing.T) {
 		t.Errorf("hub turned it back to full, runner has %q", p.MergeTests)
 	}
 }
+
+// A runner's copy of a hub project takes the hub's merge batch size, kept
+// between 0 and model.MaxMergeBatch; an older hub that sends none leaves the
+// runner's own.
+func TestHubLinkCarriesMergeBatch(t *testing.T) {
+	parallel(t)
+
+	s, h, remote := runnerSide(t, 7)
+	link := func(v *int) model.Project {
+		t.Helper()
+		b, _ := json.Marshal(dispatch.Link{Name: "Shared App", RemoteURL: remote, DefaultBranch: "main", OrgID: 7, MergeBatch: v})
+		w := send(h, "PUT", "/api/hub/projects/hub-p1", string(b))
+		var linked dispatch.Linked
+		if w.Code/100 != 2 || json.Unmarshal(w.Body.Bytes(), &linked) != nil {
+			t.Fatalf("link: %d %s", w.Code, w.Body)
+		}
+		p, err := raw(s).GetProject(linked.ProjectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	n := func(v int) *int { return &v }
+	if p := link(n(4)); p.MergeBatch != 4 {
+		t.Errorf("created from the link: merge batch %d, want 4", p.MergeBatch)
+	}
+	if p := link(nil); p.MergeBatch != 4 {
+		t.Errorf("link from an older hub: merge batch %d, want the runner's 4", p.MergeBatch)
+	}
+	if p := link(n(999)); p.MergeBatch != model.MaxMergeBatch {
+		t.Errorf("hub sent 999: merge batch %d, want %d", p.MergeBatch, model.MaxMergeBatch)
+	}
+	if p := link(n(-1)); p.MergeBatch != 0 {
+		t.Errorf("hub sent -1: merge batch %d, want 0", p.MergeBatch)
+	}
+}

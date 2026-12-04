@@ -662,13 +662,16 @@ func (s *Server) fetchMain(ctx context.Context, p model.Project) (ref, warn stri
 		defer cancel()
 		return s.Git.FetchBranch(fctx, p.ID, p.Path, p.DefaultBranch, false)
 	})
-	if err != nil {
-		warn = "couldn't fetch " + p.DefaultBranch + " from origin, using this runner's copy: " + err.Error()
-	}
+	// Without a fetch it falls back to what this clone has: origin's branch
+	// as last fetched, else its own branch. The warning names the one used.
+	ref, used := "refs/heads/"+p.DefaultBranch, "this runner's "+p.DefaultBranch
 	if s.Git.RemoteHasBranch(ctx, p.ID, p.Path, p.DefaultBranch) {
-		return "refs/remotes/origin/" + p.DefaultBranch, warn
+		ref, used = "refs/remotes/origin/"+p.DefaultBranch, "origin/"+p.DefaultBranch+" as last fetched"
 	}
-	return "refs/heads/" + p.DefaultBranch, warn
+	if err != nil {
+		warn = "couldn't fetch " + p.DefaultBranch + " from origin, using " + used + ": " + err.Error()
+	}
+	return ref, warn
 }
 
 // tryCheckout makes a new detached worktree of p's clone at rev ("" for
