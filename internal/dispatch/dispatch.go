@@ -200,7 +200,7 @@ func (d *Dispatcher) claimedLoads(projectID string) (load, mine map[string]int) 
 	load = d.Loads()
 	mine = map[string]int{}
 	for _, t := range d.Store.ListTodos(projectID, model.StatusInProgress) {
-		if t.Runner != "" {
+		if t.Runner != "" && !t.Checking { // checks hold no place of the project's (load counts them)
 			mine[t.Runner]++
 		}
 	}
@@ -265,7 +265,7 @@ func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r 
 	}
 	ds := r.Disk
 	task := Task{Attachments: files, HubTodoID: t.ID, HubProjectID: p.ID, Title: t.Title, Prompt: t.Prompt, Model: t.Model, Feedback: t.Feedback,
-		Fresh: t.Runner != r.ID, Disk: &ds, StartNow: t.StartNow, Rejoin: t.Rejoin && t.Runner == r.ID, TakesDone: true,
+		Fresh: t.Runner != r.ID, Disk: &ds, StartNow: t.StartNow, Rejoin: t.Rejoin && t.Runner == r.ID, TakesDone: true, Retries: true,
 		For: t.WorkFor(), CapUSD: model.TaskCap(p, t), SpentUSD: t.CostUSD, LiveCommit: t.LiveCommit, LiveConflicts: t.LiveConflicts}
 	if len(p.AgentOrder()) > 1 {
 		// The project falls back to other agents: the runner runs this
@@ -1013,6 +1013,11 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 		return store.ErrSkip
 	}
 	to := hubStatus(ts.Status)
+	if ts.Status == model.StatusQueued && ts.Retry {
+		// Its checks failed: it waits on the runner until the hub sends it
+		// again, which it does when the project has a place.
+		to = model.StatusQueued
+	}
 	var ours model.Todo // the task, if it is this runner's
 	undo := false       // its revert conflicted just now
 	adopted := false    // taken by the runner before the hub recorded it
@@ -1218,6 +1223,8 @@ func copyReport(x *model.Todo, ts TaskState, to model.TodoStatus, runnerName str
 		x.Worktree = &model.Worktree{Name: name, Branch: ts.Branch} // no Path: the files are on the runner
 	}
 	x.Error, x.Resumable = "", false
+	x.Checking = to == model.StatusInProgress && ts.Checking
+	x.Retry = to == model.StatusQueued && ts.Retry
 	if to == model.StatusQueued {
 		x.Resumable, x.Rejoin = true, true
 	} else {

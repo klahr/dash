@@ -488,9 +488,16 @@ creator.
 ## Limit a project's tasks at once
 
 In **Project settings → Commands**, set **Tasks at once**. At most that many of the project's
-tasks run at the same time, on this computer and on its runners together. The others stay queued,
-and say why, until one finishes. A new project starts at 5. Clear it for no limit of the
-project's own. The API field is `max_parallel` (`0` for no limit).
+tasks run Claude at the same time, on this computer and on its runners together. The others stay
+queued, and say why, until one finishes or moves on to its checks. A new project starts at 5. Clear
+it for no limit of the project's own. The API field is `max_parallel` (`0` for no limit).
+
+When Claude finishes a task and Dash runs its *Test command*, the task gives up its place, so the
+next queued task starts while the tests run. The tests still count toward the computer's own
+limit (**Tasks at once** of the runner, or `-parallel`), so a runner never runs more tasks and test
+runs together than that. When the tests fail and Claude has a fix left, the task goes back to the
+queue ("tests failed; queued to send the output back to Claude"). It waits for a free place like
+any other task, then continues in the same worktree and Claude session.
 
 On runners, the tasks spread across them. To cap how many of them one runner takes, set **Tasks
 per runner** (see [Shared projects: tasks on runners](several-computers.md#shared-projects-tasks-on-runners)).

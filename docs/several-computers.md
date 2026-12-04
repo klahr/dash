@@ -496,7 +496,9 @@ key ([Whose work a runner does](#whose-work-a-runner-does)). From then on:
   same time. The others go to another runner, or stay queued ("windows runs 2 of this project's
   tasks (the most for one runner)"). Empty is no limit of the project's own: each runner takes up
   to its own **Tasks at once**. It counts this project's tasks only, and applies to a task set to
-  run on one runner too. The API field is `max_per_runner` on `PATCH /api/projects/{id}` (`0` for
+  run on one runner too. Like the project's **Tasks at once**, it doesn't count a task whose tests
+  run after Claude finished; the runner's own **Tasks at once** does. A task whose tests fail
+  waits on the runner until the hub sends it back, when the project has a free place. The API field is `max_per_runner` on `PATCH /api/projects/{id}` (`0` for
   no limit).
 - To run a task on one runner only, pick it under **Runner** in the task form (or in the task's
   pane on a wide screen). The field shows when the project has more than one runner. The task

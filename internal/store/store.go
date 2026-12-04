@@ -185,7 +185,7 @@ func open(db *sql.DB, path string, pub Publisher) (*Store, error) {
 		// reports on it again when it reconnects.
 		if (t.Status == model.StatusInProgress && t.Runner == "") || t.Reviewing {
 			if t.Status == model.StatusInProgress && t.Runner == "" {
-				t.Status = model.StatusQueued
+				t.Status, t.Checking = model.StatusQueued, false
 			}
 			t.Reviewing = false // the chat turn died with the old process
 			todos = append(todos, t)
@@ -669,6 +669,10 @@ func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, e
 	}
 	if cp.Status != model.StatusQueued {
 		cp.Rejoin = false // only a queued todo waits to rejoin its runner
+		cp.Retry = false  // or for a place to retry in
+	}
+	if cp.Status != model.StatusInProgress {
+		cp.Checking = false // only a running todo runs its checks
 	}
 	if cp.Status != model.StatusMerging {
 		cp.MergeStep = nil // only a merging todo has a place in the merge queue

@@ -266,6 +266,9 @@ func (e *TodoEngine) nextQueued(ctx context.Context, sent map[string]bool, local
 		if q.Paused || sent[q.ID] || e.isSending(q.ID) {
 			continue
 		}
+		if q.Retry && q.HubTodoID != "" && e.Remote == nil {
+			continue // a runner's: waits for its hub to send it again (queueRetry)
+		}
 		if q.MergeMain && e.conflictBusy(q.ProjectID) {
 			continue // waits until the conflict being fixed has landed
 		}
@@ -516,9 +519,10 @@ func (e *TodoEngine) isSending(id string) bool {
 }
 
 // projectBusy counts project projectID's tasks that take one of its
-// Project.MaxParallel places: in progress (here or on a runner), or being
-// sent to a runner. A task sent just now may be counted twice for a moment,
-// never not at all.
+// Project.MaxParallel places: in progress (here or on a runner) and not
+// running their checks after their Claude session (model.Todo.Checking),
+// or being sent to a runner. A task sent just now may be counted twice for
+// a moment, never not at all.
 func (e *TodoEngine) projectBusy(projectID string) int {
 	e.mu.Lock()
 	n := 0
@@ -528,16 +532,21 @@ func (e *TodoEngine) projectBusy(projectID string) int {
 		}
 	}
 	e.mu.Unlock()
-	return n + len(e.Store.ListTodos(projectID, model.StatusInProgress))
+	for _, t := range e.Store.ListTodos(projectID, model.StatusInProgress) {
+		if !t.Checking {
+			n++
+		}
+	}
+	return n
 }
 
 // ProjectFullNote is why a queued task waits while its project has limit
 // tasks in progress already (model.Project.MaxParallel).
 func ProjectFullNote(limit int) string {
 	if limit == 1 {
-		return "the project runs one task at a time; it starts when the running one finishes"
+		return "the project runs one task at a time; it starts when the running one finishes or moves on to its checks"
 	}
-	return fmt.Sprintf("the project runs at most %d tasks at a time; it starts when one of them finishes", limit)
+	return fmt.Sprintf("the project runs at most %d tasks at a time; it starts when one of them finishes or moves on to its checks", limit)
 }
 
 // sentToRunner records the outcome of sending t to a runner: in progress
@@ -579,7 +588,8 @@ func (e *TodoEngine) conflictBusy(projectID string) bool {
 	busy := false
 	for id, pid := range e.resolving {
 		t, err := e.Store.GetTodo(id)
-		if err != nil || (t.Status != model.StatusInProgress && t.Status != model.StatusMerging) {
+		retrying := t.Status == model.StatusQueued && t.Retry // its fix's checks failed: it continues
+		if err != nil || (t.Status != model.StatusInProgress && t.Status != model.StatusMerging && !retrying) {
 			delete(e.resolving, id) // landed, failed, deleted or back in review or the queue
 			continue
 		}
@@ -816,6 +826,10 @@ func (e *TodoEngine) work(ctx context.Context, t model.Todo) {
 		}
 		if next == stepHandOff {
 			break
+		}
+		if next == stepRequeue {
+			r.queueRetry()
+			return
 		}
 	}
 
@@ -1087,6 +1101,7 @@ const (
 	stepAgain   step = iota // Claude runs again, with a note on what to fix
 	stepHandOff             // the work is ready: hand it off
 	stepDone                // the task is finished here (nothing changed)
+	stepRequeue             // the checks failed: back to the queue for a place, then Claude fixes them (queueRetry)
 )
 
 // commitAndCheck commits Claude's work and runs the project's tests on it.
@@ -1180,6 +1195,11 @@ func (r *todoRun) commitAndCheck() (step, error) {
 			return stepHandOff, nil
 		}
 	}
+	// Claude's session is over: the task gives up its place in the
+	// project (Project.MaxParallel) while its checks run, so a queued one
+	// may start. It stays Checking until it leaves in progress.
+	_ = r.update(func(x *model.Todo) { x.Checking = true })
+	e.Kick()
 	checks := e.runChecks(ctx, r.t, p, wt.Path, "review")
 	_ = r.update(func(x *model.Todo) { x.Checks = &checks })
 	if ctx.Err() != nil {
@@ -1188,10 +1208,43 @@ func (r *todoRun) commitAndCheck() (step, error) {
 	if checks.Passed || r.t.AutoFixes >= p.MaxAutoFixes {
 		return stepHandOff, nil
 	}
-	r.log(fmt.Sprintf("↻ tests failed; sending the output back to Claude (fix %d of %d)", r.t.AutoFixes+1, p.MaxAutoFixes))
 	_ = r.update(func(x *model.Todo) { x.AutoFixes++ })
 	_ = r.addNote(testNote(checks))
+	if r.t.HubTodoID == "" || r.t.HubRetries {
+		return stepRequeue, nil
+	}
+	// An older hub doesn't send a retry back: Claude fixes it at once.
+	r.log(fmt.Sprintf("↻ tests failed; sending the output back to Claude (fix %d of %d)", r.t.AutoFixes, p.MaxAutoFixes))
+	_ = r.update(func(x *model.Todo) { x.Checking = false })
 	return stepAgain, nil
+}
+
+// queueRetry queues the task again after its checks failed with a fix
+// left (model.Todo.Retry). Its Claude session gave up its place in the
+// project when the checks started; the fix takes one again through the
+// queue, like any start, so it never runs past the project's limit. The
+// next run continues in its worktree and Claude session, with the checks'
+// output as a note. A hub's task on a runner waits for its hub to send it
+// again: the hub holds the limit across the project's runners.
+func (r *todoRun) queueRetry() {
+	e, t := r.e, r.t
+	fix := fmt.Sprintf("fix %d of %d", t.AutoFixes, r.p.MaxAutoFixes)
+	if t.HubTodoID != "" {
+		r.log("↻ tests failed; the output goes back to Claude (" + fix + ") when the hub sends the task again")
+	} else {
+		r.log("↻ tests failed; queued to send the output back to Claude (" + fix + ") when the project has a free place")
+	}
+	_, err := e.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+		if x.Status != model.StatusInProgress {
+			return fmt.Errorf("task is %s", x.Status)
+		}
+		x.Status, x.Retry, x.Waiting, x.Error = model.StatusQueued, true, "", ""
+		return nil
+	})
+	if err != nil {
+		slog.Error("queue a retry", "todo", t.ID, "err", err)
+	}
+	// The worker ends; when it has, the dispatcher looks at the queue again.
 }
 
 // handOff sends finished work on: to the merge queue (approved or

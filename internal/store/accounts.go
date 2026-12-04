@@ -834,7 +834,7 @@ func (s *Store) orphanedQueuedLocked(orgID, target int64) []*model.Todo {
 			cp.RunBy = 0 // Dash's own: DashWorkFor gives it to someone else
 		} else {
 			cp.Status, cp.Error = model.StatusDraft, ""
-			cp.Paused, cp.Waiting, cp.StartNow, cp.Rejoin = false, "", false, false
+			cp.Paused, cp.Waiting, cp.StartNow, cp.Rejoin, cp.Retry = false, "", false, false, false
 		}
 		out = append(out, &cp)
 	}

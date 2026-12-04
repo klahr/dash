@@ -186,7 +186,8 @@ type Project struct {
 	MaxTurns      int `json:"max_turns,omitempty"`
 	// MaxParallel is the most of the project's tasks in progress at once,
 	// wherever they run (here or on its runners); 0 means no limit of its
-	// own. The others stay queued until one finishes.
+	// own. The others stay queued until one finishes. A task whose checks
+	// run after its Claude session (Todo.Checking) doesn't count.
 	MaxParallel int `json:"max_parallel,omitempty"`
 	// MaxPerRunner is the most of the project's tasks one runner has in
 	// progress at once; 0 means no cap of its own (each runner's own
@@ -773,10 +774,27 @@ type Todo struct {
 	// back to that runner, and that runner's news that it reached review,
 	// merging, merged or failed still counts. Cleared when it leaves Queued.
 	Rejoin bool `json:"rejoin,omitempty"`
+	// Checking: an in-progress todo whose Claude session has ended and
+	// whose checks (the project's Test command) Dash runs now. It doesn't
+	// take one of its project's MaxParallel places; it still counts toward
+	// its computer's own limit (-parallel), which keeps checks from
+	// overloading it. Cleared when it leaves InProgress.
+	Checking bool `json:"checking,omitempty"`
+	// Retry: a queued todo whose checks failed with a fix left: it waits
+	// for a place in its project (MaxParallel) like any queued task, then
+	// continues in its worktree and Claude session with the checks' output
+	// as a note. On a runner, a hub's task (with HubRetries) waits for its
+	// hub to send it again, as the hub holds the project's limit across
+	// runners. Cleared when it leaves Queued.
+	Retry bool `json:"retry,omitempty"`
 	// HubTodoID is set on a runner for a todo its hub sent: the hub's id
 	// for it. HubNotes counts the hub's feedback notes already added.
-	HubTodoID string `json:"hub_todo_id,omitempty"`
-	HubNotes  int    `json:"hub_notes,omitempty"`
+	// HubRetries: its hub queues a retry after failed checks (Retry) and
+	// sends the task back when its project has a place; with an older hub,
+	// the runner sends the output back to Claude at once.
+	HubTodoID  string `json:"hub_todo_id,omitempty"`
+	HubNotes   int    `json:"hub_notes,omitempty"`
+	HubRetries bool   `json:"hub_retries,omitempty"`
 	// SharedWork is set on a runner for a hub's task it runs for another
 	// member than its owner: Claude and the project's commands run with
 	// the runner's API key only, never its owner's login

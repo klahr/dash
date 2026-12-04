@@ -187,6 +187,11 @@ type Task struct {
 	// TakesDone: the hub understands Accepted.Done. An older hub, which
 	// would take that answer for "started", gets the error instead.
 	TakesDone bool `json:"takes_done,omitempty"`
+	// Retries: the hub queues the task again when the runner reports it
+	// waiting for a retry (TaskState.Retry), and sends it back once its
+	// project has a place. An older hub doesn't, so the runner then sends
+	// failed checks back to Claude at once (model.Todo.HubRetries).
+	Retries bool `json:"retries,omitempty"`
 	// For are the hub's users this run of the task is for
 	// (model.Todo.WorkFor; 0: Dash's own work). The runner takes work for
 	// anyone but its owner only as a shared runner, with its API key alone
@@ -415,7 +420,15 @@ type TaskState struct {
 	Links []model.Link `json:"links,omitempty"`
 	// Session: the runner still has the task's worktree and Claude
 	// session, so it can continue the task.
-	Session   bool      `json:"session,omitempty"`
+	Session bool `json:"session,omitempty"`
+	// Checking is model.Todo.Checking: the task's Claude session is over
+	// and the runner runs its checks, so it doesn't hold a place in its
+	// project's limit (model.Project.MaxParallel) on the hub.
+	Checking bool `json:"checking,omitempty"`
+	// Retry, with Status queued, is model.Todo.Retry: the task's checks
+	// failed, and it waits on the runner for the hub to send it again when
+	// its project has a place (only for a hub that sent Task.Retries).
+	Retry     bool      `json:"retry,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 	// Output is the task's latest progress line and Events its worker's
 	// events since the runner's last report, for the hub's dashboards.
@@ -430,6 +443,7 @@ func StateOf(t model.Todo) TaskState {
 		DiffFiles: t.DiffFiles, DiffAdd: t.DiffAdd, DiffDel: t.DiffDel, NoChanges: t.NoChanges, CostUSD: t.CostUSD, CapHit: t.CapHit, Runs: t.Runs, RunStats: t.RunStats,
 		Checks: t.Checks, PR: t.PR, MergeStep: t.MergeStep, AutoApproval: t.AutoApproval, Screenshots: t.Screenshots.Clone(), MergedCommit: t.MergedCommit, Revert: t.Revert, RevertConflict: t.RevertConflict,
 		Conflicts: t.Conflicts, Links: t.Links, Session: t.Worktree != nil && t.SessionID != "", UpdatedAt: t.UpdatedAt,
+		Checking: t.Checking, Retry: t.Retry,
 	}
 	if t.Worktree != nil {
 		s.Branch = t.Worktree.Branch

@@ -916,6 +916,8 @@ func applyHubResend(x *model.Todo, req dispatch.Task, runWith string, shared boo
 	x.RunWith(runWith)                    // another agent starts a fresh session
 	x.Model = req.Model                   // the hub's task may have changed model since
 	x.SharedWork = x.SharedWork || shared // its session is in the shared config folder once it ran there
+	x.HubRetries = req.Retries
+	x.Retry = false // the hub sent it back: its retry has a place now
 	if n := len(req.Feedback); n > x.HubNotes {
 		x.Feedback = append(x.Feedback, req.Feedback[x.HubNotes:]...)
 		x.HubNotes = n
@@ -948,7 +950,7 @@ func (sv *service) createHubTodo(p model.Project, req dispatch.Task, runWith str
 	}
 	return sv.data.CreateQueuedTodo(model.Todo{
 		ProjectID: p.ID, Title: req.Title, Prompt: req.Prompt, Model: req.Model, Feedback: req.Feedback,
-		HubTodoID: req.HubTodoID, HubNotes: len(req.Feedback), StartNow: req.StartNow, BuildsOn: buildsOn, Agent: runWith,
+		HubTodoID: req.HubTodoID, HubNotes: len(req.Feedback), HubRetries: req.Retries, StartNow: req.StartNow, BuildsOn: buildsOn, Agent: runWith,
 		SharedWork:  shared,
 		Attachments: atts,
 		CapUSD:      hubTaskCap(req, 0),
