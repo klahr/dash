@@ -1129,13 +1129,8 @@ export function setPlanningFilters(project, tags = [], target = "", mine = false
   else renderBoard();
 }
 
-// Esc closes the card (not while a dialog over it, or a field in it, has it).
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !pl.open || document.querySelector("dialog[open]")) return;
-  if (e.target.closest?.("#card-detail textarea, #card-detail input")) { e.target.blur(); return; }
-  e.preventDefault();
-  closeCard();
-});
+// Esc closing the card is the page's: palette.js in the app (one thing per
+// press, the chat pane over the card first), planning-page.js for planners.
 
 function markSelected() {
   for (const li of $$(".pl-card", pl.root)) {

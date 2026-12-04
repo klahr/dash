@@ -9,9 +9,9 @@
 // show what's needed instead. It also keeps the live updates, whose stream
 // sends a planner Planning's events only. Anyone else is sent to the app, on
 // its Planning view.
-import { $, $$ } from "./app/dom.js";
+import { $, $$, h } from "./app/dom.js";
 import { api } from "./app/api.js";
-import { liveSocket } from "./app/livesocket.js";
+import { liveSocket, retryDelay } from "./app/livesocket.js";
 import { attempt, fail, toast } from "./app/dialogs.js";
 import * as store from "./app/store.js";
 import { state } from "./app/state.js";
@@ -25,7 +25,7 @@ import { accountSection, openAccount } from "./app/accountsheet.js";
 import { pushSubscribe, pushSupported, pushTest, pushUnsubscribe } from "./app/pushsub.js";
 import { accountHooks, logout, showAccountMenu } from "./app/myaccount.js";
 
-const me = await api("GET", "/api/me");
+const me = await loadMe();
 // The card a link opens (/planning/cards/{id} sends a planner here, ?card=<id>),
 // and the board shown (?board=<id>; left out, the default one).
 const linkedCard = new URLSearchParams(location.search).get("card");
@@ -36,6 +36,31 @@ if (me.org?.role !== "planner") {
   location.replace((linkedCard ? `/planning/cards/${encodeURIComponent(linkedCard)}` : "/planning") + board);
 } else {
   start();
+}
+
+// loadMe gets who is signed in. If that fails (the hub restarting for a
+// deploy, the network down), it says so with Retry in place of the board and
+// tries again on its own, each time a little later, until it works. A 401
+// sends the planner to sign in (app/api.js).
+async function loadMe() {
+  const main = $("#planning-main");
+  for (let fails = 0; ; fails++) {
+    try {
+      const m = await api("GET", "/api/me");
+      main.replaceChildren();
+      return m;
+    } catch (e) {
+      if (e.status === 401) throw e;
+      const wait = retryDelay(2000, 30000, fails);
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, wait);
+        const now = () => { clearTimeout(timer); resolve(); };
+        main.replaceChildren(h("p", { class: "chat-load-error", role: "alert" },
+          h("span", { class: "err-text" }, `Couldn't load Planning: ${e.message || e}. Trying again in ${Math.round(wait / 1000)} s.`),
+          h("button", { type: "button", class: "link", onclick: () => { main.replaceChildren(h("p", { class: "chat-load-error" }, "Loading…")); now(); } }, "Retry")));
+      });
+    }
+  }
 }
 
 function start() {
@@ -224,6 +249,15 @@ $("#menu-scrim").addEventListener("click", () => setMenu(false));
 desktop.addEventListener("change", () => setMenu(false));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && menuOpen()) { e.preventDefault(); setMenu(false); return; }
+  // Esc closes the open card, one thing per press: not while a dialog is
+  // open or something else took the key; in a field (the card's, the filter)
+  // it only leaves the field. (In the app, palette.js has Esc.)
+  if (e.key === "Escape" && cardId() && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
+    if (e.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), .cm-editor")) { e.target.blur(); return; }
+    e.preventDefault();
+    closeCard();
+    return;
+  }
   // [ collapses the sidebar, as in the app; not while typing.
   if (e.key === "[" && desktop.matches && !e.ctrlKey && !e.metaKey && !e.altKey &&
     !e.target.closest?.("input, textarea, select, [contenteditable], dialog")) setSideCollapsed(!sideCollapsed());
