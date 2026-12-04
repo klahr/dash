@@ -1,4 +1,5 @@
 import { renderMarkdown } from "../editor.js";
+import { taskLogHTML } from "../goallog.js";
 import { $, $$, dateTimeText, enterSubmits, fill, fitHeight, h, ib, ico, money, nameHue, plural } from "./dom.js";
 import { chatBeside } from "./viewport.js";
 import { api, on } from "./api.js";
@@ -798,24 +799,14 @@ function tone(e) {
 }
 const routine = (e) => e.kind === "wake" || (e.kind === "action" && !e.why && /^(Created|Queued|Edited|Re-queued) task\b/.test(e.text || ""));
 
-const TASK_MARK = "";
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // logHTML is entry e's text as HTML: markdown, with the task it names as a
 // link that shows its title.
 function logHTML(e, g) {
-  let text = e.text || "";
-  if (!e.todo) return renderMarkdown(text);
-  let quoted = "";
-  const re = new RegExp(`\\b[Tt]ask #?${escRe(e.todo)}(?: \\("((?:[^"\\\\]|\\\\.)*)"\\))?`);
-  if (!re.test(text)) return renderMarkdown(text);
-  text = text.replace(re, (_, q) => { quoted = (q || "").replace(/\\(.)/g, "$1"); return TASK_MARK; });
-  const t = goalTasks(g).find((x) => x.id === e.todo) || state.todos.get(e.todo);
-  const name = t ? title({ title: t.title, prompt: t.prompt || t.title || "" }) : quoted;
-  // "Queued task X: <its title>": the title is the link already.
-  const tail = text.match(/: ([^\n]*)$/);
-  if (tail && name && tail[1].replace(/…$/, "") && name.startsWith(tail[1].replace(/…$/, ""))) text = text.slice(0, tail.index);
-  const link = h("button", { type: "button", class: "link inline goal-log-task", "data-todo": e.todo }, name || "a task").outerHTML;
-  return renderMarkdown(text).replace(TASK_MARK, () => link); // a function: no $& expansion of the title
+  if (!e.todo) return renderMarkdown(e.text || "");
+  return taskLogHTML(e.text, e.todo, (quoted) => {
+    const t = goalTasks(g).find((x) => x.id === e.todo) || state.todos.get(e.todo);
+    return t ? title({ title: t.title, prompt: t.prompt || t.title || "" }) : quoted;
+  }, (name) => h("button", { type: "button", class: "link inline goal-log-task", "data-todo": e.todo }, name || "a task").outerHTML);
 }
 
 function logEntry(e, g, tag = "li") {
