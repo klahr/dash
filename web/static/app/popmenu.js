@@ -1,4 +1,4 @@
-import { $$, h, ico } from "./dom.js";
+import { $$, h, ico, rovingKey } from "./dom.js";
 import { attempt } from "./dialogs.js";
 
 // ------------------------------------------------------------------ pop-up menu
@@ -116,4 +116,37 @@ export function popMenu(anchor, groups, { heading = "" } = {}) {
   items()[0]?.focus();
   // Run the choice only after the menu closed: it may open another (a submenu).
   return new Promise((r) => { done = r; }).then(() => picked && attempt(picked)());
+}
+
+// dropdownList wires the keys and the outside click of a list that drops down
+// from button and stays in the page (panel, shown and hidden by close and its
+// caller), unlike popMenu's. Up and Down (and j and k) move along items(),
+// wrapping at the ends, Home and End to the first and last; in a text field
+// among them (a search box) only Up and Down move. A click outside panel and
+// button closes it; a key in closeKeys (Esc) closes it and puts the focus back
+// on button. keys maps other keys to a handler, which returns false to leave
+// the key alone. Keys held with Alt, Ctrl or Meta are left alone.
+export function dropdownList({ panel, button, close, items = () => $$("button", panel), closeKeys = ["Escape"], keys = {} }) {
+  document.addEventListener("click", (e) => {
+    if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) close();
+  });
+  const move = (e) => {
+    const typing = e.target.matches("input, textarea");
+    const key = typing ? e.key : ({ j: "ArrowDown", k: "ArrowUp" }[e.key] || e.key);
+    if (!(typing ? ["ArrowDown", "ArrowUp"] : ["ArrowDown", "ArrowUp", "Home", "End"]).includes(key)) return false;
+    const list = items();
+    if (!list.length) return true;
+    // Nothing in the list has the focus: Down goes to the first, Up to the last.
+    const to = list.includes(document.activeElement)
+      ? rovingKey({ key, preventDefault() {} }, list, { vertical: true })
+      : list[key === "ArrowUp" || key === "End" ? list.length - 1 : 0];
+    to?.focus();
+    return true;
+  };
+  panel.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (closeKeys.includes(e.key)) { close(); button.focus(); }
+    else if (keys[e.key] ? keys[e.key](e) === false : !move(e)) return;
+    e.preventDefault(); e.stopPropagation();
+  });
 }

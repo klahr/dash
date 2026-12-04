@@ -2582,7 +2582,8 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .foot-menu-list.pop-menu { position: fixed; inset: auto; z-index: 100; margin: 0; overflow-y: auto; overscroll-behavior: contain; max-width: calc(100vw - 16px); color: var(--text); }
 .pop-menu button { flex: none; }
 .pop-menu .ico { flex: none; }
-.pop-menu button:focus-visible { background: var(--raised); outline: none; box-shadow: inset 0 0 0 2px var(--brand); }
+/* The dropdown lists in the page (dropdownList) show the focused row the same way. */
+:is(.pop-menu, .project-picker-list, .chat-past) button:focus-visible { background: var(--raised); outline: none; box-shadow: inset 0 0 0 2px var(--brand); }
 .pop-menu button:disabled { opacity: .55; cursor: not-allowed; background: none; }
 .pop-menu .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pop-menu .menu-note { font-style: normal; font-size: var(--fs-s); color: var(--muted); margin-left: auto; padding-left: 12px; }

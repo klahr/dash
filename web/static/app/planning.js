@@ -1830,21 +1830,7 @@ async function pickSheet({ title, items, placeholder = "Filter by title", hidden
 async function startSheet(c, prev = null) {
   if (!pl.projects.length) await loadPlanning();
   if (!pl.projects.length) throw new Error("There are no projects to start work in yet. Planning starts work in shared projects only, not in a runner's own project. Ask a developer to add a shared one with + Add project, from GitHub or a URL.");
-  // Dash doesn't stop either, but says so: work already under way for the
-  // card (a second Start makes the same work again), and cards it waits for.
-  const open = (c.links || []).filter((l) => !l.removed && !["done", "shipped", "live"].includes(l.tone));
-  const waits = (c.deps || []).filter((d) => !d.done).map((d) => d.title);
-  const kinds = new Set(open.map((l) => l.kind));
-  const noun = kinds.size > 1 ? "tasks or goals" : `${kinds.has("goal") ? "goal" : "task"}${open.length === 1 ? "" : "s"}`;
-  const devs = pl.people.filter((u) => !u.planner);
-  const onCard = (c.people || []).map((p) => p.id);
-  const suggested = devs.find((u) => onCard.includes(u.id));
-  const devOptions = (selected) => [
-    h("option", { value: "", selected: !selected }, devs.length ? "Choose a developer" : "No developers in the organization"),
-    ...devs.map((u) => h("option", { value: String(u.id), selected: u === selected }, u.username))];
-  const owner = pl.planner ? h("label", { class: "field", hidden: true }, h("span", {}, "Owner"), h("select", { name: "owner" }, ...devOptions(suggested))) : null;
-  const runFor = pl.planner ? h("label", { class: "field" }, h("span", {}, "Runs for"),
-    h("select", { name: "run_by", required: true }, ...devOptions(suggested || devs[0]))) : null;
+  const { owner, runFor } = developerFields(c);
   // The text: a task's prompt is the title and the description; a goal's
   // description is the card's. Switching kinds swaps it, unless edited.
   const texts = { task: c.title + (c.description ? `\n\n${c.description}` : ""), goal: c.description || c.title };
@@ -1853,7 +1839,69 @@ async function startSheet(c, prev = null) {
   const draftBtn = ib({ class: "btn primary", value: "draft" }, "draft", "Create draft");
   const queueBtn = pl.planner ? null : ib({ class: "btn", value: "queue" }, "queue", "Queue task");
   const goalBtn = ib({ class: "btn primary", value: "goal", hidden: true }, "target", pl.planner ? "Create goal" : "Start goal");
-  const kindChanged = (e) => {
+  const kindChanged = kindToggle({ text, texts, textLabel, draftBtn, queueBtn, goalBtn, owner, runFor });
+  const { form, closed } = openSheet({ title: "Start this card", cls: "pl-sheet pl-start-sheet", draft: `pl-start/${c.id}`, body: [
+    ...startWarnings(c),
+    h("label", { class: "field" }, h("span", {}, "Project"),
+      h("select", { name: "project", required: true },
+        ...pl.projects.map((p) => h("option", { value: p.id, selected: p.id === (c.project_id || pl.filter) }, p.name)))),
+    runFor,
+    h("fieldset", { class: "field choice pl-start-kind" },
+      h("legend", {}, "Make"),
+      h("label", { class: "radio" }, h("input", { type: "radio", name: "kind", value: "task", checked: true, onchange: kindChanged }), h("span", {}, "Task")),
+      h("label", { class: "radio" }, h("input", { type: "radio", name: "kind", value: "goal", onchange: kindChanged }), h("span", {}, "Goal"))),
+    owner,
+    h("div", { class: "field" }, textLabel, text),
+  ], footer: [queueBtn, draftBtn, goalBtn] });
+  if (prev) restoreStart(form, prev, kindChanged);
+  const how = await closed;
+  if (!["draft", "queue", "goal"].includes(how)) return;
+  const data = new FormData(form);
+  const body = startBody(data, how);
+  let v;
+  try {
+    v = await call("POST", cardAPI(c.id, "/start"), body);
+  } catch (e) {
+    startSheet(c, Object.fromEntries(data)).catch(fail);
+    throw e;
+  }
+  toast(body.kind === "goal" ? "Goal started and linked" : how === "queue" ? "Task queued and linked" : "Draft created and linked", { tone: "ok" });
+  if (pl.open === c.id) { pl.detail = { ...pl.detail, ...v }; renderCard(); }
+  await loadPlanning();
+}
+// startWarnings are the start sheet's warnings. Dash doesn't stop either,
+// but says so: work already under way for the card (a second Start makes the
+// same work again), and cards it waits for.
+function startWarnings(c) {
+  const open = (c.links || []).filter((l) => !l.removed && !["done", "shipped", "live"].includes(l.tone));
+  const waits = (c.deps || []).filter((d) => !d.done).map((d) => d.title);
+  const kinds = new Set(open.map((l) => l.kind));
+  const noun = kinds.size > 1 ? "tasks or goals" : `${kinds.has("goal") ? "goal" : "task"}${open.length === 1 ? "" : "s"}`;
+  return [
+    open.length ? h("p", { class: "hint warn" }, ico("alert"), ` Already ${open.length} ${noun} in progress.`) : null,
+    waits.length ? h("p", { class: "hint warn" }, ico("lock"), ` Waits for: ${waits.join(", ")} (not done).`) : null,
+  ];
+}
+// developerFields are a planner's Owner (of a goal, hidden until Goal is
+// picked) and Runs for (of a task) fields, each suggesting the card's first
+// developer; both null for a member.
+function developerFields(c) {
+  if (!pl.planner) return { owner: null, runFor: null };
+  const devs = pl.people.filter((u) => !u.planner);
+  const onCard = (c.people || []).map((p) => p.id);
+  const suggested = devs.find((u) => onCard.includes(u.id));
+  const devOptions = (selected) => [
+    h("option", { value: "", selected: !selected }, devs.length ? "Choose a developer" : "No developers in the organization"),
+    ...devs.map((u) => h("option", { value: String(u.id), selected: u === selected }, u.username))];
+  return {
+    owner: h("label", { class: "field", hidden: true }, h("span", {}, "Owner"), h("select", { name: "owner" }, ...devOptions(suggested))),
+    runFor: h("label", { class: "field" }, h("span", {}, "Runs for"), h("select", { name: "run_by", required: true }, ...devOptions(suggested || devs[0]))),
+  };
+}
+// kindToggle gives the start sheet's Task/Goal radios' change handler: it
+// swaps the text (unless edited), its label, the buttons and the developer field.
+function kindToggle({ text, texts, textLabel, draftBtn, queueBtn, goalBtn, owner, runFor }) {
+  return (e) => {
     const kind = e.target.value, goal = kind === "goal";
     if (text.value === texts[goal ? "task" : "goal"]) text.value = texts[kind];
     textLabel.textContent = goal ? "Description" : "Prompt";
@@ -1866,40 +1914,20 @@ async function startSheet(c, prev = null) {
     runFor.hidden = goal;
     runFor.querySelector("select").required = !goal;
   };
-  const { form, closed } = openSheet({ title: "Start this card", cls: "pl-sheet pl-start-sheet", draft: `pl-start/${c.id}`, body: [
-    open.length ? h("p", { class: "hint warn" }, ico("alert"), ` Already ${open.length} ${noun} in progress.`) : null,
-    waits.length ? h("p", { class: "hint warn" }, ico("lock"), ` Waits for: ${waits.join(", ")} (not done).`) : null,
-    h("label", { class: "field" }, h("span", {}, "Project"),
-      h("select", { name: "project", required: true },
-        ...pl.projects.map((p) => h("option", { value: p.id, selected: p.id === (c.project_id || pl.filter) }, p.name)))),
-    runFor,
-    h("fieldset", { class: "field choice pl-start-kind" },
-      h("legend", {}, "Make"),
-      h("label", { class: "radio" }, h("input", { type: "radio", name: "kind", value: "task", checked: true, onchange: kindChanged }), h("span", {}, "Task")),
-      h("label", { class: "radio" }, h("input", { type: "radio", name: "kind", value: "goal", onchange: kindChanged }), h("span", {}, "Goal"))),
-    owner,
-    h("div", { class: "field" }, textLabel, text),
-  ], footer: [queueBtn, draftBtn, goalBtn] });
-  if (prev) {
-    for (const r of form.querySelectorAll('input[name="kind"]')) if (r.value === prev.kind) { r.checked = true; kindChanged({ target: r }); }
-    for (const k of ["project", "run_by", "owner", "prompt"]) if (prev[k] != null && form.elements[k]) form.elements[k].value = prev[k];
-  }
-  const how = await closed;
-  if (!["draft", "queue", "goal"].includes(how)) return;
-  const data = new FormData(form);
+}
+// restoreStart fills the start sheet's form in with what was chosen and typed
+// before a start failed (prev).
+function restoreStart(form, prev, kindChanged) {
+  for (const r of form.querySelectorAll('input[name="kind"]')) if (r.value === prev.kind) { r.checked = true; kindChanged({ target: r }); }
+  for (const k of ["project", "run_by", "owner", "prompt"]) if (prev[k] != null && form.elements[k]) form.elements[k].value = prev[k];
+}
+// startBody is the request to start a card's work from the start sheet's
+// form (data), closed with how: "draft", "queue" or "goal".
+function startBody(data, how) {
   const body = { project: data.get("project"), kind: data.get("kind"), prompt: data.get("prompt"), draft: how === "draft" };
   if (body.kind === "goal" && data.get("owner")) body.owner = Number(data.get("owner"));
   if (body.kind !== "goal" && data.get("run_by")) body.run_by = Number(data.get("run_by"));
-  let v;
-  try {
-    v = await call("POST", cardAPI(c.id, "/start"), body);
-  } catch (e) {
-    startSheet(c, Object.fromEntries(data)).catch(fail);
-    throw e;
-  }
-  toast(body.kind === "goal" ? "Goal started and linked" : how === "queue" ? "Task queued and linked" : "Draft created and linked", { tone: "ok" });
-  if (pl.open === c.id) { pl.detail = { ...pl.detail, ...v }; renderCard(); }
-  await loadPlanning();
+  return body;
 }
 
 // linkExistingSheet lists the org's tasks and goals (of the card's project

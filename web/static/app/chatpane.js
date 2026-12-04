@@ -7,7 +7,7 @@ import { state } from "./state.js";
 import { chatPage, renderNavActive } from "./nav.js";
 import { baseBranch, projectKey } from "./events.js";
 import { chatProject, renderChatAllBar } from "./allboard.js";
-import { brandedProject, grouped, projectBrand, projectDot, projectIcon, projectWhere, selectProject, setBrandVars, sharedMark } from "./projects.js";
+import { brandedProject, grouped, projectBrand, projectIcon, projectNameEl, projectWhere, selectProject, setBrandVars } from "./projects.js";
 import { openDetail } from "./detail.js";
 import { chat, chatActions, chatDismissed, chatUnread, makeChat, paneChatState, projectRunnerPickers, runnerPicker, saveChatUnread, todoChat } from "./chat.js";
 import { addWorkerEvent, worker } from "./timeline.js";
@@ -15,6 +15,7 @@ import { fitTerm } from "./terminal.js";
 import { fitTryTerm } from "./try.js";
 import { fuzzyScore } from "./palette.js";
 import { agoText } from "../time.js";
+import { dropdownList } from "./popmenu.js";
 
 // ------------------------------------------------------------------ chat pane
 // One pane on the right holds every chat but the task chats: General, the
@@ -530,7 +531,7 @@ function renderChatTabOptions() {
   $("#chat-tab-options").replaceChildren(...(list.length ? list.map((p) => h("button", {
     type: "button", role: "menuitem", title: p.path,
     onclick: () => { setChatTabPicker(false); addChatTab(projectKey(p)); },
-  }, h("span", { class: "project-name" }, projectDot(p), p.name, sharedMark(p)), h("span", { class: "project-branch" }, grouped() ? projectWhere(p) : baseBranch(p))))
+  }, projectNameEl(p), h("span", { class: "project-branch" }, grouped() ? projectWhere(p) : baseBranch(p))))
     : [h("div", { class: "machine-empty" }, q ? "No matching projects" : "No other projects")]));
 }
 function setChatTabPicker(open) {
@@ -545,17 +546,11 @@ function setChatTabPicker(open) {
 }
 $("#chat-tab-search").addEventListener("input", renderChatTabOptions);
 $("#chat-tab-add").addEventListener("click", () => setChatTabPicker($("#chat-tab-picker").hidden));
-document.addEventListener("click", (e) => { if (!$("#chat-tab-picker").hidden && !e.target.closest("#chat-tab-picker, #chat-tab-add")) setChatTabPicker(false); });
-$("#chat-tab-picker").addEventListener("keydown", (e) => {
-  const btns = $$("#chat-tab-options button");
-  const i = btns.indexOf(document.activeElement);
-  const inSearch = e.target === $("#chat-tab-search");
-  if (e.key === "Escape") { setChatTabPicker(false); $("#chat-tab-add")?.focus(); }
-  else if (e.key === "Enter" && inSearch) btns[0]?.click();
-  else if (e.key === "ArrowDown" || (!inSearch && e.key === "j")) (btns[i + 1] || btns[0])?.focus();
-  else if (e.key === "ArrowUp" || (!inSearch && e.key === "k")) (i <= 0 ? $("#chat-tab-search") : btns[i - 1]).focus();
-  else return;
-  e.preventDefault(); e.stopPropagation();
+// The search box is the list's first row: Up from the first project goes back to it.
+dropdownList({
+  panel: $("#chat-tab-picker"), button: $("#chat-tab-add"), close: () => setChatTabPicker(false),
+  items: () => [$("#chat-tab-search"), ...$$("#chat-tab-options button")],
+  keys: { Enter: (e) => e.target === $("#chat-tab-search") ? $("#chat-tab-options button")?.click() : false },
 });
 
 // The chat key of a tab: "general", or the projectKey of its project.
@@ -806,16 +801,9 @@ async function deletePast(e, pc) {
   } } });
 }
 $("#pc-past").addEventListener("click", attempt(() => setPastList($("#chat-past").hidden)));
-document.addEventListener("click", (e) => { if (!$("#chat-past").hidden && !e.target.closest("#chat-past, #pc-past")) setPastList(false); });
-$("#chat-past").addEventListener("keydown", (e) => {
-  const btns = $$("#chat-past button"), i = btns.indexOf(document.activeElement);
-  if (e.key === "Escape") { setPastList(false); $("#pc-past").focus(); }
-  else if (e.key === "ArrowDown" || e.key === "j") (btns[i + 1] || btns[0])?.focus();
-  else if (e.key === "ArrowUp" || e.key === "k") (btns[i - 1] || btns.at(-1))?.focus();
-  else if (e.key === "Delete" || e.key === "Backspace") document.activeElement?.closest(".chat-past-row")?.querySelector(".chat-past-del")?.click();
-  else return;
-  e.preventDefault(); e.stopPropagation();
-});
+// Delete (or Backspace) deletes the focused past chat.
+const delPast = () => { document.activeElement?.closest(".chat-past-row")?.querySelector(".chat-past-del")?.click(); };
+dropdownList({ panel: $("#chat-past"), button: $("#pc-past"), close: () => setPastList(false), keys: { Delete: delPast, Backspace: delPast } });
 
 // Desktop: drag the pane's left edge to resize it, overlaid or pinned.
 resizeHandle($("#pc-resize"), $("#chat-pane"), {

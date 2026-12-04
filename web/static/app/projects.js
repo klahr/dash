@@ -29,6 +29,7 @@ import { loadCheckouts, loadRemote, renderCheckouts, renderRemote } from "./orig
 import { deployRunners, openSettings } from "./settings.js";
 import { renderSpendBanner } from "./spending.js";
 import { labelPicker, matchList, setLabels } from "./labelpicker.js";
+import { dropdownList } from "./popmenu.js";
 import { renderChatPane } from "./chatpane.js";
 import { loadProcs, loadTry, renderProcs, renderTryButton } from "./try.js";
 import { closeCommit, loadGraph, renderGraph } from "./history.js";
@@ -587,35 +588,13 @@ function syncHubMode() {
   const nr = newRepo();
   const repo = { gh: ghState.pick?.nameWithOwner, create: nr.full, url: f.remote_url.value.trim() }[mode] || "";
   const suggested = mode === "gh" ? ghState.pick?.name || "" : mode === "local" ? "" : fromURL(repo);
-  if (f.name.value === np.nameAuto) f.name.value = np.nameAuto = suggested;
-  if (f.runs_on.value === np.runsOnAuto) {
-    np.runsOnAuto = defaultRunsOn(r).join(", ");
-    setLabels(f.runs_on, defaultRunsOn(r));
-  }
-  $("#new-project-runs-on-row").hidden = $("#new-project-runs-on-hint").hidden = mode === "local";
-  $("#new-project-deploy-runs-on-row").hidden = $("#new-project-deploy-runs-on-hint").hidden = mode === "local";
-  $("#new-project-name-row").hidden = mode !== "local" && !repo;
-  $("#new-project-name-label").replaceChildren(...(mode === "local" ? ["Name"] : ["Name ", h("em", {}, "optional, how Dash shows it")]));
-  f.name.placeholder = mode === "local" ? "e.g. sandbox" : suggested;
-  const picked = $("#new-project-picked");
-  picked.hidden = mode !== "gh" || !ghState.pick;
-  if (ghState.pick) {
-    picked.replaceChildren(ghMark(), h("span", {}, h("span", { class: "gh-repo-owner" }, `${ghState.pick.owner}/`), h("strong", {}, ghState.pick.name)), h("em", {}, "selected"));
-  }
+  syncNameField(mode, repo, suggested);
+  const runsOn = syncRunsOnHints(mode, r);
+  syncPickedRepo(mode);
   const { ready, why } = newProjectReady();
   const hint = $("#new-project-where");
   hint.classList.toggle("warn", !!why);
-  const runsOn = parseLabels(f.runs_on.value);
-  if (mode !== "local") {
-    matchList($("#new-project-runs-on-hint"), (state.runners || []).filter((r) => servesProject(r, { runs_on: runsOn })));
-    matchList($("#new-project-deploy-runs-on-hint"), deployRunners(runsOn, parseLabels(f.deploy_runs_on.value).filter((l) => l.toLowerCase() !== LABEL_ANY)),
-      { lead: "Deploys on", none: "No runner the project runs on has these labels: deploys fail." });
-  }
-  hint.textContent = why || (mode === "local" ? "" : servesProject(r, { runs_on: runsOn })
-    ? `${where} clones it into its projects folder. It runs on ${runsOnText(runsOn)} (Advanced).`
-    : runsOn.length
-      ? `It runs on ${runsOnText(runsOn)} (Advanced), which ${where} lacks: one of them clones it when it first gets work.`
-      : "It runs on no runner until you give it labels (Advanced).");
+  hint.textContent = whereHintText(mode, r, runsOn, why);
   hint.hidden = !hint.textContent || (mode === "gh" && !r?.mine);
   syncAgent();
   const vis = f.github_public.checked ? "public" : "private";
@@ -624,13 +603,69 @@ function syncHubMode() {
   $("#new-project-github-hint").hidden = !!why;
   $("#new-project-local-where").textContent = r?.name || "the runner";
   const forPlan = planner.open() && mode !== "plan";
-  setLabel($("#new-project-go"), forPlan ? "right" : "plus", forPlan ? "Use for the brief" : {
+  setLabel($("#new-project-go"), forPlan ? "right" : "plus", goLabel(mode, forPlan));
+  $("#new-project-go").disabled = !ready || !!np.run;
+  syncPlanNote(forPlan);
+}
+// syncNameField fills the name in from the repository while it's the one
+// filled in before, and shows the field once there is a repository (always
+// for a local project, which needs one).
+function syncNameField(mode, repo, suggested) {
+  const f = $("#new-project");
+  if (f.name.value === np.nameAuto) f.name.value = np.nameAuto = suggested;
+  $("#new-project-name-row").hidden = mode !== "local" && !repo;
+  $("#new-project-name-label").replaceChildren(...(mode === "local" ? ["Name"] : ["Name ", h("em", {}, "optional, how Dash shows it")]));
+  f.name.placeholder = mode === "local" ? "e.g. sandbox" : suggested;
+}
+// syncRunsOnHints fills Runs on in with the runner's labels while it's the
+// one filled in before, and lists the runners it and Deploy runs on match (a
+// local project has neither). It returns Runs on's labels.
+function syncRunsOnHints(mode, r) {
+  const f = $("#new-project");
+  if (f.runs_on.value === np.runsOnAuto) {
+    np.runsOnAuto = defaultRunsOn(r).join(", ");
+    setLabels(f.runs_on, defaultRunsOn(r));
+  }
+  $("#new-project-runs-on-row").hidden = $("#new-project-runs-on-hint").hidden = mode === "local";
+  $("#new-project-deploy-runs-on-row").hidden = $("#new-project-deploy-runs-on-hint").hidden = mode === "local";
+  const runsOn = parseLabels(f.runs_on.value);
+  if (mode !== "local") {
+    matchList($("#new-project-runs-on-hint"), (state.runners || []).filter((x) => servesProject(x, { runs_on: runsOn })));
+    matchList($("#new-project-deploy-runs-on-hint"), deployRunners(runsOn, parseLabels(f.deploy_runs_on.value).filter((l) => l.toLowerCase() !== LABEL_ANY)),
+      { lead: "Deploys on", none: "No runner the project runs on has these labels: deploys fail." });
+  }
+  return runsOn;
+}
+// syncPickedRepo shows the GitHub repository picked from the list.
+function syncPickedRepo(mode) {
+  const picked = $("#new-project-picked");
+  picked.hidden = mode !== "gh" || !ghState.pick;
+  if (ghState.pick) {
+    picked.replaceChildren(ghMark(), h("span", {}, h("span", { class: "gh-repo-owner" }, `${ghState.pick.owner}/`), h("strong", {}, ghState.pick.name)), h("em", {}, "selected"));
+  }
+}
+// whereHintText says where the project is cloned and runs, or why (why) it
+// can't be added yet.
+function whereHintText(mode, r, runsOn, why) {
+  if (why) return why;
+  if (mode === "local") return "";
+  const where = r?.name || "The runner";
+  if (servesProject(r, { runs_on: runsOn })) return `${where} clones it into its projects folder. It runs on ${runsOnText(runsOn)} (Advanced).`;
+  if (runsOn.length) return `It runs on ${runsOnText(runsOn)} (Advanced), which ${where} lacks: one of them clones it when it first gets work.`;
+  return "It runs on no runner until you give it labels (Advanced).";
+}
+// goLabel is what the sheet's button says it will do.
+function goLabel(mode, forPlan) {
+  if (forPlan) return "Use for the brief";
+  return {
     gh: ghState.pick ? `Add ${ghState.pick.nameWithOwner}` : "Pick a repository",
     create: "Create repository and add",
     url: "Add project",
     local: "Create local project",
-  }[mode] || "Add project");
-  $("#new-project-go").disabled = !ready || !!np.run;
+  }[mode] || "Add project";
+}
+// syncPlanNote says which brief the repository is for, while the planner is open.
+function syncPlanNote(forPlan) {
   const note = $("#new-project-plan-note");
   note.hidden = !forPlan;
   if (forPlan) {
@@ -1271,6 +1306,8 @@ export function sharedMark(p) {
   const title = names.length ? `Shared project, cloned on ${names.join(", ")}` : "Shared project";
   return h("span", { class: "shared-mark", title, "aria-label": "Shared" }, ico("users"));
 }
+// projectNameEl is a project's name in a picker's row: its dot, its name, and whether it's shared.
+export const projectNameEl = (p) => h("span", { class: "project-name" }, projectDot(p), p.name, sharedMark(p));
 // Where p is worked on, for labels: its runner, or a shared project's runners.
 export function projectWhere(p) {
   if (!isHub() || !isShared(p)) return p.machine;
@@ -1420,7 +1457,7 @@ export function setPicker(open) {
       type: "button", role: "menuitem", title: [p.name, sub, p.path].filter(Boolean).join("\n"), "aria-current": cur ? "true" : "false",
       "aria-label": [p.name, sub, baseBranch(p)].filter(Boolean).join(", "),
       onclick: attempt(async () => { setPicker(false); if (!cur) await selectProject(p); }),
-    }, projectLabel(h("span", { class: "project-name" }, projectDot(p), p.name, sharedMark(p)), sub, "picker-text"),
+    }, projectLabel(projectNameEl(p), sub, "picker-text"),
     runnerBadge(p) ? badgeEl(runnerBadge(p), "project-branch") : h("span", { class: "project-branch" }, baseBranch(p)));
   };
   const items = withHeadings(sidebarOrder(), (g) => h("div", { class: "side-machine", "data-group": g.key }, groupHead(g)), item);
@@ -1438,16 +1475,7 @@ $("#project-switch").addEventListener("click", (e) => {
   e.stopPropagation();
   setPicker($("#project-picker").hidden);
 });
-document.addEventListener("click", (e) => { if (!$("#project-picker").hidden && !e.target.closest(".project-picker")) setPicker(false); });
-$("#project-picker").addEventListener("keydown", (e) => {
-  const btns = $$("#project-picker button");
-  const i = btns.indexOf(document.activeElement);
-  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
-  if (step) btns[(i + step + btns.length) % btns.length].focus();
-  else if (e.key === "Escape" || e.key === "q") { setPicker(false); $("#project-switch").focus(); }
-  else return;
-  e.preventDefault(); e.stopPropagation();
-});
+dropdownList({ panel: $("#project-picker"), button: $("#project-switch"), close: () => setPicker(false), closeKeys: ["Escape", "q"] });
 $("#menu-open").addEventListener("click", () => desktop.matches ? setSideCollapsed(!sideCollapsed()) : openProjects());
 $("#menu-close").addEventListener("click", () => { setMenu(false); $("#menu-open").focus(); });
 $("#menu-scrim").addEventListener("click", () => setMenu(false));
