@@ -294,7 +294,7 @@ func TestFailingTestsGoBackToClaudeWithResume(t *testing.T) {
 
 	// Re-running the tests by hand records a "manual" result without Claude.
 	write(t, td.Worktree.Path, "a.txt", "broken\n")
-	if err := h.engine.RunTests(td.ID); err != nil {
+	if err := h.engine.RunTestsFor(td.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(waitTimeout)

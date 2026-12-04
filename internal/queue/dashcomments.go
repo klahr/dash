@@ -13,6 +13,7 @@ import (
 	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
 )
 
@@ -208,7 +209,7 @@ func (m *MergeQueue) setPosted(todoID, cid string, g *model.PostedComment) {
 	_, _ = m.Store.UpdateTodo(todoID, func(x *model.Todo) error {
 		i := slices.IndexFunc(x.Comments, func(c model.ReviewComment) bool { return c.ID == cid })
 		if i < 0 {
-			return errSkipUpdate
+			return store.ErrSkip
 		}
 		x.Comments[i].GitHub = g
 		return nil

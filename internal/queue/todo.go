@@ -598,7 +598,7 @@ func (e *TodoEngine) Wait(timeout time.Duration) bool {
 }
 
 // Live is the ids of the todos this process is working on now: Claude
-// running on them, or their tests (RunTests). A todo whose stored status
+// running on them, or their tests (RunTestsFor). A todo whose stored status
 // says in progress but that isn't here has no process left (say, after a
 // crash), and isn't working.
 func (e *TodoEngine) Live() []string {
@@ -1674,31 +1674,42 @@ func attachmentDirs(as []model.Attachment) []string {
 	return dirs
 }
 
-// RunTests re-runs the project's tests in a todo's worktree without involving
-// Claude (e.g. for a flaky test). It returns at once; results arrive as an
-// updated todo.
-func (e *TodoEngine) RunTests(todoID string) error { return e.RunTestsFor(todoID, false) }
+// testTarget loads todo id and its project for a run of the project's
+// tests in the todo's worktree, and checks that they can run: not held
+// here, with a test command (noCommand says what to do without one), and
+// a worktree. Each caller checks the todo's status itself.
+func (e *TodoEngine) testTarget(id, noCommand string) (model.Todo, model.Project, error) {
+	t, err := e.Store.GetTodo(id)
+	if err != nil {
+		return t, model.Project{}, err
+	}
+	p, err := e.Store.GetProject(t.ProjectID)
+	if err != nil {
+		return t, p, err
+	}
+	if err := heldErr(p, model.CmdTest); err != nil {
+		return t, p, err
+	}
+	switch {
+	case p.TestCommand == "":
+		return t, p, errors.New(noCommand)
+	case t.Worktree == nil:
+		return t, p, errors.New("this task has no worktree yet")
+	}
+	return t, p, nil
+}
 
-// RunTestsFor is RunTests, for other members' work when shared: on a
-// shared runner, with its API key alone (SharedWork).
+// RunTestsFor re-runs the project's tests in a todo's worktree without
+// involving Claude (e.g. for a flaky test); shared: for other members' work,
+// on a shared runner, with its API key alone (SharedWork). It returns at
+// once; results arrive as an updated todo.
 func (e *TodoEngine) RunTestsFor(todoID string, shared bool) error {
-	t, err := e.Store.GetTodo(todoID)
+	t, p, err := e.testTarget(todoID, "this project has no test command; set one in its settings")
 	if err != nil {
 		return err
 	}
 	t.SharedWork = t.SharedWork || shared
-	p, err := e.Store.GetProject(t.ProjectID)
-	if err != nil {
-		return err
-	}
-	switch {
-	case p.Held(model.CmdTest) != "":
-		return errors.New(p.Held(model.CmdTest))
-	case p.TestCommand == "":
-		return errors.New("this project has no test command; set one in its settings")
-	case t.Worktree == nil:
-		return errors.New("this task has no worktree yet")
-	case t.Status == model.StatusInProgress || t.Status == model.StatusMerging:
+	if t.Status == model.StatusInProgress || t.Status == model.StatusMerging {
 		return errors.New("wait until Claude or the merge queue is done with this task")
 	}
 	e.mu.Lock()
@@ -1737,22 +1748,11 @@ func (e *TodoEngine) SessionTests(todoID string) (model.Checks, error) {
 	if !ok {
 		return model.Checks{}, errNotRunningHere
 	}
-	t, err := e.Store.GetTodo(todoID)
+	t, p, err := e.testTarget(todoID, "this project has no Test command; run its tests your own way")
 	if err != nil {
 		return model.Checks{}, err
 	}
-	p, err := e.Store.GetProject(t.ProjectID)
-	if err != nil {
-		return model.Checks{}, err
-	}
-	switch {
-	case p.Held(model.CmdTest) != "":
-		return model.Checks{}, errors.New(p.Held(model.CmdTest))
-	case p.TestCommand == "":
-		return model.Checks{}, errors.New("this project has no Test command; run its tests your own way")
-	case t.Worktree == nil:
-		return model.Checks{}, errors.New("this task has no worktree yet")
-	case t.Status != model.StatusInProgress:
+	if t.Status != model.StatusInProgress {
 		return model.Checks{}, errNotRunningHere
 	}
 	e.mu.Lock()

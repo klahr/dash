@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -33,7 +34,7 @@ func (d *Dispatcher) StopOthersWork(id string) {
 		wait := "waiting: " + why + ", so it stopped this task; it waits for another runner"
 		nt, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 			if x.Status != model.StatusInProgress || x.Runner != id {
-				return errSkip
+				return store.ErrSkip
 			}
 			x.Status, x.Waiting, x.Error = model.StatusQueued, wait, ""
 			x.Runner, x.RemoteID, x.Resumable, x.Rejoin = "", "", false, false

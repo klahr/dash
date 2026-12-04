@@ -622,9 +622,15 @@ func (s *Store) listTodos(keep func(projectID string) bool, statuses ...model.To
 	return out
 }
 
+// ErrSkip is what an UpdateTodo fn returns to leave the todo as it is:
+// nothing is written or broadcast, and UpdateTodo returns the todo
+// unchanged with ErrSkip, for callers that care whether it was changed.
+var ErrSkip = errors.New("nothing to change")
+
 // UpdateTodo applies fn to a copy of the todo. If fn changes Status the
 // transition is validated. A run it starts of a task with an EditedBy is
-// theirs (model.Todo.EditedBy). The todo is persisted and broadcast.
+// theirs (model.Todo.EditedBy). The todo is persisted and broadcast. fn
+// returns ErrSkip to change nothing.
 func (s *Store) UpdateTodo(id string, fn func(*model.Todo) error) (model.Todo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

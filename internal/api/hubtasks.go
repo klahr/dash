@@ -875,7 +875,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 		if finished(x.Status, req.Rejoin) {
 			st := dispatch.StateOf(*x)
 			done = &st
-			return errSkipUpdate
+			return store.ErrSkip
 		}
 		applyHubResend(x, req, runWith, shared, atts)
 		return nil
@@ -955,9 +955,6 @@ func (sv *service) createHubTodo(p model.Project, req dispatch.Task, runWith str
 		LiveCommit:  liveCommitSHA(req.LiveCommit), LiveConflicts: req.LiveConflicts,
 	})
 }
-
-// errSkipUpdate leaves a todo as it is (see hubTask).
-var errSkipUpdate = errors.New("nothing to change")
 
 // finished reports whether a hub's task in status s here is done with, so
 // the hub sending it again doesn't start it: merged or merging, or, when

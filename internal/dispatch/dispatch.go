@@ -751,8 +751,6 @@ func (d *Dispatcher) Working(id string) int {
 	return d.Store.RunnerLoad(model.StatusInProgress, model.StatusMerging)[id]
 }
 
-var errSkip = errors.New("nothing to change")
-
 // Report applies runner id's report (the body of its POST /runner/report).
 // It changes only tasks the hub sent to that runner, in the runner's org.
 func (d *Dispatcher) Report(id string, body []byte) error {
@@ -991,7 +989,7 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 	safeLinks(&ts)
 	p, err := d.Store.GetProject(projectOf(d.Store, ts.HubTodoID))
 	if err != nil || p.OrgID != r.OrgID() {
-		return errSkip
+		return store.ErrSkip
 	}
 	to := hubStatus(ts.Status)
 	var ours model.Todo // the task, if it is this runner's
@@ -1006,7 +1004,7 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 			x.StartedAt, x.FinishedAt = &now, nil
 		}
 		if x.Runner != r.ID || (x.RemoteID != "" && x.RemoteID != ts.ID) {
-			return errSkip // sent elsewhere since, or never sent to this runner
+			return store.ErrSkip // sent elsewhere since, or never sent to this runner
 		}
 		ours = *x
 		switch x.Status {
@@ -1018,7 +1016,7 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 				// Its runner finished it while the hub had it queued to send
 				// back (it lost touch with the runner for a moment).
 			default:
-				return errSkip // waiting to be sent (again)
+				return store.ErrSkip // waiting to be sent (again)
 			}
 		case model.StatusMerged:
 			var err error
@@ -1028,7 +1026,7 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 			// Back from the dead only if the hub, not the runner, failed it:
 			// the runner kept going while it was out of reach.
 			if to == model.StatusInProgress && !strings.HasPrefix(x.Error, InterruptedPrefix) {
-				return errSkip
+				return store.ErrSkip
 			}
 		}
 		next, ok := nextStatus(*x, to)
@@ -1039,7 +1037,7 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 			next, ok = model.StatusQueued, true
 		}
 		if !ok {
-			return errSkip
+			return store.ErrSkip
 		}
 		before := *x
 		copyReport(x, ts, next, r.Name)
@@ -1047,11 +1045,11 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 			x.Rejoin = false // the runner stopped it: it isn't still running there
 		}
 		if reflect.DeepEqual(before, *x) {
-			return errSkip
+			return store.ErrSkip
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, errSkip) && !errors.Is(err, store.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrSkip) && !errors.Is(err, store.ErrNotFound) {
 		slog.Warn("apply runner report", "runner", r.Name, "todo", ts.HubTodoID, "err", err)
 	}
 	if adopted && err == nil && d.Note != nil {
@@ -1082,10 +1080,10 @@ func adopts(x *model.Todo, p model.Project, r tunnel.Runner, to model.TodoStatus
 
 // applyMerged applies ts to x, a merged task: it is done, and only a revert
 // (or its conflict) may follow. undo: the revert conflicted just now. It
-// returns errSkip if x didn't change.
+// returns store.ErrSkip if x didn't change.
 func applyMerged(x *model.Todo, ts TaskState) (undo bool, err error) {
 	if ts.Status != model.StatusMerged {
-		return false, errSkip
+		return false, store.ErrSkip
 	}
 	before := *x
 	if x.MergedCommit == "" {
@@ -1101,7 +1099,7 @@ func applyMerged(x *model.Todo, ts TaskState) (undo bool, err error) {
 		x.Error = ts.Error // e.g. "Revert failed: …"
 	}
 	if reflect.DeepEqual(before, *x) {
-		return undo, errSkip
+		return undo, store.ErrSkip
 	}
 	return undo, nil
 }
@@ -1356,7 +1354,7 @@ func (d *Dispatcher) interrupt(id, why string, resumable bool) {
 		}
 		nt, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 			if (x.Status != model.StatusInProgress && x.Status != model.StatusMerging) || x.Runner != id {
-				return errSkip
+				return store.ErrSkip
 			}
 			merging := x.Status == model.StatusMerging
 			now := time.Now()

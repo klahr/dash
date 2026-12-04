@@ -15,6 +15,7 @@ import (
 
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
 )
 
@@ -85,10 +86,8 @@ func (m *MergeQueue) RejectPR(ctx context.Context, t model.Todo) error {
 	if t.Worktree != nil {
 		m.Git.DeleteRemoteBranch(ctx, p.ID, p.Path, t.Worktree.Branch)
 	}
-	_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error { // gone already when it was deleted
-		if x.PR != nil && x.PR.Number == n {
-			x.PR.State = "CLOSED"
-		}
+	_ = m.updatePR(t.ID, n, func(x *model.Todo) error { // gone already when it was deleted
+		x.PR.State = "CLOSED"
 		return nil
 	})
 	slog.Info("closed the pull request of a task rejected in Dash", "todo", t.ID, "pr", n)
@@ -332,145 +331,187 @@ func (m *MergeQueue) failedDue(t model.Todo, now time.Time) bool {
 	return true
 }
 
+// followPR acts on what GitHub says of task t's pull request: merged, it
+// lands; closed, the task is rejected; open, its reviews, conflicts and
+// checks are followed.
 func (m *MergeQueue) followPR(ctx context.Context, t model.Todo, p model.Project, st gitops.PRStatus) {
-	n := t.PR.Number
 	switch st.State {
 	case "MERGED":
-		if p.SyncsRemote() {
-			_ = m.syncRemote(ctx, p) // so new worktrees start from the merged code
-		}
-		sha := ""
-		if st.MergeCommit != nil {
-			sha = st.MergeCommit.Oid
-		}
-		if t.Status == model.StatusMerging || t.Status == model.StatusReview {
-			m.pushed(p, p.Base(), sha) // merged on GitHub just now: origin's branch moved
-		}
-		m.landed(ctx, t, p, sha, fmt.Sprintf("✔ pull request #%d merged", n))
-		if t.Worktree != nil {
-			m.Git.DeleteRemoteBranch(ctx, p.ID, p.Path, t.Worktree.Branch)
-		}
+		m.prMerged(ctx, t, p, st)
 	case "CLOSED":
-		// Closing the pull request on GitHub rejects the task.
-		why := fmt.Sprintf("Pull request #%d was closed on GitHub without merging, so the task was rejected. "+
-			"Rework it to have Claude try again in a new pull request, or delete it", n)
-		m.Log.Line(t, fmt.Sprintf("✖ pull request #%d was closed on GitHub without merging; task rejected", n))
-		noteFailure(m.Store, t.ID, why, "")
-		_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-			if x.Status != model.StatusMerged {
-				x.Status, x.Error = model.StatusFailed, why
-			}
-			if x.PR != nil && x.PR.Number == n {
-				x.PR.State = "CLOSED"
-			}
-			return nil
-		})
+		m.prClosed(t, t.PR.Number)
 	case "OPEN":
-		if st.HeadRefOid == "" || m.inQueue(t.ID) {
-			return // GitHub still working it out, or the branch is about to be pushed (again)
+		m.prOpen(ctx, t, p, st)
+	}
+}
+
+// prMerged lands task t, whose pull request was merged on GitHub.
+func (m *MergeQueue) prMerged(ctx context.Context, t model.Todo, p model.Project, st gitops.PRStatus) {
+	if p.SyncsRemote() {
+		_ = m.syncRemote(ctx, p) // so new worktrees start from the merged code
+	}
+	sha := ""
+	if st.MergeCommit != nil {
+		sha = st.MergeCommit.Oid
+	}
+	if t.Status == model.StatusMerging || t.Status == model.StatusReview {
+		m.pushed(p, p.Base(), sha) // merged on GitHub just now: origin's branch moved
+	}
+	m.landed(ctx, t, p, sha, fmt.Sprintf("✔ pull request #%d merged", t.PR.Number))
+	if t.Worktree != nil {
+		m.Git.DeleteRemoteBranch(ctx, p.ID, p.Path, t.Worktree.Branch)
+	}
+}
+
+// prClosed rejects task t: its pull request n was closed on GitHub without
+// merging.
+func (m *MergeQueue) prClosed(t model.Todo, n int) {
+	why := fmt.Sprintf("Pull request #%d was closed on GitHub without merging, so the task was rejected. "+
+		"Rework it to have Claude try again in a new pull request, or delete it", n)
+	m.Log.Line(t, fmt.Sprintf("✖ pull request #%d was closed on GitHub without merging; task rejected", n))
+	noteFailure(m.Store, t.ID, why, "")
+	_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+		if x.Status != model.StatusMerged {
+			x.Status, x.Error = model.StatusFailed, why
 		}
-		// Reviews asking for changes go back to Claude first: its fix is
-		// pushed to the same pull request, and checks run on that.
-		// So are comments in its conversation tab. Both are read only when
-		// GitHub says the pull request changed since they were last read
-		// whole (a review or a comment changes its updatedAt).
-		var reviews []gitops.PRReview
-		read := st.UpdatedAt == "" || st.UpdatedAt != t.PR.UpdatedAt
-		if read {
-			var err error
-			reviews, err = m.Git.PRReviews(ctx, p.ID, p.Path, n)
-			fresh := reviews
-			if err != nil {
-				slog.Warn("pull request reviews", "todo", t.ID, "pr", n, "err", err)
-			} else if t.PR.ReviewID == 0 && t.Status == model.StatusMerging {
-				// Approved in Dash before reviews were followed: what was said
-				// on it before isn't news.
-				m.seenReviews(t, reviews)
-				fresh = nil
-			}
-			talk, talkOK := m.conversation(ctx, t, p)
-			sent, ok := m.reviewBack(ctx, t, p, fresh, talk)
-			if sent {
-				return
-			}
-			if ok && talkOK && err == nil && st.UpdatedAt != "" {
-				m.seenUpdate(t, st.UpdatedAt)
-			}
+		if x.PR != nil && x.PR.Number == n {
+			x.PR.State = "CLOSED"
 		}
-		if t.Status != model.StatusMerging && t.Status != model.StatusReview {
-			return // failed: only a merge, a close or a review changes that
-		}
-		if t.Status == model.StatusMerging {
-			// Approved in Dash before reviews moved to GitHub: Dash doesn't
-			// merge it on its own, so it waits in review for a person to.
-			if x, err := m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-				if x.Status == model.StatusMerging {
-					x.Status = model.StatusReview
-				}
-				return nil
-			}); err == nil {
-				t = x
-			}
-		}
-		review := reviewState(st.ReviewDecision, reviews)
-		if !read && st.ReviewDecision == "" {
-			review = cmp.Or(t.PR.Review, review) // its reviews haven't changed since
-		}
-		// The head Dash already acted on: a fix pass that made no new commit
-		// pushed it again. Without this the task would wait for a head that
-		// never changes.
-		handled := st.HeadRefOid == t.PR.HandledSHA
-		w := prWait{handled: handled, review: review, autoApprove: p.AutoApprove}
-		note := func(code, other []gitops.PRCheck) {
-			m.notePR(t, st, prStatusLine(p.Base(), st, code, other, w), prWaitsOn(st, code, other, w), review)
-		}
-		if st.Mergeable == "CONFLICTING" {
-			note(nil, nil)
-			if handled {
-				m.stuck(ctx, t, st, model.StatusFailed, fmt.Sprintf("Pull request #%d still conflicts with %s after Claude's fix", n, p.Base()))
-				return
-			}
-			if p.SyncsRemote() && m.syncRemote(ctx, p) != nil {
-				return
-			}
-			m.handled(t, st.HeadRefOid, fmt.Sprintf("⚠ pull request #%d conflicts with %s", n, p.Base()))
-			t, _ = m.Store.GetTodo(t.ID)
-			_ = m.sendBack(t, p, "", true, fmt.Sprintf("pull request #%d conflicts with %s", n, p.Base()))
+		return nil
+	})
+}
+
+// prOpen follows task t's open pull request: reviews and comments asking
+// for changes, then conflicts and failing checks, go back to Claude; else
+// the card says what its merge waits for.
+func (m *MergeQueue) prOpen(ctx context.Context, t model.Todo, p model.Project, st gitops.PRStatus) {
+	if st.HeadRefOid == "" || m.inQueue(t.ID) {
+		return // GitHub still working it out, or the branch is about to be pushed (again)
+	}
+	reviews, read, sent := m.readFeedback(ctx, t, p, st)
+	if sent {
+		return
+	}
+	if t.Status != model.StatusMerging && t.Status != model.StatusReview {
+		return // failed: only a merge, a close or a review changes that
+	}
+	t = m.reviewInGitHub(t)
+	review := reviewState(st.ReviewDecision, reviews)
+	if !read && st.ReviewDecision == "" {
+		review = cmp.Or(t.PR.Review, review) // its reviews haven't changed since
+	}
+	// The head Dash already acted on: a fix pass that made no new commit
+	// pushed it again. Without this the task would wait for a head that
+	// never changes.
+	w := prWait{handled: st.HeadRefOid == t.PR.HandledSHA, review: review, autoApprove: p.AutoApprove}
+	note := func(st gitops.PRStatus, code, other []gitops.PRCheck) {
+		m.notePR(t, st, prStatusLine(p.Base(), st, code, other, w), prWaitsOn(st, code, other, w), review)
+	}
+	if st.Mergeable == "CONFLICTING" {
+		n := t.PR.Number
+		note(st, nil, nil)
+		if w.handled {
+			m.stuck(ctx, t, st, model.StatusFailed, fmt.Sprintf("Pull request #%d still conflicts with %s after Claude's fix", n, p.Base()))
 			return
 		}
-		var failed []gitops.PRCheck
-		for _, c := range st.Checks {
-			if c.Pending() {
-				// act once every check has finished
-				note(nil, nil)
-				return
-			}
-			if c.Failed() {
-				failed = append(failed, c)
-			}
+		if p.SyncsRemote() && m.syncRemote(ctx, p) != nil {
+			return
 		}
-		code, other := m.sortFailed(ctx, p, n, failed)
-		if len(code) == 0 && st.IsDraft && m.ready(ctx, t, p) {
-			st.IsDraft = false // its checks pass: for a person to review now
+		m.handled(t, st.HeadRefOid, fmt.Sprintf("⚠ pull request #%d conflicts with %s", n, p.Base()))
+		t, _ = m.Store.GetTodo(t.ID)
+		_ = m.sendBack(t, p, "", true, fmt.Sprintf("pull request #%d conflicts with %s", n, p.Base()))
+		return
+	}
+	m.actOnChecks(ctx, t, p, st, w.handled, note)
+}
+
+// readFeedback sends reviews asking for changes on task t's open pull
+// request, and comments in its conversation tab asking for Claude, back to
+// Claude first (sent): its fix is pushed to the same pull request, and
+// checks run on that. Both are read only when GitHub says the pull request
+// changed since they were last read whole (a review or a comment changes
+// its updatedAt); read says whether they were, and reviews is its reviews
+// then.
+func (m *MergeQueue) readFeedback(ctx context.Context, t model.Todo, p model.Project, st gitops.PRStatus) (reviews []gitops.PRReview, read, sent bool) {
+	if st.UpdatedAt != "" && st.UpdatedAt == t.PR.UpdatedAt {
+		return nil, false, false
+	}
+	n := t.PR.Number
+	reviews, err := m.Git.PRReviews(ctx, p.ID, p.Path, n)
+	fresh := reviews
+	if err != nil {
+		slog.Warn("pull request reviews", "todo", t.ID, "pr", n, "err", err)
+	} else if t.PR.ReviewID == 0 && t.Status == model.StatusMerging {
+		// Approved in Dash before reviews were followed: what was said
+		// on it before isn't news.
+		m.seenReviews(t, reviews)
+		fresh = nil
+	}
+	talk, talkOK := m.conversation(ctx, t, p)
+	sent, ok := m.reviewBack(ctx, t, p, fresh, talk)
+	if !sent && ok && talkOK && err == nil && st.UpdatedAt != "" {
+		m.seenUpdate(t, st.UpdatedAt)
+	}
+	return reviews, true, sent
+}
+
+// reviewInGitHub moves task t, approved in Dash before reviews moved to
+// GitHub, from merging to review: Dash doesn't merge it on its own, so it
+// waits in review for a person to. It returns the task as it is then.
+func (m *MergeQueue) reviewInGitHub(t model.Todo) model.Todo {
+	if t.Status != model.StatusMerging {
+		return t
+	}
+	if x, err := m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+		if x.Status == model.StatusMerging {
+			x.Status = model.StatusReview
 		}
-		note(code, other)
-		switch {
-		case len(code) > 0 && handled:
-			m.stuck(ctx, t, st, model.StatusFailed, fmt.Sprintf("Checks still fail on pull request #%d (%s) and Claude's fix made no new commit", n, labels(failed)))
-		case len(code) > 0:
-			m.handled(t, st.HeadRefOid, fmt.Sprintf("✖ checks fail on pull request #%d: %s", n, labels(failed)))
-			t, _ = m.Store.GetTodo(t.ID)
-			_ = m.sendBack(t, p, m.checksNote(ctx, p, n, code, other), false, fmt.Sprintf("checks fail on pull request #%d", n))
-		case len(other) > 0:
-			// Not something to fix in the code (e.g. an unsigned CLA): say so
-			// and leave it to a person. pollOpenPRs still follows the pull
-			// request, and carries on once the check passes.
-			m.blocked(t, fmt.Sprintf("%s%s fails, which isn't about the code. Fix it on GitHub (e.g. sign the CLA); Dash carries on once it passes", blockedPrefix(n), labels(other)))
-		default:
-			// Passing, or failing only checks that aren't required to merge:
-			// a person merges it (on GitHub, or from Dash).
-			m.blocked(t, "")
+		return nil
+	}); err == nil {
+		return x
+	}
+	return t
+}
+
+// actOnChecks acts on the checks of task t's open pull request once every
+// one has finished: failing ones Claude can fix go back to it (unless its
+// fix of this head, handled, made no new commit), others hold the task for
+// a person, and a passing draft is marked ready for review. note keeps what
+// they say on the task's card, with st as it is then (no longer a draft).
+func (m *MergeQueue) actOnChecks(ctx context.Context, t model.Todo, p model.Project, st gitops.PRStatus, handled bool, note func(st gitops.PRStatus, code, other []gitops.PRCheck)) {
+	n := t.PR.Number
+	var failed []gitops.PRCheck
+	for _, c := range st.Checks {
+		if c.Pending() {
+			// act once every check has finished
+			note(st, nil, nil)
+			return
 		}
+		if c.Failed() {
+			failed = append(failed, c)
+		}
+	}
+	code, other := m.sortFailed(ctx, p, n, failed)
+	if len(code) == 0 && st.IsDraft && m.ready(ctx, t, p) {
+		st.IsDraft = false // its checks pass: for a person to review now
+	}
+	note(st, code, other)
+	switch {
+	case len(code) > 0 && handled:
+		m.stuck(ctx, t, st, model.StatusFailed, fmt.Sprintf("Checks still fail on pull request #%d (%s) and Claude's fix made no new commit", n, labels(failed)))
+	case len(code) > 0:
+		m.handled(t, st.HeadRefOid, fmt.Sprintf("✖ checks fail on pull request #%d: %s", n, labels(failed)))
+		t, _ = m.Store.GetTodo(t.ID)
+		_ = m.sendBack(t, p, m.checksNote(ctx, p, n, code, other), false, fmt.Sprintf("checks fail on pull request #%d", n))
+	case len(other) > 0:
+		// Not something to fix in the code (e.g. an unsigned CLA): say so
+		// and leave it to a person. pollOpenPRs still follows the pull
+		// request, and carries on once the check passes.
+		m.blocked(t, fmt.Sprintf("%s%s fails, which isn't about the code. Fix it on GitHub (e.g. sign the CLA); Dash carries on once it passes", blockedPrefix(n), labels(other)))
+	default:
+		// Passing, or failing only checks that aren't required to merge:
+		// a person merges it (on GitHub, or from Dash).
+		m.blocked(t, "")
 	}
 }
 
@@ -520,10 +561,7 @@ func (m *MergeQueue) notePR(t model.Todo, st gitops.PRStatus, line, waits, revie
 		return // unchanged: don't write (and broadcast) on every poll
 	}
 	now := time.Now()
-	_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-		if x.PR == nil || x.PR.Number != t.PR.Number {
-			return nil
-		}
+	_ = m.updatePR(t.ID, t.PR.Number, func(x *model.Todo) error {
 		x.PR.Checks, x.PR.Status, x.PR.Draft, x.PR.Review = checks, line, st.IsDraft, review
 		if x.PR.Waits != waits || (waits != "" && x.PR.WaitsSince == nil) {
 			x.PR.Waits, x.PR.WaitsSince = waits, nil
@@ -569,29 +607,55 @@ func (m *MergeQueue) seenUpdate(t model.Todo, updatedAt string) {
 	if t.PR.UpdatedAt == updatedAt {
 		return
 	}
-	_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-		if x.PR == nil || x.PR.Number != t.PR.Number {
-			return errSkipUpdate
-		}
+	_ = m.updatePR(t.ID, t.PR.Number, func(x *model.Todo) error {
 		x.PR.UpdatedAt = updatedAt
 		return nil
 	})
 }
 
-// seenReviews marks every review so far as handled.
-func (m *MergeQueue) seenReviews(t model.Todo, reviews []gitops.PRReview) {
-	var newest int64
-	for _, r := range reviews {
-		newest = max(newest, r.ID)
-	}
-	// 1 when there are none yet: seen, and every real review is newer.
-	newest = max(newest, 1)
-	_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-		if x.PR != nil && x.PR.Number == t.PR.Number && x.PR.ReviewID < newest {
-			x.PR.ReviewID = newest
+// updatePR applies fn to task id if it still has pull request n. When it
+// doesn't (it is gone, or has another pull request since), nothing is
+// written and updatePR returns store.ErrSkip. fn sees x.PR set; it returns
+// store.ErrSkip too to write nothing.
+func (m *MergeQueue) updatePR(id string, n int, fn func(x *model.Todo) error) error {
+	_, err := m.Store.UpdateTodo(id, func(x *model.Todo) error {
+		if x.PR == nil || x.PR.Number != n {
+			return store.ErrSkip
 		}
+		return fn(x)
+	})
+	return err
+}
+
+// seenUpTo marks everything up to the newest of ids as seen on task t's
+// pull request, in the id field picks (ReviewID, CommentID). It is at least
+// 1 when ids is empty: seen, and every real id is newer. It never lowers
+// the field.
+func (m *MergeQueue) seenUpTo(t model.Todo, field func(*model.PullRequest) *int64, ids []int64) {
+	newest := int64(1)
+	for _, id := range ids {
+		newest = max(newest, id)
+	}
+	_ = m.updatePR(t.ID, t.PR.Number, func(x *model.Todo) error {
+		f := field(x.PR)
+		if *f >= newest {
+			return store.ErrSkip
+		}
+		*f = newest
 		return nil
 	})
+}
+
+func reviewIDs(pr *model.PullRequest) *int64  { return &pr.ReviewID }
+func commentIDs(pr *model.PullRequest) *int64 { return &pr.CommentID }
+
+// seenReviews marks every review so far as handled.
+func (m *MergeQueue) seenReviews(t model.Todo, reviews []gitops.PRReview) {
+	ids := make([]int64, len(reviews))
+	for i, r := range reviews {
+		ids[i] = r.ID
+	}
+	m.seenUpTo(t, reviewIDs, ids)
 }
 
 // dashMark ends the comments Dash itself leaves on a pull request, which
@@ -617,16 +681,11 @@ func (m *MergeQueue) conversation(ctx context.Context, t model.Todo, p model.Pro
 		return nil, false
 	}
 	if t.PR.CommentID == 0 {
-		var newest int64 = 1 // seen, and every real comment is newer
-		for _, c := range cs {
-			newest = max(newest, c.ID)
+		ids := make([]int64, len(cs))
+		for i, c := range cs {
+			ids[i] = c.ID
 		}
-		_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-			if x.PR != nil && x.PR.Number == t.PR.Number && x.PR.CommentID < newest {
-				x.PR.CommentID = newest
-			}
-			return nil
-		})
+		m.seenUpTo(t, commentIDs, ids)
 		return nil, true
 	}
 	return cs, true
@@ -646,7 +705,8 @@ func asksClaude(c gitops.IssueComment) bool {
 // its conversation tab asking for Claude since the last ones sent, back to
 // Claude in one note, the way a rework from Dash is, and reports whether it
 // did (sent). ok is false when it has to look at them again at the next
-// poll (a fetch failed, or the task moved on meanwhile). Claude's fix is pushed to the same pull request. Approvals, and
+// poll (a fetch failed, or the task moved on meanwhile). Claude's fix is
+// pushed to the same pull request. Approvals, and
 // reviews and comments by apps (CI, CLA or coverage bots), aren't sent.
 // Nor is anything by someone who can't push to the repository (on a public
 // one, anyone on GitHub can comment): Claude runs with the shell allowed, so
@@ -654,54 +714,18 @@ func asksClaude(c gitops.IssueComment) bool {
 // task once and skipped.
 func (m *MergeQueue) reviewBack(ctx context.Context, t model.Todo, p model.Project, reviews []gitops.PRReview, talk []gitops.IssueComment) (sent, ok bool) {
 	n := t.PR.Number
-	var fresh []gitops.PRReview
-	var newest, skippedReview int64
-	var outsiders []string
-	outsider := func(login string) {
-		if !slices.Contains(outsiders, login) {
-			outsiders = append(outsiders, login)
-		}
+	f := freshFeedback(t.PR, reviews, talk)
+	if len(f.outsiders) > 0 {
+		m.Log.Line(t, fmt.Sprintf("⊘ not sent to Claude: review or comment on pull request #%d by %s, who can't push to the repository", n, strings.Join(f.outsiders, ", ")))
 	}
-	for _, r := range reviews {
-		if r.ID <= t.PR.ReviewID || r.User.Bot() || (r.State != "CHANGES_REQUESTED" && r.State != "COMMENTED") {
-			continue
-		}
-		if t.PR.DashReview(r.ID) {
-			continue // holds a comment Dash posted from its Changes view
-		}
-		if !gitops.Trusted(r.Association) {
-			outsider(r.User.Login)
-			skippedReview = max(skippedReview, r.ID)
-			continue
-		}
-		fresh = append(fresh, r)
-		newest = max(newest, r.ID)
-	}
-	var said []gitops.IssueComment
-	var newestComment, skippedComment int64
-	for _, c := range talk {
-		if c.ID <= t.PR.CommentID || !asksClaude(c) || t.PR.DashPosted(c.ID, true) {
-			continue
-		}
-		if !gitops.Trusted(c.Association) {
-			outsider(c.User.Login)
-			skippedComment = max(skippedComment, c.ID)
-			continue
-		}
-		said = append(said, c)
-		newestComment = max(newestComment, c.ID)
-	}
-	if len(outsiders) > 0 {
-		m.Log.Line(t, fmt.Sprintf("⊘ not sent to Claude: review or comment on pull request #%d by %s, who can't push to the repository", n, strings.Join(outsiders, ", ")))
-	}
-	if len(fresh) == 0 && len(said) == 0 {
-		if len(outsiders) > 0 {
-			m.seenFeedback(t, skippedReview, skippedComment)
+	if len(f.reviews) == 0 && len(f.said) == 0 {
+		if len(f.outsiders) > 0 {
+			m.seenFeedback(t, f.skippedReview, f.skippedComment)
 		}
 		return false, true
 	}
 	var comments []gitops.PRComment
-	if len(fresh) > 0 {
+	if len(f.reviews) > 0 {
 		cs, err := m.Git.PRComments(ctx, p.ID, p.Path, n)
 		if err != nil {
 			slog.Warn("pull request review comments", "todo", t.ID, "pr", n, "err", err)
@@ -721,40 +745,100 @@ func (m *MergeQueue) reviewBack(ctx context.Context, t model.Todo, p model.Proje
 			first = max(first, it.Ref+1)
 		}
 	}
-	note, items := reviewNote(n, fresh, comments, said, first)
+	note, items := reviewNote(n, f.reviews, comments, f.said, first)
 	if note == "" {
 		// Nothing written (e.g. an empty review): nothing for Claude.
-		m.seenReviews(t, fresh)
+		m.seenReviews(t, f.reviews)
 		return false, true
 	}
-	who := reviewers(fresh, said)
+	who := reviewers(f.reviews, f.said)
 	what := "review"
-	if len(fresh) == 0 {
+	if len(f.reviews) == 0 {
 		what = "comment"
 	}
 	why := fmt.Sprintf("%s by %s on pull request #%d", what, who, n)
 	m.Log.Line(t, fmt.Sprintf("↻ %s asks for changes on pull request #%d; sending the %s back to Claude", who, n, what))
-	_, err := m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+	if m.queueFeedback(t, f, note, items, why) != nil {
+		return false, false
+	}
+	if m.Kick != nil {
+		m.Kick()
+	}
+	return true, true
+}
+
+// feedback is what reviewBack sends back to Claude of a pull request.
+type feedback struct {
+	reviews []gitops.PRReview     // new reviews by people who can push
+	said    []gitops.IssueComment // new conversation comments asking for Claude, by them
+	// The newest of those, and of those by someone who can't push
+	// (outsiders), which are skipped.
+	newestReview, skippedReview, newestComment, skippedComment int64
+	outsiders                                                  []string
+}
+
+// freshFeedback sorts the reviews and conversation comments on pull request
+// pr that reviewBack hasn't handled yet.
+func freshFeedback(pr *model.PullRequest, reviews []gitops.PRReview, talk []gitops.IssueComment) feedback {
+	var f feedback
+	outsider := func(login string) {
+		if !slices.Contains(f.outsiders, login) {
+			f.outsiders = append(f.outsiders, login)
+		}
+	}
+	for _, r := range reviews {
+		if r.ID <= pr.ReviewID || r.User.Bot() || (r.State != "CHANGES_REQUESTED" && r.State != "COMMENTED") {
+			continue
+		}
+		if pr.DashReview(r.ID) {
+			continue // holds a comment Dash posted from its Changes view
+		}
+		if !gitops.Trusted(r.Association) {
+			outsider(r.User.Login)
+			f.skippedReview = max(f.skippedReview, r.ID)
+			continue
+		}
+		f.reviews = append(f.reviews, r)
+		f.newestReview = max(f.newestReview, r.ID)
+	}
+	for _, c := range talk {
+		if c.ID <= pr.CommentID || !asksClaude(c) || pr.DashPosted(c.ID, true) {
+			continue
+		}
+		if !gitops.Trusted(c.Association) {
+			outsider(c.User.Login)
+			f.skippedComment = max(f.skippedComment, c.ID)
+			continue
+		}
+		f.said = append(f.said, c)
+		f.newestComment = max(f.newestComment, c.ID)
+	}
+	return f
+}
+
+// queueFeedback queues task t again with note (feedback f, the reply items
+// it numbers, sent back because of why), as a rework from Dash is. It
+// returns store.ErrSkip when the task moved on meanwhile: the next poll
+// sees it again.
+func (m *MergeQueue) queueFeedback(t model.Todo, f feedback, note string, items []model.PRReplyItem, why string) error {
+	return m.updatePR(t.ID, t.PR.Number, func(x *model.Todo) error {
 		switch x.Status {
 		case model.StatusReview, model.StatusMerging, model.StatusFailed:
 		default:
-			return errSkipUpdate // moved on meanwhile; the next poll sees it again
-		}
-		if x.PR == nil || x.PR.Number != n {
-			return errSkipUpdate
+			return store.ErrSkip
 		}
 		x.Feedback = append(x.Feedback, note)
-		x.PR.ReviewID = max(x.PR.ReviewID, newest, skippedReview)
-		x.PR.CommentID = max(x.PR.CommentID, newestComment, skippedComment)
+		x.PR.ReviewID = max(x.PR.ReviewID, f.newestReview, f.skippedReview)
+		x.PR.CommentID = max(x.PR.CommentID, f.newestComment, f.skippedComment)
 		// Answered on GitHub once the fix is pushed (or fails).
 		reply := model.PRReply{}
 		if x.PR.Reply != nil {
 			reply = *x.PR.Reply
 		}
-		reply.ReviewID, reply.Report = max(reply.ReviewID, newest), ""
-		reply.CommentID = max(reply.CommentID, newestComment)
+		reply.ReviewID, reply.Report = max(reply.ReviewID, f.newestReview), ""
+		reply.CommentID = max(reply.CommentID, f.newestComment)
 		reply.Items = append(slices.Clip(reply.Items), items...)
-		for _, r := range fresh {
+		for _, r := range f.reviews {
 			if r.State == "CHANGES_REQUESTED" && !slices.Contains(reply.Reviewers, r.User.Login) {
 				reply.Reviewers = append(reply.Reviewers, r.User.Login)
 			}
@@ -766,24 +850,12 @@ func (m *MergeQueue) reviewBack(ctx context.Context, t model.Todo, p model.Proje
 		x.AutoFixes, x.AutoMerge = 0, false
 		return nil
 	})
-	if err != nil {
-		return false, false
-	}
-	if m.Kick != nil {
-		m.Kick()
-	}
-	return true, true
 }
-
-var errSkipUpdate = errors.New("skip")
 
 // seenFeedback marks the reviews up to reviewID and the conversation
 // comments up to commentID on a task's pull request as handled.
 func (m *MergeQueue) seenFeedback(t model.Todo, reviewID, commentID int64) {
-	_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-		if x.PR == nil || x.PR.Number != t.PR.Number {
-			return errSkipUpdate
-		}
+	_ = m.updatePR(t.ID, t.PR.Number, func(x *model.Todo) error {
 		x.PR.ReviewID = max(x.PR.ReviewID, reviewID)
 		x.PR.CommentID = max(x.PR.CommentID, commentID)
 		return nil

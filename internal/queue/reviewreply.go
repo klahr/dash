@@ -12,6 +12,7 @@ import (
 
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
 )
 
@@ -95,9 +96,9 @@ func keepReviewReport(x *model.Todo, report string) {
 // half way through.
 func (m *MergeQueue) takeReply(todoID string, n int) *model.PRReply {
 	var r *model.PRReply
-	_, err := m.Store.UpdateTodo(todoID, func(x *model.Todo) error {
-		if x.PR == nil || x.PR.Number != n || x.PR.Reply == nil {
-			return errSkipUpdate
+	err := m.updatePR(todoID, n, func(x *model.Todo) error {
+		if x.PR.Reply == nil {
+			return store.ErrSkip
 		}
 		// Comments it answers are sent once (PR.CommentID), and Reply is
 		// cleared here: claiming it is what posts it at most once.

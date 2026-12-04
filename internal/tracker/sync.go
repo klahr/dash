@@ -279,7 +279,7 @@ func (w *worker) settle(ctx context.Context, t *model.Todo, l *link) error {
 	body := st.Ext.Body
 	nt, err := w.m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 		if !PromptEditable(x.Status) || x.Prompt != st.Dash.Body {
-			return errSkip
+			return store.ErrSkip
 		}
 		x.Prompt = body
 		if x.SessionID != "" {
@@ -287,7 +287,7 @@ func (w *worker) settle(ctx context.Context, t *model.Todo, l *link) error {
 		}
 		return nil
 	})
-	if errors.Is(err, errSkip) {
+	if errors.Is(err, store.ErrSkip) {
 		return nil
 	}
 	if err != nil {
@@ -297,8 +297,6 @@ func (w *worker) settle(ctx context.Context, t *model.Todo, l *link) error {
 	st.Dash.Body = body
 	return nil
 }
-
-var errSkip = errors.New("skip")
 
 func descriptionNote(provider, body string) string {
 	return fmt.Sprintf("The task's description was changed in %s. It now reads:\n\n%s", label(provider), body)
@@ -625,7 +623,7 @@ func (w *worker) readComments(t *model.Todo, l *link, comments []Comment) (bool,
 	}
 	nt, err := w.m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 		if x.Status != model.StatusReview {
-			return errSkip
+			return store.ErrSkip
 		}
 		x.Feedback = append(x.Feedback, feedback...)
 		if policy == FeedbackRework && InboundAllowed(x.Status, model.StatusQueued) {
@@ -637,7 +635,7 @@ func (w *worker) readComments(t *model.Todo, l *link, comments []Comment) (bool,
 		return nil
 	})
 	switch {
-	case errors.Is(err, errSkip), errors.Is(err, store.ErrReviewing):
+	case errors.Is(err, store.ErrSkip), errors.Is(err, store.ErrReviewing):
 		return seen, nil // Claude is reviewing it: the comments stay in the chat
 	case err != nil:
 		return seen, err
