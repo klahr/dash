@@ -15,7 +15,9 @@
     /* --dim and --faint are lighter than the app's: read across a room, on a
        TV, they keep a contrast of at least 6:1 on the cards (--raised). */
     --bg:#101722; --panel:#172131; --raised:#1f2b3e; --line:#2a384d; --text:#e6ecf5; --dim:#a7b5c9; --faint:#9aa9bf;
-    --queue:#8aa4ff; --run:#f2b84b; --rev:#5ec8e5; --ok:#6fd39a; --bad:#ff7a7a;
+    /* The app's state colours under its own names too, which runnerstate.js uses. */
+    --merged:#6fd39a; --running:#f2b84b; --failed:#ff7a7a;
+    --queue:#8aa4ff; --run:var(--running); --rev:#5ec8e5; --ok:var(--merged); --bad:var(--failed);
     --merge:var(--ok); /* merging is green on the board too (style.css .s-merging) */
     --st:var(--ok); /* the overall status's colour (html.lvl-…) */
   }
@@ -149,11 +151,14 @@
   .runner:last-child{border:0}
   .runner .n{font-size:22px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .runner .h{font-size:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .runner .rs{font-size:20px;width:22px;text-align:center;line-height:1}
+  /* Its mark (runnerstate.js runnerMark), as in the app: ● online, ◐ paused, updating or on limits, ✕ offline. */
+  .runner-mark{font-size:20px;width:22px;text-align:center;line-height:1;color:var(--tone);
+               font-family:"Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2",system-ui,sans-serif}
+  .runner.off :is(.n,.h){color:var(--faint)}
+  .runner.off .n{font-weight:500}
   .slots{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:140px}
   .slots i{width:18px;height:28px;border-radius:4px;background:var(--line)}
   .slots i.on{background:var(--run)}
-  .off{color:var(--bad)}
 
   .today{display:flex;flex-direction:column}
   .today .big{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 20px;margin-bottom:14px}

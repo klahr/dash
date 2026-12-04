@@ -212,9 +212,14 @@ type wallIssues struct {
 }
 
 type wallRunner struct {
-	Name     string     `json:"name"`
-	Online   bool       `json:"online"`
-	Paused   bool       `json:"paused,omitempty"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+	Paused bool   `json:"paused,omitempty"`
+	// Updating: an update is in progress, or waits to start while it is
+	// online (tunnel.Runner.Update); Limited: it waits on its owner's Claude
+	// limits. Either way it takes no new tasks (runnerstate.js runnerState).
+	Updating bool       `json:"updating,omitempty"`
+	Limited  bool       `json:"limited,omitempty"`
 	Busy     int        `json:"busy"`
 	Slots    int        `json:"slots"`
 	Boost    int        `json:"boost,omitempty"` // of Slots, the extra ones while catching up with the weekly pace
@@ -988,6 +993,8 @@ func (s *Server) wallRunners(d *wallData, todos []model.Todo, projects []model.P
 	for _, r := range runners {
 		wr := wallRunner{Name: name(r.ID), Online: r.Online, Paused: r.Paused, Slots: r.SlotsNow()}
 		wr.Boost = wr.Slots - r.Limit()
+		wr.Updating = r.Update != nil && (r.Online || r.Update.Phase == tunnel.UpdateUpdating)
+		wr.Limited = r.Reported != nil && r.Reported.Usage != nil && r.Reported.Usage.Known && r.Reported.Usage.Paused
 		if !r.LastSeen.IsZero() {
 			ls := r.LastSeen
 			wr.LastSeen = &ls

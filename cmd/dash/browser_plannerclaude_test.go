@@ -66,7 +66,7 @@ func TestBrowserPlannerClaude(t *testing.T) {
 	dir := procsTempDir(t)
 	startDash(t, h.dash, h.runnerEnv, "runner", "-data", filepath.Join(dir, "runner"), "-projects", filepath.Join(dir, "projects"),
 		"-name", "pias-mac", "-env", filepath.Join(dir, "none.env"), "--server", h.base, "--code", m[1])
-	b.waitJS("the runner, online, in the overview", `[...document.querySelectorAll("#pl-runners-list .item-row")].some((r) => r.textContent.includes("pias-mac") && !!r.querySelector(".runner-dot.on")) &&
+	b.waitJS("the runner, online, in the overview", `[...document.querySelectorAll("#pl-runners-list .item-row")].some((r) => r.textContent.includes("pias-mac") && !!r.querySelector(".runner-mark.tone-on")) &&
 		document.querySelector("#runners-sheet .rail-section[data-section=overview]").classList.contains("current")`)
 	shot(b, "planner-runners-wide")
 	b.until("close Runners", `!document.querySelector("#runners-sheet").open`, chromedp.Click(chromedp.CSS(`#runners-sheet .sheet-head button`)))

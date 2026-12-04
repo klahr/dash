@@ -12,6 +12,7 @@ import { ask, attempt, fail, railOf, toast } from "./dialogs.js";
 import { runnerCodePane } from "./install.js";
 import { wsURL } from "./viewport.js";
 import { renderMarkdown } from "../editor.js";
+import { runnerMark } from "../runnerstate.js";
 import { STOP_GRACE, applyChatDelta, chatCloseReason, endPending, sendStopButton, sendWhenOpen } from "./chatparts.js";
 
 const call = (method, path, body) => api(method, path, body, "");
@@ -91,7 +92,7 @@ function renderRunners() {
   const rs = cl.runners || [];
   $("#pl-runners-none").hidden = rs.length > 0;
   fill(list, rs.map((r) => h("li", { class: "item-row" },
-    h("span", { class: `dot runner-dot${r.online ? " on" : ""}`, "aria-hidden": "true" }),
+    runnerMark(r.online ? "on" : "off"),
     h("span", { class: "runner-name" }, r.name),
     h("span", { class: "item-sub hint" }, r.online ? "Online: your chat and feature briefs run on it" : r.last_seen ? `Offline since ${dateTimeText(r.last_seen)}` : "Offline"),
     ib({ type: "button", class: "btn small", onclick: attempt(() => rename(r)) }, "edit", "Rename"),

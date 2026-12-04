@@ -4,14 +4,15 @@
 // ?project= (one project), ?privacy=1 (public mode: only what anyone may
 // see; a public wall token always has it), ?nospend=1 (no costs),
 // ?hours=8-18 and ?days=1-5 (work hours, for the off-hours summary).
-// A module (wall.html) that imports only time.js and walllogic.js (and its
-// eta.js), which, like this file, a TV with a wall token and no session may
-// load.
+// A module (wall.html) that imports only time.js, walllogic.js (and its
+// eta.js) and runnerstate.js, which, like this file, a TV with a wall token
+// and no session may load.
 import { clockText, resetText } from "./time.js";
 import {
   age, pad, isStale, staleText, progress, stuckText, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
   deltaText, oneDecimal, headline, fullText,
 } from "./walllogic.js";
+import { runnerMark, runnerState } from "./runnerstate.js";
 
 const params = new URLSearchParams(location.search);
 const POLL_MS = 5000;
@@ -588,15 +589,17 @@ function renderNeeds(d, now) {
 function renderRunners(d, now) {
   setText($("runners-count"), String(d.runners.length));
   const rows = d.runners.map((r) => {
+    // Its state as the app shows it (runnerstate.js): the same mark and words.
+    const st = runnerState({ online: r.online, paused: r.paused, updating: r.updating, limited: r.limited, busy: r.busy, slots: r.slots });
     let sub;
-    if (!r.online) {
+    if (st.tone === "off") {
       sub = "Offline" + (r.last_seen ? " " + age(now - new Date(r.last_seen)) : "") +
         (r.waiting ? " · " + r.waiting + " task" + (r.waiting === 1 ? "" : "s") + " waiting" : "");
     } else {
-      sub = (r.paused ? "Paused · " : "") + r.projects + " project" + (r.projects === 1 ? "" : "s") + " · " + r.busy + "/" + r.slots + " busy" +
+      sub = (st.tone === "paused" ? st.label + " · " : "") + r.projects + " project" + (r.projects === 1 ? "" : "s") + " · " + r.busy + "/" + r.slots + " busy" +
         (r.boost > 0 ? " (+" + r.boost + " catching up)" : "");
     }
-    return [r.name, !!r.online, !!r.paused, r.busy, Math.min(Math.max(r.slots, r.busy), 12), sub];
+    return [r.name, st.tone, st.label, r.busy, Math.min(Math.max(r.slots, r.busy), 12), sub];
   });
   if (!changed("runners", rows)) return false;
   const box = $("runners");
@@ -609,18 +612,19 @@ function renderRunners(d, now) {
     return true;
   }
   const motion = !first && moving();
-  box.replaceChildren(...rows.map(([name, online, paused, busy, n, sub]) => {
+  box.replaceChildren(...rows.map(([name, tone, label, busy, n, sub]) => {
     // A slot that just took a task pops in; one that just freed fades out.
     const prev = motion && name in was ? was[name] : busy;
     const slots = h("div", { class: "slots" });
     for (let i = 0; i < n; i++) {
       slots.append(h("i", { class: (i < busy ? "on" : "") + (i < busy && i >= prev ? " pop" : i >= busy && i < prev ? " drop" : "") }));
     }
-    // A shape as well as a colour: ● online, ◐ paused, ✕ offline.
-    const [glyph, color, word] = !online ? ["✕", "var(--bad)", "Offline"] : paused ? ["◐", "var(--run)", "Paused"] : ["●", "var(--ok)", "Online"];
-    return h("div", { class: "runner", "data-key": name },
-      h("span", { class: "rs", style: `color:${color}`, title: word, "aria-label": word }, glyph),
-      h("div", {}, h("div", { class: "n" + (online ? "" : " off") }, name), h("div", { class: "h" + (online ? "" : " off") }, sub)),
+    // A shape as well as a colour, as in the app: ● online, ◐ paused,
+    // updating or on limits, ✕ offline (greyed).
+    const off = tone === "off" ? " off" : "";
+    return h("div", { class: "runner" + off, "data-key": name },
+      runnerMark(tone, label),
+      h("div", {}, h("div", { class: "n" }, name), h("div", { class: "h" }, sub)),
       slots);
   }));
   fit(box, box.parentElement, "runners");

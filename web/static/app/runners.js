@@ -18,6 +18,7 @@ import { ensureShell, forgetShellRefusal } from "./terminal.js";
 import { loadTry } from "./try.js";
 import { loadRunnerTokens } from "./tokens.js";
 import { isRelease, runnerOutdated as outdatedFor } from "../runnerversion.js";
+import { markOf, runnerMark, runnerState } from "../runnerstate.js";
 import { LABEL_ANY, projectLabels, runnerLabels, servesProject } from "../groups.js";
 import { FEATURES, agentSetup, agentTitle, featureLabel, loadAgents, signInState, withCode } from "./agents.js";
 import { docsLabels, labelPicker, refreshLabelPickers } from "./labelpicker.js";
@@ -445,22 +446,29 @@ function runnerDisk(r) {
     gc?.error ? h("p", { class: "hint warn" }, gc.error) : null);
 }
 
-// runnerTone is runner r's tone (on, busy, paused, off) for its dot, and its
-// state in a word or two: "Idle", "Busy 2/3", "Paused", "Updating",
-// "On limits" (waiting on Claude limits) or "Offline". r is a runner as
-// GET /api/runners has it, or a Run menu's candidate (api/try.go's
-// tryCandidate: limited and slots instead of reported).
+// runnerTone is runner r's tone (on, busy, paused, off) for its mark
+// (runnerstate.js, which the wall shares), and its state in a word or two:
+// "Idle", "Busy 2/3", "Paused", "Updating", "On limits" (waiting on Claude
+// limits) or "Offline". r is a runner as GET /api/runners has it, or a Run
+// menu's candidate (api/try.go's tryCandidate: limited and slots instead of
+// reported). The app's runners go through it, and nothing else decides a tone.
 export function runnerTone(r) {
-  // Updating (maintenance mode): it takes no new tasks, apart from its pause.
-  if (r.update?.phase === "updating") return { tone: "paused", label: "Updating" };
-  if (!r.online) return { tone: "off", label: "Offline" };
-  if (r.update) return { tone: "paused", label: "Updating" };
-  if (r.paused) return { tone: "paused", label: "Paused" };
   const usage = r.reported?.usage;
-  if (r.limited || (usage?.known && usage.paused)) return { tone: "paused", label: "On limits" };
-  if (r.running) return { tone: "busy", label: `Busy ${r.running}/${r.slots || runnerSlots(r)}` };
-  return { tone: "on", label: "Idle" };
+  return runnerState({
+    online: !!r.online,
+    paused: !!r.paused,
+    // Updating (maintenance mode): it takes no new tasks, apart from its pause.
+    // One still waiting to start shows as offline while it is.
+    updating: r.update?.phase === "updating" || (!!r.update && !!r.online),
+    limited: !!(r.limited || (usage?.known && usage.paused)),
+    busy: r.running || 0,
+    slots: r.slots || runnerSlots(r),
+  });
 }
+
+// toneStyle is the CSS that gives an element tone's colour as --tone, for
+// the words beside a runner's mark.
+export const toneStyle = (tone) => `--tone:${markOf(tone).color}`;
 
 // runnerStatus is what runner r is doing, in a few words, and its tone
 // (runnerTone's) for the dot and the card's accent.
@@ -505,21 +513,22 @@ const runnerRows = 6;
 export function renderRunnersStatus() {
   const list = state.runners;
   if (!Array.isArray(list)) { setStatus("runners", null); return; }
-  // The dot takes the runner's tone from runnerStatus, as in the Runners
-  // sheet: yellow while it runs tasks or is paused, green idle, red offline.
-  const dot = { off: "down", busy: "some", paused: "some", on: "ok" };
+  // The mark takes the runner's tone (runnerTone), as in the Runners sheet
+  // and on the wall: ● online, ◐ paused, updating or on limits, ✕ offline.
   const row = (r) => {
     const st = runnerStatus(r), outdated = runnerOutdated(r);
-    // In words, not only the dot's colour: offline, updating, paused, idle or busy, with its slots.
-    const count = !r.online ? "Offline" : r.update ? "Updating" : r.paused ? "Paused" : `${r.running ? "Busy" : "Idle"} ${r.running || 0}/${runnerSlots(r)}${runnerBoost(r) ? "⇡" : ""}`;
+    // In words, not only the mark: offline, updating, paused, on limits, idle or busy, with its slots.
+    const count = st.tone === "on" || st.tone === "busy"
+      ? `${r.running ? "Busy" : "Idle"} ${r.running || 0}/${runnerSlots(r)}${runnerBoost(r) ? "⇡" : ""}`
+      : runnerTone(r).label;
     const update = outdated ? `Runs ${r.version}, the hub runs ${runnerInfo.version}. To update it, run on ${r.name}:\n${installCmd(runnerInfo.hub)}` : "";
     const diskWarn = diskWarning(r);
     return h("li", {}, h("button", {
-      type: "button", class: "status-runner", title: [`${r.name}: ${st.text}`, runnerOS(r)?.label, diskWarn, update].filter(Boolean).join("\n"),
+      type: "button", class: `status-runner tone-${st.tone}`, style: toneStyle(st.tone), title: [`${r.name}: ${st.text}`, runnerOS(r)?.label, diskWarn, update].filter(Boolean).join("\n"),
       "data-focus-key": `runner:${r.id}`,
       onclick: attempt(async () => { closeStatus(); await openRunners(r.id); }),
     },
-    h("span", { class: `machine-dot ${dot[st.tone]}`, "aria-hidden": "true" }),
+    runnerMark(st.tone),
     h("span", { class: "status-runner-name" }, r.name),
     osLogo(r, "status-runner-os"),
     diskWarn ? h("span", { class: "status-runner-disk", "aria-hidden": "true" }, ico("alert")) : null,
@@ -612,7 +621,7 @@ function paintRunnerNav(list) {
   const runnerItem = (r) => {
     const st = runnerStatus(r);
     const b = item(r.id,
-      h("span", { class: "runner-dot", "aria-hidden": "true" }),
+      runnerMark(st.tone),
       h("span", { class: "runner-rail-text" },
         h("span", { class: "runner-rail-name" }, r.name),
         h("span", { class: "runner-rail-state" }, st.text)),
@@ -620,6 +629,7 @@ function paintRunnerNav(list) {
       doctorDot(r),
       runnerWarned(r) ? h("span", { class: "runner-rail-warn", title: runnerWarnText(r) }, ico("alert")) : null);
     b.classList.add("runner-rail", `tone-${st.tone}`);
+    b.style.cssText = toneStyle(st.tone);
     b.title = [`${r.name}: ${st.text}`, runnerOS(r)?.label, doctorText(r)].filter(Boolean).join("\n");
     return b;
   };
@@ -696,8 +706,8 @@ function paintOverview(list) {
   const row = (r, showOwner) => {
     const st = runnerStatus(r);
     const n = runnerProjects(r).length;
-    return h("li", {}, h("button", { type: "button", class: `runner-row-btn tone-${st.tone}`, onclick: () => selectRunner(r.id) },
-      h("span", { class: "runner-dot", "aria-hidden": "true" }),
+    return h("li", {}, h("button", { type: "button", class: `runner-row-btn tone-${st.tone}`, style: toneStyle(st.tone), onclick: () => selectRunner(r.id) },
+      runnerMark(st.tone),
       h("span", { class: "runner-row-main" },
         h("span", { class: "runner-name" }, r.name),
         h("span", { class: "runner-row-sub" },
@@ -728,6 +738,8 @@ function paintRunnerStatus(r) {
   const head = $("#runner-detail .runner-head");
   if (!head) return;
   head.className = `runner-head tone-${st.tone}`;
+  head.style.cssText = toneStyle(st.tone);
+  $(".runner-mark", head)?.replaceWith(runnerMark(st.tone));
   const s = $(".runner-state", head);
   if (s) s.textContent = st.text;
 }
@@ -765,8 +777,8 @@ function paintRunner(r) {
 // runnerHead is runner r's name and status, with its tone.
 function runnerHead(r) {
   const st = runnerStatus(r);
-  return h("div", { class: `runner-head tone-${st.tone}` },
-    h("span", { class: "runner-dot", "aria-hidden": "true" }),
+  return h("div", { class: `runner-head tone-${st.tone}`, style: toneStyle(st.tone) },
+    runnerMark(st.tone),
     h("h3", { class: "runner-title" }, r.name),
     h("span", { class: "runner-state" }, st.text));
 }

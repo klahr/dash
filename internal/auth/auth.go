@@ -911,6 +911,7 @@ var public = map[string]bool{
 	"/time.js":              true, // wall.js imports it
 	"/walllogic.js":         true, // wall.js imports it
 	"/eta.js":               true, // walllogic.js imports it
+	"/runnerstate.js":       true, // wall.js imports it
 	"/api/login":            true,
 	"/api/login/totp":       true, // the login's ticket is its credential
 	// An invitation link's token is its own credential.

@@ -17,6 +17,7 @@ import { pushDone, pushStatus } from "./board.js";
 import { buildStatus, openBuilds } from "./actions.js";
 import { previewOnRunner, renderPreviewNav, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
 import { runnerTone } from "./runners.js";
+import { runnerMark } from "../runnerstate.js";
 
 // ------------------------------------------------------------------ try: the project's CLI on a runner
 // (tryState is declared with state, near the top: views render before this runs.)
@@ -228,17 +229,22 @@ export async function chooseRunner(anchor, then) {
 // from its tryState.candidates entry (none, as off a hub: online, idle).
 const candidate = (r) => tryState.candidates.find((c) => c.id === r.id) || { ...r, online: true };
 
+// The popMenu tone that colours a runner row's note as its mark: green
+// online, amber when it takes no new work; offline's stays grey, greyed out.
+const NOTE_TONE = { on: "ok", busy: "ok", paused: "running" };
+
 // runnerRow is a popMenu row for runner r (a tryState.candidates entry) that
-// runs fn: its status dot, its name ("(last used)" when it is last) and its
-// state in words (runnerTone), dot and words in its tone, as on the Runners
-// sheet. cant, when set, is why it can't run the project: the row is greyed,
-// saying so (when online), with cant in its tooltip. off greys it too, with
-// off in its tooltip, but keeps its state (a preview that can't run anywhere).
+// runs fn: its mark (runnerstate.js, as on the Runners sheet and the wall),
+// its name ("(last used)" when it is last) and its state in words
+// (runnerTone), in its tone. cant, when set, is why it can't run the
+// project: the row is greyed, saying so (when online), with cant in its
+// tooltip. off greys it too, with off in its tooltip, but keeps its state (a
+// preview that can't run anywhere).
 function runnerRow(r, last, fn, { cant = "", off = "" } = {}) {
   const st = runnerTone(r);
-  const shown = cant && r.online ? { tone: "off", label: "Can't run it" } : st;
-  return [h("span", { class: "runner-dot", "aria-hidden": "true" }), r.id === last ? `${r.name} (last used)` : r.name, fn,
-    { disabled: !!(cant || off), note: shown.label, tone: shown.tone, title: [`${r.name}: ${st.label}`, cant || off].filter(Boolean).join("\n") }];
+  const note = cant && r.online ? "Can't run it" : st.label;
+  return [runnerMark(st.tone), r.id === last ? `${r.name} (last used)` : r.name, fn,
+    { disabled: !!(cant || off), note, tone: cant && r.online ? "" : NOTE_TONE[st.tone] || "", title: [`${r.name}: ${st.label}`, cant || off].filter(Boolean).join("\n") }];
 }
 
 // tryAtCommit opens the Shell page's Try terminal at commit sha (History's

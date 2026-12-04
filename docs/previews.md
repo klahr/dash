@@ -81,9 +81,10 @@ terminal.
 
 - **Run** runs on the runner you used last, or on the only runner that can run it. With no such
   runner yet, it opens the list.
-- **▾** lists the project's runners, connected or not. Each has a dot and a word for what it is
-  doing: green **Idle**, amber **Busy 2/3** (tasks running of its slots), **Paused**, **Updating**
-  or **On limits** (waiting on Claude limits), grey **Offline**. Those that can't run it are
+- **▾** lists the project's runners, connected or not. Each has a mark and a word for what it is
+  doing, as on the Runners page and the wall: green ● **Idle** or **Busy 2/3** (tasks running of
+  its slots), amber ◐ **Paused**, **Updating** or **On limits** (waiting on Claude limits), red ✕
+  **Offline**. Those that can't run it are
   greyed out and say **Can't run it**; hover one to see why. **Pick a commit…** below them opens the commit picker, and **Configure…**,
   last, opens **Project settings → Commands**, where **Preview tasks in** and the preview command are.
 - Dash remembers the runner you picked, per project, in this browser.

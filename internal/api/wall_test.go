@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/peer"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/tunnel"
 	"github.com/klahr/dash/internal/usage"
 )
 
@@ -819,5 +821,30 @@ func TestWallStatus(t *testing.T) {
 	st := wallStatusOf(&wallData{Stages: wallStage{Running: 5, Review: 1, Failed: 1}, Issues: wallIssues{Open: 1}, Queue: wallQueue{Paused: true}}, now)
 	if st.Running != 5 || st.Waiting != 2 || strings.Join(st.Reasons, "|") != "queue paused|1 open issue" {
 		t.Errorf("headline %+v", st)
+	}
+}
+
+// TestWallRunnerState: a runner that is updating or waits on its owner's
+// Claude limits says so, for the wall's mark (runnerstate.js runnerState).
+func TestWallRunnerState(t *testing.T) {
+	s := &Server{Peers: &peer.Hub{Self: "hub", Runners: &tunnel.Hub{}}}
+	limited := &tunnel.Reported{Usage: &usage.Snapshot{Known: true, Paused: true}}
+	runners := []tunnel.Runner{
+		{ID: "a", Online: true},
+		{ID: "b", Online: true, Update: &tunnel.Update{Phase: "waiting"}},
+		{ID: "c", Update: &tunnel.Update{Phase: tunnel.UpdateUpdating}},
+		{ID: "d", Update: &tunnel.Update{Phase: "waiting"}},
+		{ID: "e", Online: true, Reported: limited},
+	}
+	var d wallData
+	s.wallRunners(&d, nil, nil, runners, func(id string) string { return id })
+	got := map[string]wallRunner{}
+	for _, r := range d.Runners {
+		got[r.Name] = r
+	}
+	for name, want := range map[string][2]bool{"a": {false, false}, "b": {true, false}, "c": {true, false}, "d": {false, false}, "e": {false, true}} {
+		if r := got[name]; r.Updating != want[0] || r.Limited != want[1] {
+			t.Errorf("%s: updating %v limited %v, want %v", name, r.Updating, r.Limited, want)
+		}
 	}
 }

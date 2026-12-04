@@ -1,6 +1,7 @@
 import { h, ico } from "./dom.js";
 import { state } from "./state.js";
 import { LABEL_ANY, parseLabels, runnerLabels } from "../groups.js";
+import { runnerMark } from "../runnerstate.js";
 
 // Runner labels picked as chips (Runs on, an environment's Runs on, a runner's own
 // labels): the labels that exist in the org are offered below the field,
@@ -135,13 +136,13 @@ export function setLabels(input, labels) {
 }
 
 // matchList fills el with the runners that have the labels, as small chips
-// with their online dot, or empty (none) when no runner has them.
+// with their mark (runnerstate.js), or empty (none) when no runner has them.
 export function matchList(el, runners, { lead = "Matches", none = "No runner has these labels yet." } = {}) {
   el.classList.add("label-match");
   el.classList.toggle("warn", !runners.length);
   el.replaceChildren(...(runners.length
     ? [`${lead}: `, ...runners.map((r) => h("span", { class: "label-match-runner" },
-      h("span", { class: `runner-dot${r.online ? " on" : ""}`, "aria-hidden": "true" }), r.name,
+      runnerMark(r.online ? "on" : "off"), r.name,
       r.online ? null : h("span", { class: "hint" }, "(offline)")))]
     : [none]));
 }

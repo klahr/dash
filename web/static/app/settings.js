@@ -16,6 +16,7 @@ import { loadWebhooks } from "./webhooks.js";
 import { loadBoard } from "./backend.js";
 import { refreshDeploys } from "./deploys.js";
 import { agentRunners, missingLabels, parseLabels, projectAgent, servesProject } from "../groups.js";
+import { runnerMark } from "../runnerstate.js";
 import { FEATURES, NOTES, agentSetup, agentTitle, alternativeTo, loadAgents, signInState } from "./agents.js";
 import { docsLabels, labelPicker, matchList, setLabels } from "./labelpicker.js";
 import { loadSpendTrend, readSpending, showSpending, spendingHint } from "./spending.js";
@@ -491,9 +492,9 @@ function renderRunsOnPreview() {
   $("#settings-runners").replaceChildren(...rs.map(({ r, ok }) => {
     const missing = missingLabels(r, want);
     return h("div", { class: `runner-pick ${ok ? "on" : ""}` },
-      h("span", { class: `runner-dot ${r.online ? "on" : ""}`, "aria-hidden": "true" }),
+      runnerMark(r.online ? "on" : "off"),
       h("span", { class: "runner-name" }, r.name),
-      // The dot's colour alone doesn't say it: the hint names the state in words.
+      // The mark alone doesn't say it: the hint names the state in words.
       h("span", { class: "hint" }, `${r.online ? "Online" : "Offline"} · `
         + (ok ? `works on it · ${r.mine ? "yours" : r.owner?.username || ""}`
           : want.runs_on.length ? `lacks ${missing.join(", ")}` : "no labels: runs nothing")));

@@ -106,7 +106,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: var(--r-s); }
 /* Status dots: live updates, a runner, a computer, a preview. Each sets its colour. */
-:is(.live-dot, .chat-runner-dot, .runner-dot, .machine-dot, .pv-dot) { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+:is(.live-dot, .chat-runner-dot, .pv-dot) { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* Hidden means hidden, whatever display a class sets: no per-class [hidden] rules needed. */
 [hidden] { display: none !important; }
@@ -1689,25 +1689,20 @@ button.shot-img { cursor: crosshair; }
 #board-webhook { margin-top: 10px; }
 .item-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
 .item-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--r-m); background: var(--raised); }
-.runner-dot { background: var(--muted); }
-.runner-dot.on { background: var(--merged); }
+/* A runner's mark (runnerstate.js runnerMark), the same everywhere and on the
+   wall: ● online, ◐ paused, updating or on limits, ✕ offline, its colour in
+   --tone. The state is in words beside it; an offline runner is greyed. */
+.runner-mark { display: inline-block; flex: none; width: 1.15em; text-align: center; font-size: 12px; line-height: 1; color: var(--tone, var(--faint)); font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", system-ui, sans-serif; }
+:is(.item-row, .runner-pick):has(> .runner-mark.tone-off) > .runner-name { color: var(--muted); }
 .runner-name { font-weight: 600; }
 .item-sub { flex: 1; margin: 0; font-size: var(--fs-s); }
 .runner-name .paused-tag { margin-left: 6px; }
 /* Runners sheet: a rail layout (.rail-sheet), like Settings. The rail lists an
    overview, each runner with a status dot, and "Add a runner"; beside it the
    overview, a runner's page or the new runner's install command. */
-:is(.runner-rail, .runner-row-btn, .runner-head) { --tone: var(--faint); }
-:is(.runner-rail, .runner-row-btn, .runner-head).tone-on { --tone: var(--merged); }
-:is(.runner-rail, .runner-row-btn, .runner-head):is(.tone-busy, .tone-paused) { --tone: var(--running); }
-:is(.runner-rail, .runner-row-btn, .runner-head) .runner-dot { background: var(--tone); }
-:is(.runner-row-btn, .runner-head):is(.tone-on, .tone-busy) .runner-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 22%, transparent); }
-/* The Run ▾ menu's runners (try.js runnerRow): the same dot, in the icon's 16px, and the note in its tone. */
-.pop-menu button:has(> .runner-dot) { --tone: var(--faint); }
-.pop-menu button.tone-on { --tone: var(--merged); }
-.pop-menu button:is(.tone-busy, .tone-paused) { --tone: var(--running); }
-.pop-menu button > .runner-dot { margin: 0 4px; background: var(--tone); }
-.pop-menu button:is(.tone-on, .tone-busy, .tone-paused) > .menu-note { color: var(--tone); }
+/* Each runner's --tone is set on it (runners.js toneStyle), from runnerstate.js. */
+/* The Run ▾ menu's runners (try.js runnerRow): the same mark, in the icon's 16px. */
+.pop-menu button > .runner-mark { width: 16px; font-size: 13px; }
 /* A runner on the rail: its dot and name, and (beside the sections) what it does. */
 .rail-item.runner-rail { gap: 8px; max-width: 240px; }
 .runner-rail-text { min-width: 0; display: grid; }
@@ -1760,7 +1755,7 @@ button.shot-img { cursor: crosshair; }
 @media (max-width: 560px) { .runner-row-btn .runner-usage { display: none; } }
 /* A runner's page. */
 .runner-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.runner-head .runner-dot { width: 10px; height: 10px; }
+.runner-head .runner-mark { font-size: 15px; }
 .runner-title { margin: 0; font-size: var(--fs-xl); letter-spacing: -.01em; min-width: 0; }
 .runner-head .runner-state { margin-left: auto; flex: none; font-size: var(--fs-s); font-weight: 600; color: var(--tone); text-align: right; }
 .runner-head.tone-off .runner-state { color: var(--muted); font-weight: 400; }
@@ -3675,9 +3670,11 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .status-runner { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 8px; border-radius: var(--r-m); color: var(--muted); font-size: var(--fs-s); text-align: left; }
 .status-runner:hover { background: var(--raised); color: var(--text); }
 .status-runner-name { flex: 1; min-width: 0; }
+.status-runner:not(.tone-off) .status-runner-name { color: var(--text); }
+.status-runner.tone-off :is(.status-runner-name, .status-runner-count) { color: var(--faint); }
 .status-runner-update { flex: none; color: var(--running); font-size: var(--fs-xs); }
 .status-runner-count { flex: none; font-family: var(--mono); font-size: var(--fs-2xs); color: var(--faint); }
-.status-runner-more { padding-left: 26px; color: var(--faint); font-size: var(--fs-xs); }
+.status-runner-more { padding-left: 32px; color: var(--faint); font-size: var(--fs-xs); }
 @media (pointer: coarse) { .status-runner { min-height: 44px; } }
 .ci-tag, .sentback-tag { color: var(--failed); }
 .err-text { color: var(--failed); }
@@ -3716,10 +3713,6 @@ a.claude-incident-name:hover { text-decoration: underline; }
 }
 
 /* ---- computers ---- */
-.machine-dot { background: var(--faint); }
-.machine-dot.ok { background: var(--merged); }
-.machine-dot.down { background: var(--failed); }
-.machine-dot.some { background: var(--running); }
 .side-project-branch.warn { color: var(--running); }
 .project-branch.runner-badge { color: var(--running); font-family: inherit; }
 .runner-badge { cursor: help; }

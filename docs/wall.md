@@ -90,9 +90,10 @@ So an OLED TV doesn't burn in, the whole board moves by a few pixels every 3 min
 
 ## Colour and shape
 
-Status is never shown by colour alone: runners are ● online, ◐ paused or ✕ offline, a finished
-card says ✓ or ✕ and what happened, tests say ✓ or ✗, rows that wait too long have ⚠, and the
-overall status has its symbol and word.
+Status is never shown by colour alone: runners are ● online, ◐ paused, updating or on Claude
+limits, or ✕ offline (greyed out), the same marks as on the app's Runners page, in its status
+popover and in **Run ▾**; a finished card says ✓ or ✕ and what happened, tests say ✓ or ✗, rows
+that wait too long have ⚠, and the overall status has its symbol and word.
 
 ## Pull requests under "Needs a human"
 
