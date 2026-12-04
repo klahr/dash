@@ -124,6 +124,30 @@ func TestReleaseNextActionPrecedence(t *testing.T) {
 			in.Deploys["qa"] = []model.Deploy{relLive("d3", "qa", relB, "1.2.0", time.Hour)}
 			return in
 		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
+		{"not a pre-release where they aren't included", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Project.TagFormat = "X.Y.Z"
+			in.Project.Environments = append(in.Project.Environments, model.Environment{Name: "beta", Source: model.SourceReleases})
+			in.Deploys["beta"] = []model.Deploy{relLive("d3", "beta", relA, "1.1.0", time.Hour)}
+			in.Counts.Tag = "1.3.0-rc.1"
+			return in
+		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
+		{"a pre-release where they are", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Project.TagFormat = "X.Y.Z"
+			in.Project.Environments = append(in.Project.Environments, model.Environment{Name: "beta", Source: model.SourceReleases, IncludePrereleases: true})
+			in.Deploys["beta"] = []model.Deploy{relLive("d3", "beta", relA, "1.1.0", time.Hour)}
+			in.Counts.Tag = "1.3.0-rc.1"
+			return in
+		}, releaseNext{Kind: relActDeploy, Environment: "beta", Version: "1.3.0-rc.1"}},
+		{"not where a deploy is on its way", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Project.Environments = append(in.Project.Environments, model.Environment{Name: "beta", Source: model.SourceReleases})
+			in.Deploys["beta"] = []model.Deploy{
+				{ID: "d4", Environment: "beta", Ref: relB, Status: model.DeployQueued, CreatedAt: relNow},
+				relLive("d3", "beta", relA, "1.1.0", time.Hour)}
+			return in
+		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
 		{"then a promotion", func() releaseInput { return relInput(relCI("success")) },
 			releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
 		{"then a release", func() releaseInput {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +124,24 @@ func TestDeployCandidatesBySource(t *testing.T) {
 	if code, _, body := deploy(`{"environment":"staging","commit":"` + local + `"}`); code != http.StatusConflict || !strings.Contains(body, "origin/main doesn't have") {
 		t.Fatalf("staging, a commit not on main: %d %s", code, body)
 	}
+	// A commit neither the clone nor origin has isn't let through unchecked.
+	unknown := strings.Repeat("ab", 20)
+	if code, _, body := deploy(`{"environment":"staging","commit":"` + unknown + `"}`); code != http.StatusConflict || !strings.Contains(body, "nor origin has") {
+		t.Fatalf("staging, an unknown commit: %d %s", code, body)
+	}
+	// One origin has but the clone hasn't fetched yet: fetched, then deployed.
+	other := filepath.Join(t.TempDir(), "other")
+	rgit(t, filepath.Dir(other), "clone", "-q", "-b", "main", rr.origin, other)
+	rgit(t, other, "commit", "-q", "--allow-empty", "-m", "Pushed elsewhere")
+	rgit(t, other, "push", "-q", "origin", "main")
+	elsewhere := rgit(t, other, "rev-parse", "HEAD")
+	if code, d, body := deploy(`{"environment":"staging","commit":"` + elsewhere + `"}`); code != http.StatusCreated || d.Ref != elsewhere {
+		t.Fatalf("staging, a commit origin has and the clone hadn't fetched: %d %s", code, body)
+	}
+	// Source releases: a commit Dash can't look up is refused, saying so.
+	if code, _, body := deploy(`{"environment":"production","commit":"` + unknown + `"}`); code != http.StatusConflict || !strings.Contains(body, "couldn't tell whether") {
+		t.Fatalf("production, an unknown commit: %d %s", code, body)
+	}
 	// Source releases: a final release only, unless pre-releases are included.
 	if code, d, body := deploy(`{"environment":"production","commit":"1.0.0"}`); code != http.StatusCreated || d.Tag != "1.0.0" {
 		t.Fatalf("production, a final release: %d %s", code, body)
@@ -170,7 +189,7 @@ func TestDeployCandidatesBySource(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if c := candidates("staging"); c.Source != model.SourceMain || !strings.HasPrefix(list(c), pre[:7]+":1.1.0-rc.1,"+final[:7]+":1.0.0,") || c.Live != final {
+	if c := candidates("staging"); c.Source != model.SourceMain || !strings.HasPrefix(list(c), elsewhere[:7]+":,"+pre[:7]+":1.1.0-rc.1,"+final[:7]+":1.0.0,") || c.Live != final {
 		t.Errorf("staging: %+v", c)
 	}
 	if c := candidates("production"); list(c) != final[:7]+":1.0.0" {

@@ -457,13 +457,46 @@ func TestDeployTriggersPromote(t *testing.T) {
 	if d := prod[0]; d.TriggerRef != second.ID || d.PromotedFrom != second.ID || d.Artifact != "app-2" {
 		t.Errorf("moved on: %+v", d)
 	}
-	goLive(sha3, true)
-	time.Sleep(50 * time.Millisecond) // promoteLive runs on its own goroutine
+	back := goLive(sha3, true)
+	// finishDeploy promotes on a goroutine of its own: promote the
+	// rollback here as well, so the check doesn't race it.
+	back, _ = raw(s).GetDeploy(back.ID)
+	if back.Status != model.DeployLive {
+		t.Fatalf("the rollback isn't live: %+v", back)
+	}
+	s.promoteLive(back)
 	if prod = raw(s).ListDeploys(p.ID, "production"); len(prod) != 1 || prod[0].Ref != sha2 {
 		t.Errorf("a rollback promoted: %+v", prod)
 	}
 	if n := len(raw(s).ListDeploys(p.ID, "qa")) + len(raw(s).ListDeploys(p.ID, "dev")); n != 0 {
 		t.Errorf("promoted where it shouldn't: %d", n)
+	}
+}
+
+// A promotion on its own that a freeze blocks is recorded failed, with
+// the reason, as a promotion of what went live.
+func TestDeployTriggersPromoteBlocked(t *testing.T) {
+	s, _, p := boardServer(t)
+	holdDeploys(s)
+	p = withEnvs(t, s, p,
+		model.Environment{Name: "staging", DeployCommand: "true"},
+		model.Environment{Name: "production", DeployCommand: "true", Source: model.SourcePromote, PromoteFrom: "staging", AutoDeploy: true,
+			Freezes: []model.Freeze{{From: "2000-01-01 00:00", To: "2999-01-01 00:00", Note: "code freeze"}}})
+	sha := strings.Repeat("4", 40)
+	d, err := raw(s).CreateDeploy(model.Deploy{ProjectID: p.ID, Environment: "staging", Ref: sha, Commit: sha, Trigger: model.DeployByUser,
+		Status: model.DeployDeploying})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.finishDeploy(d.ID, deploy.State{Phase: model.DeployLive}, "")
+	var prod []model.Deploy
+	eventually(t, "the blocked promotion", func() bool {
+		prod = raw(s).ListDeploys(p.ID, "production")
+		return len(prod) == 1
+	})
+	if d := prod[0]; d.Status != model.DeployFailed || !strings.Contains(d.Error, "frozen") || !d.Promote || d.PromotedEnv != "staging" ||
+		d.Ref != sha || d.Trigger != model.DeployByPromote {
+		t.Errorf("blocked promotion: %+v", d)
 	}
 }
 

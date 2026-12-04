@@ -18,6 +18,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/release"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/tunnel"
 )
 
 // maxPickTags caps the tags Deploy's picker lists (the newest ones).
@@ -105,6 +107,20 @@ func (sv *service) releaseTagsOf(ctx context.Context, p model.Project, q tagsQue
 	return out, err
 }
 
+// errNoCommit: the commit a tagsQuery asks about isn't in the project's
+// clone, even after fetching origin's.
+var errNoCommit = errors.New("no commit")
+
+// isNoCommit says err is tagsHere's errNoCommit, here or from a runner
+// (which answers it 400, "bad request: no commit …").
+func isNoCommit(err error) bool {
+	if errors.Is(err, errNoCommit) {
+		return true
+	}
+	var ce *tunnel.CallError
+	return errors.As(err, &ce) && ce.Status == http.StatusBadRequest && strings.Contains(ce.Reply, ": "+errNoCommit.Error()+" ")
+}
+
 // tagsHere answers q in p's clone here. When the commit asked about has no
 // release tag here, origin's tags are fetched and it is looked at again.
 func (s *Server) tagsHere(ctx context.Context, p model.Project, q tagsQuery) (deployTags, error) {
@@ -129,7 +145,15 @@ func (s *Server) tagsHere(ctx context.Context, p model.Project, q tagsQuery) (de
 		}
 		full, err := s.Git.Commit(ctx, p.ID, p.Path, c)
 		if err != nil || full == "" {
-			return out, fmt.Errorf("%w: no commit %s in %s", errBadRequest, c, p.Name)
+			// Not fetched yet, perhaps: fetch the branch asked about (else
+			// the tags) and look again.
+			b := strings.TrimSpace(q.Branch)
+			if b != "" && gitops.CheckRev(b) == nil && s.fetchBranchNow(ctx, p, b) || b == "" && s.fetchTagsNow(ctx, p) {
+				full, err = s.Git.Commit(ctx, p.ID, p.Path, c)
+			}
+		}
+		if err != nil || full == "" {
+			return out, fmt.Errorf("%w: %w %s in %s", errBadRequest, errNoCommit, c, p.Name)
 		}
 		out.Commit = full
 		out.CommitTags = releaseTagsAt(f, refs, full)
@@ -268,7 +292,8 @@ func candidateWord(e model.Environment) string {
 // ref pinned to its full commit id where p's code is, so the checks
 // (deployBlocks), the approver and the runner all see the same commit (a
 // tag or branch named like a commit id that is another commit is refused:
-// git would deploy that one), and the release tag on it, if any. When the
+// git would deploy that one), and the release tag on it, if any. A commit
+// neither the clone nor origin has is refused when onBranch. When the
 // code can't be asked now, a commit for source main goes as it is: the
 // runner that starts the deploy refuses a commit that ref doesn't begin
 // (deployCommitOf).
@@ -293,6 +318,9 @@ func (sv *service) checkCandidate(p model.Project, e model.Environment, ref stri
 	if err != nil {
 		if releases {
 			return "", "", fmt.Errorf("%w: %s only deploys release tags, and Dash couldn't tell whether %s is tagged: %v", errConflict, e.Name, gitops.ShortSHA(ref), err)
+		}
+		if q.Branch != "" && isNoCommit(err) {
+			return "", "", fmt.Errorf("%w: %s deploys commits on %s, and neither the project's clone nor origin has %s", errConflict, e.Name, p.DefaultBranch, gitops.ShortSHA(ref))
 		}
 		return ref, "", nil
 	}
