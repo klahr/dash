@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BAG, BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
+  BAG, BOAT, CHEST, LADDER, chestHeight, chestOf, chestWords, dropAt, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   FLEET, diveLines, fleet, ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
   pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf, weatherOf,
@@ -368,4 +368,54 @@ test("with several accounts, the weather is the roomiest account's", () => {
   assert.equal(both.state, "storm", "every account runs out");
   assert.equal(both.paused, true);
   assert.equal(weatherOf({ usage: { known: false, accounts: [] }, queue: { paused: true } }).paused, true, "a paused queue shows without usage");
+});
+
+test("the chest holds a piece per merge, then a heap, with gems for the newest on top", () => {
+  assert.equal(chestHeight(0), 0);
+  assert.ok(chestHeight(5) < chestHeight(6), "more merges stand higher");
+  assert.ok(chestHeight(CHEST.coins * 2) > chestHeight(CHEST.coins) && chestHeight(CHEST.coins * 2) < chestHeight(CHEST.coins) * 2, "the heap grows slower");
+  assert.equal(chestHeight(CHEST.max * 10), chestHeight(CHEST.max), "up to a cap");
+  const data = {
+    stages: { merged_today: 7 }, today: { merged: 7, avg: { merged: 4.25 } },
+    projects: [{ id: "p1", name: "Alpha", color: "#ff0000" }],
+    landed: [{ id: "a", project: "Alpha" }, { id: "b", project: "Beta" }],
+  };
+  const c = chestOf(data);
+  assert.equal(c.merged, 7);
+  assert.equal(c.pieces.length, 7);
+  assert.equal(c.pieces.filter((p) => p.gem).length, 2);
+  assert.equal(c.pieces.at(-1).color, 0xff0000, "the newest merge is the gem on top, in its project's colour");
+  assert.ok(c.pieces.at(-1).y >= c.pieces[0].y);
+  assert.equal(c.usual, chestHeight(4.25));
+  assert.ok(c.height > c.usual, "above a usual day");
+  assert.equal(chestWords(c), "7 merged today · usual 4.3");
+  assert.equal(chestWords(c, { short: true }), "7 merged · usual 4.3");
+  // A catch on its way up isn't in the chest yet, nor its gem.
+  const w = chestOf(data, 1);
+  assert.equal(w.merged, 6);
+  assert.equal(w.pieces.filter((p) => p.gem).length, 1);
+  assert.notEqual(w.pieces.at(-1).color, 0xff0000);
+  // Past the cap: the heap, and only the gems as pieces.
+  const big = chestOf({ ...data, stages: { merged_today: CHEST.coins + 10 } });
+  assert.ok(big.heap);
+  assert.ok(big.pieces.every((p) => p.gem));
+  // No average yet, no merges: no outline, an empty chest.
+  const none = chestOf({ stages: {}, today: { merged: 0, avg: { merged: 0 } } });
+  assert.equal(none.usual, null);
+  assert.equal(none.pieces.length, 0);
+  assert.equal(chestWords(none), "0 merged today");
+});
+
+test("a merged diver drops its catch at the top of the ladder", () => {
+  const pois = layoutPOIs(projects(1));
+  const v = targets([task("a", "merging")], pois).get("a");
+  const m = targets([task("a", "merged")], pois).get("a");
+  const legs = planPath(v, "merging", m);
+  const at = dropAt(legs);
+  assert.ok(at > 0 && at < pathDuration(legs));
+  const top = samplePath(legs, at);
+  assert.ok(Math.abs(top.x - LADDER.x) < 1 && top.y > SURFACE_Y, "at the top of the ladder");
+  assert.equal(dropAt(planPath(m, "merged", v)), -1, "no drop going down");
+  // The merged divers' seats leave the stern to the chest.
+  assert.ok(m.x < CHEST.x - (CHEST.w / 2 + 0.07) * CHEST.scale - 0.25);
 });

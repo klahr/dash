@@ -264,7 +264,7 @@ export function ropePoint(a, b, s, sag) {
 }
 
 // Where divers on the boat sit: kitting up on its edges (drafts, the side
-// toward the camera first), and on the deck's benches (merged).
+// toward the camera first), and on the deck's bench (merged).
 export const EDGE_SPOTS = 24;
 export const DECK_SPOTS = 18;
 
@@ -274,9 +274,10 @@ function edgeSpot(i) {
   return { x: BOAT.x0 + 1.6 + k * 0.85, y: BOAT.deckY + 0.35, z: side * (BOAT.halfWidth + 0.05), yaw: side > 0 ? Math.PI : 0, side };
 }
 
+// The seats start forward of the stern, where the treasure chest stands.
 function deckSpot(i) {
   const row = i % 3, k = Math.floor(i / 3);
-  return { x: BOAT.x1 - 1.2 - k * 0.85, y: BOAT.deckY + 0.1, z: (row - 1) * 1.1, yaw: 0 };
+  return { x: BOAT.x1 - 2.2 - k * 0.85, y: BOAT.deckY + 0.1, z: (row - 1) * 1.1, yaw: 0 };
 }
 
 // failedSpot: failed divers float at the surface between the boat and above
@@ -589,6 +590,100 @@ export function catchWords(c) {
   if (!c) return "";
   const num = (v) => v.toLocaleString("en-US");
   return `+${num(c.add)} −${num(c.del)}` + (c.files ? ` · ${num(c.files)} file${c.files === 1 ? "" : "s"}` : "");
+}
+
+// ---- today's merges: the treasure chest ----
+//
+// A treasure chest stands on the dive boat's deck at the stern, by the
+// ladder, heaped with today's merges: a piece of gold per merge, up to a
+// cap, then a heap that grows more slowly. The newest merges (landed[]) are
+// gems in their projects' colours, on top. A dashed outline shows how high
+// an average day's merges stand by this time of day (today.avg.merged).
+// Counts are no secret, so public mode shows it too.
+
+// CHEST: where it stands (x, z: its middle; rimY: the top it is heaped on,
+// up on a crate so it shows over the rail from below the surface), how big
+// it is drawn (scale: the rest are in its own units, before it), its
+// opening (w along the boat, d across), the pieces in a layer (cols ×
+// rows, each layer high), how many pieces before the heap (coins), the
+// count the heap stops growing at (max), the gems on top (gems), and how
+// fast the heap grows past the cap (grow, per doubling).
+export const CHEST = { x: BOAT.x1 - 0.95, z: 1.25, rimY: BOAT.deckY + 0.95, scale: 1.25, w: 1.36, d: 0.66, cols: 4, rows: 2, layer: 0.14, coins: 32, max: 400, gems: 5, grow: 0.4 };
+
+// chestHeight is how high n merges stand above the rim (in the chest's
+// units): a layer for each
+// cols × rows of them, then, past the cap, a heap that rises by grow of
+// that for each doubling. 0 for none.
+export function chestHeight(n) {
+  n = Math.min(CHEST.max, Math.max(0, Number(n) || 0));
+  const per = CHEST.cols * CHEST.rows;
+  const full = (CHEST.coins / per) * CHEST.layer;
+  if (n <= CHEST.coins) return (n / per) * CHEST.layer;
+  return full * (1 + CHEST.grow * Math.log2(n / CHEST.coins));
+}
+
+// chestOf is what the chest shows for /api/wall data, with pending of
+// today's merges still on their way to it (divers carrying them up the
+// ladder): { merged (in it now), avg (an average day's by now, or null
+// when unknown), height and usual (chestHeight of each; usual null with no
+// average), heap (past the cap: the heap stands instead of pieces),
+// pieces ([{ x, y, z (from the rim's middle), yaw, gem, color }], gems
+// last) }.
+export function chestOf(data, pending = 0) {
+  const merged = Math.max(0, (Number(data?.stages?.merged_today ?? data?.today?.merged) || 0) - Math.max(0, pending));
+  const a = Number(data?.today?.avg?.merged);
+  const avg = Number.isFinite(a) && a > 0 ? a : null;
+  const height = chestHeight(merged);
+  const heap = merged > CHEST.coins;
+  // The gems: the newest merges already in the chest, in their projects'
+  // colours (the landed list names the project as projects[] does).
+  const byName = new Map((data?.projects || []).map((p) => [p.name, p]));
+  const gems = (data?.landed || []).slice(Math.max(0, pending)).slice(0, Math.min(CHEST.gems, merged)).map((l) => {
+    const p = byName.get(l.project);
+    return colorOf(p?.color, p?.id || l.project || l.id);
+  });
+  const pieces = [];
+  const per = CHEST.cols * CHEST.rows;
+  const dx = CHEST.w / CHEST.cols, dz = CHEST.d / CHEST.rows;
+  if (!heap) {
+    for (let i = 0; i < merged; i++) {
+      const layer = Math.floor(i / per), k = i % per;
+      const col = k % CHEST.cols, row = Math.floor(k / CHEST.cols);
+      // The front row first, so the first pieces show from below; every
+      // other layer a little shifted, like a real pile.
+      const shift = layer % 2 ? dx * 0.25 : 0;
+      const gem = i >= merged - gems.length ? merged - 1 - i : -1;
+      pieces.push({ x: (col - (CHEST.cols - 1) / 2) * dx + shift, y: (layer + 0.5) * CHEST.layer, z: ((CHEST.rows - 1) / 2 - row) * dz,
+        yaw: unit(String(i), "coin") * 0.6 - 0.3, gem: gem >= 0, color: gem >= 0 ? gems[gem] : 0 });
+    }
+  } else {
+    // On the heap's top, round its peak.
+    gems.forEach((color, i) => {
+      const a = (i / Math.max(1, gems.length)) * Math.PI * 2;
+      const r = i ? 0.22 : 0;
+      pieces.push({ x: Math.cos(a) * r, y: height - (i ? 0.1 : 0.02), z: Math.sin(a) * r * 0.6, yaw: i * 1.3, gem: true, color });
+    });
+  }
+  return { merged, avg, height, usual: avg == null ? null : chestHeight(avg), heap, pieces };
+}
+
+// chestWords is the chest's label: today's merges, and an average day's
+// by now when known.
+export function chestWords(c, { short = false } = {}) {
+  const avg = c.avg == null ? "" : ` · usual ${c.avg < 10 ? Math.round(c.avg * 10) / 10 : Math.round(c.avg)}`;
+  return `${c.merged} merged${short ? "" : " today"}` + avg;
+}
+
+// dropAt is when, along a diver's path (legs), it reaches the top of the
+// ladder and drops its catch into the chest: seconds from the path's
+// start, or -1 when the path doesn't climb the ladder.
+export function dropAt(legs) {
+  let t = 0, at = -1;
+  for (const l of legs || []) {
+    t += l.dur;
+    if (l.pose === POSE.climb) at = t;
+  }
+  return at;
 }
 
 // ---- the runners' boats ----

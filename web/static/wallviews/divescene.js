@@ -1,12 +1,12 @@
 // The Dive wall view's 3D scene (Three.js): the water, the light, the boat,
 // the wreck and the sand, the fish, bubbles and drifting specks, the
 // points of interest's markers, the divers and their buddy lines, the
-// runners' boats and the dive lines up to them, drawn instanced from what
-// dive.js says each frame. No shadows and two lights, so a modest TV box
+// runners' boats and the dive lines up to them, and the chest of today's
+// merges on the boat, drawn instanced from what dive.js says each frame. No shadows and two lights, so a modest TV box
 // keeps 60 fps at 1080p.
 import * as THREE from "../vendor/three/three.module.js";
 import * as M from "./divemodels.js";
-import { FLEET, SEABED_Y } from "./divelogic.js";
+import { CHEST, FLEET, SEABED_Y } from "./divelogic.js";
 
 // ---- textures, drawn in code ----
 
@@ -643,6 +643,113 @@ class Fleet {
   }
 }
 
+// ---- today's merges: the treasure chest ----
+
+const FLIGHT_CAP = 8;
+const DASH = 0.26; // the outline's dash and gap
+
+// Chest draws the treasure chest at the dive boat's stern (divelogic
+// chestOf): the chest itself, the pieces of gold and the gems in it, or
+// the heap past the cap, the dashed outline of a usual day, and the
+// catches flying into it from the ladder. It rides on the boat, so it
+// rocks with it.
+class Chest {
+  constructor(boat) {
+    // It all draws after the surface, as the runners' lights do, so the
+    // surface doesn't wash it out: the gold should catch the eye.
+    const over = (o) => new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, fog: false, ...o });
+    const box = new THREE.Mesh(M.treasureChest(), over());
+    this.group = new THREE.Group();
+    this.group.position.set(CHEST.x, CHEST.rimY, CHEST.z);
+    this.group.scale.setScalar(CHEST.scale);
+    boat.add(this.group);
+    const gold = over({ emissive: 0x5a3c00 });
+    this.coins = instanced(M.chestCoin(), gold, CHEST.coins);
+    this.gems = instanced(M.chestGem(), over({ emissive: 0x2a2a2a }), CHEST.gems + FLIGHT_CAP);
+    this.heap = new THREE.Mesh(M.chestHeap(), gold);
+    this.heap.visible = false;
+    this.dashes = instanced(M.chestDash(), new THREE.MeshBasicMaterial({ color: 0xeaf7ff, transparent: true, opacity: 0.9, fog: false, depthWrite: false }), 120);
+    for (const o of [box, this.coins, this.gems, this.heap, this.dashes]) o.renderOrder = 2;
+    this.group.add(box, this.coins, this.gems, this.heap, this.dashes);
+    this.boat = boat;
+    this.usualKey = -1;
+    this.m = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+    this.e = new THREE.Euler(0, 0, 0, "YXZ");
+    this.v = new THREE.Vector3();
+    this.s = new THREE.Vector3(1, 1, 1);
+    this.c = new THREE.Color();
+  }
+
+  // draw shows c (divelogic chestOf; null: an empty chest) at t, and the
+  // flights: [{ from ({ x, y, z } in the world), start, dur (s), color }].
+  draw(c, flights, t) {
+    let nc = 0, ng = 0;
+    const gem = (x, y, z, yaw, color, size = 1) => {
+      if (ng >= CHEST.gems + FLIGHT_CAP) return;
+      this.e.set(0, yaw, 0);
+      this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(size, size, size));
+      this.gems.setMatrixAt(ng, this.m);
+      this.gems.setColorAt(ng++, this.c.setHex(color));
+    };
+    for (const p of c?.pieces || []) {
+      if (p.gem) {
+        gem(p.x, p.y, p.z, p.yaw, p.color);
+        continue;
+      }
+      if (nc >= CHEST.coins) continue;
+      this.e.set(0, p.yaw, 0);
+      this.m.compose(this.v.set(p.x, p.y, p.z), this.q.setFromEuler(this.e), this.s.set(1, 1, 1));
+      this.coins.setMatrixAt(nc++, this.m);
+    }
+    this.heap.visible = !!c?.heap;
+    if (c?.heap) this.heap.scale.set(1, Math.max(0.01, c.height), 1);
+    // A catch flies from the top of the ladder in an arc onto the pile,
+    // spinning.
+    const top = c ? c.height : 0;
+    for (const f of flights) {
+      const s = Math.min(1, Math.max(0, (t - f.start) / f.dur));
+      const k = 1 / CHEST.scale;
+      const fx = (f.from.x - CHEST.x) * k, fy = (f.from.y - CHEST.rimY - this.boat.position.y) * k, fz = (f.from.z - CHEST.z) * k;
+      const tx = 0, ty = top + 0.12, tz = 0.05;
+      gem(fx + (tx - fx) * s, fy + (ty - fy) * s + 4 * s * (1 - s) * 1.1, fz + (tz - fz) * s, t * 7, f.color, 1.15);
+    }
+    this.coins.count = nc;
+    this.gems.count = ng;
+    for (const mesh of [this.coins, this.gems]) mesh.instanceMatrix.needsUpdate = true;
+    this.gems.instanceColor.needsUpdate = true;
+    this.setUsual(c?.usual ?? null);
+  }
+
+  // setUsual draws the dashed outline of a usual day's pile: a box over the
+  // chest's opening, up to height (null: none).
+  setUsual(height) {
+    const key = height == null ? -1 : Math.round(height * 1000);
+    if (key === this.usualKey) return;
+    this.usualKey = key;
+    let n = 0;
+    const add = (x, y, z, ry, rz) => {
+      if (n >= 120) return;
+      this.e.set(0, ry, rz);
+      this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(1, 1, 1));
+      this.dashes.setMatrixAt(n++, this.m);
+    };
+    // dashes adds dashes along an edge of length len, each at f(offset).
+    const dashes = (len, f) => {
+      const k = Math.max(1, Math.round(len / DASH));
+      for (let i = 0; i < k; i++) f((i + 0.5) * (len / k) - len / 2);
+    };
+    if (height != null && height > 0) {
+      const hw = CHEST.w / 2 + 0.06, hd = CHEST.d / 2 + 0.06, y = Math.max(0.04, height);
+      for (const z of [-hd, hd]) dashes(hw * 2, (o) => add(o, y, z, 0, 0));
+      for (const x of [-hw, hw]) dashes(hd * 2, (o) => add(x, y, o, Math.PI / 2, 0));
+      if (height > DASH * 0.8) for (const x of [-hw, hw]) for (const z of [-hd, hd]) dashes(height, (o) => add(x, o + height / 2, z, 0, Math.PI / 2));
+    }
+    this.dashes.count = n;
+    this.dashes.instanceMatrix.needsUpdate = true;
+  }
+}
+
 // ---- the weather ----
 //
 // Claude usage as the weather (divelogic weatherOf): a clear sky and a calm
@@ -788,6 +895,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
     rays.push(ray);
   }
 
+  const chest = new Chest(boat);
   const glow = glowTexture();
   const markers = new Markers(scene, glow);
   const fleet = new Fleet(scene, glow);
@@ -869,7 +977,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
   fish.update(0);
   specks.update(0, 0);
   return {
-    resize, render, project, pick, divers, ropes, lines, bubbles, boatBob, camera,
+    resize, render, project, pick, divers, ropes, lines, bubbles, boatBob, camera, chest,
     setPOIs: (list) => markers.set(list),
     setFleet: (boats) => fleet.set(boats),
     setWeather: (w) => weather.set(w),

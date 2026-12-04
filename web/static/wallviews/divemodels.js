@@ -6,7 +6,7 @@
 // The positions come from divelogic.js, so the points of interest sit on
 // the wreck's parts.
 import * as THREE from "../vendor/three/three.module.js";
-import { BAR, BOAT, LADDER, LINE, MAST, SEABED_Y, WRECK, WRECK_SLOTS, hash } from "./divelogic.js";
+import { BAR, BOAT, CHEST, LADDER, LINE, MAST, SEABED_Y, WRECK, WRECK_SLOTS, hash } from "./divelogic.js";
 
 // ---- building with boxes ----
 
@@ -149,6 +149,88 @@ export function line() {
   // A small tag at the stop: 5 m.
   v.box(LINE.x, BAR.y + 0.45, LINE.z + 0.06, 0.35, 0.5, 0.05, 0xffd23f);
   return v.geometry();
+}
+
+// ---- today's merges: the treasure chest ----
+//
+// The chest stands at the dive boat's stern (divelogic CHEST), up on a
+// crate so it shows over the rail from below the surface. It is built
+// round the middle of its rim, in its own units (the scene draws it at
+// CHEST.scale, on the boat, so it rocks with it); the gold in it
+// (chestCoin, chestGem, chestHeap) and the dashed outline of a usual day
+// (chestDash) are drawn by the scene in the same units.
+
+// treasureChest is the crate, the chest with its gold bands and lock, and
+// its lid thrown open behind it. Its front is low, so the gold shows over
+// it from below the surface.
+export function treasureChest() {
+  const v = new Voxels();
+  const WOOD = 0x8a5428, DARK = 0x5a3418, GOLD = 0xf5c542, CRATE = 0xa9845a, IRON = 0x3b4048;
+  const x = 0, z = 0, rimY = 0, deck = (BOAT.deckY - CHEST.rimY) / CHEST.scale;
+  const hw = 0.75, hd = 0.4, base = rimY - 0.6, front = rimY - 0.2, back = rimY + 0.06;
+  // The crate it stands on.
+  v.span(x - 0.7, deck, z - 0.38, x + 0.7, base, z + 0.38, CRATE);
+  for (const dx of [-0.7, 0.7]) v.span(x + dx - 0.04, deck, z + 0.38, x + dx + 0.04, base, z + 0.4, DARK);
+  // The chest: a floor just below the rim, its walls round it, low at the
+  // front.
+  v.span(x - hw, base, z - hd, x + hw, front, z + hd, WOOD);
+  v.span(x - hw, front, z - hd, x + hw, rimY - 0.02, z + hd - 0.12, WOOD);
+  v.span(x - hw + 0.08, rimY - 0.04, z - hd + 0.08, x + hw - 0.08, rimY - 0.01, z + hd - 0.12, 0x2e1a0c);
+  v.span(x - hw, rimY - 0.02, z - hd, x + hw, back, z - hd + 0.08, WOOD);
+  for (const s of [-1, 1]) v.span(x + s * hw - 0.08, rimY - 0.02, z - hd, x + s * hw, rimY + 0.02, z + hd - 0.12, WOOD);
+  // Gold bands down its front and over the back, a darker one along its
+  // foot, and the lock.
+  for (const dx of [-0.48, 0.48]) {
+    v.span(x + dx - 0.06, base, z + hd - 0.02, x + dx + 0.06, front + 0.02, z + hd + 0.02, GOLD);
+    v.span(x + dx - 0.06, base, z - hd - 0.02, x + dx + 0.06, back + 0.02, z - hd + 0.1, GOLD);
+  }
+  v.span(x - hw - 0.02, base, z - hd - 0.02, x + hw + 0.02, base + 0.08, z + hd + 0.02, DARK);
+  v.box(x, front - 0.12, z + hd + 0.03, 0.18, 0.2, 0.06, GOLD);
+  v.box(x, front - 0.16, z + hd + 0.07, 0.06, 0.08, 0.04, IRON);
+  // The lid, hinged at the back and thrown open past upright.
+  const a = 0.35; // its lean back from upright
+  const lid = new THREE.Matrix4().makeTranslation(x, back, z - hd).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2 - a));
+  v.within(lid, (l) => {
+    l.span(-hw, -0.02, 0, hw, 0.12, hd * 2, WOOD);
+    l.span(-hw + 0.08, -0.08, 0.08, hw - 0.08, -0.02, hd * 2 - 0.08, DARK); // its inside, toward the camera
+    for (const dx of [-0.48, 0.48]) l.span(dx - 0.06, -0.04, 0, dx + 0.06, 0.22, hd * 2 + 0.02, GOLD);
+  });
+  return v.geometry();
+}
+
+// chestCoin is a piece of gold in the chest: a chunky stack of coins, its
+// middle at the origin.
+export function chestCoin() {
+  return new Voxels().box(0, 0, 0, 0.3, 0.12, 0.28, 0xf5c542).box(0, 0.065, 0, 0.22, 0.02, 0.2, 0xffe08a).geometry();
+}
+
+// chestGem is a gem: a cut stone, white so it takes its project's colour.
+export function chestGem() {
+  return new Voxels()
+    .box(0, 0, 0, 0.26, 0.14, 0.26, 0xffffff, { ry: Math.PI / 4 })
+    .box(0, 0.1, 0, 0.18, 0.08, 0.18, 0xffffff, { ry: Math.PI / 4 })
+    .box(0, -0.1, 0, 0.14, 0.08, 0.14, 0xffffff, { ry: Math.PI / 4 })
+    .geometry();
+}
+
+// chestHeap is the heap of gold past the cap: a stepped mound over the
+// chest's opening, 1 high from its base at the origin, scaled to its
+// height.
+export function chestHeap() {
+  const v = new Voxels();
+  const GOLD = [0xf5c542, 0xe8b830, 0xffd65c];
+  const steps = 5;
+  for (let i = 0; i < steps; i++) {
+    const k = 1 - i / steps;
+    v.span(-CHEST.w / 2 * k, i / steps, -CHEST.d / 2 * k, CHEST.w / 2 * k, (i + 1) / steps, CHEST.d / 2 * k, GOLD[i % 3]);
+  }
+  return v.geometry();
+}
+
+// chestDash is one dash of the usual day's outline: along x, its middle at
+// the origin.
+export function chestDash() {
+  return new THREE.BoxGeometry(0.14, 0.035, 0.035);
 }
 
 // ---- a runner's boat ----

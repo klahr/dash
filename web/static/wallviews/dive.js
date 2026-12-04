@@ -8,7 +8,9 @@
 // slot, and a line runs from a working diver up to its runner's boat.
 // The weather is Claude usage: calm, choppier as a limit nears, a storm
 // when it will run out; the boat's flag flies at half-mast while the queue
-// is paused.
+// is paused. A treasure chest at the boat's stern heaps up today's
+// merges, with a dashed outline of a usual day's; a diver back up the
+// ladder drops its catch into it.
 // docs/wall.md, "Dive view", says what each place means.
 //
 // This file is the glue: the wall host's interface, the divers' motion
@@ -17,7 +19,7 @@
 import { createScene } from "./divescene.js";
 import { TENDER } from "./divemodels.js";
 import {
-  BAR, BOAT, FLEET, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, weatherOf,
+  BAR, BOAT, CHEST, FLEET, chestOf, chestWords, dropAt, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, weatherOf,
   entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
@@ -53,6 +55,13 @@ let runners = [];
 let lineTo = new Map();
 let lastRunning = [];
 let fleetKey = "";
+// The treasure chest: the last data (chestOf counts from it), what it
+// shows (chestOf), how many catches it was drawn without, and the catches
+// flying into it: { from, start, dur, color, drop (its diver's) }.
+let lastData = null;
+let chest = null;
+let chestPending = -1;
+let flights = [];
 
 const clock = () => performance.now() / 1000;
 const calm = () => ctx.reducedMotion;
@@ -104,6 +113,10 @@ function syncDivers(data) {
         d.legs = planPath(d.pos, d.leaving ? "queued" : d.state, tgt, { reducedMotion: calm() });
         d.start = now;
         d.leaving = false;
+        // Merged and up the ladder: it drops its catch into the chest at
+        // the top (at once, unseen, with reduced motion).
+        const at = tgt.state === "merged" && !calm() ? dropAt(d.legs) : -1;
+        d.drop = at >= 0 ? { at: now + at, flying: false, landed: false } : null;
       }
     }
     d.task = t;
@@ -162,6 +175,7 @@ function frame() {
     const moving = !!p;
     const pose = moving ? p.pose : d.target.pose;
     d.pos = moving ? { x: p.x, y: p.y, z: p.z } : { x: d.target.x, y: d.target.y, z: d.target.z };
+    if (d.drop && !d.drop.flying && t >= d.drop.at) launch(d, t);
     if (!moving && d.target.hidden) {
       if (d.tag) d.tag.hidden = true;
       hush(d);
@@ -227,6 +241,7 @@ function frame() {
     else hush(d);
   }
   scene.divers.end();
+  drawChest(t, still);
   drawRopes(t, still);
   drawDiveLines(t, still);
 
@@ -310,6 +325,41 @@ function drawDiveLines(t, still) {
   scene.lines.end();
 }
 
+// ---- the treasure chest ----
+
+// launch sends diver d's catch flying from the top of the ladder into the
+// chest.
+function launch(d, t) {
+  d.drop.flying = true;
+  if (d.leaving || calm() || flights.length >= 8) {
+    d.drop.landed = true;
+    return;
+  }
+  flights.push({ from: { x: d.pos.x - 0.4, y: d.pos.y + 0.6, z: d.pos.z + 0.3 }, start: t, dur: 0.9, color: d.color, drop: d.drop });
+}
+
+// drawChest draws the chest with the merges that have reached it: today's,
+// less the catches still on their way up the ladder or in the air.
+function drawChest(t, still) {
+  flights = flights.filter((f) => {
+    if (!still && t < f.start + f.dur) return true;
+    f.drop.landed = true;
+    return false;
+  });
+  let pending = 0;
+  for (const d of divers.values()) {
+    if (!d.drop || d.drop.landed) continue;
+    if (still || d.leaving || d.state !== "merged") d.drop.landed = true;
+    else pending++;
+  }
+  if (lastData && (pending !== chestPending || !chest)) {
+    chestPending = pending;
+    chest = chestOf(lastData, pending);
+    setChestLabel();
+  }
+  scene.chest.draw(chest, flights, t);
+}
+
 // ---- the catch bag ----
 
 // catchAt is where diver d's catch bag is drawn this frame (divescene's
@@ -325,7 +375,9 @@ function catchAt(d, pose, y, still, ease) {
     return null;
   }
   d.bagSize = still || !d.bagSize ? c.size : d.bagSize + (c.size - d.bagSize) * ease(2);
-  const bag = { size: d.bagSize, items: c.items, green: c.green, sway: !still };
+  // Back on board, its catch is in the chest: the bag hangs empty.
+  const items = d.state === "merged" && !(d.drop && !d.drop.flying) ? 0 : c.items;
+  const bag = { size: d.bagSize, items, green: Math.min(c.green, items), sway: !still };
   if (pose === POSE.sit) {
     // Divers on deck sit three abreast: their bags hang a little apart.
     return { ...bag, x: d.pos.x + 0.5 + d.pos.z * 0.3, y: BOAT.deckY + 0.25 + scene.boatBob.y, z: BOAT.halfWidth + 0.18 + (d.pos.z + 2) * 0.04, yaw: 0, sway: false };
@@ -549,6 +601,23 @@ function setPOILabels() {
   const stopEl = h("div", { class: "dive-place" }, h("span", { class: "name" }, "Safety stop · 5 m"));
   tags.append(boatEl, stopEl);
   places.push({ el: boatEl, x: BOAT.x0 + 3.5, y: 5.4, z: 0, rank: 100, boat: true }, { el: stopEl, x: BAR.x0 - 0.6, y: BAR.y + 0.5, z: BAR.z, rank: 99 });
+  const chestEl = h("div", { class: "dive-place chest" }, h("span", { class: "name" }));
+  tags.append(chestEl);
+  places.push({ el: chestEl, x: CHEST.x, y: CHEST.rimY + 1, z: CHEST.z, rank: 5, chest: true });
+  setChestLabel();
+}
+
+// setChestLabel says, over the chest, today's merges and a usual day's by
+// now, in gold when today is ahead.
+function setChestLabel() {
+  const pl = places.find((p) => p.chest);
+  if (!pl || !chest) return;
+  const s = chestWords(chest, { short: box.clientWidth < 760 });
+  const el = pl.el.firstChild;
+  if (el.textContent !== s) el.textContent = s;
+  pl.el.classList.toggle("above", chest.avg != null && chest.merged > chest.avg);
+  // Over the pile or the lid, whichever is higher.
+  pl.y = CHEST.rimY + Math.max(1, Math.max(chest.height, chest.usual || 0) + 0.45) * CHEST.scale;
 }
 
 // setWork lists, in each project's label, the tasks working there: a few
@@ -607,6 +676,7 @@ function buildHUD() {
     h("div", {}, h("b", {}, "By the line"), " queued; holding it: blocked"),
     h("div", {}, h("b", {}, "At the wreck"), " running, at its project's light"),
     h("div", {}, h("b", {}, "Safety stop"), " in review and merging, until merged"),
+    h("div", {}, h("b", {}, "Treasure chest"), " today's merges; dashed: a usual day by now"),
     h("div", {}, h("b", {}, "Small boats"), " runners: a light per slot, lit while busy"),
     h("div", {}, h("b", {}, "Weather"), " Claude usage: a storm if it will run out"),
     h("div", {}, h("b", {}, "Flag at half-mast"), " the queue is paused"),
@@ -699,6 +769,7 @@ function onKey(e) {
 function onResize() {
   scene.resize(box.clientWidth, box.clientHeight);
   for (const d of divers.values()) d.tagW = d.tagH = d.sayW = d.sayH = 0;
+  setChestLabel();
   if (drawn && fleet(runners, maxBoats()).length !== boats.length) {
     setFleet();
     lineTo = new Map(diveLines(lastRunning, boats));
@@ -753,6 +824,8 @@ export default {
     setWork(data);
     syncDivers(data);
     setHUD(data);
+    lastData = data;
+    chest = null; // recounted next frame
     drawn = true;
   },
   tick() {
@@ -776,6 +849,10 @@ export default {
     lastRunning = [];
     lineTo = new Map();
     fleetKey = "";
+    lastData = null;
+    chest = null;
+    chestPending = -1;
+    flights = [];
     places.length = 0;
     pois = new Map();
     poiKey = "";

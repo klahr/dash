@@ -225,8 +225,17 @@ A diver with changes carries a mesh catch bag: its task's diff. The bag grows wi
 changed, slowly (a log scale) and up to a cap, so a 5-line change and a 5,000-line one both fit.
 The items in it are the files changed (up to 8): green for added lines, red for removed ones, in
 that share. A task with no diff has no bag. The diver takes the bag down to the wreck, holds it
-at the safety stop, and on board hangs it over the boat's rail. Tap a diver to see the counts.
+at the safety stop, and at the top of the ladder drops what is in it into the treasure chest
+(below), so on board the bag hangs empty over the boat's rail. Tap a diver to see the counts.
 The public view shows the bag too.
+
+A treasure chest at the dive boat's stern fills with today's merges: a piece of gold for each,
+up to 32, then a heap of gold that grows more slowly. The newest merges (up to 5) are gems on
+top, in their projects' colours. A dashed outline shows how high an average day of the last
+week stands by this time of day, so you can see at a glance whether today is ahead or behind.
+The label over the chest says both counts, in gold when today is ahead. When a diver climbs the
+ladder after its merge, its catch flies into the chest. The public view shows the chest too: it
+holds only counts.
 
 Tasks from the same goal, or else under the same parent task, dive as a buddy team. In each
 place buddies take neighbouring spots, and in the water a short, slack line joins each buddy to
@@ -262,7 +271,7 @@ divers in the water, working, at the safety stop, and back on board today (today
 Tap or click a diver to see its title, its state and its diff.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
-move without kicking or bobbing, catch bags, buddy lines and dive lines hang still, the boats don't rock, bags change size at once, the fish and the water stand still, no bubbles rise, and speech
+move without kicking or bobbing, a merged diver's catch goes into the chest without flying there, catch bags, buddy lines and dive lines hang still, the boats don't rock, bags change size at once, the fish and the water stand still, no bubbles rise, and speech
 bubbles fade in without popping. The weather shows still: the waves and clouds hold their shape,
 and the weather and the flag change at once. In privacy mode
 the tags show only what the public view shows. When the data goes stale, the scene dims and
