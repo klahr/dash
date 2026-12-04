@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -39,15 +40,19 @@ func TestBrowserFeatureBrief(t *testing.T) {
 		[...document.querySelectorAll("#plan-stepper .plan-st-title")].map((e) => e.textContent).join() === "Idea,Interview,Brief,Start" &&
 		!document.querySelector("#feature-actions #plan-next").hidden && document.querySelector("#plan-card").textContent.includes("Export reports")`)
 	shot(b, "feature-idea-wide")
-	b.until("start the interview", `document.querySelector(".plan-q-card")`, chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`)))
-	b.waitJS("a feature's question and topics, the brief beside them", `document.querySelector(".plan-q-card.is-missing") &&
+	b.until("start the interview", interviewShows, startInterview)
+	b.waitJS("a feature's question and topics, the brief beside them", `document.querySelector(".plan-q-card.is-missing:not(:disabled)") &&
 		document.querySelector("#plan-live h1")?.textContent === "Fake feature" &&
 		[...document.querySelectorAll(".plan-topic > span:not(.sr-only)")].map((e) => e.textContent).join().startsWith("Problem & who it's for,Behaviour & scope") &&
 		document.querySelector(".plan-topic.is-done")?.textContent.includes("Behaviour")`)
 	shot(b, "feature-interview-wide")
 	b.clickIn(".plan-q-card .plan-chip", "Everyone", "span")
-	b.until("send the answer", `document.querySelector("#plan-talk .plan-qa-a")?.textContent === "Everyone"`,
+	// Sent once the card is disabled while Claude thinks (or, quick, answered):
+	// a retry still waiting for Send would send the next round's, unanswered.
+	answered := `document.querySelector("#plan-talk .plan-qa-a")?.textContent === "Everyone"`
+	b.until("send the answer", `document.querySelector(".plan-q-card:disabled") || `+answered,
 		chromedp.Click(chromedp.CSS(`.plan-compose .btn.primary:not(:disabled)`)))
+	b.waitJS("the answer, sent", answered+` && !document.querySelector(".plan-q-card:disabled")`)
 	b.until("review the brief", `document.querySelector("#plan-verdict.is-ready")`, chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`)))
 	b.waitJS("Next is how to start", `document.querySelector("#plan-next").textContent.trim() === "Choose how to start"`)
 	b.until("choose how to start", `!document.querySelector('.plan-pane[data-step="start"]').hidden`, chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`)))
@@ -76,7 +81,8 @@ func TestBrowserFeatureBrief(t *testing.T) {
 		document.querySelector("#plan-card").textContent.includes("a new card") && document.querySelector("#plan-stepper-compact").textContent === "Step 1 of 4 · Idea" &&
 		document.querySelector("#feature-sheet").offsetWidth >= innerWidth - 1`)
 	shot(b, "feature-idea-phone")
-	b.until("start the interview", `document.querySelector(".plan-q-card")`, chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`)))
+	b.until("start the interview", interviewShows, startInterview)
+	b.waitJS("the question", `document.querySelector(".plan-q-card:not(:disabled)")`)
 	shot(b, "feature-interview-phone")
 	b.until("close it", `!document.querySelector("#feature-sheet").open`, chromedp.Click(chromedp.CSS(`#feature-sheet .sheet-head .icon-btn`)))
 	h.api.must("GET", "/api/plans", nil, http.StatusOK, &drafts)
@@ -102,6 +108,24 @@ func TestBrowserFeatureBrief(t *testing.T) {
 		t.Errorf("cards: %s", cards)
 	}
 }
+
+// interviewShows is true once Start the interview has moved on to the
+// interview, while Claude still thinks of its first round.
+const interviewShows = `!document.querySelector('.plan-pane[data-step="interview"]').hidden`
+
+// startInterview clicks Start the interview, only while the idea shows. The
+// first round takes as long as the fake claude does (a fresh .exe Defender
+// scans on Windows, say): a plain click that until tried again would wait
+// for Next to be enabled again, and then click Review the brief, which hides
+// the questions the test goes on to answer.
+var startInterview = chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+	idea, err := chromedp.Evaluate[bool](`!document.querySelector('.plan-pane[data-step="idea"]').hidden && !document.querySelector("#plan-next").disabled`)(ctx, t)
+	if err != nil || !idea {
+		return err
+	}
+	_, err = chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`))(ctx, t)
+	return err
+})
 
 // shot saves a screenshot to $DASH_TEST_SHOTS, when set, to look at.
 func shot(b *browser, name string) {
