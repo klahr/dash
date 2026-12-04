@@ -326,6 +326,7 @@ func (w *Watcher) Refresh(ctx context.Context, projectID string) (Status, error)
 	} else {
 		w.markHandled(p, runs)
 	}
+	w.draftPRs(ctx, p)
 	w.set(st)
 	return st, nil
 }

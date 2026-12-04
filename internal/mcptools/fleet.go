@@ -679,6 +679,7 @@ var ProjectSettings = []Param{
 	{"auto_approve_rules", "object", "auto_approve's conditions, all of which must hold besides passing tests: {\"max_lines\": 200 (most changed lines; 0 for the default, 200), \"paths\": [\"docs/**\", \"**/*_test.go\"] (globs every changed file must match; [] for any), \"review\": true (Claude's review must find no issues; it runs when the task finishes)}. Replaces them.", false},
 	{"merge_mode", "string", "How finished work lands: \"pr\" (a GitHub pull request opened when the task finishes, reviewed on GitHub and merged by a person, there or in the Dash web UI; the default on GitHub) or \"local\" (approved in Dash, then squashed onto the default branch).", false},
 	{"investigate_ci", "boolean", "Queue a task when a GitHub Actions build on the default branch fails.", false},
+	{"draft_prs", "string", "Draft a task on the Board for each new open pull request on GitHub that Dash didn't open: \"deps\" (Dependabot and Renovate), \"people\" (contributions by people), \"both\" or \"\" (off).", false},
 	{"commit_previews", "boolean", "Let History preview the web app at a commit of the default branch (run_command in a throwaway worktree on a runner).", false},
 	{"tag_format", "string", "How release tags are named: X, Y, Z are major, minor, patch, e.g. \"vX.Y.Z\" (default \"X.Y.Z\"). A tag may add a pre-release after Z: v1.4.1-rc.1.", false},
 	{"max_run_minutes", "integer", "Time limit for one Claude run (0 for the default).", false},

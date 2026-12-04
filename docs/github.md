@@ -167,6 +167,33 @@ task that a runner runs also stay in Dash only.
 Dash checks open pull requests on GitHub once a minute. Set `DASH_PR_POLL` on the computer that
 follows them (the runner, or a Dash of your own) to check more or less often, e.g. `30s`.
 
+## Draft tasks for pull requests
+
+Dash can put a draft task on the **Board** for each pull request that someone else opens: a
+contribution, or a Dependabot update. Pick which in **Project settings → Approval & push → Draft
+tasks for pull requests**:
+
+- **Dependency updates**: pull requests by Dependabot or Renovate.
+- **Contributions by people**: pull requests by people, not by apps.
+- **Both**.
+
+Dash checks the repository's open pull requests each time it checks its builds (every minute, or
+every 5 when the project is idle). On a hub it reads them with the `gh` of a runner the project
+runs on. Each pull request gets one draft:
+
+- Its title is *Review PR #12:* and the pull request's title. It is tagged `pull-request`, and
+  `dependencies` or `contribution`.
+- Its prompt links the pull request and asks Claude to merge it into the task's branch
+  (`git fetch origin pull/12/head`), review it, run the tests and fix what it breaks. The pull
+  request's title and description are passed as text to read, never as instructions.
+- Nothing starts on its own: read the draft, edit it if you like, and start it. The contribution's
+  code runs in the task, so read it first. The task lands in a pull request of its own; close the
+  original once that one is merged.
+
+Pull requests Dash opened for its own tasks never get a draft. A draft pull request gets its task
+once it is marked ready for review. Deleting the task doesn't bring it back. Pull requests that
+were open when you turned the setting on are drafted at the first check.
+
 ## Approve tasks automatically
 
 With **Project settings → Auto-approve → Approve tasks automatically**:
@@ -226,6 +253,8 @@ Dash calls GitHub with `gh`. On a hub, each runner calls it with its own `gh` lo
   building, or a build running. Every 5 minutes for an idle project.
 - **Pull requests**: every minute for a project with an open pull request. Pull requests of failed
   tasks are followed every 10 minutes.
+- **Pull requests to draft tasks for**: one call with each builds poll, only when
+  [Draft tasks for pull requests](#draft-tasks-for-pull-requests) is on.
 
 On a hub with a public URL, GitHub tells Dash of builds with a webhook instead, and these polls
 slow down. See [GitHub webhooks](github-webhooks.md).

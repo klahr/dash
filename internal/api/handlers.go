@@ -468,6 +468,8 @@ type projectUpdate struct {
 	// MergeTests is model.Project.MergeTests: "short" or "" (full).
 	MergeTests    *string `json:"merge_tests"`
 	InvestigateCI *bool   `json:"investigate_ci"`
+	// DraftPRs is model.Project.DraftPRs: "deps", "people", "both" or "" (off).
+	DraftPRs *string `json:"draft_prs"`
 	// CommitPreviews is model.Project.CommitPreviews.
 	CommitPreviews *bool `json:"commit_previews"`
 	// LiveEditModel and LiveEditRestart are model.Project's.
@@ -825,6 +827,9 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	setClamped(&p.MaxPerRunner, req.MaxPerRunner, model.MaxProjectParallel)
 	setClamped(&p.PreferWait, req.PreferWait, model.MaxPreferWaitMinutes)
 	setPtr(&p.InvestigateCI, req.InvestigateCI)
+	if req.DraftPRs != nil {
+		p.DraftPRs = model.CleanDraftPRs(*req.DraftPRs)
+	}
 	setPtr(&p.ColorButtons, req.ColorButtons)
 	setPtr(&p.CommitPreviews, req.CommitPreviews)
 	set(&p.LiveEditModel, req.LiveEditModel)

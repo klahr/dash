@@ -61,6 +61,7 @@ func settingValues(p model.Project) map[string]any {
 		"copy_files": p.CopyFiles, "allowed_tools": p.AllowedTools, "chat_permission_mode": p.ChatPermissionMode,
 		"review_prompt": p.ReviewPrompt, "task_instructions": p.TaskInstructions, "max_auto_fixes": p.MaxAutoFixes,
 		"auto_push": p.AutoPush, "auto_approve": p.AutoApprove, "auto_approve_rules": p.Rules(), "merge_mode": p.MergeMode, "investigate_ci": p.InvestigatesCI(),
+		"draft_prs":       p.DraftPRs,
 		"commit_previews": p.CommitPreviewsOn(),
 		"tag_format":      p.TagFormat, "max_run_minutes": p.MaxRunMinutes, "max_turns": p.MaxTurns, "max_parallel": p.MaxParallel,
 		"max_per_runner": p.MaxPerRunner,

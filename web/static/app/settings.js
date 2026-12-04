@@ -67,6 +67,7 @@ export function openSettings() {
   setMergeBatch(f.merge_batch, p.merge_batch > 1 ? p.merge_batch : 1);
   f.merge_tests.value = p.merge_tests === "short" ? "short" : "";
   f.investigate_ci.checked = p.investigate_ci !== false;
+  f.draft_prs.value = ["deps", "people", "both"].includes(p.draft_prs) ? p.draft_prs : "";
   f.tag_format.value = p.tag_format || "X.Y.Z";
   checkTagFormat();
   f.max_run_minutes.value = p.max_run_minutes || "";
@@ -662,6 +663,7 @@ const FIELDS = {
   merge_batch: { read: (f) => Math.min(10, Math.max(1, Math.round(Number(f.merge_batch.value) || 1))) },
   merge_tests: { read: (f) => f.merge_tests.value },
   investigate_ci: { read: (f) => f.investigate_ci.checked },
+  draft_prs: { read: (f) => f.draft_prs.value },
   tag_format: { read: (f) => f.tag_format.value.trim() || "X.Y.Z", check: async (v, p) => {
     const res = await tagFormatCheck(v, p);
     if (!res.valid) throw new Error(res.error);

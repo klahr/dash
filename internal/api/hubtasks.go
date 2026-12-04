@@ -1244,8 +1244,9 @@ func (s *Server) hubScan(w http.ResponseWriter, r *http.Request) {
 // hubGitHub handles POST /api/hub/github/{hpid}: gh in this runner's clone
 // of a project the hub linked, for the hub's CI view (see
 // api.RunnerGitHub): reading builds, a release's page, a failed build's
-// log, re-running a build, and the repository's webhook that tells the hub
-// of runs (ci.Hooks). Nothing else.
+// log, re-running a build, the repository's webhook that tells the hub
+// of runs (ci.Hooks), and its open pull requests (ci's draftPRs). Nothing
+// else.
 func (s *Server) hubGitHub(w http.ResponseWriter, r *http.Request) {
 	sv, ok := s.fromHub(w, r)
 	if !ok {
@@ -1302,6 +1303,8 @@ func (s *Server) hubGitHub(w http.ResponseWriter, r *http.Request) {
 		err = s.Git.DeleteHook(ctx, p.ID, p.Path, req.HookID)
 	case dispatch.GitHubHookPing:
 		err = s.Git.PingHook(ctx, p.ID, p.Path, req.HookID)
+	case dispatch.GitHubOpenPRs:
+		out.PRs, err = s.Git.OpenPRs(ctx, p.ID, p.Path, limit)
 	default:
 		err = fmt.Errorf("%w: unknown op %q", errBadRequest, req.Op)
 	}

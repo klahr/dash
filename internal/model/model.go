@@ -220,6 +220,13 @@ type Project struct {
 	// run already looked at, so a failure is only investigated once.
 	InvestigateCI *bool `json:"investigate_ci,omitempty"`
 	CIHandledRun  int64 `json:"ci_handled_run,omitempty"`
+	// DraftPRs drafts a task on the Board for each new open pull request
+	// on GitHub that Dash didn't open itself: DraftPRsDeps (Dependabot and
+	// Renovate), DraftPRsPeople (contributions by people) or DraftPRsBoth;
+	// "" is off. PRsDrafted are the numbers of the open pull requests
+	// already drafted (or looked at), so each is drafted once.
+	DraftPRs   string `json:"draft_prs,omitempty"`
+	PRsDrafted []int  `json:"prs_drafted,omitempty"`
 	// CIBy is the member who last turned InvestigateCI on (0: nobody did,
 	// it is on by default). AddedBy is the member who added the project (0:
 	// unknown, added before Dash recorded it). Dash's own tasks in the
@@ -323,6 +330,23 @@ func (p Project) OnRunners() bool { return len(p.RunsOn) > 0 }
 
 // InvestigatesCI reports whether failed builds get a todo automatically.
 func (p Project) InvestigatesCI() bool { return p.InvestigateCI == nil || *p.InvestigateCI }
+
+// Project.DraftPRs values: which pull requests on GitHub get a draft task.
+const (
+	DraftPRsOff    = ""
+	DraftPRsDeps   = "deps"   // dependency updates: Dependabot, Renovate
+	DraftPRsPeople = "people" // contributions by people
+	DraftPRsBoth   = "both"
+)
+
+// CleanDraftPRs is v if it is a DraftPRs value, else DraftPRsOff.
+func CleanDraftPRs(v string) string {
+	switch v {
+	case DraftPRsDeps, DraftPRsPeople, DraftPRsBoth:
+		return v
+	}
+	return DraftPRsOff
+}
 
 // UsesColorForButtons says whether the web UI's buttons and highlights take
 // the project's Color (ColorButtons, on unless turned off).

@@ -896,6 +896,16 @@ func (g RunnerGitHub) RunByID(ctx context.Context, projectID, _ string, id int64
 	return safeRuns([]gitops.Run{*out.Run})[0], nil
 }
 
+// OpenPRs lists the repository's open pull requests, with links that
+// aren't pages on GitHub dropped.
+func (g RunnerGitHub) OpenPRs(ctx context.Context, projectID, _ string, limit int) ([]gitops.OpenPR, error) {
+	out, err := g.call(ctx, projectID, dispatch.GitHubCall{Op: dispatch.GitHubOpenPRs, Limit: limit})
+	for i := range out.PRs {
+		out.PRs[i].URL = model.GitHubWebURL(out.PRs[i].URL)
+	}
+	return out.PRs, err
+}
+
 func (g RunnerGitHub) Hooks(ctx context.Context, projectID, _ string) ([]gitops.Hook, error) {
 	out, err := g.call(ctx, projectID, dispatch.GitHubCall{Op: dispatch.GitHubHookList})
 	return out.Hooks, err

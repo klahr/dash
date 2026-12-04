@@ -489,14 +489,18 @@ const (
 	GitHubHookUpdate = "hook_update"
 	GitHubHookDelete = "hook_delete"
 	GitHubHookPing   = "hook_ping"
+	// The repository's open pull requests, for drafting tasks of them
+	// (model.Project.DraftPRs).
+	GitHubOpenPRs = "open_prs"
 )
 
 // GitHubAnswer is the runner's answer to a GitHubCall.
 type GitHubAnswer struct {
-	Runs   []gitops.Run  `json:"runs,omitempty"`
-	URL    string        `json:"url,omitempty"`
-	Log    string        `json:"log,omitempty"`
-	Run    *gitops.Run   `json:"run,omitempty"`
-	Hooks  []gitops.Hook `json:"hooks,omitempty"`
-	HookID int64         `json:"hook_id,omitempty"`
+	Runs   []gitops.Run    `json:"runs,omitempty"`
+	URL    string          `json:"url,omitempty"`
+	Log    string          `json:"log,omitempty"`
+	Run    *gitops.Run     `json:"run,omitempty"`
+	Hooks  []gitops.Hook   `json:"hooks,omitempty"`
+	HookID int64           `json:"hook_id,omitempty"`
+	PRs    []gitops.OpenPR `json:"prs,omitempty"`
 }
