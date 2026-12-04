@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   BAG, BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
-  ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
+  FLEET, diveLines, fleet, ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
   pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf,
 } from "./static/wallviews/divelogic.js";
 
@@ -272,4 +272,54 @@ test("teams work on public-mode data: ids only, no names", () => {
   const anon = (id, extra) => task(id, "queued", { title: "Task in Project A", ...extra });
   const list = [anon("a", { goal: "01HX" }), anon("b", { goal: "01HX" })];
   assert.deepEqual(buddyLinks(list, targets(list, pois)), [["a", "b"]]);
+});
+
+test("each runner has a boat, with a light per slot lit for each busy one", () => {
+  const boats = fleet([
+    { name: "Runner A", online: true, busy: 2, slots: 4 },
+    { name: "Runner B", online: true, paused: true, busy: 0, slots: 2 },
+    { name: "Runner C", online: false, busy: 0, slots: 3 },
+  ]);
+  assert.equal(boats.length, 3);
+  assert.deepEqual(boats.map((b) => [b.name, b.lights, b.lit, b.online, b.paused]),
+    [["Runner A", 4, 2, true, false], ["Runner B", 2, 0, true, true], ["Runner C", 3, 0, false, false]]);
+  for (const b of boats) {
+    assert.equal(b.scale, FLEET.size);
+    assert.ok(b.x > FLEET.x0 && b.x < FLEET.x1 && b.z === FLEET.z);
+  }
+  assert.ok(boats[0].x < boats[1].x && boats[1].x < boats[2].x, "in the data's order");
+  // An offline runner's lights are dark, busy or not; busy past its slots shows them all lit.
+  assert.equal(fleet([{ name: "x", online: false, busy: 2, slots: 2 }])[0].lit, 0);
+  assert.deepEqual(fleet([{ name: "x", online: true, busy: 3, slots: 2 }]).map((b) => [b.lights, b.lit]), [[3, 3]]);
+  assert.equal(fleet([{ name: "x", online: true, busy: 1, slots: 40 }])[0].lights, FLEET.lights);
+  assert.deepEqual(fleet(null), []);
+});
+
+test("many runners: smaller boats, then one boat for the rest", () => {
+  const rs = (n) => Array.from({ length: n }, (_, i) => ({ name: "R" + i, online: i % 2 === 0, paused: i === 8, busy: 1, slots: 2 }));
+  const six = fleet(rs(6), 8);
+  assert.equal(six.length, 6);
+  const k = six[0].scale / FLEET.size;
+  assert.ok(k < 1 && k >= FLEET.minScale);
+  for (let i = 1; i < 6; i++) assert.ok(six[i].x - six[i - 1].x >= FLEET.len * k, "boats don't overlap");
+  assert.ok(six[5].x < FLEET.x1);
+  const many = fleet(rs(12), 8);
+  assert.equal(many.length, 8);
+  const rest = many[7];
+  assert.equal(rest.more, 5);
+  assert.equal(rest.name, "", "the boat for the rest has no name");
+  assert.deepEqual(rest.names, ["R7", "R8", "R9", "R10", "R11"]);
+  assert.equal(rest.slots, 10);
+  assert.equal(rest.online, true);
+  assert.equal(rest.paused, false, "not every online one is paused");
+  assert.ok(many[7].x < FLEET.x1);
+});
+
+test("dive lines run from a working diver to its runner's boat, unless there are too many", () => {
+  const boats = fleet([{ name: "A", online: true, busy: 1, slots: 2 }, { name: "B", online: true, busy: 1, slots: 2 }, { name: "C", online: true }], 2);
+  const lines = diveLines([{ id: "t1", runner: "A" }, { id: "t2", runner: "C" }, { id: "t3", runner: "a runner" }], boats);
+  assert.deepEqual(lines, [["t1", 0], ["t2", 1]], "C is on the boat for the rest; an unknown runner has no line");
+  const crowd = Array.from({ length: FLEET.lineMax + 1 }, (_, i) => ({ id: "t" + i, runner: "A" }));
+  assert.deepEqual(diveLines(crowd, boats), []);
+  assert.equal(diveLines(crowd.slice(1), boats).length, FLEET.lineMax);
 });

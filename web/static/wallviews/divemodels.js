@@ -1,7 +1,8 @@
 // The Dive wall view's models, built in code from boxes so there are no
 // asset files: the boat, the descent line, the wreck, the sand, rocks,
 // coral and kelp (each merged into one geometry with a colour per vertex),
-// and the parts of a diver and a fish (drawn instanced by divescene.js).
+// and the parts of a runner's boat, a diver and a fish (drawn instanced by
+// divescene.js).
 // The positions come from divelogic.js, so the points of interest sit on
 // the wreck's parts.
 import * as THREE from "../vendor/three/three.module.js";
@@ -135,6 +136,82 @@ export function line() {
   v.span(BAR.x0 + 0.3, BAR.y + 2.17, BAR.z - 0.03, BAR.x1 - 0.3, BAR.y + 2.23, BAR.z + 0.03, ROPE);
   // A small tag at the stop: 5 m.
   v.box(LINE.x, BAR.y + 0.45, LINE.z + 0.06, 0.35, 0.5, 0.05, 0xffd23f);
+  return v.geometry();
+}
+
+// ---- a runner's boat ----
+//
+// A runner's boat is a small tender, built at full size (FLEET.len long)
+// with its waterline at y 0 and its bow toward −x, like the dive boat's.
+// Its parts are separate so the scene can draw each only when it shows:
+// the lights on their bar, the paused flag, the anchor down, the mooring.
+
+export const TENDER = { half: 2.2, beam: 0.9, mastX: 0.2, mastTop: 3.9, barY: 2.3, barZ: 0.35, light: 0.56, gap: 0.6, perRow: 4 };
+
+// tender is the hull, its little wheelhouse, the light bar and the mast.
+export function tender() {
+  const v = new Voxels();
+  const { half: L, beam: B } = TENDER;
+  const W = 0xf4f1ea, RED = 0xb83a2a, BLUE = 0x2f6fb0, DARK = 0x1e3a5f, METAL = 0x9aa5b1, GREY = 0x3b4048;
+  v.span(-L + 0.4, -0.55, -B + 0.25, L - 0.2, 0, B - 0.25, RED);
+  v.span(-L + 0.2, 0, -B, L, 0.55, B, W);
+  v.span(-L + 0.2, 0.3, -B - 0.02, L, 0.42, B + 0.02, BLUE);
+  // The bow, stepping to a point.
+  v.span(-L - 0.4, 0.1, -B + 0.3, -L + 0.2, 0.65, B - 0.3, W);
+  v.span(-L - 0.8, 0.3, -0.2, -L - 0.4, 0.75, 0.2, W);
+  // The wheelhouse, its windows and roof.
+  v.span(-0.7, 0.55, -B + 0.2, 0.9, 1.6, B - 0.2, W);
+  v.span(-0.8, 1.6, -B + 0.1, 1.0, 1.72, B - 0.1, BLUE);
+  for (const z of [-B + 0.19, B - 0.19]) v.box(0.1, 1.15, z, 1.1, 0.4, 0.04, DARK);
+  v.box(-0.71, 1.15, 0, 0.04, 0.4, 0.9, DARK);
+  // The light bar's post on the roof, toward the camera, and the mast.
+  v.span(TENDER.mastX - 0.06, 1.72, TENDER.barZ - 0.06, TENDER.mastX + 0.06, TENDER.barY - TENDER.light / 2, TENDER.barZ + 0.06, GREY);
+  v.span(TENDER.mastX - 0.05, 1.72, -0.25, TENDER.mastX + 0.05, TENDER.mastTop, -0.15, METAL);
+  return v.geometry();
+}
+
+// tenderLight is one of a boat's slot lights: a lamp (white: it takes its
+// instance's colour, lit or dim) on a dark plate, so a lit one stands out
+// against the bright sky.
+export function tenderLight() {
+  const s = TENDER.light;
+  return new Voxels().box(0, 0, 0, s, s, 0.08, 0x141c24).box(0, 0, 0.07, s * 0.62, s * 0.62, 0.12, 0xffffff).geometry();
+}
+
+// pausedFlag is the flag a paused runner's boat flies from its mast top:
+// yellow with the two bars of a pause sign on both sides. It hangs from
+// the origin (the mast) toward +x, so the scene can wave it.
+export function pausedFlag() {
+  const v = new Voxels();
+  v.span(0, -0.7, -0.02, 1.0, 0, 0.02, 0xffc23d);
+  for (const x of [0.36, 0.64]) v.span(x - 0.07, -0.56, -0.04, x + 0.07, -0.14, 0.04, 0x1d2430);
+  return v.geometry();
+}
+
+// anchorDown is a paused boat's anchor line, straight down from the bow to
+// the anchor hanging in the water below.
+export function anchorDown() {
+  const v = new Voxels();
+  const ROPE = 0xf2efe6, IRON = 0x3b4048;
+  const a = { x: -TENDER.half - 0.5, y: -4.2 };
+  v.span(a.x - 0.04, a.y, -0.04, a.x + 0.04, 0.4, 0.04, ROPE);
+  v.span(a.x - 0.09, a.y - 1.1, -0.09, a.x + 0.09, a.y, 0.09, IRON); // the shank
+  v.span(a.x - 0.4, a.y - 0.25, -0.06, a.x + 0.4, a.y - 0.12, 0.06, IRON); // the stock
+  v.span(a.x - 0.6, a.y - 1.2, -0.09, a.x + 0.6, a.y - 1.0, 0.09, IRON); // the arms
+  for (const s of [-1, 1]) v.span(a.x + s * 0.6 - 0.09, a.y - 1.2, -0.09, a.x + s * 0.6 + 0.09, a.y - 0.75, 0.09, IRON); // the flukes
+  return v.geometry();
+}
+
+// mooring is an offline boat's mooring: a buoy by the bow, toward the
+// camera, a short line to it, and the buoy's own chain down.
+export function mooring() {
+  const v = new Voxels();
+  const ROPE = 0xf2efe6, BUOY = 0xe8e8e8, BAND = 0x2563a8, IRON = 0x4b5563;
+  const bx = -TENDER.half + 0.3, bz = TENDER.beam + 1.1;
+  v.box(bx, 0.1, bz, 0.8, 0.7, 0.8, BUOY);
+  v.box(bx, 0.15, bz, 0.84, 0.18, 0.84, BAND);
+  v.span(bx - 0.03, 0.3, TENDER.beam, bx + 0.03, 0.36, bz - 0.4, ROPE);
+  v.span(bx - 0.04, -3.5, bz - 0.04, bx + 0.04, -0.25, bz + 0.04, IRON);
   return v.geometry();
 }
 

@@ -27,6 +27,10 @@
   font-size:calc(20 * var(--u));font-weight:600;color:#e6f4fb}
 .dive-place .where{color:#ffe08a}
 .dive-place .where:empty{display:none}
+/* A runner's boat's name: smaller, and dim while the runner is offline. */
+.dive-place.runner{font-size:calc(17 * var(--u));padding:calc(3 * var(--u)) calc(10 * var(--u));transition:opacity .4s}
+.dive-place.runner.offline{color:#8aa3b3;background:rgba(6,24,40,.4)}
+.dive-place.off{opacity:0}
 .dive-tag{padding:calc(3 * var(--u)) calc(10 * var(--u));border-radius:calc(7 * var(--u));background:rgba(4,18,32,.62);
   font-size:calc(19 * var(--u));font-weight:600;opacity:var(--f,1);transition:opacity .4s}
 .dive-tag.off{opacity:0}

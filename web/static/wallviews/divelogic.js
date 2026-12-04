@@ -591,6 +591,64 @@ export function catchWords(c) {
   return `+${num(c.add)} −${num(c.del)}` + (c.files ? ` · ${num(c.files)} file${c.files === 1 ? "" : "s"}` : "");
 }
 
+// ---- the runners' boats ----
+
+// FLEET is where the runners' boats ride on the surface: behind the line
+// and over the wreck, from x0 to x1, each len long at full size (the
+// model, divemodels.js TENDER, drawn at scale size) with gap between them.
+// Past fit boats they shrink, down to minScale of that. A boat shows a
+// light per slot, up to lights.
+export const FLEET = { x0: 1, x1: 23, z: -3.5, size: 1.25, len: 6.5, gap: 0.8, fit: 3, minScale: 0.45, lights: 12, lineMax: 8 };
+
+// fleet is a boat for each runner in /api/wall runners[] (in its order),
+// placed along FLEET: { key, name, more, names, online, paused, busy,
+// slots, lit, lights, x, z, scale }. Past max runners, the first max − 1
+// keep their own boat and one more boat stands for the rest: more is how
+// many, names theirs (for its dive lines), and its lights count their
+// slots together. It is online if any of them is, and paused if every one
+// online is. lit is how many of its lights are on (its busy slots): none
+// offline.
+export function fleet(runners, max = 8) {
+  const n0 = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  const list = (runners || []).filter((r) => r && typeof r.name === "string").map((r) => ({
+    key: "r:" + r.name, name: r.name, more: 0, names: [r.name], online: !!r.online, paused: !!r.paused, busy: n0(r.busy), slots: Math.max(n0(r.slots), n0(r.busy)),
+  }));
+  max = Math.max(1, max);
+  let boats = list;
+  if (list.length > max) {
+    const rest = list.slice(max - 1);
+    const on = rest.filter((b) => b.online);
+    boats = [...list.slice(0, max - 1), {
+      key: "more", name: "", more: rest.length, names: rest.map((b) => b.name), online: on.length > 0, paused: on.length > 0 && on.every((b) => b.paused),
+      busy: rest.reduce((s, b) => s + b.busy, 0), slots: rest.reduce((s, b) => s + b.slots, 0),
+    }];
+  }
+  const n = boats.length, span = FLEET.x1 - FLEET.x0, step = FLEET.len + FLEET.gap;
+  const k = n <= FLEET.fit ? 1 : Math.max(FLEET.minScale, Math.min(1, span / (n * step)));
+  const at = Math.min(step * k, span / Math.max(1, n)), scale = k * FLEET.size;
+  return boats.map((b, i) => {
+    const lights = Math.min(b.slots, FLEET.lights);
+    return { ...b, lights, lit: b.online ? Math.min(b.busy, lights) : 0, x: FLEET.x0 + at * (i + 0.5), z: FLEET.z, scale };
+  });
+}
+
+// diveLines are the lines from working divers up to the boats of the
+// runners their tasks run on: [task id, boat index] for each running[]
+// entry whose runner has a boat (its own, or the boat for the rest). None
+// past FLEET.lineMax: so many lines would clutter the water.
+export function diveLines(running, boats) {
+  const at = new Map();
+  (boats || []).forEach((b, i) => {
+    for (const name of b.names || []) at.set(name, i);
+  });
+  const out = [];
+  for (const r of running || []) {
+    if (!r || !r.id || !at.has(r.runner)) continue;
+    out.push([r.id, at.get(r.runner)]);
+  }
+  return out.length > FLEET.lineMax ? [] : out;
+}
+
 // ---- words ----
 
 // labelText is a diver's tag: its title, shortened, or "Task" when the data

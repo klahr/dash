@@ -4,14 +4,17 @@
 // where it is: kitting up on the boat (draft), in the water by the line
 // (queued, blocked), working at its project (running), at the safety stop
 // (review, merging), back on board (merged), or floating up with an orange
-// buoy (failed). docs/wall.md, "Dive view", says what each place means.
+// buoy (failed). Each runner is a smaller boat on the surface, a light per
+// slot, and a line runs from a working diver up to its runner's boat.
+// docs/wall.md, "Dive view", says what each place means.
 //
 // This file is the glue: the wall host's interface, the divers' motion
 // from state to state, the labels and the HUD. divelogic.js decides where
 // things go (Node tests check it), divescene.js and divemodels.js draw.
 import { createScene } from "./divescene.js";
+import { TENDER } from "./divemodels.js";
 import {
-  BAR, BOAT, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
+  BAR, BOAT, FLEET, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
   entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
@@ -40,6 +43,13 @@ let teams = new Map();
 let pois = new Map();
 let poiKey = "";
 let drawn = false; // the view has had data: later tasks arrive, not appear
+// The runners' boats (divelogic fleet), the runners they came from, and
+// the dive lines from working divers up to them (task id → boat index).
+let boats = [];
+let runners = [];
+let lineTo = new Map();
+let lastRunning = [];
+let fleetKey = "";
 
 const clock = () => performance.now() / 1000;
 const calm = () => ctx.reducedMotion;
@@ -215,6 +225,7 @@ function frame() {
   }
   scene.divers.end();
   drawRopes(t, still);
+  drawDiveLines(t, still);
 
   // A trickle of bubbles from the wreck.
   if (!still && t >= ambientAt) {
@@ -263,6 +274,39 @@ function drawRopes(t, still) {
   scene.ropes.end();
 }
 
+// ---- the runners' boats ----
+
+// maxBoats is how many boats fit side by side readably: past it, one boat
+// stands for the rest.
+const maxBoats = () => (box.clientWidth < 760 ? 4 : 8);
+
+function setFleet() {
+  boats = fleet(runners, maxBoats());
+  scene.setFleet(boats);
+  setBoatLabels();
+}
+
+// drawDiveLines draws a thin line from each diver at work up to the boat of
+// the runner its task runs on (diveLines: none when there would be many),
+// bellied a little by the current, or hanging still with reduced motion.
+function drawDiveLines(t, still) {
+  scene.lines.begin();
+  for (const [id, bi] of lineTo) {
+    const d = divers.get(id), b = boats[bi];
+    if (!b || !d?.drawn || d.state !== "running" || d.legs.length) continue;
+    const a = { x: d.drawn.x, y: d.drawn.y + 0.5, z: d.drawn.z };
+    const top = { x: b.x + TENDER.half * 0.6 * b.scale, y: -0.45 * b.scale, z: b.z + TENDER.beam * 0.5 * b.scale };
+    const belly = 0.9 * (still ? 1 : 1 + Math.sin(t * 0.5 + bi + a.x) * 0.3);
+    const pts = [];
+    for (let i = 0; i <= 14; i++) {
+      const s = i / 14, k = Math.sin(Math.PI * s) * belly;
+      pts.push({ x: a.x + (top.x - a.x) * s + k, y: a.y + (top.y - a.y) * s, z: a.z + (top.z - a.z) * s + k * 0.3 });
+    }
+    scene.lines.draw(pts, d.drawn.fade);
+  }
+  scene.lines.end();
+}
+
 // ---- the catch bag ----
 
 // catchAt is where diver d's catch bag is drawn this frame (divescene's
@@ -297,7 +341,7 @@ function catchAt(d, pose, y, still, ease) {
 
 const PRIORITY = { failed: 5, merging: 4, review: 3, blocked: 1, queued: 1 };
 const ALWAYS = 10; // a fixed label of this rank or more always shows
-const places = []; // the fixed labels: { el, x, y, z, rank, poi, boat, at }
+const places = []; // the fixed labels: { el, x, y, z, rank, poi, boat, runner, at }
 const hex = (n) => "#" + n.toString(16).padStart(6, "0");
 
 function placePlaces() {
@@ -462,12 +506,35 @@ function layoutTags() {
   }
 }
 
+// setBoatLabels labels each runner's boat over its mast with the name the
+// data gives (public mode's "Runner A"…), or, on the boat for the rest, how
+// many more. Paused and offline show on the boat itself, not in words.
+function setBoatLabels() {
+  const key = boats.map((b) => [b.key, b.more, b.online, b.x.toFixed(2), b.scale.toFixed(2)].join(",")).join("|");
+  if (key === fleetKey) return;
+  fleetKey = key;
+  for (let i = places.length - 1; i >= 0; i--) {
+    if (!places[i].runner) continue;
+    places[i].el.remove();
+    places.splice(i, 1);
+  }
+  const crowded = boats.length > FLEET.fit;
+  boats.forEach((b, i) => {
+    const el = h("div", { class: "dive-place runner" + (b.online ? "" : " offline") }, h("span", { class: "name" }, b.more ? `${b.more} more runners` : b.name));
+    tags.append(el);
+    // Side by side, every other label sits higher so neighbours both fit.
+    const y = (TENDER.mastTop + 0.5) * b.scale + (crowded && i % 2 ? 1.4 : 0);
+    places.push({ el, x: b.x, y, z: b.z, rank: 2, runner: b.key });
+  });
+}
+
 function setPOILabels() {
   const key = [...pois.values()].map((p) => p.id + p.name + p.color).join("|");
   if (key === poiKey) return;
   poiKey = key;
   scene.setPOIs([...pois.values()]);
   for (const pl of places.splice(0)) pl.el.remove();
+  fleetKey = ""; // their labels went too
   for (const p of pois.values()) {
     const el = h("div", { class: "dive-poi" },
       h("div", { class: "head" }, h("span", { class: "dot", style: `background:${hex(p.color)}` }), h("span", { class: "name" }, p.name)),
@@ -536,6 +603,7 @@ function buildHUD() {
     h("div", {}, h("b", {}, "By the line"), " queued; holding it: blocked"),
     h("div", {}, h("b", {}, "At the wreck"), " running, at its project's light"),
     h("div", {}, h("b", {}, "Safety stop"), " in review and merging, until merged"),
+    h("div", {}, h("b", {}, "Small boats"), " runners: a light per slot, lit while busy"),
       h("div", {}, h("b", { class: "orange" }, "Orange buoy"), " failed")));
   return hud;
 }
@@ -608,6 +676,10 @@ function onKey(e) {
 function onResize() {
   scene.resize(box.clientWidth, box.clientHeight);
   for (const d of divers.values()) d.tagW = d.tagH = d.sayW = d.sayH = 0;
+  if (drawn && fleet(runners, maxBoats()).length !== boats.length) {
+    setFleet();
+    lineTo = new Map(diveLines(lastRunning, boats));
+  }
 }
 
 function stylesheet(href) {
@@ -651,6 +723,10 @@ export default {
   update(data) {
     pois = layoutPOIs(data.projects || []);
     setPOILabels();
+    runners = data.runners || [];
+    lastRunning = data.running || [];
+    setFleet();
+    lineTo = new Map(diveLines(lastRunning, boats));
     setWork(data);
     syncDivers(data);
     setHUD(data);
@@ -672,6 +748,11 @@ export default {
     divers.clear();
     links = [];
     teams = new Map();
+    boats = [];
+    runners = [];
+    lastRunning = [];
+    lineTo = new Map();
+    fleetKey = "";
     places.length = 0;
     pois = new Map();
     poiKey = "";

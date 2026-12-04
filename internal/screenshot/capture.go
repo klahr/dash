@@ -183,20 +183,23 @@ func (c *Capturer) Capture(ctx context.Context, j Job) model.ScreenshotSet {
 		chromedp.Flag("no-sandbox", os.Geteuid() == 0), // Chrome refuses to run as root with its sandbox
 	)...)
 	defer stopAlloc()
+	b := &browser{}
+	defer b.closeTabs() // after the browser stops (defers run last first)
 	bctx, stopBrowser := chromedp.NewContext(actx)
 	defer stopBrowser()
+	b.ctx = bctx
 	if err := chromedp.Do(bctx, chromedp.Navigate("about:blank")); err != nil {
 		return done("No screenshots: Chrome didn't start (" + firstLine(err.Error()) + ").")
 	}
 
 	var notes []string
 	j.log("📸 taking screenshots of " + textutil.Count(len(j.Pages), "page", "pages") + ": after the change")
-	if err := c.side(ctx, bctx, j, "after", j.Dir, j.Project.RunCommand, dir, set.Pages); err != nil {
+	if err := c.side(ctx, b, j, "after", j.Dir, j.Project.RunCommand, dir, set.Pages); err != nil {
 		notes = append(notes, "After: "+err.Error())
 	}
 	if j.Base != "" && ctx.Err() == nil {
 		j.log("📸 screenshots: before the change, at " + gitops.ShortSHA(j.Base))
-		if err := c.before(ctx, bctx, j, dir, set.Pages); err != nil {
+		if err := c.before(ctx, b, j, dir, set.Pages); err != nil {
 			notes = append(notes, "Before: "+err.Error())
 		}
 	}
@@ -219,9 +222,32 @@ func noteSuffix(n string) string {
 	return ": " + n
 }
 
+// browser is a capture's Chrome. Its tabs stay open until the browser
+// stops: Chrome 158 on macOS crashes (a segfault or bus error) when a tab
+// closes while it runs, so the before side's pictures were lost after the
+// after side's tab closed.
+type browser struct {
+	ctx  context.Context // the browser's
+	tabs []context.CancelFunc
+}
+
+// tab opens a tab in a browser context of its own.
+func (b *browser) tab() context.Context {
+	tctx, closeTab := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
+	b.tabs = append(b.tabs, closeTab)
+	return tctx
+}
+
+// closeTabs releases the tabs' contexts, once the browser has stopped.
+func (b *browser) closeTabs() {
+	for _, f := range b.tabs {
+		f()
+	}
+}
+
 // before runs the project at j.Base in a throwaway worktree (its copied
 // files and setup command first, as a commit preview does) and captures it.
-func (c *Capturer) before(ctx, bctx context.Context, j Job, dir string, pages []model.ShotPage) error {
+func (c *Capturer) before(ctx context.Context, b *browser, j Job, dir string, pages []model.ShotPage) error {
 	p := j.Project
 	if c.Git == nil {
 		return errors.New("no git to check the commit out with")
@@ -253,14 +279,14 @@ func (c *Capturer) before(ctx, bctx context.Context, j Job, dir string, pages []
 	if setup := strings.TrimSpace(p.SetupCommand); setup != "" {
 		script = "(\n" + setup + "\n) || exit $?\n" + p.RunCommand
 	}
-	return c.side(ctx, bctx, j, "before", wt, script, dir, pages)
+	return c.side(ctx, b, j, "before", wt, script, dir, pages)
 }
 
 // side starts script (the server, with $PORT) in workDir, runs the
 // screenshot setup command once it answers, and captures every page at
 // every size into dir, naming the files in pages. The error says what
 // went wrong, briefly; pictures taken before it are kept.
-func (c *Capturer) side(ctx, bctx context.Context, j Job, side, workDir, script, dir string, pages []model.ShotPage) error {
+func (c *Capturer) side(ctx context.Context, b *browser, j Job, side, workDir, script, dir string, pages []model.ShotPage) error {
 	port, err := freePort()
 	if err != nil {
 		return err
@@ -282,8 +308,7 @@ func (c *Capturer) side(ctx, bctx context.Context, j Job, side, workDir, script,
 	}
 	// A browser context of its own per side: the sides' cookies (both on
 	// localhost) and storage don't mix.
-	tctx, closeTab := chromedp.NewContext(bctx, chromedp.WithNewBrowserContext())
-	defer closeTab()
+	tctx := b.tab()
 	if len(cookies) > 0 {
 		if err := chromedp.Do(tctx, setCookies(base, cookies)); err != nil {
 			j.log("📸 couldn't set the setup command's cookies: " + err.Error())

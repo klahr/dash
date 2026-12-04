@@ -234,6 +234,15 @@ the next. When buddies are in different places (one working at the wreck, one at
 stop), the line parts and only a short stub stays at each diver. A tapped diver's card says how
 big its team is. Goals and parents are ids, so the public view groups teams too, without names.
 
+Each runner is a smaller boat on the surface, over the wreck, with its name. It has a light for
+each slot (up to 12): lit while a task runs in it, dim while it is free. A paused runner's boat has its anchor
+down and flies a yellow flag with a pause sign. An offline runner's boat is dark, its lights off,
+tied to a mooring buoy. A thin line runs from each working diver up to the boat of the runner
+its task runs on; with more than 8 working divers there are no lines, so the water stays clear.
+With more than 3 runners the boats get smaller. Past 8 runners (4 on a phone-sized screen) the last
+boat stands for the rest: its label says how many, and its lights are all their slots. The public view shows the
+runners as "Runner A", "Runner B"…, as the rest of the wall does.
+
 When a task changes state its diver swims there: a backward roll off the boat, down the line to
 the wreck, up to the safety stop, up the ladder. A diver coming up from the wreck always stops at
 5 m, and stays there until its task is merged. A new task that is queued or already running
@@ -245,7 +254,7 @@ divers in the water, working, at the safety stop, and back on board today (today
 Tap or click a diver to see its title, its state and its diff.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
-move without kicking or bobbing, catch bags and buddy lines hang still, bags change size at once, the fish and the water stand still, no bubbles rise, and speech
+move without kicking or bobbing, catch bags, buddy lines and dive lines hang still, the boats don't rock, bags change size at once, the fish and the water stand still, no bubbles rise, and speech
 bubbles fade in without popping. In privacy mode
 the tags show only what the public view shows. When the data goes stale, the scene dims and
 the notice says how old it is.

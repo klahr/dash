@@ -1,11 +1,12 @@
 // The Dive wall view's 3D scene (Three.js): the water, the light, the boat,
 // the wreck and the sand, the fish, bubbles and drifting specks, the
-// points of interest's markers, the divers and their buddy lines, drawn instanced from what
+// points of interest's markers, the divers and their buddy lines, the
+// runners' boats and the dive lines up to them, drawn instanced from what
 // dive.js says each frame. No shadows and two lights, so a modest TV box
 // keeps 60 fps at 1080p.
 import * as THREE from "../vendor/three/three.module.js";
 import * as M from "./divemodels.js";
-import { SEABED_Y } from "./divelogic.js";
+import { FLEET, SEABED_Y } from "./divelogic.js";
 
 // ---- textures, drawn in code ----
 
@@ -294,13 +295,14 @@ class Divers {
 const ROPE_SEGS = 8; // straight pieces per line, for its sag
 const UP = new THREE.Vector3(0, 1, 0);
 
-// Ropes draws the buddy lines: each a chain of thin pieces through the
-// points dive.js gives, faded with its divers.
+// Ropes draws the buddy lines (and, thinner and paler, the dive lines up
+// to the runners' boats): each a chain of thin pieces through the points
+// dive.js gives, faded with its divers.
 class Ropes {
-  constructor(scene, cap = CAP * 2 * ROPE_SEGS) {
+  constructor(scene, cap = CAP * 2 * ROPE_SEGS, { radius = 0.05, color = 0xffe7a8, emissive = 0x5a4a20, opacity = 1 } = {}) {
     this.cap = cap;
-    const geo = new THREE.CylinderGeometry(0.05, 0.05, 1, 5, 1, true);
-    this.mesh = instanced(geo, fading(new THREE.MeshLambertMaterial({ color: 0xffe7a8, emissive: 0x5a4a20 })), cap, { fade: true });
+    const geo = new THREE.CylinderGeometry(radius, radius, 1, 5, 1, true);
+    this.mesh = instanced(geo, fading(new THREE.MeshLambertMaterial({ color, emissive, opacity })), cap, { fade: true });
     scene.add(this.mesh);
     this.m = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
@@ -502,6 +504,94 @@ class Markers {
   }
 }
 
+// ---- the runners' boats ----
+
+const FLEET_CAP = 16;
+const LIT = new THREE.Color(0xffe27a), DIM = new THREE.Color(0x56636f), DARK_HULL = new THREE.Color(0x5d6670);
+
+// Fleet draws a boat for each runner (divelogic fleet): its slot lights on
+// the bar, lit or dim, with a glow round each lit one; a paused one's anchor
+// line and flag; an offline one dark and tied to a mooring. They ride the
+// swell unless motion is reduced.
+class Fleet {
+  constructor(scene, glow) {
+    const lambert = (o = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o });
+    this.hull = instanced(M.tender(), lambert(), FLEET_CAP);
+    this.flag = instanced(M.pausedFlag(), lambert({ side: THREE.DoubleSide, transparent: true }), FLEET_CAP);
+    this.anchor = instanced(M.anchorDown(), lambert(), FLEET_CAP);
+    this.mooring = instanced(M.mooring(), lambert(), FLEET_CAP);
+    // The lights and the flag draw after the surface, so it doesn't wash
+    // them out.
+    this.lights = instanced(M.tenderLight(), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true }), FLEET_CAP * FLEET.lights);
+    this.lights.renderOrder = this.flag.renderOrder = 2;
+    const n = FLEET_CAP * FLEET.lights;
+    this.glow = new THREE.BufferGeometry();
+    this.glow.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    this.halos = new THREE.Points(this.glow, new THREE.PointsMaterial({
+      size: 2, map: glow, color: 0xffc85a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.halos.frustumCulled = false;
+    this.halos.renderOrder = 3;
+    for (const o of [this.hull, this.flag, this.anchor, this.mooring, this.lights, this.halos]) scene.add(o);
+    this.boats = [];
+    this.m = new THREE.Matrix4();
+    this.part = new THREE.Matrix4();
+    this.tmp = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+    this.e = new THREE.Euler();
+    this.v = new THREE.Vector3();
+    this.s = new THREE.Vector3();
+  }
+
+  // set is the boats to draw (divelogic fleet).
+  set(boats) {
+    this.boats = boats.slice(0, FLEET_CAP);
+  }
+
+  // update places the boats at t, or holds them still.
+  update(t, still) {
+    const L = M.TENDER;
+    let nh = 0, nf = 0, na = 0, nm = 0, nl = 0, ng = 0;
+    const glow = this.glow.attributes.position;
+    this.boats.forEach((b, i) => {
+      const w = still ? 0 : 1;
+      this.e.set(Math.sin(t * 0.6 + i * 1.1) * 0.03 * w, 0, Math.sin(t * 0.5 + i * 1.7) * 0.02 * w);
+      this.q.setFromEuler(this.e);
+      const bob = Math.sin(t * 0.8 + i * 1.9) * 0.07 * w;
+      this.m.compose(this.v.set(b.x, bob * b.scale, b.z), this.q, this.s.set(b.scale, b.scale, b.scale));
+      this.hull.setMatrixAt(nh, this.m);
+      this.hull.setColorAt(nh++, b.online ? WHITE : DARK_HULL);
+      if (b.online && b.paused) this.anchor.setMatrixAt(na++, this.m);
+      if (!b.online) this.mooring.setMatrixAt(nm++, this.m);
+      if (b.paused) {
+        this.part.makeRotationY(0.3 + Math.sin(t * 1.4 + i) * 0.3 * w).setPosition(L.mastX, L.mastTop, -0.2);
+        this.flag.setMatrixAt(nf++, this.tmp.multiplyMatrices(this.m, this.part));
+      }
+      for (let k = 0; k < b.lights; k++) {
+        const row = Math.floor(k / L.perRow), col = k % L.perRow;
+        const inRow = Math.min(L.perRow, b.lights - row * L.perRow);
+        this.part.makeTranslation(L.mastX + (col - (inRow - 1) / 2) * L.gap, L.barY + row * L.gap, L.barZ);
+        this.tmp.multiplyMatrices(this.m, this.part);
+        this.lights.setMatrixAt(nl, this.tmp);
+        const lit = k < b.lit;
+        this.lights.setColorAt(nl++, lit ? LIT : DIM);
+        if (lit) {
+          this.v.setFromMatrixPosition(this.tmp);
+          glow.setXYZ(ng++, this.v.x, this.v.y, this.v.z + 0.2);
+        }
+      }
+    });
+    const counts = [[this.hull, nh], [this.flag, nf], [this.anchor, na], [this.mooring, nm], [this.lights, nl]];
+    for (const [mesh, n] of counts) {
+      mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    this.glow.setDrawRange(0, ng);
+    glow.needsUpdate = true;
+  }
+}
+
 // ---- the scene ----
 
 // Where the camera looks: everything from the boat (x −22) to the anchor
@@ -558,9 +648,12 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
     rays.push(ray);
   }
 
-  const markers = new Markers(scene, glowTexture());
+  const glow = glowTexture();
+  const markers = new Markers(scene, glow);
+  const fleet = new Fleet(scene, glow);
   const divers = new Divers(scene);
   const ropes = new Ropes(scene);
+  const lines = new Ropes(scene, FLEET.lineMax * 16, { radius: 0.03, color: 0xe6f6ff, emissive: 0x31505f, opacity: 0.6 });
   const bubbles = new Bubbles(scene);
   const specks = new Specks(scene);
   const fish = new Fish(scene);
@@ -604,6 +697,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
       camera.position.copy(base);
     }
     bubbles.update(t, still ? 0 : dt);
+    fleet.update(t, still);
     camera.lookAt(look);
     renderer.render(scene, camera);
   }
@@ -627,8 +721,9 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
   fish.update(0);
   specks.update(0, 0);
   return {
-    resize, render, project, pick, divers, ropes, bubbles, boatBob, camera,
+    resize, render, project, pick, divers, ropes, lines, bubbles, boatBob, camera,
     setPOIs: (list) => markers.set(list),
+    setFleet: (boats) => fleet.set(boats),
     setReducedMotion(on) {
       drift = !on;
     },
