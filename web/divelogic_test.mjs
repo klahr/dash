@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, SURFACE_Y, WRECK_SLOTS, POSE,
-  colorOf, counts, diverLook, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
+  colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   pathDuration, planPath, samplePath, targets,
 } from "./static/wallviews/divelogic.js";
 
@@ -97,6 +97,19 @@ test("the descent goes down the line, the ascent up it, and back on board climbs
   const climb = planPath(v, "review", m);
   assert.ok(climb.some((l) => l.pose === POSE.climb && Math.abs(l.to.x - LADDER.x) < 1), "up the ladder");
   assert.ok(samplePath(climb, 1e9).y > SURFACE_Y);
+});
+
+test("a task that starts between polls rolls off the boat and descends the line", () => {
+  assert.ok(entersFromBoat("running") && entersFromBoat("queued") && entersFromBoat("blocked"));
+  assert.ok(!entersFromBoat("draft") && !entersFromBoat("review") && !entersFromBoat("failed"));
+  const pois = layoutPOIs(projects(1));
+  const r = targets([task("a", "running")], pois).get("a");
+  const legs = planPath({ x: BOAT.x1 - 4, y: BOAT.deckY + 0.35, z: BOAT.halfWidth + 0.05 }, "draft", r);
+  const roll = legs.findIndex((l) => l.roll);
+  const line = legs.findIndex((l) => Math.abs(l.to.x - LINE.x) < 1 && l.to.y < SAFETY_Y - 3);
+  assert.ok(roll >= 0 && line > roll, "rolls in, then down the line");
+  const end = samplePath(legs, pathDuration(legs) + 1);
+  assert.ok(Math.abs(end.x - r.x) < 1e-9 && Math.abs(end.y - r.y) < 1e-9, "ends at its project");
 });
 
 test("a task that leaves swims out of view", () => {

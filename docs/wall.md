@@ -215,7 +215,8 @@ place on every reload. Each task is a diver with a stripe in its project's colou
 | Floating at the surface with an orange buoy | Failed |
 
 When a task changes state its diver swims there: a backward roll off the boat, down the line to
-the wreck, up to the safety stop, up the ladder. A task that leaves the board swims out of view.
+the wreck, up to the safety stop, up the ladder. A new task that is queued or already running
+rolls off the boat too, and a running one goes down the line to its project. A task that leaves the board swims out of view.
 
 The box at the bottom left has the organization, the clock, the overall status and the counts:
 divers in the water, working, at the safety stop, and back on board today (today's merges).

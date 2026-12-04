@@ -152,6 +152,12 @@ export const POSE = {
 // onBoat says whether a state's diver is out of the water.
 export const onBoat = (state) => state === "draft" || state === "merged";
 
+// entersFromBoat says whether a task that turns up in this state since the
+// last poll rolls in off the boat (and, running, descends to its project),
+// rather than fading in where it belongs. A task that starts at once is
+// often running by the next poll, never seen queued.
+export const entersFromBoat = (state) => state === "queued" || state === "blocked" || state === "running";
+
 // order sorts a group's tasks so each keeps its place as others come and go:
 // oldest first, then by id.
 function order(a, b) {

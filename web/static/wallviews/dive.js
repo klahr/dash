@@ -12,7 +12,7 @@
 import { createScene } from "./divescene.js";
 import {
   BAR, BOAT, POSE, STATE_WORDS, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
-  onBoat, pathDuration, planPath, samplePath, targets,
+  entersFromBoat, onBoat, pathDuration, planPath, samplePath, targets,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
 
@@ -67,10 +67,11 @@ function syncDivers(data) {
       d = { id: t.id, task: t, state: t.state, target: tgt, legs: [], start: now, born: drawn ? now : -10, pos: { x: tgt.x, y: tgt.y, z: tgt.z },
         yaw: tgt.yaw, pitch: POSES[tgt.pose]?.pitch || 0, look: diverLook(t.id), color, leaving: false, tag: null, bubbleAt: now + Math.random() };
       divers.set(t.id, d);
-      // A task queued since the last poll rolls in off the boat; one that
-      // turns up in any other state (a new draft, a task moved into this
-      // wall's project) fades in where it belongs.
-      if (drawn && (t.state === "queued" || t.state === "blocked")) {
+      // A task queued or started since the last poll rolls in off the boat
+      // (and, started, descends the line to its project); one that turns up
+      // in any other state (a new draft, a task moved into this wall's
+      // project) fades in where it belongs.
+      if (drawn && entersFromBoat(t.state)) {
         d.pos = { x: BOAT.x1 - 2 - Math.random() * 6, y: BOAT.deckY + 0.35, z: BOAT.halfWidth + 0.05 };
         d.legs = planPath(d.pos, "draft", tgt, { reducedMotion: calm() });
         d.yaw = Math.PI;
