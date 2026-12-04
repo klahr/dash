@@ -1,10 +1,6 @@
 package tunnel
 
-import (
-	"slices"
-
-	"github.com/klahr/dash/internal/doctor"
-)
+import "github.com/klahr/dash/internal/doctor"
 
 // A runner's doctor: its setup checks (package doctor), which it runs when
 // it starts, about hourly and when asked (DoctorPath), and sends with its
@@ -34,11 +30,10 @@ func (h *Hub) SetDoctor(id string, rep doctor.Report) error {
 // setDoctorLocked keeps rep for runner id, saving runners.json, when it is
 // newer than the one kept; it reports whether it was. h.mu must be held.
 func (h *Hub) setDoctorLocked(id string, rep doctor.Report) bool {
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 || rep.At.IsZero() {
+	r := h.recordLocked(id)
+	if r == nil || rep.At.IsZero() {
 		return false
 	}
-	r := h.runners[i]
 	if r.Doctor != nil && !rep.At.After(r.Doctor.At) {
 		return false
 	}

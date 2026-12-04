@@ -784,13 +784,27 @@ func diskState(name string, s disk.Settings, st *disk.Status) (low string, full 
 // SetDisk changes runner id's disk thresholds and Go build cache limit;
 // the runner gets them with the hub's answer to its next report.
 func (h *Hub) SetDisk(id string, s disk.Settings) error {
+	return h.updateRunner(id, func(r *record) error {
+		r.Disk = s.Clean()
+		return nil
+	})
+}
+
+// updateRunner calls fn on runner id's record with h.mu held. When fn
+// returns nil, it saves runners.json and announces the change; when it
+// returns an error, nothing is saved and the error is returned. A runner
+// that isn't registered is ErrUnknownName.
+func (h *Hub) updateRunner(id string, fn func(*record) error) error {
 	h.mu.Lock()
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 {
+	r := h.recordLocked(id)
+	if r == nil {
 		h.mu.Unlock()
 		return ErrUnknownName
 	}
-	h.runners[i].Disk = s.Clean()
+	if err := fn(r); err != nil {
+		h.mu.Unlock()
+		return err
+	}
 	h.saveLocked()
 	h.mu.Unlock()
 	h.changed()
@@ -808,21 +822,13 @@ func (h *Hub) Rename(id, name string) error {
 	if h.Taken != nil && h.Taken(name) {
 		return ErrNameHub
 	}
-	h.mu.Lock()
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 {
-		h.mu.Unlock()
-		return ErrUnknownName
-	}
-	if slices.ContainsFunc(h.runners, func(r *record) bool { return r.Name == name && r.ID != id }) {
-		h.mu.Unlock()
-		return ErrNameTaken
-	}
-	h.runners[i].Name = name
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return h.updateRunner(id, func(r *record) error {
+		if slices.ContainsFunc(h.runners, func(x *record) bool { return x.Name == name && x.ID != id }) {
+			return ErrNameTaken
+		}
+		r.Name = name
+		return nil
+	})
 }
 
 // SetLabels replaces runner id's own labels (see Runner.Labels) with
@@ -833,22 +839,14 @@ func (h *Hub) SetLabels(id string, labels []string) error {
 	if err != nil {
 		return err
 	}
-	h.mu.Lock()
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 {
-		h.mu.Unlock()
-		return ErrUnknownName
-	}
-	r := h.runners[i]
-	defaults := model.DefaultRunnerLabels(r.OS, r.Arch)
-	r.Labels = slices.DeleteFunc(labels, func(l string) bool { return model.HasLabel(defaults, l) })
-	if len(r.Labels) == 0 {
-		r.Labels = nil
-	}
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return h.updateRunner(id, func(r *record) error {
+		defaults := model.DefaultRunnerLabels(r.OS, r.Arch)
+		r.Labels = slices.DeleteFunc(labels, func(l string) bool { return model.HasLabel(defaults, l) })
+		if len(r.Labels) == 0 {
+			r.Labels = nil
+		}
+		return nil
+	})
 }
 
 // AddLabel gives each of runners ids label, unless it has it already (as
@@ -900,8 +898,8 @@ func (h *Hub) Get(id string) (Runner, bool) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 {
+	r := h.recordLocked(id)
+	if r == nil {
 		return Runner{}, false
 	}
 	var owner *store.RunnerOwner
@@ -909,29 +907,22 @@ func (h *Hub) Get(id string) (Runner, bool) {
 		owner = &o
 	}
 	_, online := h.live[id]
-	return h.viewLocked(h.runners[i], online, owner), true
+	return h.viewLocked(r, online, owner), true
 }
 
 // Configure changes how many tasks the hub sends runner id at once
 // (parallel, 0 = the runner's own limit) and whether it sends any (paused).
 // Nil leaves a setting as it is.
 func (h *Hub) Configure(id string, parallel *int, paused *bool) error {
-	h.mu.Lock()
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 {
-		h.mu.Unlock()
-		return ErrUnknownName
-	}
-	if parallel != nil {
-		h.runners[i].Parallel = max(0, min(*parallel, 64))
-	}
-	if paused != nil {
-		h.runners[i].Paused = *paused
-	}
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return h.updateRunner(id, func(r *record) error {
+		if parallel != nil {
+			r.Parallel = max(0, min(*parallel, 64))
+		}
+		if paused != nil {
+			r.Paused = *paused
+		}
+		return nil
+	})
 }
 
 // Has reports whether name is a registered runner.

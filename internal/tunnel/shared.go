@@ -138,17 +138,10 @@ func (h *Hub) SetShared(id string, on bool) error {
 // settleShared sets runner id's Shared and marks it settled (see
 // MigrateShared).
 func (h *Hub) settleShared(id string, on bool) error {
-	h.mu.Lock()
-	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
-	if i < 0 {
-		h.mu.Unlock()
-		return ErrUnknownName
-	}
-	h.runners[i].Shared, h.runners[i].SharedSet = on, true
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return h.updateRunner(id, func(r *record) error {
+		r.Shared, r.SharedSet = on, true
+		return nil
+	})
 }
 
 // Unsettled are the runners registered before Take other members' tasks
@@ -180,8 +173,8 @@ func (h *Hub) MigrateShared(id string, othersWork func(Runner) bool) (settled, o
 		return false, false, nil
 	}
 	h.mu.Lock()
-	i := slices.IndexFunc(h.runners, func(x *record) bool { return x.ID == id })
-	set := i >= 0 && h.runners[i].SharedSet
+	rec := h.recordLocked(id)
+	set := rec != nil && rec.SharedSet
 	h.mu.Unlock()
 	if set {
 		return false, r.Shared, nil

@@ -68,6 +68,8 @@ func sameVersion(a, b string) bool {
 	return strings.TrimPrefix(a, "v") == strings.TrimPrefix(b, "v")
 }
 
+// recordLocked is runner id's record, nil when it isn't registered. h.mu
+// must be held.
 func (h *Hub) recordLocked(id string) *record {
 	i := slices.IndexFunc(h.runners, func(r *record) bool { return r.ID == id })
 	if i < 0 {
