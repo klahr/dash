@@ -1,5 +1,43 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
+import * as store from "./store.js";
+
+// ------------------------------------------------------------------ the notifications switch
+// This browser's switch (Account → Notifications → Push to this browser),
+// the same preference in the app and on a planner's Planning page.
+const NOTIFY = "dash.notify";
+export const notifyOn = () => store.flag(NOTIFY);
+
+// setNotify turns this browser's notifications on or off, asking for the
+// browser's permission and subscribing to pushes on the way on. It reports
+// whether pushes are on. When subscribing fails (the browser or the hub
+// can't), onPushFail runs: throw from it to turn notifications off again
+// and fail with that error; return to keep them on without pushes.
+export async function setNotify(on, { onPushFail } = {}) {
+  if (!("Notification" in window)) throw new Error("This browser doesn't support notifications.");
+  if (!on) {
+    store.setFlag(NOTIFY, false);
+    await pushUnsubscribe().catch(() => {});
+    return false;
+  }
+  if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked for this site in your browser settings.");
+  store.setFlag(NOTIFY, true);
+  let pushed = false;
+  try { pushed = await pushSubscribe(); } catch (e) { console.warn("web push", e); }
+  if (!pushed && onPushFail) {
+    try { await onPushFail(); } catch (e) { store.setFlag(NOTIFY, false); throw e; }
+  }
+  return pushed;
+}
+
+// onPushOpen calls open(url) when a pushed notification is clicked while
+// the page is open (sw.js posts a dash.open message).
+export function onPushOpen(open) {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.type === "dash.open") open(e.data.url);
+  });
+}
 
 // ------------------------------------------------------------------ Web Push subscription
 // This browser's subscription to the hub's pushes (sw.js shows them, even
@@ -36,10 +74,11 @@ export async function pushUnsubscribe() {
   await api("DELETE", "/api/push/subscription", { endpoint: sub.endpoint }).catch(() => {});
   await sub.unsubscribe();
 }
-// pushTest pushes a test notification to this browser. The browser can
-// drop its subscription while state.pushOn is still true (it lapsed, or
-// site data was cleared); then subscribe again before the test.
+// pushTest pushes a test notification to this browser; push must be on. The
+// browser can drop its subscription while state.pushOn is still true (it
+// lapsed, or site data was cleared); then subscribe again before the test.
 export async function pushTest() {
+  if (!notifyOn() || !state.pushOn) throw new Error("Turn push on first (Account → Notifications → Push to this browser); this browser or Dash may not support pushes.");
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if (!sub && await pushSubscribe()) sub = await reg.pushManager.getSubscription();

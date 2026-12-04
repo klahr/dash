@@ -1,5 +1,4 @@
 import { api, on } from "./api.js";
-import * as store from "./store.js";
 import { fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { showView } from "./nav.js";
@@ -9,11 +8,11 @@ import { openDetail } from "./detail.js";
 import { projectKey } from "./events.js";
 import { showGoal, waitingGoals } from "./goals.js";
 import { go } from "./router.js";
-import { pushSubscribe, pushTest, pushUnsubscribe } from "./pushsub.js";
+import { notifyOn, onPushOpen, pushSubscribe, pushTest, setNotify } from "./pushsub.js";
 import "../projecticon.js"; // sets ProjectIcon
 
 // ------------------------------------------------------------------ notifications & tab title
-export const notifyOn = () => store.flag("dash.notify");
+export { notifyOn };
 // pushed: a notification the hub also pushes to this browser (Web Push),
 // which shows it even with Dash closed; the page leaves those to the push.
 // kind: its event (task.review, …), shown only if the user wants it pushed
@@ -110,18 +109,13 @@ async function loadPushEvents() {
   } catch { state.pushEvents = state.pushTasks = null; }
 }
 export async function toggleNotifications() {
-  if (!("Notification" in window)) throw new Error("This browser doesn't support notifications.");
   if (notifyOn()) {
-    store.setFlag("dash.notify", false);
-    await pushUnsubscribe().catch(() => {});
+    await setNotify(false);
     toast("Notifications off");
   } else {
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error("Notifications are blocked for this site in your browser settings.");
-    store.setFlag("dash.notify", true);
+    // Without pushes, notifications stay on while Dash is open.
+    const pushed = await setNotify(true);
     loadPushEvents();
-    let pushed = false;
-    try { pushed = await pushSubscribe(); } catch (e) { console.warn("web push", e); }
     toast(pushed
       ? "Notifications on: you'll hear about what you chose in Account → Notifications, even with Dash closed"
       : "Notifications on: you'll hear about reviews, failures and approvals while Dash is in the background");
@@ -131,24 +125,17 @@ export async function toggleNotifications() {
 
 // ---- Web Push: notifications while Dash is closed (pushsub.js)
 export async function testPush() {
-  if (!notifyOn() || !state.pushOn) throw new Error("Turn push on first (Account → Notifications → Push to this browser); this browser or Dash may not support pushes.");
   await pushTest();
   toast("Test notification sent", { tone: "ok" });
 }
 // Notifications on: keep this browser subscribed to pushes, in the org it's in now.
-// Here, after notifyOn: a const called before its line throws
-// and would stop the rest of this script.
 if (notifyOn()) {
   pushSubscribe().catch((e) => console.warn("web push", e));
   loadPushEvents();
 }
-// A click on a pushed notification while Dash is open: go to its task.
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.type !== "dash.open") return;
-    go(e.data.url).catch(fail); // a link into the app (routes.js), older ones too
-  });
-}
+// A click on a pushed notification while Dash is open: go to its task, by
+// a link into the app (routes.js), older ones too.
+onPushOpen((url) => go(url).catch(fail));
 // Tab title shows how many things wait for you: reviews, permission requests
 // and goals waiting for you.
 export function updateNeedsYou(items) {

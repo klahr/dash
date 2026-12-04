@@ -9,7 +9,7 @@
 // load.
 import { clockText, resetText } from "./time.js";
 import {
-  age, isStale, staleText, progress, stuckText, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
+  age, pad, isStale, staleText, progress, stuckText, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
   deltaText, oneDecimal, headline, fullText,
 } from "./walllogic.js";
 
@@ -22,16 +22,8 @@ const h = DashPage.el;
 
 // ---- formatting ----
 
-const pad = (n) => String(n).padStart(2, "0");
 const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
 const money = (v) => "$" + v.toFixed(2);
-
-// longAge: "2 h 14 min"
-function longAge(ms) {
-  const m = Math.max(0, Math.floor(ms / 60000));
-  if (m < 60) return m + " min";
-  return Math.floor(m / 60) + " h " + (m % 60) + " min";
-}
 
 // Counts the API leaves out when 0 (omitempty) arrive as undefined: show them as 0.
 const num = (n) => (n || 0).toLocaleString(undefined).replace(/,/g, " ");
@@ -356,9 +348,9 @@ function renderPipeline(d, now) {
       s.blocked && s.blocked + " waiting on dependencies",
       s.waiting_runner && s.waiting_runner + " waiting for a runner",
       s.paused && s.paused + " paused") || (s.queued ? "Ready to start" : "Nothing waiting")],
-    ["Running", "var(--run)", s.running, s.running ? "Avg " + longAge(s.running_avg_s * 1000) + " so far" : "Idle"],
+    ["Running", "var(--run)", s.running, s.running ? "Avg " + age(s.running_avg_s * 1000, { long: true }) + " so far" : "Idle"],
     ["Review", "var(--rev)", s.review, [
-      s.review_oldest ? "Oldest " + longAge(now - new Date(s.review_oldest)) : s.review_github ? "" : "All reviewed",
+      s.review_oldest ? "Oldest " + age(now - new Date(s.review_oldest), { long: true }) : s.review_github ? "" : "All reviewed",
       s.review_github ? s.review_github + " on GitHub" : "",
     ].filter(Boolean).join(" · ")],
     ["Merging", "var(--merge)", s.merging, s.merging_pr ? s.merging_pr + " waiting on PR checks" : s.merging ? "In the merge queue" : ""],

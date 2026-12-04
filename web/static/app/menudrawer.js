@@ -37,6 +37,17 @@ export function setSideCollapsed(on) {
   syncMenuBtn();
 }
 
+// wireFootMenu makes a <details class="foot-menu"> close on picking an item,
+// a click outside it or Esc (which returns focus to its summary).
+export function wireFootMenu(menu) {
+  menu.querySelector(".foot-menu-list").addEventListener("click", () => { menu.open = false; });
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open = false; });
+  menu.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !menu.open) return;
+    e.stopPropagation(); menu.open = false; menu.querySelector("summary").focus();
+  });
+}
+
 let menuClosing = 0;
 export function setMenu(open) {
   open = open && !desktop.matches;

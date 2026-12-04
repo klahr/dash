@@ -27,6 +27,15 @@ test("age", () => {
   assert.equal(age(30000), "now");
   assert.equal(age(48 * MIN), "48 min");
   assert.equal(age(50 * HOUR), "2 d");
+  assert.equal(age(2 * HOUR + 5 * MIN), "2 h 05");
+});
+
+test("age, long", () => {
+  const long = { long: true };
+  assert.equal(age(30000, long), "0 min");
+  assert.equal(age(48 * MIN, long), "48 min");
+  assert.equal(age(2 * HOUR + 5 * MIN, long), "2 h 05 min");
+  assert.equal(age(72 * HOUR + 5 * MIN, long), "3 d");
 });
 
 test("progress compares elapsed time with the median of comparable runs", () => {

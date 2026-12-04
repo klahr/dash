@@ -1,10 +1,10 @@
 import { $, avatar, dateText, dateTimeText, debounce, factRow, fill, h, ico, plural } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, openSheet, railOf, toast } from "./dialogs.js";
-import { askPassword } from "./myaccount.js";
+import { withPassword } from "./myaccount.js";
 import { copyBlock } from "./prefs.js";
 import { state } from "./state.js";
-import { ROLES, ROLE_LABEL, roleSelect } from "./roles.js";
+import { ROLE_LABEL, roleOptions, roleSelect } from "./roles.js";
 import { leaveLockdown, loadLockdown, lockdownSecretsPending } from "./lockdown.js";
 
 // The Admin sheet (account menu → Admin, platform admins only): every
@@ -53,23 +53,55 @@ export async function resetPassword(base, u) {
 }
 
 // turnOff2FA turns off u's two-factor sign-in.
-export async function turnOff2FA(base, u) {
-  const pw = await askPassword(`Turn off two-factor sign-in for ${u.username}?`,
-    `For someone who lost their phone and their recovery codes. ${u.username} signs in with their password alone until they turn it on again (an organization that requires it asks them at their next sign-in). They get an email saying so, if this Dash sends email.`);
-  if (pw == null) return false;
-  await api("DELETE", `${base}/2fa`, { password: pw }, "");
-  toast(`Two-factor sign-in is off for ${u.username}`, { tone: "ok" });
-  return true;
+export function turnOff2FA(base, u) {
+  return withPassword(`Turn off two-factor sign-in for ${u.username}?`,
+    `For someone who lost their phone and their recovery codes. ${u.username} signs in with their password alone until they turn it on again (an organization that requires it asks them at their next sign-in). They get an email saying so, if this Dash sends email.`,
+    async (password) => {
+      await api("DELETE", `${base}/2fa`, { password }, "");
+      toast(`Two-factor sign-in is off for ${u.username}`, { tone: "ok" });
+    });
 }
 
 // signOutEverywhere ends u's sessions, API tokens and connected apps.
-export async function signOutEverywhere(base, u, where = "everywhere") {
-  const pw = await askPassword(`Sign ${u.username} out ${where}?`,
-    `Their sessions end at once, and their API tokens and connected apps (such as a claude.ai connector) stop working. Their runners carry on. They can sign in again.`);
-  if (pw == null) return false;
-  const r = await api("POST", `${base}/sign-out`, { password: pw }, "");
-  toast(`${u.username} signed out ${r.everywhere ? "everywhere" : "here"} (${plural(r.sessions, "session")}, ${plural(r.tokens ?? 0, "token")})`, { tone: "ok" });
-  return true;
+export function signOutEverywhere(base, u, where = "everywhere") {
+  return withPassword(`Sign ${u.username} out ${where}?`,
+    `Their sessions end at once, and their API tokens and connected apps (such as a claude.ai connector) stop working. Their runners carry on. They can sign in again.`,
+    async (password) => {
+      const r = await api("POST", `${base}/sign-out`, { password }, "");
+      toast(`${u.username} signed out ${r.everywhere ? "everywhere" : "here"} (${plural(r.sessions, "session")}, ${plural(r.tokens ?? 0, "token")})`, { tone: "ok" });
+    });
+}
+
+// The platform admins' account actions (/api/admin/users/{id}), from the
+// Admin sheet and Organization → Members. Each reports whether it was done.
+
+// deleteUserAccount deletes u's account.
+export async function deleteUserAccount(u) {
+  if (!await ask({
+    title: `Delete ${u.username}'s account?`,
+    body: `${u.username} is signed out everywhere and can't sign in again. Their account, tokens and devices are deleted, and so is each organization only they are in. What they wrote in other organizations stays, without their name. This can't be undone.`,
+    ok: "Delete account", danger: true,
+  })) return false;
+  return withPassword(`Confirm deleting ${u.username}'s account`, "", async (password) => {
+    await api("DELETE", `/api/admin/users/${u.id}`, { password }, "");
+    toast(`${u.username}'s account deleted`);
+  });
+}
+
+// removeFromOrg takes u out of org ({id, name}).
+function removeFromOrg(u, org) {
+  return withPassword(`Take ${u.username} out of ${org.name}?`, `They lose access to ${org.name} at once, and their queued tasks there go back to Drafts.`, async (password) => {
+    await api("DELETE", `/api/admin/users/${u.id}/orgs/${org.id}`, { password }, "");
+    toast(`${u.username} removed from ${org.name}`);
+  });
+}
+
+// addToOrg adds u to org ({id, name}) with role.
+function addToOrg(u, org, role) {
+  return withPassword(`Add ${u.username} to ${org.name} as ${ROLE_LABEL[role].toLowerCase()}?`, "", async (password) => {
+    await api("PUT", `/api/admin/users/${u.id}/orgs/${org.id}`, { role, password }, "");
+    toast(`${u.username} added to ${org.name}`, { tone: "ok" });
+  });
 }
 
 // ------------------------------------------------------------------ the sheet
@@ -251,23 +283,15 @@ function renderUser({ user: u, events }, orgs) {
       h("span", { class: "runner-name" }, m.name, m.personal ? h("span", { class: "hint" }, " · personal workspace") : null),
       sel,
       h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-        const pw = await askPassword(`Take ${u.username} out of ${m.name}?`, `They lose access to ${m.name} at once, and their queued tasks there go back to Drafts.`);
-        if (pw == null) return;
-        await api("DELETE", `${base}/orgs/${m.id}`, { password: pw }, "");
-        toast(`${u.username} removed from ${m.name}`);
-        await refreshUser(u.id);
+        if (await removeFromOrg(u, m)) await refreshUser(u.id);
       }) }, "Remove…"));
   });
   const addable = orgs.filter((o) => !o.personal && !u.orgs.some((m) => m.id === o.id));
   const addOrg = h("select", { "aria-label": "Organization to add them to" }, ...addable.map((o) => h("option", { value: o.id }, o.name)));
-  const addRole = h("select", { "aria-label": "Role" }, ...ROLES.map((r) => h("option", { value: r, selected: r === "member" }, ROLE_LABEL[r])));
+  const addRole = h("select", { "aria-label": "Role" }, ...roleOptions("member"));
   const add = addable.length ? h("div", { class: "org-invite" }, addOrg, addRole, h("button", { class: "btn", type: "button", onclick: attempt(async () => {
     const o = addable.find((x) => String(x.id) === addOrg.value);
-    const pw = await askPassword(`Add ${u.username} to ${o.name} as ${ROLE_LABEL[addRole.value].toLowerCase()}?`);
-    if (pw == null) return;
-    await api("PUT", `${base}/orgs/${o.id}`, { role: addRole.value, password: pw }, "");
-    toast(`${u.username} added to ${o.name}`, { tone: "ok" });
-    await refreshUser(u.id);
+    if (await addToOrg(u, o, addRole.value)) await refreshUser(u.id);
   }) }, ico("plus"), "Add")) : null;
 
   fill(detailOf("users"),
@@ -291,37 +315,30 @@ function renderUser({ user: u, events }, orgs) {
     resetWhy && !self ? h("p", { class: "hint" }, `No password reset: ${resetWhy}`) : null,
     h("h4", { class: "section-head" }, "Account"),
     h("div", { class: "admin-actions" },
-      act(u.disabled ? "Enable…" : "Disable…", async () => {
-        const pw = await askPassword(u.disabled ? `Enable ${u.username}'s account?` : `Disable ${u.username}'s account?`,
-          u.disabled ? "They can sign in again, and their tokens and runners work again." :
-            "They're signed out at once and can't sign in, and their tokens and runners stop working, until you enable it again. Nothing is deleted.");
-        if (pw == null) return false;
-        await api("PUT", `${base}/disabled`, { disabled: !u.disabled, password: pw }, "");
-        toast(u.disabled ? `${u.username} enabled` : `${u.username} disabled`, { tone: "ok" });
-        return true;
-      }, { danger: !u.disabled }),
+      act(u.disabled ? "Enable…" : "Disable…", () => withPassword(u.disabled ? `Enable ${u.username}'s account?` : `Disable ${u.username}'s account?`,
+        u.disabled ? "They can sign in again, and their tokens and runners work again." :
+          "They're signed out at once and can't sign in, and their tokens and runners stop working, until you enable it again. Nothing is deleted.",
+        async (password) => {
+          await api("PUT", `${base}/disabled`, { disabled: !u.disabled, password }, "");
+          toast(u.disabled ? `${u.username} enabled` : `${u.username} disabled`, { tone: "ok" });
+        }), { danger: !u.disabled }),
       h("button", { class: `btn small${u.is_platform_admin ? " danger" : ""}`, type: "button", onclick: attempt(async () => {
-        const pw = await askPassword(u.is_platform_admin ? `Remove ${self ? "yourself" : u.username} as platform admin?` : `Make ${u.username} a platform admin?`,
+        const done = await withPassword(u.is_platform_admin ? `Remove ${self ? "yourself" : u.username} as platform admin?` : `Make ${u.username} a platform admin?`,
           u.is_platform_admin ? (self ? "You lose this sheet and the rest of what's the whole Dash's at once." : "") :
-            "Platform admins manage every account and organization on this Dash, its runners and its task queue.");
-        if (pw == null) return;
-        await api("PUT", `${base}/platform-admin`, { platform_admin: !u.is_platform_admin, password: pw }, "");
-        toast(u.is_platform_admin ? `${u.username} is no longer a platform admin` : `${u.username} is now a platform admin`, { tone: "ok" });
+            "Platform admins manage every account and organization on this Dash, its runners and its task queue.",
+          async (password) => {
+            await api("PUT", `${base}/platform-admin`, { platform_admin: !u.is_platform_admin, password }, "");
+            toast(u.is_platform_admin ? `${u.username} is no longer a platform admin` : `${u.username} is now a platform admin`, { tone: "ok" });
+          });
+        if (!done) return;
         if (self) { location.reload(); return; }
         await refreshUser(u.id);
       }) }, u.is_platform_admin ? "Remove platform admin…" : "Make platform admin…"),
       act("Delete account…", async () => {
-        if (!await ask({
-          title: `Delete ${u.username}'s account?`,
-          body: `${u.username} is signed out everywhere and can't sign in again. Their account, tokens and devices are deleted, and so is each organization only they are in. What they wrote in other organizations stays, without their name. This can't be undone.`,
-          ok: "Delete account", danger: true,
-        })) return false;
-        const pw = await askPassword(`Confirm deleting ${u.username}'s account`);
-        if (pw == null) return false;
-        await api("DELETE", base, { password: pw }, "");
-        toast(`${u.username}'s account deleted`);
-        closeDetail("users", false);
-        await loadUsers();
+        if (await deleteUserAccount(u)) {
+          closeDetail("users", false);
+          await loadUsers();
+        }
         return false;
       }, { danger: true, hidden: u.env_account })),
     h("h4", { class: "section-head" }, "Organizations"),
@@ -383,13 +400,11 @@ function renderOrg({ org: o, members }) {
   const name = h("input", { type: "text", value: o.name, maxlength: 100, autocomplete: "off", "aria-label": "Organization name" });
   const slug = h("input", { type: "text", value: o.slug, minlength: 3, maxlength: 40, autocomplete: "off", spellcheck: false, autocapitalize: "off",
     pattern: "[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]", "aria-label": "Address (slug)" });
-  const patch = async (body, title, text = "") => {
-    const pw = await askPassword(title, text);
-    if (pw == null) return;
-    await api("PATCH", base, { ...body, password: pw }, "");
+  const patch = (body, title, text = "") => withPassword(title, text, async (password) => {
+    await api("PATCH", base, { ...body, password }, "");
     toast("Saved", { tone: "ok" });
     await refreshOrg(o.id);
-  };
+  });
   const rows = members.map((m) => {
     const sel = roleSelect({
       label: `Role of ${m.username}`, current: m.role,
@@ -408,26 +423,18 @@ function renderOrg({ org: o, members }) {
         await showUser(m.id);
       }) }, "Account…"),
       h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-        const pw = await askPassword(`Take ${m.username} out of ${o.name}?`, `They lose access to ${o.name} at once, and their queued tasks there go back to Drafts.`);
-        if (pw == null) return;
-        await api("DELETE", `/api/admin/users/${m.id}/orgs/${o.id}`, { password: pw }, "");
-        toast(`${m.username} removed`);
-        await refreshOrg(o.id);
+        if (await removeFromOrg(m, o)) await refreshOrg(o.id);
       }) }, "Remove…"));
   });
   const who = h("input", { type: "text", placeholder: "Username or email", autocomplete: "off", spellcheck: false, "aria-label": "Account to add" });
-  const role = h("select", { "aria-label": "Role" }, ...ROLES.map((r) => h("option", { value: r, selected: r === "member" }, ROLE_LABEL[r])));
+  const role = h("select", { "aria-label": "Role" }, ...roleOptions("member"));
   const addMember = attempt(async () => {
     const q = who.value.trim();
     if (!q) { who.focus(); return; }
     const r = await api("GET", `/api/admin/users?q=${encodeURIComponent(q)}`, null, "");
     const u = r.users.find((x) => x.username.toLowerCase() === q.toLowerCase() || (x.email || "").toLowerCase() === q.toLowerCase());
     if (!u) throw new Error(`No account is named ${q} or has that email. To bring someone new, invite them from the organization's own Members section.`);
-    const pw = await askPassword(`Add ${u.username} to ${o.name} as ${ROLE_LABEL[role.value].toLowerCase()}?`);
-    if (pw == null) return;
-    await api("PUT", `/api/admin/users/${u.id}/orgs/${o.id}`, { role: role.value, password: pw }, "");
-    toast(`${u.username} added to ${o.name}`, { tone: "ok" });
-    await refreshOrg(o.id);
+    if (await addToOrg(u, o, role.value)) await refreshOrg(o.id);
   });
   const blocked = [o.project_count ? `it has ${plural(o.project_count, "project")}: delete them first` : "",
     o.subscribed ? "it has a subscription: cancel it first" : "", o.default ? "it's where this Dash keeps records without an organization" : ""].filter(Boolean);
@@ -462,13 +469,13 @@ function renderOrg({ org: o, members }) {
       const typed = await ask({ title: `Delete ${o.name}?`, body: `Type its name, ${o.name}, to confirm. This can't be undone.`, input: true, line: true, placeholder: o.name, ok: "Delete organization", danger: true });
       if (typed == null) return;
       if (typed !== o.name) throw new Error("The name doesn't match: nothing was deleted.");
-      const pw = await askPassword(`Confirm deleting ${o.name}`);
-      if (pw == null) return;
-      await api("DELETE", base, { name: typed, password: pw }, "");
-      toast(`${o.name} deleted`);
-      closeDetail("orgs", false);
-      await loadOrgs();
-      if (o.id === state.me?.org?.id) location.replace("/");
+      await withPassword(`Confirm deleting ${o.name}`, "", async (password) => {
+        await api("DELETE", base, { name: typed, password }, "");
+        toast(`${o.name} deleted`);
+        closeDetail("orgs", false);
+        await loadOrgs();
+        if (o.id === state.me?.org?.id) location.replace("/");
+      });
     }) }, ico("trash"), "Delete organization…")));
 }
 

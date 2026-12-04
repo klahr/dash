@@ -16,13 +16,13 @@ import { attempt, fail, toast } from "./app/dialogs.js";
 import * as store from "./app/store.js";
 import { state } from "./app/state.js";
 import { desktop, wsURL } from "./app/viewport.js";
-import { initMenuDrawer, menuOpen, setMenu, setSideCollapsed, sideCollapsed } from "./app/menudrawer.js";
+import { initMenuDrawer, menuOpen, setMenu, setSideCollapsed, sideCollapsed, wireFootMenu } from "./app/menudrawer.js";
 import { cardError, cardId, claudeChanged, closeCard, loadPlanning, mountPlanning, onPlanningEvent, openCard, pickBoard, planningFilters, setPlanningFilters } from "./app/planning.js";
 import { askAbout, chatShown, claudeNeeded, loadClaude, onClaudeChange, openRunners } from "./app/plannerclaude.js";
 import { openFeatureBrief } from "./app/planner.js";
 import "./app/notice.js";
 import { accountSection, openAccount } from "./app/accountsheet.js";
-import { pushSubscribe, pushSupported, pushTest, pushUnsubscribe } from "./app/pushsub.js";
+import { notifyOn, onPushOpen, pushSubscribe, pushSupported, pushTest, setNotify } from "./app/pushsub.js";
 import { accountHooks, logout, showAccountMenu } from "./app/myaccount.js";
 
 const me = await loadMe();
@@ -120,26 +120,17 @@ function showView(view) {
 // The switch is this browser's, as in the app (the same preference); the
 // rest is kept by the hub. Clicking a pushed card opens it here.
 function notifications() {
-  const NOTIFY = "dash.notify";
   const form = $("#notify-form");
   const sync = () => {
-    form.browser.checked = store.flag(NOTIFY);
-    $("#push-hint").hidden = !(store.flag(NOTIFY) && state.pushOn);
+    form.browser.checked = notifyOn();
+    $("#push-hint").hidden = !(notifyOn() && state.pushOn);
   };
-  const subscribe = async () => {
-    const ok = await pushSubscribe().catch((e) => { console.warn("web push", e); return false; });
-    sync();
-    return ok;
-  };
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
-    navigator.serviceWorker.addEventListener("message", (e) => {
-      if (e.data?.type !== "dash.open") return;
-      const m = new URL(e.data.url, location.origin).pathname.match(/^\/planning\/cards\/([^/]+)$/);
-      if (m) attempt(() => openCard(decodeURIComponent(m[1])))();
-    });
-  }
-  if (store.flag(NOTIFY)) subscribe();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  onPushOpen((url) => {
+    const m = new URL(url, location.origin).pathname.match(/^\/planning\/cards\/([^/]+)$/);
+    if (m) attempt(() => openCard(decodeURIComponent(m[1])))();
+  });
+  if (notifyOn()) pushSubscribe().catch((e) => console.warn("web push", e)).finally(sync);
   accountSection("notifications", async () => {
     const v = await api("GET", "/api/me/notifications");
     form.cards.checked = v.settings.cards !== false;
@@ -152,18 +143,12 @@ function notifications() {
   form.browser.addEventListener("change", attempt(async () => {
     try {
       if (!form.browser.checked) {
-        store.setFlag(NOTIFY, false);
-        await pushUnsubscribe().catch(() => {});
+        await setNotify(false);
         toast("Notifications off");
         return;
       }
-      if (!("Notification" in window)) throw new Error("This browser doesn't support notifications.");
-      if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked for this site in your browser settings.");
-      store.setFlag(NOTIFY, true);
-      if (!(await subscribe())) {
-        store.setFlag(NOTIFY, false);
-        throw new Error("This browser or Dash can't push notifications.");
-      }
+      // A planner's notifications are all pushed: without pushes, none.
+      await setNotify(true, { onPushFail: () => { throw new Error("This browser or Dash can't push notifications."); } });
       toast("Notifications on: you'll hear about your cards, even with Dash closed");
     } finally { sync(); }
   }));
@@ -263,15 +248,7 @@ document.addEventListener("keydown", (e) => {
     !e.target.closest?.("input, textarea, select, [contenteditable], dialog")) setSideCollapsed(!sideCollapsed());
 });
 // The account menu closes on picking an item, a click outside it or Esc.
-{
-  const menu = $("#foot-menu");
-  $(".foot-menu-list", menu).addEventListener("click", () => { menu.open = false; });
-  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open = false; });
-  menu.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !menu.open) return;
-    e.stopPropagation(); menu.open = false; $("summary", menu).focus();
-  });
-}
+wireFootMenu($("#foot-menu"));
 
 // connect keeps the event stream open (and opens it again when a phone comes
 // back to the page): Planning's events refresh the board.

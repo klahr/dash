@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { ask, attempt, railOf, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { href } from "./routes.js";
-import { askPassword } from "./myaccount.js";
+import { withPassword } from "./myaccount.js";
 import { orgSection } from "./accountsheet.js";
 import { RANK } from "./roles.js";
 import { agoText } from "../time.js";
@@ -142,11 +142,11 @@ async function loadOrgTokens() {
     RANK[t.role] <= RANK[mine] ? h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
       if (!await ask({ title: `Revoke ${t.username}'s ${t.name}?`, body: t.kind === "oauth"
         ? "The app is signed out at once and has to be connected again." : "Anything using this token loses access at once.", ok: "Revoke", danger: true })) return;
-      const pw = await askPassword(`Revoke ${t.username}'s ${t.name}?`);
-      if (pw == null) return;
-      await api("DELETE", `/api/orgs/${org.id}/tokens/${t.id}`, { password: pw });
-      toast(`${t.name} revoked`);
-      await loadOrgTokens();
+      await withPassword(`Revoke ${t.username}'s ${t.name}?`, "", async (password) => {
+        await api("DELETE", `/api/orgs/${org.id}/tokens/${t.id}`, { password });
+        toast(`${t.name} revoked`);
+        await loadOrgTokens();
+      });
     }) }, "Revoke…") : null));
   $("#org-tokens").replaceChildren(...(rows.length ? rows : [h("li", { class: "hint" }, "No member has an API token or a connected app here.")]));
 }

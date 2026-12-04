@@ -8,11 +8,11 @@ import { claimPrivate } from "./store.js";
 import { copyBlock } from "./prefs.js";
 import { loadBilling, offerSubscription, renderOrgBilling } from "./billing.js";
 import { avatar } from "./avatar.js";
-import { accountHooks, askPassword, logout, showAccountMenu } from "./myaccount.js";
+import { accountHooks, askPassword, logout, showAccountMenu, withPassword } from "./myaccount.js";
 import { loadOrgSection } from "./accountsheet.js";
 import { renderTeamSetup } from "./teamsetup.js";
-import { EVENT_TEXT, resetPassword, showAdminEntry, signOutEverywhere, turnOff2FA } from "./admin.js";
-import { RANK, ROLES, ROLE_LABEL, roleSelect } from "./roles.js";
+import { EVENT_TEXT, deleteUserAccount, resetPassword, showAdminEntry, signOutEverywhere, turnOff2FA } from "./admin.js";
+import { RANK, ROLES, ROLE_LABEL, roleOptions, roleSelect } from "./roles.js";
 
 // Your own account's sections (two-factor, Google, your data) are in
 // myaccount.js, shared with a planner's Planning page.
@@ -119,14 +119,15 @@ async function renderOrg() {
       canEdit ? memberRole(m) : h("span", { class: "org-role-tag" }, ROLE_LABEL[m.role]),
       (canEdit && !self) ? memberAccountActions(org, m) : null,
       (canEdit || self) ? h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-        const pw = await askPassword(self ? `Leave ${org.org.name}?` : `Remove ${m.username}?`,
+        await withPassword(self ? `Leave ${org.org.name}?` : `Remove ${m.username}?`,
           self ? "You lose access at once, and your queued tasks here go back to Drafts. Someone has to invite you again to come back."
-            : `${m.username} loses access to ${org.org.name} at once. Their queued tasks go back to Drafts, as no runner would take them any more.`);
-        if (pw == null) return;
-        await api("DELETE", `/api/orgs/${org.org.id}/members/${m.id}`, { password: pw });
-        if (self) { location.replace("/"); return; }
-        toast(`${m.username} removed`);
-        await renderOrg();
+            : `${m.username} loses access to ${org.org.name} at once. Their queued tasks go back to Drafts, as no runner would take them any more.`,
+          async (password) => {
+            await api("DELETE", `/api/orgs/${org.org.id}/members/${m.id}`, { password });
+            if (self) { location.replace("/"); return; }
+            toast(`${m.username} removed`);
+            await renderOrg();
+          });
       }) }, self ? "Leave…" : "Remove…") : null,
       (me.user?.is_platform_admin && !self) ? h("button", { class: "btn small danger", type: "button", title: `Platform admins: delete ${m.username}'s account on this Dash`, onclick: attempt(async () => {
         if (await deleteUserAccount(m)) await renderOrg();
@@ -220,11 +221,11 @@ async function renderOrgSSO(o, mine) {
   const addDomain = attempt(async () => {
     const domain = domainInput.value.trim();
     if (!domain) { domainInput.focus(); return; }
-    const pw = await askPassword(`Add ${domain}?`, "People with Google Workspace accounts of a verified domain can join (with auto-join on) and must use Google (with that on).");
-    if (pw == null) return;
-    const d = await api("POST", `/api/orgs/${o.id}/sso/domains`, { domain, password: pw });
-    toast(d.verified ? `${d.domain} added and verified` : `${d.domain} added: it waits for verification`, { tone: "ok" });
-    await renderOrgSSO(o, mine);
+    await withPassword(`Add ${domain}?`, "People with Google Workspace accounts of a verified domain can join (with auto-join on) and must use Google (with that on).", async (password) => {
+      const d = await api("POST", `/api/orgs/${o.id}/sso/domains`, { domain, password });
+      toast(d.verified ? `${d.domain} added and verified` : `${d.domain} added: it waits for verification`, { tone: "ok" });
+      await renderOrgSSO(o, mine);
+    });
   });
   const domains = (s.domains || []).map((d) => h("li", { class: "item-row" },
     h("span", { class: "runner-name" }, d.domain),
@@ -237,10 +238,10 @@ async function renderOrgSSO(o, mine) {
       await renderOrgSSO(o, mine);
     }) }, "Check DNS") : null,
     h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-      const pw = await askPassword(`Delete ${d.domain}?`, "Its people can't join by it any more, nor are required to use Google.");
-      if (pw == null) return;
-      await api("DELETE", `/api/orgs/${o.id}/sso/domains/${encodeURIComponent(d.domain)}`, { password: pw });
-      await renderOrgSSO(o, mine);
+      await withPassword(`Delete ${d.domain}?`, "Its people can't join by it any more, nor are required to use Google.", async (password) => {
+        await api("DELETE", `/api/orgs/${o.id}/sso/domains/${encodeURIComponent(d.domain)}`, { password });
+        await renderOrgSSO(o, mine);
+      });
     }), hidden: d.verified && !owner }, "Delete…"),
     !d.verified && d.token ? h("div", { class: "domain-txt" },
       h("p", { class: "hint" }, `Add this TXT record to ${d.domain} at your DNS provider, then Check DNS. It can take a while to show.`),
@@ -275,8 +276,7 @@ async function renderOrgSSO(o, mine) {
       (on) => on ? "Let verified domains' people join?" : "Stop letting domains' people join?",
       (on) => on ? "They join with the role below. Others still need an invitation." : "Others need an invitation, as before."),
     h("label", { class: "org-require-2fa" }, "They join as ", (() => {
-      const sel = h("select", { "aria-label": "Role of people who join by domain" },
-        ...["member", "admin"].map((r) => h("option", { value: r, selected: s.join_role === r }, ROLE_LABEL[r])));
+      const sel = h("select", { "aria-label": "Role of people who join by domain" }, ...roleOptions(s.join_role, ["member", "admin"]));
       sel.addEventListener("change", attempt(() => patch({ join_role: sel.value }, `People join as ${ROLE_LABEL[sel.value].toLowerCase()}s?`, "",
         () => { sel.value = was; })));
       const was = sel.value;
@@ -306,11 +306,11 @@ async function renderPlatformSSO(el) {
   const pending = (s.pending_domains || []).map((d) => h("li", { class: "item-row" },
     h("span", { class: "runner-name" }, d.domain), h("span", { class: "item-sub hint" }, d.org),
     h("button", { class: "btn small", type: "button", onclick: attempt(async () => {
-      const pw = await askPassword(`Approve ${d.domain} for ${d.org}?`, "Only if you know the organization owns the domain: its Google accounts can then join it.");
-      if (pw == null) return;
-      await api("POST", "/api/admin/sso/domains/verify", { org_id: d.org_id, domain: d.domain, password: pw }, "");
-      toast(`${d.domain} verified for ${d.org}`, { tone: "ok" });
-      await renderPlatformSSO(el);
+      await withPassword(`Approve ${d.domain} for ${d.org}?`, "Only if you know the organization owns the domain: its Google accounts can then join it.", async (password) => {
+        await api("POST", "/api/admin/sso/domains/verify", { org_id: d.org_id, domain: d.domain, password }, "");
+        toast(`${d.domain} verified for ${d.org}`, { tone: "ok" });
+        await renderPlatformSSO(el);
+      });
     }) }, "Approve…")));
   fill(el,
     h("h3", { class: "section-head" }, "This Dash's Google client (platform admins)"),
@@ -318,12 +318,12 @@ async function renderPlatformSSO(el) {
     copyBlock(s.redirect_uri, "Redirect URI copied"),
     s.from_env ? null : h("div", { class: "org-invite" }, cid),
     s.from_env ? null : h("div", { class: "org-invite" }, secret, h("button", { class: "btn", type: "button", onclick: attempt(async () => {
-      const pw = await askPassword("Save this Dash's Google client?");
-      if (pw == null) return;
-      await api("PUT", "/api/admin/sso/google", { client_id: cid.value.trim(), client_secret: secret.value, password: pw }, "");
-      toast("Saved", { tone: "ok" });
-      await loadMe();
-      await renderPlatformSSO(el);
+      await withPassword("Save this Dash's Google client?", "", async (password) => {
+        await api("PUT", "/api/admin/sso/google", { client_id: cid.value.trim(), client_secret: secret.value, password }, "");
+        toast("Saved", { tone: "ok" });
+        await loadMe();
+        await renderPlatformSSO(el);
+      });
     }) }, "Save")),
     pending.length ? h("h3", { class: "section-head" }, "Domains waiting for approval") : null,
     pending.length ? h("ul", { class: "item-list" }, ...pending) : null);
@@ -336,12 +336,12 @@ export async function setOrgName() {
   const org = state.me.org;
   if (name === org.name) return;
   if (!name) { input.reportValidity(); return; }
-  const pw = await askPassword(`Rename ${org.name} to ${name}?`);
-  if (pw == null) return;
-  await api("PATCH", `/api/orgs/${org.id}`, { name, password: pw });
-  toast(`Renamed to ${name}`, { tone: "ok" });
-  await loadMe();
-  await renderOrg();
+  await withPassword(`Rename ${org.name} to ${name}?`, "", async (password) => {
+    await api("PATCH", `/api/orgs/${org.id}`, { name, password });
+    toast(`Renamed to ${name}`, { tone: "ok" });
+    await loadMe();
+    await renderOrg();
+  });
 }
 
 export async function renameOrg() {
@@ -350,12 +350,12 @@ export async function renameOrg() {
   const org = state.me.org;
   if (slug === org.slug) return;
   if (!input.checkValidity()) { input.reportValidity(); return; }
-  const pw = await askPassword(`Move ${org.name} to ${slug}.${state.me.org_domains.domain}?`,
-    "Bookmarks, runners and connected apps using the old address keep working for 30 days. Update them before then.");
-  if (pw == null) return;
-  const o = await api("PATCH", `/api/orgs/${org.id}`, { slug, password: pw });
-  toast(`${o.name} moved to ${o.slug}.${state.me.org_domains.domain}`, { tone: "ok" });
-  location.assign(`${state.me.org_domains.base_url}/go/${encodeURIComponent(o.slug)}`);
+  await withPassword(`Move ${org.name} to ${slug}.${state.me.org_domains.domain}?`,
+    "Bookmarks, runners and connected apps using the old address keep working for 30 days. Update them before then.", async (password) => {
+      const o = await api("PATCH", `/api/orgs/${org.id}`, { slug, password });
+      toast(`${o.name} moved to ${o.slug}.${state.me.org_domains.domain}`, { tone: "ok" });
+      location.assign(`${state.me.org_domains.base_url}/go/${encodeURIComponent(o.slug)}`);
+    });
 }
 
 export async function setRequire2FA() {
@@ -383,20 +383,6 @@ async function setPlannerContext() {
   toast(box.checked ? "Planners' feature briefs read the project's files" : "Planners' feature briefs get only the card and the project's name", { tone: "ok" });
 }
 $("#org-planner-context")?.addEventListener("change", attempt(setPlannerContext));
-
-// deleteUserAccount is a platform admin deleting m's account (Organization → members).
-async function deleteUserAccount(m) {
-  if (!await ask({
-    title: `Delete ${m.username}'s account?`,
-    body: `${m.username} is signed out everywhere and can't sign in again. Their account, tokens and devices are deleted, and so is each organization only they are in. What they wrote in other organizations stays, without their name. This can't be undone.`,
-    ok: "Delete account", danger: true,
-  })) return false;
-  const pw = await askPassword(`Confirm deleting ${m.username}'s account`);
-  if (pw == null) return false;
-  await api("DELETE", `/api/admin/users/${m.id}`, { password: pw }, "");
-  toast(`${m.username}'s account deleted`);
-  return true;
-}
 
 // pendingOffer is the subscription offer that follows the last invitation.
 // Its Checkout leaves the page, and the invitation link is shown only once,

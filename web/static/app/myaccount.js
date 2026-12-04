@@ -104,6 +104,15 @@ export async function askPassword(title, body = "") {
   });
 }
 
+// withPassword asks for the password (askPassword) and, given it, runs
+// run(password). It reports whether it ran: false when cancelled.
+export async function withPassword(title, body, run) {
+  const pw = await askPassword(title, body);
+  if (pw == null) return false;
+  await run(pw);
+  return true;
+}
+
 // ---- the Google account linked to this one
 accountSection("signin", () => renderGoogle());
 
@@ -119,11 +128,11 @@ async function renderGoogle() {
   fill(body,
     h("p", {}, ico("check"), ` Linked to ${g.identity.email}${g.identity.hd ? ` (${g.identity.hd})` : ""}.`),
     g.has_password ? h("button", { class: "btn danger", type: "button", onclick: attempt(async () => {
-      const pw = await askPassword("Unlink your Google account?", "You'll sign in with your password.");
-      if (pw == null) return;
-      await api("DELETE", "/api/account/google", { password: pw }, "");
-      toast("Google account unlinked");
-      await renderGoogle();
+      await withPassword("Unlink your Google account?", "You'll sign in with your password.", async (password) => {
+        await api("DELETE", "/api/account/google", { password }, "");
+        toast("Google account unlinked");
+        await renderGoogle();
+      });
     }) }, ico("x"), "Unlink…")
       : h("p", { class: "hint" }, "Google is your only way to sign in, so it can't be unlinked. Choose a password with “Forgot password?” on the sign-in page first."));
 }
@@ -146,12 +155,12 @@ $("#account-delete").addEventListener("click", attempt(async () => {
   });
   if (typed == null) return;
   if (typed !== name) throw new Error("That isn't your username: nothing was deleted.");
-  const pw = await askPassword("Confirm deleting your account", "Enter your password once more.");
-  if (pw == null) return;
-  await api("DELETE", "/api/account", { password: pw }, "");
-  await accountHooks.deleted().catch(() => {});
-  clearPrivate();
-  location.replace("/login.html");
+  await withPassword("Confirm deleting your account", "Enter your password once more.", async (password) => {
+    await api("DELETE", "/api/account", { password }, "");
+    await accountHooks.deleted().catch(() => {});
+    clearPrivate();
+    location.replace("/login.html");
+  });
 }));
 
 // ---- two-factor sign-in (the shared steps are in twofactor.js)
@@ -183,18 +192,18 @@ async function renderTwoFactor() {
     h("p", { class: `hint${left < 3 ? " warn" : ""}` }, `${plural(left, "recovery code")} left.`),
     h("div", { class: "sheet-actions" },
       h("button", { class: "btn", type: "button", onclick: attempt(async () => {
-        const pw = await askPassword("Make new recovery codes?", "The codes you have now stop working.");
-        if (pw == null) return;
-        const r = await api("POST", "/api/account/2fa/recovery-codes", { password: pw }, "");
-        DashTwoFactor.recoveryCodes(body, r.recovery_codes, () => renderTwoFactor().catch(() => {}), "Done");
+        await withPassword("Make new recovery codes?", "The codes you have now stop working.", async (password) => {
+          const r = await api("POST", "/api/account/2fa/recovery-codes", { password }, "");
+          DashTwoFactor.recoveryCodes(body, r.recovery_codes, () => renderTwoFactor().catch(() => {}), "Done");
+        });
       }) }, ico("redo"), "New recovery codes…"),
       st.required ? null : h("button", { class: "btn danger", type: "button", onclick: attempt(async () => {
-        const pw = await askPassword("Turn off two-factor sign-in?", "Your password alone will sign you in again. Your recovery codes stop working.");
-        if (pw == null) return;
-        await api("POST", "/api/account/2fa/disable", { password: pw }, "");
-        toast("Two-factor sign-in is off");
-        await accountHooks.reloadMe();
-        await renderTwoFactor();
+        await withPassword("Turn off two-factor sign-in?", "Your password alone will sign you in again. Your recovery codes stop working.", async (password) => {
+          await api("POST", "/api/account/2fa/disable", { password }, "");
+          toast("Two-factor sign-in is off");
+          await accountHooks.reloadMe();
+          await renderTwoFactor();
+        });
       }) }, ico("x"), "Turn off…")),
     st.required ? h("p", { class: "hint" }, "An organization you belong to requires it, so it can't be turned off.") : null);
 }

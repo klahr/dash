@@ -42,7 +42,7 @@ import { planner } from "./planner.js";
 import { resetCursor } from "./vim.js";
 import { agentReadyOn, agentSetup, agentTitle, loadAgents, signInState, suggestAgent, withCode } from "./agents.js";
 import { followProject } from "./planning.js";
-import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed } from "./menudrawer.js";
+import { initMenuDrawer, setMenu, setSideCollapsed, sideCollapsed, wireFootMenu } from "./menudrawer.js";
 import { ALL_KEY, allProject, loadAllTodos } from "./allboard.js";
 import { loadPeople } from "./people.js";
 import { isStarred, loadStars, othersOpen, setOthersOpen, setStar, starsOn } from "./stars.js";
@@ -1514,14 +1514,7 @@ $("#org-name-save").addEventListener("click", attempt(setOrgName));
 $("#org-name").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); attempt(setOrgName)(); } });
 $("#org-slug-save").addEventListener("click", attempt(renameOrg));
 $("#org-slug").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); attempt(renameOrg)(); } });
-for (const menu of $$(".foot-menu")) {
-  menu.querySelector(".foot-menu-list").addEventListener("click", () => { menu.open = false; });
-  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open = false; });
-  menu.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !menu.open) return;
-    e.stopPropagation(); menu.open = false; menu.querySelector("summary").focus();
-  });
-}
+for (const menu of $$(".foot-menu")) wireFootMenu(menu);
 $("#new-project").addEventListener("submit", (e) => {
   if (e.submitter?.value === "cancel") return;
   e.preventDefault();

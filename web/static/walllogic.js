@@ -7,15 +7,16 @@
 import { typicalOf } from "./eta.js";
 import { MIN, HOUR, durationText } from "./time.js";
 
-const pad = (n) => String(n).padStart(2, "0");
+export const pad = (n) => String(n).padStart(2, "0");
 
-// age: "2 h 14", "48 min", "now"
-export function age(ms) {
+// age: "2 h 14", "48 min", "now", "3 d". With {long: true} the minutes
+// carry their unit and under a minute reads "0 min": "2 h 05 min".
+export function age(ms, { long = false } = {}) {
   const m = Math.max(0, Math.floor(ms / MIN));
-  if (m < 1) return "now";
+  if (m < 1) return long ? "0 min" : "now";
   if (m < 60) return m + " min";
   const hrs = Math.floor(m / 60);
-  if (hrs < 48) return hrs + " h " + pad(m % 60);
+  if (hrs < 48) return hrs + " h " + pad(m % 60) + (long ? " min" : "");
   return Math.floor(hrs / 24) + " d";
 }
 
