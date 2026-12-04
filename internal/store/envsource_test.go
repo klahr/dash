@@ -198,3 +198,50 @@ func TestEnvironmentSourceMigration(t *testing.T) {
 		t.Errorf("notes on a second run: %+v", again)
 	}
 }
+
+// Deleting a project deletes its upgrade notes, and leaves no row naming it
+// in any table with a project_id column: a project made later with the same
+// id starts clean. Another project's notes stay.
+func TestDeleteProjectDeletesUpgradeNotes(t *testing.T) {
+	t.Parallel()
+	s, _ := sourceMigrated(t)
+	if notes, _ := s.EnvUpgradeNotes("shop"); len(notes) == 0 {
+		t.Fatal("shop has no upgrade notes to delete")
+	}
+	if _, err := s.DeleteProject("shop"); err != nil {
+		t.Fatal(err)
+	}
+	if notes, err := s.EnvUpgradeNotes("shop"); err != nil || len(notes) != 0 {
+		t.Errorf("shop's notes outlived it: %+v, %v", notes, err)
+	}
+	if notes, _ := s.EnvUpgradeNotes("fast"); len(notes) != 1 {
+		t.Errorf("fast's notes went with shop: %+v", notes)
+	}
+
+	rows, err := s.db.Query(`SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND c.name = 'project_id'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	rows.Close()
+	if !slices.Contains(tables, "environment_upgrade_notes") {
+		t.Fatalf("no environment_upgrade_notes among the tables with a project_id: %v", tables)
+	}
+	for _, table := range tables {
+		var n int
+		if err := s.db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE project_id = ?", "shop").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Errorf("%s keeps %d rows of the deleted project", table, n)
+		}
+	}
+}
