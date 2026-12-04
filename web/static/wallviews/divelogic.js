@@ -450,7 +450,7 @@ export function sayOffset(x, y, w, h, taken) {
 
 // BAG: the bag's size (its scale) for one line and from FULL lines on, and
 // the most items it holds.
-export const BAG = { min: 0.55, max: 1.35, full: 5000, items: 8 };
+export const BAG = { min: 0.65, max: 1.35, full: 5000, items: 8 };
 
 // catchOf is what a diver's bag holds: { add, del, files, size, items,
 // green (how many of the items are green) }, or null when the diff is
