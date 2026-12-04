@@ -243,19 +243,28 @@ With more than 3 runners the boats get smaller. Past 8 runners (4 on a phone-siz
 boat stands for the rest: its label says how many, and its lights are all their slots. The public view shows the
 runners as "Runner A", "Runner B"…, as the rest of the wall does.
 
+The weather is Claude usage, from the fullest usage window (the 5-hour or the weekly one). Below
+about 60% the sea is calm. Nearer the limit the waves get choppier and clouds drift over the
+surface. When a window will run out before it resets, or is full, there is a storm: a dark sky
+and a rough sea. With several Claude accounts, the weather is the account with the most room
+left, as the queue runs on while any account can. While usage isn't known the sea is calm. The
+box at the bottom left says the weather in words. While the queue is paused, the dive boat's
+flag flies at half-mast. The public view shows the weather too: it is usage, not spend.
+
 When a task changes state its diver swims there: a backward roll off the boat, down the line to
 the wreck, up to the safety stop, up the ladder. A diver coming up from the wreck always stops at
 5 m, and stays there until its task is merged. A new task that is queued or already running
 rolls off the boat too, and a running one goes down the line to its project. A task that leaves
 the board swims out of view.
 
-The box at the bottom left has the organization, the clock, the overall status and the counts:
+The box at the bottom left has the organization, the clock, the overall status, the weather and the counts:
 divers in the water, working, at the safety stop, and back on board today (today's merges).
 Tap or click a diver to see its title, its state and its diff.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
 move without kicking or bobbing, catch bags, buddy lines and dive lines hang still, the boats don't rock, bags change size at once, the fish and the water stand still, no bubbles rise, and speech
-bubbles fade in without popping. In privacy mode
+bubbles fade in without popping. The weather shows still: the waves and clouds hold their shape,
+and the weather and the flag change at once. In privacy mode
 the tags show only what the public view shows. When the data goes stale, the scene dims and
 the notice says how old it is.
 

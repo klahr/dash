@@ -110,15 +110,27 @@ export function boat() {
   for (let i = 0; i < 4; i++) v.box(x0 + 6.4 + i * 0.45, 1.2, -1.3, 0.32, 0.8, 0.32, [0xffd23f, 0xe8e8e8, 0x3aa0ff, 0xe8e8e8][i]);
   // A bench down the middle of the deck.
   v.span(x1 - 5.2, 0.8, -0.3, x1 - 0.6, 1.05, 0.3, WOOD);
-  // The diver-down flag on a pole on the roof: red with a white diagonal.
-  v.span(x0 + 3.45, 2.85, -0.05, x0 + 3.55, 4.6, 0.05, METAL);
-  v.span(x0 + 3.55, 3.7, -0.04, x0 + 4.75, 4.5, 0.04, 0xd7263d);
-  for (let i = 0; i < 4; i++) v.box(x0 + 3.7 + i * 0.3, 4.4 - i * 0.2, 0, 0.3, 0.16, 0.1, 0xffffff);
+  // The pole on the roof for the diver-down flag (diveFlag).
+  v.span(x0 + 3.45, 2.85, -0.05, x0 + 3.55, DIVE_FLAG.top + 0.1, 0.05, METAL);
   // The ladder at the stern.
   for (const z of [-0.35, 0.35]) v.span(LADDER.x - 0.05, LADDER.bottomY, LADDER.z + z - 0.05, LADDER.x + 0.05, LADDER.topY + 0.6, LADDER.z + z + 0.05, METAL);
   for (let y = LADDER.bottomY + 0.2; y < LADDER.topY + 0.4; y += 0.4) v.span(LADDER.x - 0.05, y - 0.03, LADDER.z - 0.35, LADDER.x + 0.05, y + 0.03, LADDER.z + 0.35, METAL);
   // A swim platform at the stern.
   v.span(x1, -0.1, -1.2, x1 + 0.4, 0.05, 1.2, WOOD);
+  return v.geometry();
+}
+
+// DIVE_FLAG is where the dive boat's flag flies on its pole: x at the
+// pole, its top edge at top, or at halfMast when the queue is paused.
+export const DIVE_FLAG = { x: BOAT.x0 + 3.55, top: 4.5, halfMast: 3.65 };
+
+// diveFlag is the diver-down flag, red with a white diagonal, its top edge
+// at the origin and flying toward +x from the pole, so the scene can raise
+// and lower it.
+export function diveFlag() {
+  const v = new Voxels();
+  v.span(0, -0.8, -0.04, 1.2, 0, 0.04, 0xd7263d);
+  for (let i = 0; i < 4; i++) v.box(0.15 + i * 0.3, -0.1 - i * 0.2, 0, 0.3, 0.16, 0.1, 0xffffff);
   return v.geometry();
 }
 

@@ -64,6 +64,32 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// cloudTexture is soft, lumpy clouds that tile: white, fading at their
+// edges, for the weather's cloud shadows on the surface (tinted).
+function cloudTexture() {
+  const N = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const g = c.getContext("2d");
+  const r = M.rng(7);
+  for (let i = 0; i < 34; i++) {
+    const x = r() * N, y = r() * N, rad = 14 + r() * 34;
+    // Drawn at each wrap too, so the texture tiles without seams.
+    for (const dx of [-N, 0, N]) {
+      for (const dy of [-N, 0, N]) {
+        const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+        grad.addColorStop(0, "rgba(255,255,255,0.55)");
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        g.fillStyle = grad;
+        g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 // radialTexture is white in the middle fading to black at the edge: an
 // alpha map that fades a plane out toward its edges.
 function radialTexture() {
@@ -81,6 +107,30 @@ function radialTexture() {
 }
 
 // ---- materials ----
+
+// waving lifts a flat surface's vertices into waves, uni.chop high (0:
+// flat), moving with uni.time; with the time held still they hold their
+// shape. It also draws the clouds' shadows on it (uni.clouds, as much as
+// uni.cover, blown along by uni.wind): toward uni.cloudColor on the
+// surface's sheet (shade), dimming its ripples (not shade). Only its colour
+// changes, not how much it covers, so the boats and divers above show as
+// well in a storm.
+function waving(mat, uni, shade) {
+  mat.onBeforeCompile = (s) => {
+    for (const k of ["time", "chop", "clouds", "cover", "wind", "cloudColor"]) s.uniforms["u" + k[0].toUpperCase() + k.slice(1)] = uni[k];
+    s.vertexShader = "uniform float uTime;\nuniform float uChop;\nvarying vec2 vWXZ;\n" + s.vertexShader.replace("#include <begin_vertex>",
+      `#include <begin_vertex>
+vWXZ = transformed.xz;
+float wv = sin(transformed.x * 0.42 + uTime * 1.6) * 0.55 + sin(transformed.z * 0.61 - uTime * 1.25 + transformed.x * 0.17) * 0.35
+  + sin((transformed.x + transformed.z) * 1.1 + uTime * 2.3) * 0.18;
+transformed.y += wv * uChop;`);
+    s.fragmentShader = "uniform sampler2D uClouds;\nuniform float uCover;\nuniform vec2 uWind;\nuniform vec3 uCloudColor;\nvarying vec2 vWXZ;\n" +
+      s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+float cl = clamp(texture2D(uClouds, vWXZ * 0.021 + uWind).a * 1.6, 0.0, 1.0) * uCover;
+${shade ? "diffuseColor.rgb = mix(diffuseColor.rgb, uCloudColor, cl);" : "diffuseColor.rgb *= 1.0 - cl * 0.85;"}`);
+  };
+  return mat;
+}
 
 // withCaustics adds the moving light lines to a material's surfaces that
 // face up and are under water.
@@ -548,13 +598,14 @@ class Fleet {
     this.boats = boats.slice(0, FLEET_CAP);
   }
 
-  // update places the boats at t, or holds them still.
-  update(t, still) {
+  // update places the boats at t, rocking more on a rougher sea (rock: 1
+  // calm), or holds them still.
+  update(t, still, rock = 1) {
     const L = M.TENDER;
     let nh = 0, nf = 0, na = 0, nm = 0, nl = 0, ng = 0;
     const glow = this.glow.attributes.position;
     this.boats.forEach((b, i) => {
-      const w = still ? 0 : 1;
+      const w = still ? 0 : rock;
       this.e.set(Math.sin(t * 0.6 + i * 1.1) * 0.03 * w, 0, Math.sin(t * 0.5 + i * 1.7) * 0.02 * w);
       this.q.setFromEuler(this.e);
       const bob = Math.sin(t * 0.8 + i * 1.9) * 0.07 * w;
@@ -564,7 +615,7 @@ class Fleet {
       if (b.online && b.paused) this.anchor.setMatrixAt(na++, this.m);
       if (!b.online) this.mooring.setMatrixAt(nm++, this.m);
       if (b.paused) {
-        this.part.makeRotationY(0.3 + Math.sin(t * 1.4 + i) * 0.3 * w).setPosition(L.mastX, L.mastTop, -0.2);
+        this.part.makeRotationY(0.3 + Math.sin(t * 1.4 + i) * 0.3 * Math.min(w, 1.5)).setPosition(L.mastX, L.mastTop, -0.2);
         this.flag.setMatrixAt(nf++, this.tmp.multiplyMatrices(this.m, this.part));
       }
       for (let k = 0; k < b.lights; k++) {
@@ -592,6 +643,83 @@ class Fleet {
   }
 }
 
+// ---- the weather ----
+//
+// Claude usage as the weather (divelogic weatherOf): a clear sky and a calm
+// sea, clouds and choppier waves as a limit nears, a dark sky and a rough
+// sea in a storm. Only the sky above the surface and the light darken much:
+// the water the divers are in stays clear.
+
+// SKY is the background (top to bottom) in calm weather and in a storm:
+// above the surface, then down through the water.
+const SKY = {
+  calm: [[0, "#9fe2f5"], [0.13, "#4bb0d8"], [0.4, "#1b6f9f"], [0.72, "#0e4570"], [1, "#062038"]],
+  storm: [[0, "#3b4652"], [0.13, "#2f5068"], [0.4, "#185f8a"], [0.72, "#0c3d63"], [1, "#051c32"]],
+};
+const CLOUD_WHITE = new THREE.Color(0xe8eef3), CLOUD_DARK = new THREE.Color(0x1c242c);
+
+class Weather {
+  // parts are what it changes: the scene, renderer, fog, lights (hemi,
+  // sun), the surface's two materials (surface, ripples), the uniforms
+  // (uni), rayDim and the boat's flag.
+  constructor(parts) {
+    this.p = parts;
+    this.target = { rough: 0, storm: 0, paused: 0 };
+    this.now = { rough: 0, storm: 0, paused: 0 };
+    this.skyKey = -1;
+    this.windAt = 0;
+    this.c = new THREE.Color();
+    this.c2 = new THREE.Color();
+  }
+
+  // set is the weather to head for: rough (0…1), storm and paused (bool).
+  set(w) {
+    this.target = { rough: Math.min(1, Math.max(0, Number(w?.rough) || 0)), storm: w?.storm ? 1 : 0, paused: w?.paused ? 1 : 0 };
+  }
+
+  // update eases the weather toward its target over some seconds (at once
+  // when still) and draws it. It returns how much the boats rock (1: calm).
+  update(t, dt, still) {
+    const k = still ? 1 : 1 - Math.exp(-dt * 0.6);
+    for (const key of ["rough", "storm", "paused"]) this.now[key] += (this.target[key] - this.now[key]) * (key === "paused" && !still ? 1 - Math.exp(-dt * 1.5) : k);
+    const { rough, storm, paused } = this.now;
+    // How dark: some as the limit nears, the rest in a storm.
+    const dark = Math.min(1, rough * 0.35 + storm * 0.65);
+    const p = this.p;
+
+    // The sky, redrawn only when it has changed enough to see.
+    const key = Math.round(dark * 40);
+    if (key !== this.skyKey) {
+      this.skyKey = key;
+      const d = key / 40;
+      const stops = SKY.calm.map(([at, a], i) => [at, "#" + this.c.set(a).lerp(this.c2.set(SKY.storm[i][1]), d).getHexString()]);
+      p.scene.background?.dispose?.();
+      p.scene.background = gradientTexture(stops);
+      p.fog.color.copy(this.c.setHex(FOG).lerp(this.c2.setHex(0x0b3a5c), d));
+      p.renderer.setClearColor(p.fog.color);
+    }
+    p.hemi.intensity = 2.2 - dark * 0.55;
+    p.sun.intensity = 1.6 - dark * 0.8;
+    p.surface.color.setHex(0x7fd0ee).lerp(this.c.setHex(0x4a6675), dark);
+    p.ripples.opacity = 0.6 - dark * 0.3;
+    p.uni.chop.value = rough * 0.5 + storm * 0.35;
+    p.rayDim.value = 1 - dark * 0.8;
+
+    // The clouds: none in calm weather, pale ones as it turns, dark in a
+    // storm. They drift with the wind, faster in a storm.
+    const cover = Math.min(1, rough * 1.4 + storm);
+    p.uni.cover.value = cover * (0.6 + storm * 0.3);
+    p.uni.cloudColor.value.copy(CLOUD_WHITE).lerp(CLOUD_DARK, Math.min(1, rough * 0.5 + storm * 0.8));
+    if (!still) this.windAt += dt * (0.004 + rough * 0.006 + storm * 0.008);
+    p.uni.wind.value.set(this.windAt, this.windAt * 0.35);
+
+    // The dive flag, at the top of its pole, or at half-mast while paused.
+    p.flag.position.y = M.DIVE_FLAG.top + (M.DIVE_FLAG.halfMast - M.DIVE_FLAG.top) * paused;
+    return 1 + rough * 1.2 + storm * 1.3;
+  }
+
+}
+
 // ---- the scene ----
 
 // Where the camera looks: everything from the boat (x −22) to the anchor
@@ -608,15 +736,24 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
   const camera = new THREE.PerspectiveCamera(VIEW.fov, 16 / 9, 0.5, 500);
   const base = new THREE.Vector3(), look = new THREE.Vector3(VIEW.cx, VIEW.cy - 1, 0);
 
-  scene.add(new THREE.HemisphereLight(0xcdefff, 0x2a4a5e, 2.2));
+  const hemi = new THREE.HemisphereLight(0xcdefff, 0x2a4a5e, 2.2);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1d6, 1.6);
   sun.position.set(-10, 30, 18);
   scene.add(sun);
 
-  const uni = { time: { value: 0 }, caustic: { value: causticTexture() } };
+  const uni = {
+    time: { value: 0 }, caustic: { value: causticTexture() },
+    // The weather's (Weather): the waves, and the clouds' shadows.
+    chop: { value: 0 }, clouds: { value: cloudTexture() }, cover: { value: 0 }, wind: { value: new THREE.Vector2() }, cloudColor: { value: new THREE.Color() },
+  };
   const world = withCaustics(new THREE.MeshLambertMaterial({ vertexColors: true }), uni);
   const boat = new THREE.Mesh(M.boat(), world);
   scene.add(boat);
+  // The diver-down flag on its pole, raised and lowered by the weather.
+  const flag = new THREE.Mesh(M.diveFlag(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  flag.position.set(M.DIVE_FLAG.x, M.DIVE_FLAG.top, 0);
+  boat.add(flag);
   for (const geo of [M.line(), M.wreck(), M.seabed()]) scene.add(new THREE.Mesh(geo, world));
   scene.add(new THREE.Mesh(M.kelp(), swaying(new THREE.MeshLambertMaterial({ vertexColors: true }), uni)));
 
@@ -627,18 +764,21 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
   ripple.repeat.set(24, 24);
   ripple.needsUpdate = true;
   const fadeOut = radialTexture();
-  const surfaceGeo = new THREE.PlaneGeometry(240, 240).rotateX(-Math.PI / 2).translate(VIEW.cx, 0, 0);
-  scene.add(new THREE.Mesh(surfaceGeo, new THREE.MeshBasicMaterial({
+  // It is fine enough to carry waves (waving) when the weather turns.
+  const surfaceGeo = new THREE.PlaneGeometry(240, 240, 160, 160).rotateX(-Math.PI / 2).translate(VIEW.cx, 0, 0);
+  const surface = waving(new THREE.MeshBasicMaterial({
     color: 0x7fd0ee, alphaMap: fadeOut, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, fog: false,
-  })));
-  scene.add(new THREE.Mesh(surfaceGeo, new THREE.MeshBasicMaterial({
+  }), uni, true);
+  const ripples = waving(new THREE.MeshBasicMaterial({
     color: 0xcff4ff, map: ripple, alphaMap: fadeOut, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false,
     blending: THREE.AdditiveBlending,
-  })));
+  }), uni, false);
+  scene.add(new THREE.Mesh(surfaceGeo, surface), new THREE.Mesh(surfaceGeo, ripples));
 
   // Light rays slanting down from the surface.
   const rayTex = gradientTexture([[0, "rgba(255,255,255,0.9)"], [0.6, "rgba(255,255,255,0.25)"], [1, "rgba(255,255,255,0)"]], true);
   const rays = [];
+  const rayDim = { value: 1 }; // less sun under clouds
   for (let i = 0; i < 8; i++) {
     const mat = new THREE.MeshBasicMaterial({ map: rayTex, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
     const ray = new THREE.Mesh(new THREE.PlaneGeometry(2 + (i % 3), 36), mat);
@@ -657,6 +797,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
   const bubbles = new Bubbles(scene);
   const specks = new Specks(scene);
   const fish = new Fish(scene);
+  const weather = new Weather({ scene, renderer, fog: scene.fog, hemi, sun, surface, ripples, uni, rayDim, flag });
 
   let w = 1, h = 1;
   function resize(width, height) {
@@ -678,16 +819,22 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
 
   let drift = !reducedMotion;
   const boatBob = { y: 0 };
+  // The boat's swell and the ripples run on their own clocks, so a rougher
+  // sea speeds them up without a jump.
+  let swell = 0, rippleAt = 0;
 
   // render draws a frame at t seconds (the scene's clock).
   function render(t, dt) {
     const still = !drift;
+    const rock = weather.update(t, dt, still);
     if (!still) {
       uni.time.value = t;
-      ripple.offset.set(t * 0.01, t * 0.006);
-      boat.position.y = boatBob.y = Math.sin(t * 0.7) * 0.08;
-      boat.rotation.x = Math.sin(t * 0.55) * 0.012;
-      rays.forEach((r, i) => (r.material.opacity = 0.07 + 0.05 * Math.sin(t * 0.3 + i * 1.7)));
+      swell += dt * (0.6 + rock * 0.4);
+      rippleAt += dt * rock;
+      ripple.offset.set(rippleAt * 0.01, rippleAt * 0.006);
+      boat.position.y = boatBob.y = Math.sin(swell * 0.7) * 0.08 * rock;
+      boat.rotation.x = Math.sin(swell * 0.55) * 0.012 * rock;
+      rays.forEach((r, i) => (r.material.opacity = (0.07 + 0.05 * Math.sin(t * 0.3 + i * 1.7)) * rayDim.value));
       specks.update(t, dt);
       fish.update(t);
       markers.update(t);
@@ -695,9 +842,10 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
       camera.position.set(base.x + Math.sin(t * 0.05) * 4, base.y + Math.sin(t * 0.083) * 0.8, base.z + Math.cos(t * 0.05) * 1.5);
     } else {
       camera.position.copy(base);
+      rays.forEach((r) => (r.material.opacity = 0.1 * rayDim.value));
     }
     bubbles.update(t, still ? 0 : dt);
-    fleet.update(t, still);
+    fleet.update(t, still, rock);
     camera.lookAt(look);
     renderer.render(scene, camera);
   }
@@ -724,6 +872,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
     resize, render, project, pick, divers, ropes, lines, bubbles, boatBob, camera,
     setPOIs: (list) => markers.set(list),
     setFleet: (boats) => fleet.set(boats),
+    setWeather: (w) => weather.set(w),
     setReducedMotion(on) {
       drift = !on;
     },
@@ -737,6 +886,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
         }
       });
       uni.caustic.value.dispose();
+      uni.clouds.value.dispose();
       scene.background?.dispose?.();
       renderer.dispose();
     },

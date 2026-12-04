@@ -69,6 +69,10 @@
 .dive-hud[data-level="ok"] .status{color:var(--ok)}
 .dive-hud[data-level="warn"] .status{color:var(--running)}
 .dive-hud[data-level="bad"] .status{color:var(--bad)}
+.dive-hud .weather{font-size:calc(18 * var(--u));color:#cde7f5;margin:calc(-4 * var(--u)) 0 calc(10 * var(--u))}
+.dive-hud .weather[hidden]{display:none}
+.dive-hud .weather[data-state="choppy"]{color:#ffe08a}
+.dive-hud .weather[data-state="storm"]{color:#ffb4a8;font-weight:600}
 .dive-hud .counts{display:grid;grid-template-columns:repeat(2,auto);gap:calc(4 * var(--u)) calc(28 * var(--u));justify-content:start}
 .dive-hud .c{display:flex;align-items:baseline;gap:calc(10 * var(--u));font-size:calc(20 * var(--u));color:#cde7f5}
 .dive-hud .c b{font-size:calc(32 * var(--u));color:#fff;font-variant-numeric:tabular-nums;min-width:1.2em;text-align:right}

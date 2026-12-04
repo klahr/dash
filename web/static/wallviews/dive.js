@@ -6,6 +6,9 @@
 // (review, merging), back on board (merged), or floating up with an orange
 // buoy (failed). Each runner is a smaller boat on the surface, a light per
 // slot, and a line runs from a working diver up to its runner's boat.
+// The weather is Claude usage: calm, choppier as a limit nears, a storm
+// when it will run out; the boat's flag flies at half-mast while the queue
+// is paused.
 // docs/wall.md, "Dive view", says what each place means.
 //
 // This file is the glue: the wall host's interface, the divers' motion
@@ -14,7 +17,7 @@
 import { createScene } from "./divescene.js";
 import { TENDER } from "./divemodels.js";
 import {
-  BAR, BOAT, FLEET, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
+  BAR, BOAT, FLEET, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, weatherOf,
   entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
@@ -596,6 +599,7 @@ function buildHUD() {
   hud = h("div", { class: "dive-hud" },
     h("div", { class: "top" }, h("span", { class: "org" }, ctx.brand), h("span", { class: "clock num" }, "")),
     h("div", { class: "status" }, h("span", { class: "sym" }), h("span", { class: "txt" }, "Loading…")),
+    h("div", { class: "weather", hidden: "" }),
     h("div", { class: "counts" },
       count("water", "in the water"), count("working", "working"), count("stop", "at the safety stop"), count("board", "back on board today")),
     h("div", { class: "legend" },
@@ -604,6 +608,8 @@ function buildHUD() {
     h("div", {}, h("b", {}, "At the wreck"), " running, at its project's light"),
     h("div", {}, h("b", {}, "Safety stop"), " in review and merging, until merged"),
     h("div", {}, h("b", {}, "Small boats"), " runners: a light per slot, lit while busy"),
+    h("div", {}, h("b", {}, "Weather"), " Claude usage: a storm if it will run out"),
+    h("div", {}, h("b", {}, "Flag at half-mast"), " the queue is paused"),
       h("div", {}, h("b", { class: "orange" }, "Orange buoy"), " failed")));
   return hud;
 }
@@ -617,9 +623,26 @@ function setHUD(data) {
   hud.dataset.level = st.level || "ok";
   hud.querySelector(".sym").textContent = STATUS_SYMBOL[st.level] || "";
   hud.querySelector(".status .txt").textContent = st.label || "";
+  setWeatherLine(data);
   const c = counts(data);
   for (const el of hud.querySelectorAll("b[data-k]")) el.textContent = String(c[el.dataset.k]);
   setBoatLabel(c);
+}
+
+// setWeatherLine says the weather in the HUD, as the scene shows it: the
+// fullest usage window (usage numbers are fine in the public view), and a
+// paused queue. Nothing when usage isn't known and the queue runs.
+function setWeatherLine(data) {
+  const w = weatherOf(data);
+  scene?.setWeather(w);
+  const el = hud.querySelector(".weather");
+  const parts = [];
+  if (w.words) parts.push(w.words);
+  if (w.paused) parts.push("Queue paused");
+  const s = parts.join(" · ");
+  if (el.textContent !== s) el.textContent = s;
+  el.hidden = !s;
+  el.dataset.state = w.state;
 }
 
 function setClock() {

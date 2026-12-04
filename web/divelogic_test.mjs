@@ -4,7 +4,7 @@ import {
   BAG, BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   FLEET, diveLines, fleet, ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
-  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf,
+  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf, weatherOf,
 } from "./static/wallviews/divelogic.js";
 
 const projects = (n) => Array.from({ length: n }, (_, i) => ({ id: "p" + String(i).padStart(3, "0"), name: "Project " + i, color: "" }));
@@ -322,4 +322,50 @@ test("dive lines run from a working diver to its runner's boat, unless there are
   const crowd = Array.from({ length: FLEET.lineMax + 1 }, (_, i) => ({ id: "t" + i, runner: "A" }));
   assert.deepEqual(diveLines(crowd, boats), []);
   assert.equal(diveLines(crowd.slice(1), boats).length, FLEET.lineMax);
+});
+
+test("the weather follows the fullest usage window", () => {
+  const win = (name, utilization, extra = {}) => ({ name, utilization, ...extra });
+  const usage = (windows, known = true) => ({ usage: { known, windows, accounts: [] } });
+
+  const unknown = weatherOf(usage([win("five_hour", 0.99, { runs_out: true })], false));
+  assert.equal(unknown.state, "calm", "unknown usage is plain calm");
+  assert.equal(unknown.rough, 0);
+  assert.equal(unknown.storm, false);
+  assert.equal(unknown.words, "");
+  assert.equal(weatherOf(null).state, "calm");
+  assert.equal(weatherOf({}).known, false);
+
+  const calm = weatherOf(usage([win("five_hour", 0.3), win("seven_day", 0.55)]));
+  assert.equal(calm.state, "calm");
+  assert.equal(calm.rough, 0);
+  assert.equal(calm.window.name, "seven_day", "the fullest window");
+  assert.match(calm.words, /weekly limit at 55%/);
+
+  const choppy = weatherOf(usage([win("five_hour", 0.8), win("seven_day", 0.2)]));
+  assert.equal(choppy.state, "choppy");
+  assert.ok(Math.abs(choppy.rough - 0.5) < 1e-9, "half way from calm to full");
+  const rougher = weatherOf(usage([win("five_hour", 0.95)]));
+  assert.ok(rougher.rough > choppy.rough && rougher.rough < 1);
+
+  const storm = weatherOf(usage([win("five_hour", 0.4, { runs_out: true }), win("seven_day", 0.7)]));
+  assert.equal(storm.state, "storm", "running out is a storm, however full");
+  assert.equal(storm.rough, 1);
+  assert.equal(storm.window.name, "five_hour");
+  assert.match(storm.words, /^Storm: 5-hour limit runs out \(40%\)/);
+  assert.equal(weatherOf(usage([win("seven_day", 1)])).state, "storm", "a full window is a storm too");
+});
+
+test("with several accounts, the weather is the roomiest account's", () => {
+  const acct = (label, ...windows) => ({ label, windows });
+  const data = (accounts, paused = false) => ({ usage: { known: true, windows: accounts[0].windows, accounts }, queue: { paused } });
+  const out = acct("A", { name: "five_hour", utilization: 1, runs_out: true });
+  const fine = acct("B", { name: "five_hour", utilization: 0.2 }, { name: "seven_day", utilization: 0.7 });
+  const w = weatherOf(data([out, fine]));
+  assert.equal(w.state, "choppy", "B still runs the queue: its fullest window, 70%");
+  assert.equal(w.window.name, "seven_day");
+  const both = weatherOf(data([out, acct("B", { name: "seven_day", utilization: 0.5, runs_out: true })], true));
+  assert.equal(both.state, "storm", "every account runs out");
+  assert.equal(both.paused, true);
+  assert.equal(weatherOf({ usage: { known: false, accounts: [] }, queue: { paused: true } }).paused, true, "a paused queue shows without usage");
 });

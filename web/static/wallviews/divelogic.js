@@ -687,3 +687,52 @@ export function counts(data) {
   }
   return c;
 }
+
+// ---- the weather ----
+
+// WEATHER is where the weather turns: below calm of the fullest usage
+// window the sea is calm and the sky clear; from there to full it grows
+// choppier and cloudier.
+export const WEATHER = { calm: 0.6, full: 1 };
+
+// WINDOW_WORDS name the usage windows (/api/wall usage windows[].name).
+export const WINDOW_WORDS = { five_hour: "5-hour", seven_day: "weekly" };
+
+// weatherOf is the weather for /api/wall data: its Claude usage (usage)
+// and whether the queue is paused (queue.paused). { state ("calm",
+// "choppy" or "storm"), rough (0 calm … 1 storm), storm, paused, known,
+// window (the fullest window, or null), words (for the HUD, "" when calm
+// and unknown) }.
+//
+// The weather is that of the account with the most room left (the queue
+// runs on while any account can), and of its fullest window: calm below
+// WEATHER.calm, rougher up to full, a storm when it will run out before it
+// resets (runs_out) or is full. Unknown usage is plain calm.
+export function weatherOf(data) {
+  const u = data?.usage || {};
+  const paused = !!data?.queue?.paused;
+  const accts = Array.isArray(u.accounts) && u.accounts.length > 1 ? u.accounts : null;
+  const sets = accts ? accts.map((a) => a?.windows || []) : u.known ? [u.windows || []] : [];
+  let best = null;
+  for (const ws of sets) {
+    let top = null;
+    for (const w of ws) {
+      const util = Number(w?.utilization);
+      if (!w || !Number.isFinite(util)) continue;
+      const out = !!w.runs_out || util >= WEATHER.full;
+      const k = out ? Math.max(util, WEATHER.full) + 1 : util; // running out ranks above any level
+      if (!top || k > top.k) top = { k, w, util, out };
+    }
+    if (top && (!best || top.k < best.k)) best = top;
+  }
+  if (!best) return { state: "calm", rough: 0, storm: false, paused, known: false, window: null, words: "" };
+  const storm = best.out;
+  const rough = storm ? 1 : Math.min(1, Math.max(0, (best.util - WEATHER.calm) / (WEATHER.full - WEATHER.calm)));
+  const state = storm ? "storm" : rough > 0 ? "choppy" : "calm";
+  const pct = Math.round(best.util * 100) + "%";
+  const name = WINDOW_WORDS[best.w.name] || "usage";
+  const words = storm
+    ? `Storm: ${name} limit runs out (${pct})`
+    : (state === "calm" ? "Calm seas" : "Choppy") + `: ${name} limit at ${pct}`;
+  return { state, rough, storm, paused, known: true, window: best.w, words };
+}
