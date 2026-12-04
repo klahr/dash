@@ -50,10 +50,16 @@ Or from the dashboard: open the Dash project's pipeline on **Releases** and use 
 section ([Tag a release](releases.md#tag-a-release)). The workflow runs for tags matching
 `[0-9]+.[0-9]+.[0-9]+*`, which is the project's default tag format `X.Y.Z`.
 
-The [Release workflow](../.github/workflows/release.yml) runs the tests, then GoReleaser
+Tag a commit on `main` after its CI there is green. The
+[Release workflow](../.github/workflows/release.yml) doesn't run the tests again. It checks that
+the `Go`, `Docker image` and `GoReleaser config` checks passed on the tagged commit, and waits up
+to about 20 minutes if they are still running. It also runs `govulncheck` again. Then GoReleaser
 ([`.goreleaser.yaml`](../.goreleaser.yaml)) builds and publishes the release, with a changelog
 from the commits since the previous tag. A tag with a suffix, such as `1.2.0-rc.1`, is marked
 as a pre-release.
+
+If the check fails (a check failed or was cancelled, or the commit isn't on `main`), re-run CI on
+that commit in GitHub Actions. When it is green, re-run the Release workflow.
 
 The workflows pin an exact GoReleaser version (`version:` in
 [`release.yml`](../.github/workflows/release.yml) and [`ci.yml`](../.github/workflows/ci.yml)).

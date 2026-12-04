@@ -4,23 +4,95 @@ on:
   push:
     tags: ["[0-9]+.[0-9]+.[0-9]+*"] # X.Y.Z, e.g. 1.2.0 or 1.2.0-rc.1
 
-permissions:
-  contents: write # create the GitHub release and upload its files
-  packages: write # push the hub image to ghcr.io/<owner>/dash
+# Each job sets its own.
+permissions: {}
 
 jobs:
-  # All of CI (tests, vet, staticcheck, govulncheck, the image builds) must
-  # pass on the tagged commit before anything is published.
-  ci:
-    name: CI
-    uses: ./.github/workflows/ci.yml
+  # CI isn't run again here. The tagged commit must be on main, where the push
+  # already ran ci.yml, and these checks from that run must have passed. Keep
+  # the names in step with the jobs' name: in ci.yml. Waits up to 20 minutes
+  # for checks still running. govulncheck runs again, so a vulnerability
+  # published since the merge still stops a release.
+  verify:
+    name: Verify CI
+    runs-on: ubuntu-latest
     permissions:
+      checks: read
       contents: read
+    steps:
+      - name: Tagged commit is on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          # "behind" or "identical": the commit is main or an ancestor of it.
+          status=$(gh api "repos/$REPO/compare/main...$SHA" --jq .status)
+          case "$status" in
+            behind|identical) echo "$SHA is on main" ;;
+            *)
+              echo "::error::The tagged commit $SHA isn't on main (compare: $status), so CI never ran on it. Tag a commit on main."
+              exit 1
+              ;;
+          esac
+
+      - name: CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          required=("Go" "Docker image" "GoReleaser config")
+          deadline=$((SECONDS + 20 * 60))
+          while :; do
+            # Only GitHub Actions' check runs; the latest run of each name.
+            runs=$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+              --jq '.check_runs[] | select(.app.slug == "github-actions") | {name, id, status, conclusion}' | jq -s .)
+            pending=() failed=()
+            for name in "${required[@]}"; do
+              run=$(jq -c --arg n "$name" '[.[] | select(.name == $n)] | max_by(.id)' <<<"$runs")
+              status=$(jq -r '.status // "missing"' <<<"$run")
+              conclusion=$(jq -r '.conclusion // ""' <<<"$run")
+              echo "$name: $status $conclusion"
+              if [ "$status" != completed ]; then
+                pending+=("$name ($status)")
+              elif [ "$conclusion" != success ]; then
+                failed+=("$name ($conclusion)")
+              fi
+            done
+            if [ ${#pending[@]} -eq 0 ] || [ $SECONDS -ge $deadline ]; then
+              break
+            fi
+            echo "Waiting for: ${pending[*]}"
+            sleep 30
+          done
+          problems=("${failed[@]}" "${pending[@]}")
+          if [ ${#problems[@]} -gt 0 ]; then
+            for p in "${problems[@]}"; do
+              echo "::error::CI check $p didn't pass on $SHA."
+            done
+            echo "::error::Re-run CI on this commit in GitHub Actions (for example a cancelled run), then re-run this Release workflow."
+            exit 1
+          fi
+          echo "All CI checks passed on $SHA."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The same pinned version as in ci.yml.
+      - name: Govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
   goreleaser:
     name: GoReleaser
-    needs: ci
+    needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release and upload its files
+      packages: write # push the hub image to ghcr.io/<owner>/dash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
