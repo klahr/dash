@@ -428,6 +428,14 @@ function onTap(e) {
 
 // ---- the view ----
 
+// Space shows or hides the HUD, for a clear view of the scene.
+function onKey(e) {
+  if (e.key !== " " || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.("input, textarea, select, button, [contenteditable]")) return;
+  e.preventDefault();
+  hud?.classList.toggle("off");
+}
+
 function onResize() {
   scene.resize(box.clientWidth, box.clientHeight);
   for (const d of divers.values()) d.tagW = d.tagH = 0;
@@ -464,6 +472,7 @@ export default {
       throw new Error("this screen can't draw 3D (WebGL is off or missing)", { cause: e });
     }
     addEventListener("resize", onResize);
+    addEventListener("keydown", onKey);
     canvas.addEventListener("click", onTap);
     onResize();
     setClock();
@@ -487,6 +496,7 @@ export default {
   unmount() {
     cancelAnimationFrame(raf);
     removeEventListener("resize", onResize);
+    removeEventListener("keydown", onKey);
     clearTimeout(cardTimer);
     scene?.dispose();
     scene = null;

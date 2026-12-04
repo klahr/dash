@@ -38,7 +38,8 @@
    status, the counts, and what each place means. */
 .dive-hud{position:absolute;left:calc(28 * var(--u));bottom:calc(24 * var(--u));padding:calc(16 * var(--u)) calc(22 * var(--u));
   border-radius:calc(18 * var(--u));background:rgba(6,24,40,.66);color:#fff;
-  box-shadow:0 calc(4 * var(--u)) calc(24 * var(--u)) rgba(0,0,0,.25)}
+  box-shadow:0 calc(4 * var(--u)) calc(24 * var(--u)) rgba(0,0,0,.25);transition:opacity .4s,visibility .4s}
+.dive-hud.off{opacity:0;visibility:hidden}
 .dive-hud .top{display:flex;justify-content:space-between;align-items:baseline;gap:calc(24 * var(--u))}
 .dive-hud .org{font-size:calc(22 * var(--u));color:#cde7f5;font-weight:600}
 .dive-hud .clock{font-size:calc(40 * var(--u));font-weight:700;font-variant-numeric:tabular-nums}
