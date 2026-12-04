@@ -1,11 +1,15 @@
 package queue
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/model"
@@ -21,14 +25,38 @@ func (h *harness) approveFresh(id string) {
 }
 
 // onMain is file's content on the project's main branch, or "" when main
-// doesn't have it.
+// doesn't have it. A task is Merged before its worktree and branch are
+// removed, so a read here can meet git rewriting the refs, which on a busy
+// Windows machine fails for a moment: a failed read is retried, not taken for
+// a missing file.
 func (h *harness) onMain(file string) string {
 	h.t.Helper()
-	out, err := exec.Command("git", "-C", h.proj.Path, "show", "main:"+file).Output()
-	if err != nil {
-		return ""
+	var err error
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		var ls, out []byte
+		if ls, err = h.gitOut("ls-tree", "main", "--", file); err != nil {
+			continue
+		}
+		if len(bytes.TrimSpace(ls)) == 0 {
+			return "" // main is there, the file isn't
+		}
+		if out, err = h.gitOut("show", "main:"+file); err == nil {
+			return string(out)
+		}
 	}
-	return string(out)
+	h.t.Fatalf("read %s on main: %v", file, err)
+	return ""
+}
+
+// gitOut runs git in the project's folder and returns its output; an error
+// carries what git printed on stderr.
+func (h *harness) gitOut(args ...string) ([]byte, error) {
+	out, err := exec.Command("git", append([]string{"-C", h.proj.Path}, args...)...).Output()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		err = fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, bytes.TrimSpace(ee.Stderr))
+	}
+	return out, err
 }
 
 func testRuns(t *testing.T, h *harness, id string) int {
