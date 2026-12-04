@@ -278,10 +278,8 @@ func (g *Git) command(ctx context.Context, dir string, env []string, bin string,
 		cmd.Env = append(cmd.Env, pin...) // last, so they win
 	}
 	if tool == localrun.Git {
-		if gh, err := exec.LookPath(g.ghBin()); err == nil {
-			if abs, err := filepath.Abs(gh); err == nil {
-				cmd.Env = ghCredentialEnv(cmd.Env, abs)
-			}
+		if abs, ok := ghPaths.find(g.ghBin()); ok {
+			cmd.Env = ghCredentialEnv(cmd.Env, abs)
 		}
 	}
 	// When ctx ends, git is killed but a child it started (ssh) may keep the
@@ -298,6 +296,61 @@ func (g *Git) command(ctx context.Context, dir string, env []string, bin string,
 // get it.
 func ghCredentialEnv(env []string, gh string) []string {
 	return gitConfigEnv(env, "credential.https://github.com.helper", "!"+shellQuote(gh)+" auth git-credential")
+}
+
+// ghPathTTL is how long a found (or missing) gh is trusted before PATH is
+// searched again, so installing or removing gh while Dash runs is noticed.
+const ghPathTTL = 30 * time.Second
+
+// ghPaths caches where gh is, for command: every git command adds gh as a
+// credential helper, and searching PATH for it each time is slow on Windows
+// (a stat for every PATH entry and PATHEXT extension), which the tests
+// running git thousands of times felt most.
+var ghPaths ghPathCache
+
+// ghPathCache maps a gh binary name to its absolute path. An entry is keyed
+// by the name, PATH, PATHEXT and the working directory, all of which change
+// what LookPath finds, so a test that puts a fake gh first in PATH gets it.
+type ghPathCache struct {
+	mu      sync.Mutex
+	entries map[ghPathKey]ghPathEntry
+	now     func() time.Time // time.Now when nil; tests set it
+}
+
+type ghPathKey struct{ bin, path, pathext, wd string }
+
+type ghPathEntry struct {
+	abs   string
+	ok    bool
+	found time.Time
+}
+
+// find is gh's absolute path (bin looked up in PATH, as exec.LookPath does),
+// or false when it isn't there.
+func (c *ghPathCache) find(bin string) (string, bool) {
+	wd, _ := os.Getwd()
+	key := ghPathKey{bin, os.Getenv("PATH"), os.Getenv("PATHEXT"), wd}
+	now := time.Now
+	if c.now != nil {
+		now = c.now
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, hit := c.entries[key]; hit && now().Sub(e.found) < ghPathTTL {
+		return e.abs, e.ok
+	}
+	var e ghPathEntry
+	if gh, err := exec.LookPath(bin); err == nil {
+		if abs, err := filepath.Abs(gh); err == nil {
+			e.abs, e.ok = abs, true
+		}
+	}
+	e.found = now()
+	if c.entries == nil || len(c.entries) >= 64 {
+		c.entries = map[ghPathKey]ghPathEntry{} // tests make many PATHs; don't keep them all
+	}
+	c.entries[key] = e
+	return e.abs, e.ok
 }
 
 // gitConfigEnv adds config to env as GIT_CONFIG_KEY_n/VALUE_n pairs (kv is
