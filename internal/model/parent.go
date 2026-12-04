@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Parent tasks group related tasks on the Board under one card that opens
-// and closes. A parent (Kind KindParent) has a title and an optional
+// Parent tasks group related tasks on the Board: a header in each column
+// the group has tasks in, with those tasks under it. A parent (Kind KindParent) has a title and an optional
 // description (its Prompt) and never runs Claude: it has no worktree,
 // branch, diff, queue or review. Its children name it in their ParentID.
 // One level only: a parent can't have a parent.
@@ -14,10 +14,6 @@ import (
 // A parent is a draft while it is open. Its status on the Board comes from
 // its children (ParentRollup); when every child is merged or deleted it
 // closes on its own: merged when one of them was, deleted when none is left.
-//
-// A parent queued as one (Queue all) is Held: its tasks stay on its card in
-// Drafts as they run, instead of each going to its own column, and the card
-// moves to Done only once they are all merged.
 
 // KindParent is the Kind of a parent task.
 const KindParent = "parent"

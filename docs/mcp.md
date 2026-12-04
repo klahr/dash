@@ -201,7 +201,7 @@ status except running or merging.
   name and the drafts' ids, the most severe first), the drafts that fit in no group, and `by`
   (`claude`, or `rules` when Claude wasn't available). Claude shows you the groups, then, when
   you agree, calls `combine_todos` once per group, or `group_under_parent` to keep each group's
-  drafts as separate tasks under one parent card. It asks which you want when it isn't clear.
+  drafts as separate tasks under one parent task. It asks which you want when it isn't clear.
 - `group_under_parent(todos, parent, title)` puts drafts under a [parent task](tasks.md#parent-tasks):
   an existing one (`parent`) or a new one (`title`, default the first draft's title). A draft in
   another parent moves. It returns the parent.
@@ -223,8 +223,6 @@ parent. The REST API:
   `children`, `counts` (by status), `severity` (the worst) and `summary`, e.g.
   `"3 drafts · 1 running · 2 done"`.
 - `POST /api/todos/{id}/queue-all` queues the parent's drafts: `{"queued": [...], "errors": [...]}`.
-  It also sets `held` on the parent: the Board keeps its tasks on its card, and the card moves
-  with them.
 - `POST /api/todos/{id}/ungroup` takes every task out and deletes the parent.
 - `DELETE /api/todos/{id}` on a parent ungroups its tasks; with `?children=delete` it deletes
   its tasks that aren't merged too. It refuses, before deleting any, when one is running or

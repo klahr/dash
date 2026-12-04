@@ -40,8 +40,8 @@ function openProposal(p, ids, pid) {
   const list = h("ol", { class: "group-list", "aria-label": "Proposed groups" });
   const hint = h("p", { class: "hint group-hint" });
   const go = h("button", { class: "btn primary group-go", value: "combine" }, "Combine");
-  // Keep as groups: each group's drafts stay separate tasks, under one parent card (parents.js).
-  const keep = h("button", { class: "btn group-keep", value: "keep", title: "Keep each group's drafts as separate tasks, under one parent card on the Board" }, "Keep as groups");
+  // Keep as groups: each group's drafts stay separate tasks, under one group (parents.js).
+  const keep = h("button", { class: "btn group-keep", value: "keep", title: "Keep each group's drafts as separate tasks, in one group on the Board" }, "Keep as groups");
   const { dialog, form } = openSheet({
     title: "Group & combine", small: false, cls: "group-sheet",
     body: [hint, list],

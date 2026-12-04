@@ -105,26 +105,30 @@ The board's columns follow a task: *Drafts*, *Queued*, *Running*, *Review*, *Mer
 
 ## Parent tasks
 
-A parent task groups related tasks under one card in *Drafts*. It never runs: it has no worktree,
-branch, diff or review, only a title and an optional description.
+A parent task groups related tasks on the Board. It never runs: it has no worktree, branch, diff
+or review, only a title and an optional description.
 
-- Its card shows the title, how many tasks it holds, their worst severity, and their status in
-  words, e.g. "3 drafts · 1 running · 2 done".
-- Click the card, or its chevron, to open it. Its drafts show under it, indented. Each works like
-  any draft: open, edit, queue, delete. Click again to close it. Dash remembers which parents are
-  open on this device; a new parent starts closed.
-- A task that leaves *Drafts* (queued, running, done) is a card of its own in its column, with a
-  small **in <parent>** label. Click the label to show the parent.
-- To queue the whole group, use **⋯ → Queue all**, or press <kbd>s</kbd> on its card. The group
-  is then marked **queued**, and its tasks stay under it as they run, each showing its own
-  status. The group's card moves with its tasks: it is in the column of the one furthest behind.
-  When they are all running it is in *Running*; when they are all merged, in *Merged*.
-- A search or tag that matches a task inside a closed parent opens the parent, so the match shows.
+- The group shows in every column it has tasks in. Each task stays in its own column, under a
+  header for the group there. A group with no tasks yet shows in *Drafts*.
+- The header shows the group's title and how many of its tasks are in that column, e.g.
+  "Auth cleanup · 2 of 5", the worst severity of its tasks, and **⋯**.
+- Under the title, a thin bar shows the group's tasks by status, in the board's colours: draft,
+  queued, running, in review, merging, failed, done. Hover over it, or use a screen reader, to
+  read the counts, e.g. "3 drafts, 1 running, 2 done". Click a part of the bar to go to the
+  group's header in that status's column.
+- Click a header to collapse or expand the group in that column. Dash remembers this per group
+  and column on this device. A group starts collapsed in *Drafts* and expanded in the other
+  columns.
+- Each task under a header works like any task: open, edit, queue, review, delete.
+- To queue all the group's drafts, use **⋯ → Queue all**, or press <kbd>s</kbd> on a header.
+  Each task then moves on to its own column.
+- A search or tag that matches a task in a collapsed group expands it, so the match shows.
 - A parent closes by itself once all its tasks are merged or deleted.
-- **⋯** on the card has **Queue all** (its drafts), **Combine…** ([Group & combine](#group--combine)
-  on its drafts), **Rename**, **Add description…**, **Ungroup** (its tasks stand on their own,
-  the parent goes) and **Delete all…**. **Delete all…** asks whether to delete its tasks too, or
-  only the group.
+- **⋯** on any of the group's headers has **Queue all** (its drafts), **Combine…**
+  ([Group & combine](#group--combine) on its drafts), **Rename**, **Add description…**,
+  **Ungroup** (its tasks stand on their own, the parent goes) and **Delete all…**. **Delete
+  all…** asks whether to delete its tasks too, or only the group.
+- On a phone the board shows one column at a time; each column has its own header for the group.
 - One level only: a parent can't be inside another parent. A goal's tasks can have a parent too.
 
 Each scan run puts the drafts it adds under a parent of its own, named after the scan and the
@@ -137,10 +141,10 @@ is highlighted instead of a gap.
 
 - Onto a draft with no parent: a new parent holds both, named after that draft. Type a new name
   right away and press <kbd>Enter</kbd>, or <kbd>Esc</kbd> to keep it.
-- Onto a parent, or onto a task in one: the dragged draft joins that parent.
+- Onto a group's header, or onto a task in a group: the dragged draft joins that group.
 - Drop it near the top or bottom edge of a card to move it between cards, as before. Dropped
-  among an open parent's tasks, it joins that parent.
-- Drag a task out of its parent's list, anywhere else in *Drafts*, to take it out. A parent left
+  among an expanded group's tasks, it joins that group.
+- Drag a task out of its group's list, anywhere else in *Drafts*, to take it out. A parent left
   with one task goes, and that task stands on its own.
 - On a phone, long-press a card to drag it.
 - Only drafts group by dragging. Dropping on a card in another column moves the card as usual.

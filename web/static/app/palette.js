@@ -499,7 +499,7 @@ async function handleNormal(k, n, hadCount) {
           // only shows it: what it was on may have moved.
           if (!keys.active) return moveCursor(lane, row);
           const t = cursorTodo();
-          if (parentKey(t)) return; // a parent opens or closes (parents.js)
+          if (parentKey(t, LANES[lane].key)) return; // a group opens or closes in this column (parents.js)
           if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
           if (t) return openDetail(t.id);
           return;

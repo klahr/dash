@@ -9,12 +9,13 @@ import (
 	"github.com/chromedp/chromedp/kb"
 )
 
-// A parent task groups drafts under one card in Drafts that opens and
+// A parent task groups drafts under a header in Drafts that opens and
 // closes (remembered across a reload); a search match inside opens it;
 // dropping a draft onto the middle of a child's card puts it in the parent,
 // and dragging a child out of the list takes it out; a child that leaves
-// Drafts is a card of its own, labelled with its parent; the parent's ⋯
-// ungroups. On a wide screen and a phone's.
+// Drafts goes to its own column, under a header of the group there; a
+// segment of the header's status bar shows the header in its column; the
+// parent's ⋯ ungroups. On a wide screen and a phone's.
 func TestBrowserParentTasks(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -36,15 +37,21 @@ func TestBrowserParentTasks(t *testing.T) {
 		return td.ParentID
 	}
 
+	// head is the group's header in column lane; bar its status bar's words.
+	head := func(lane string) string {
+		return fmt.Sprintf(`#board .col[data-lane=%s] .parent-item[data-id=%q] .parent-card`, lane, parent.ID)
+	}
+	bar := fmt.Sprintf(`(document.querySelector(%q)?.getAttribute("aria-label") || "")`, cardSel(parent.ID)+" .group-bar")
+
 	b := newBrowser(t, chrome)
 	b.signIn(h)
 	b.waitCard(c, "draft")
-	b.waitJS("the parent's card, closed, its tasks inside it", fmt.Sprintf(`(() => {
+	b.waitJS("the group's header, closed, its tasks under it", fmt.Sprintf(`(() => {
 		const p = document.querySelector(%q);
-		return p?.matches(".parent-card:not(.open)") && /2 drafts/.test(p.querySelector(".parent-summary").textContent) &&
-			p.querySelector(".parent-count")?.textContent === "2" && !document.querySelector(%q) && !document.querySelector(%q) &&
+		return p?.matches(".parent-card:not(.open)") && %s === "2 drafts" &&
+			p.querySelector(".parent-of")?.textContent === "2 of 2" && !document.querySelector(%q) && !document.querySelector(%q) &&
 			document.querySelector('#board .col[data-lane=draft] .col-head .n').textContent === "3";
-	})()`, cardSel(parent.ID), cardSel(a), cardSel(b2)))
+	})()`, head("draft"), bar, cardSel(a), cardSel(b2)))
 	b.until("open it", fmt.Sprintf(`document.querySelector(%q)?.matches(".open") && document.querySelector(%q)?.closest("li.child-item") && document.querySelector(%q)?.closest("li.child-item.last")`,
 		cardSel(parent.ID), cardSel(a), cardSel(b2)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
 	b.do("reload", chromedp.Reload())
@@ -72,7 +79,7 @@ func TestBrowserParentTasks(t *testing.T) {
 		fire("pointerup", t.left + 80, t.top + t.height / 2);
 		true`, cardSel(c), cardSel(a), cardSel(a)))
 	b.waitJS("Alpha was the group target, without a gap", `window.e2e.over && window.e2e.quiet`)
-	b.waitJS("Gamma in the parent", fmt.Sprintf(`!!document.querySelector(%q)?.closest("li.child-item") && /3 drafts/.test(document.querySelector(%q).textContent)`, cardSel(c), cardSel(parent.ID)))
+	b.waitJS("Gamma in the parent", fmt.Sprintf(`!!document.querySelector(%q)?.closest("li.child-item") && %s === "3 drafts"`, cardSel(c), bar))
 	if got := parentOf(c); got != parent.ID {
 		t.Fatalf("Gamma's parent after the drop: %q, want %q", got, parent.ID)
 	}
@@ -88,40 +95,45 @@ func TestBrowserParentTasks(t *testing.T) {
 		const slot = document.querySelector('#board .col[data-lane=draft] .cards .drop-slot').getBoundingClientRect();
 		fire("pointerup", slot.left + 80, slot.top + 3);
 		true`, cardSel(c), cardSel(parent.ID)))
-	b.waitJS("Gamma alone again", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q)?.closest("li.child-item") && /2 drafts/.test(document.querySelector(%q).textContent)`,
-		cardSel(c), cardSel(c), cardSel(parent.ID)))
+	b.waitJS("Gamma alone again", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q)?.closest("li.child-item") && %s === "2 drafts"`,
+		cardSel(c), cardSel(c), bar))
 	if got := parentOf(c); got != "" {
 		t.Fatalf("Gamma's parent after dragging it out: %q", got)
 	}
 
-	// A child that leaves Drafts is a card of its own, labelled with its parent.
+	// A child that leaves Drafts goes to its own column, under a header of
+	// its group there; the header in Drafts counts the one left.
 	api.must("POST", "/api/todos/"+b2+"/enqueue", nil, http.StatusOK, nil)
-	b.waitJS("Beta queued, in its parent", fmt.Sprintf(`(() => {
-		const q = document.querySelector('#board .col:not([data-lane=draft]) .todo[data-id=%q]');
-		return /in Login fixes/.test(q?.querySelector(".in-parent")?.textContent || "") && /1 draft · 1 queued|1 draft · 1 running/.test(document.querySelector(%q).textContent);
-	})()`, b2, cardSel(parent.ID)))
+	b.waitJS("Beta out of Drafts, under the group's header in its column", fmt.Sprintf(`(() => {
+		const kid = document.querySelector('#board .col:not([data-lane=draft]) li.child-item[data-parent=%q] .todo[data-id=%q]');
+		const col = kid?.closest(".col");
+		return !!col && col.querySelector('.parent-item[data-id=%q] .parent-of')?.textContent === "1 of 2" &&
+			document.querySelector(%q + " .parent-of")?.textContent === "1 of 2" && /^1 draft, 1 (queued|running|in review)$/.test(%s);
+	})()`, parent.ID, b2, parent.ID, head("draft"), bar))
 
-	// Queue all holds the group: its tasks stay under it, whatever their
-	// status, and its card moves with them; once the runner has run both,
-	// it is in Review.
+	// Queue all queues the rest; once the runner has run both, the group is
+	// in Review only, with both under its header there.
 	api.must("POST", "/api/todos/"+parent.ID+"/queue-all", nil, http.StatusOK, nil)
-	b.waitJS("the group held, in Review with its tasks", fmt.Sprintf(`(() => {
+	b.waitJS("the group in Review with its tasks", fmt.Sprintf(`(() => {
 		const kid = (id) => document.querySelector('#board .col[data-lane=review] li.child-item[data-parent=%q] .todo[data-id="' + id + '"]');
-		return !!kid(%q) && !!kid(%q) && !!document.querySelector('#board .col[data-lane=review] .todo[data-id=%q] .parent-held') &&
-			!document.querySelector('#board .col[data-lane=draft] .todo[data-id=%q]') && !document.querySelector(".in-parent");
-	})()`, parent.ID, a, b2, parent.ID, parent.ID))
+		return !!kid(%q) && !!kid(%q) && document.querySelector(%q + " .parent-of")?.textContent === "2 of 2" &&
+			!document.querySelector(%q) && %s === "2 in review";
+	})()`, parent.ID, a, b2, head("review"), head("draft"), bar))
+	b.until("a segment of the bar shows the header in its column", fmt.Sprintf(`!!document.querySelector(%q + ".flash")`, head("review")),
+		chromedp.Click(chromedp.CSS(head("review")+" .group-seg.s-review")))
 
-	// A phone: the parent's card in its lane, opening and closing with a tap.
+	// A phone: the header in its column, opening and closing with a tap.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.until("the review lane", `document.querySelector('#board .col[data-lane="review"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="review"]`)))
-	b.waitJS("the parent fits the screen", fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()`, cardSel(parent.ID)))
-	b.until("tap closes it", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
+	b.waitJS("the header fits the screen", fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()`, head("review")))
+	b.until("tap closes it", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(head("review")+" .parent-toggle")))
+	b.waitJS("closed, the column still counts its tasks", `document.querySelector('.lane-tab[data-lane="review"] .n')?.textContent === "2"`)
 	b.do("a wide screen", chromedp.EmulateReset())
 
 	// ⋯ → Ungroup: its tasks stand alone, the parent goes.
 	b.until("open its menu", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-menu")))
 	b.clickText(".pop-menu [role=menuitem] .menu-label", "Ungroup")
-	b.waitJS("ungrouped", fmt.Sprintf(`!document.querySelector(%q) && !!document.querySelector(%q) && !document.querySelector(".in-parent")`, cardSel(parent.ID), cardSel(a)))
+	b.waitJS("ungrouped", fmt.Sprintf(`!document.querySelector(%q) && !!document.querySelector(%q)`, cardSel(parent.ID), cardSel(a)))
 	if got := parentOf(a); got != "" {
 		t.Fatalf("Alpha's parent after Ungroup: %q", got)
 	}

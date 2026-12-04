@@ -360,8 +360,8 @@ lower one.
 
 To keep the Board usable when scans find a lot:
 
-- A run's drafts are under its parent task, closed until you open it. The parent's card shows
-  how many drafts it holds and their worst severity. The drafts keep their `scan:<name>`,
+- A run's drafts are in a group of their own, collapsed in *Drafts* until you expand it. The
+  group's header shows how many drafts it holds and their worst severity. The drafts keep their `scan:<name>`,
   severity and type tags.
 - A draft a run only reports again stays where it is. A run that adds no new draft adds no parent.
 - Click a tag on a card to show only tasks with that tag. Remove the filter with its chip.

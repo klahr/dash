@@ -56,15 +56,15 @@ it again; press the key once more to act.
 | `gg` `G`             | first / last task in the lane                                     |
 | `Ctrl-d` `Ctrl-u`    | scroll half a page                                                |
 | `j` `k`              | scroll (open task)                                                |
-| `Enter`              | approve a task in Review (close it when it changed no files; open its pull request when GitHub reviews it), queue a draft, open or close a parent task, else open it |
-| `Space`              | open the task, or open or close a parent task                     |
+| `Enter`              | approve a task in Review (close it when it changed no files; open its pull request when GitHub reviews it), queue a draft, collapse or expand a group's header in its column, else open it |
+| `Space`              | open the task, or collapse or expand a group's header             |
 | `a`                  | approve (a task in Review), or close one that changed no files    |
-| `s`                  | queue (on a parent task: queue all its drafts)                    |
+| `s`                  | queue (on a group's header: queue all its drafts)                 |
 | `x`                  | stop, or cancel to drafts                                         |
 | `z`                  | pause / resume                                                    |
 | `r`                  | rework                                                            |
-| `e`                  | edit (a parent task: rename it)                                   |
-| `dd`                 | delete (a parent task: asks whether its tasks go too)             |
+| `e`                  | edit (a group's header: rename the group)                         |
+| `dd`                 | delete (a group's header: asks whether its tasks go too)          |
 | `+` `-` `_`          | raise / lower / clear the priority                                |
 | `t`                  | live preview                                                      |
 | `P`                  | draw on the live preview (see [Draw](draw.md))                    |

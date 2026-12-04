@@ -513,22 +513,38 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 @media (pointer: coarse) { .meta-chip { min-height: 26px; } }
 
 /* ---------- parent tasks (app/parents.js) ----------
-   A parent's card in Drafts: a chevron before its title (a press opens or closes it), its
-   status in words, how many tasks it has and their worst severity, and ⋯. Open, its draft
-   children follow it in the same list, indented along a line from its dot. A child out of
-   Drafts carries "in <parent>" among its chips. */
+   A group shows in every column it has tasks in: a compact header there (a chevron, its title
+   and "2 of 5", a thin status bar, ⋯), its tasks of that column under it, indented along a line
+   from its dot. The bar's segments are as wide as their share, in the statuses' colours (.s-*). */
 .parent-card .node { border-radius: 4px; border-style: double; }
-.parent-toggle { display: flex !important; align-items: flex-start; gap: 6px; }
-.parent-chevron { flex: none; display: inline-flex; margin-top: 2px; color: var(--muted); transition: transform .15s var(--ease); }
+.todo.parent-card { min-height: 0; padding-top: 10px; padding-bottom: 10px; }
+/* Its severity and ⋯ stay at the right of its title, even where a task's side wraps under it. */
+.todo.parent-card:has(> .node) { grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 8px; }
+.todo.parent-card:has(> .node) > .todo-side { grid-column: 3; flex-direction: row; align-items: center; gap: 6px; padding: 0; }
+.parent-toggle { display: flex !important; align-items: baseline; gap: 6px; min-width: 0; }
+.parent-toggle .todo-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parent-chevron { flex: none; display: inline-flex; align-self: center; color: var(--muted); transition: transform .15s var(--ease); }
 .parent-chevron .ico { width: 14px; height: 14px; }
 .parent-card.open .parent-chevron { transform: rotate(90deg); }
-.parent-summary { -webkit-line-clamp: 1; font-size: var(--fs-s); }
-.parent-desc { -webkit-line-clamp: 1; color: var(--faint); font-size: var(--fs-s); }
-.parent-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; }
-.parent-count .ico { width: 13px; height: 13px; }
+.parent-of { flex: none; color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.parent-of::before { content: "· "; }
 .parent-menu { margin: -4px -6px 0 0; }
-/* A held parent (queued as a group) keeps all its tasks under it until they are all merged. */
-.parent-held { color: var(--accent); }
+.group-bar { display: flex; gap: 2px; height: 5px; margin-top: 6px; border-radius: var(--r-pill); overflow: hidden; }
+.group-seg {
+  position: relative; flex: 1 1 0; min-width: 6px; padding: 0; border: 0; background: var(--c); cursor: pointer;
+}
+/* A segment is thin to look at, taller to press. */
+.group-seg::after { content: ""; position: absolute; inset: -8px 0; }
+.group-seg:hover { filter: brightness(1.2); }
+.group-seg:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+@media (pointer: coarse) { .group-bar { height: 6px; margin-top: 8px; } .group-seg::after { inset: -12px 0; } }
+/* A status bar's segment pressed: the group's header in that column, briefly highlighted. */
+.parent-card.flash { animation: group-flash 1.2s var(--ease); }
+@keyframes group-flash {
+  0%, 40% { box-shadow: 0 0 0 2px var(--brand); background: color-mix(in srgb, var(--brand) 14%, var(--surface)); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .parent-card.flash { animation-duration: .01s; outline: 2px solid var(--brand); } }
 .parent-title-input {
   width: 100%; min-width: 0; padding: 2px 6px; margin: -3px 0 0 -6px; border: 1px solid var(--brand); border-radius: var(--r-s);
   background: var(--bg); color: var(--text); font: inherit; font-weight: 600;
@@ -540,15 +556,6 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .cards > li.child-item.last::before { bottom: 50%; }
 .cards > li.child-item.last { margin-bottom: 6px; }
 .cards > li.child-item > .todo { min-height: 52px; padding-top: 10px; padding-bottom: 10px; }
-.in-parent {
-  display: inline-flex; align-items: center; gap: 3px; max-width: 22ch; min-height: 20px; padding: 0 7px;
-  border: 1px dashed var(--line); border-radius: var(--r-pill); background: transparent; color: var(--muted);
-  font: inherit; font-size: var(--fs-2xs); line-height: 1; cursor: pointer;
-}
-.in-parent .ico { width: 11px; height: 11px; flex: none; }
-.in-parent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-parent:hover { color: var(--text); border-color: var(--faint); }
-@media (pointer: coarse) { .in-parent { min-height: 26px; } }
 /* Dragging a draft over the middle of another: that card is the group target, and the gap
    (kept where it was, so nothing moves under the pointer) hides (app/dnd.js). */
 .todo.group-over { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--r-m); background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }

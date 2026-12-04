@@ -5,6 +5,7 @@ import { attempt, toast } from "./dialogs.js";
 import { LANES, state } from "./state.js";
 import { latest } from "./events.js";
 import { renderBoard } from "./branches.js";
+import { laneCount } from "./parents.js";
 import { renderDetail } from "./detail.js";
 import { projectIcon } from "./projects.js";
 import { popMenu } from "./popmenu.js";
@@ -261,7 +262,7 @@ export function toggleRow(id) {
 // laneCounts is a collapsed row's tasks in each column, in the board's order
 // and words ("Drafts 2 · Queued 3"), leaving out the empty ones.
 export function laneCounts(items) {
-  const parts = LANES.filter((l) => items[l.key]?.length).map((l) => `${l.label} ${items[l.key].length}`);
+  const parts = LANES.map((l) => [l, laneCount(l.key, items[l.key] || [])]).filter(([, n]) => n).map(([l, n]) => `${l.label} ${n}`);
   return parts.length ? parts.join(" · ") : "No tasks";
 }
 
@@ -286,20 +287,17 @@ export function swimHead(r, controls, newTask) {
 }
 
 // swimRows splits the lanes' items into one per project, in name order:
-// [{ p, items, n }], only the projects shown that have a task. On a phone,
-// which shows one lane, only those with a task in it (lane), or collapsed
-// (its head counts every column's).
+// [{ p, items, n }] (n: its tasks, as the columns count them), only the
+// projects shown that have a task (or a group). On a phone, which shows one
+// lane, only those with a task in it (lane), or collapsed (its head counts
+// every column's).
 export function swimRows(items, lane) {
   const rows = new Map(shownProjects().map((p) => [p.id, { p, items: Object.fromEntries(Object.keys(items).map((k) => [k, []])), n: 0 }]));
   for (const [k, list] of Object.entries(items)) {
-    for (const t of list) {
-      const r = rows.get(t.project_id);
-      if (!r) continue;
-      r.items[k].push(t);
-      r.n++;
-    }
+    for (const t of list) rows.get(t.project_id)?.items[k].push(t);
   }
-  return [...rows.values()].filter((r) => r.n && (desktop.matches || rowFolded(r.p.id) || r.items[lane]?.length));
+  for (const r of rows.values()) r.n = Object.entries(r.items).reduce((n, [k, list]) => n + laneCount(k, list), 0);
+  return [...rows.values()].filter((r) => Object.values(r.items).some((l) => l.length) && (desktop.matches || rowFolded(r.p.id) || r.items[lane]?.length));
 }
 
 // crossDrop says, as a toast, that a card can't be dropped in another

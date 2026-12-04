@@ -83,9 +83,6 @@ func TestParentEndpoints(t *testing.T) {
 	if get(a).Status != model.StatusQueued || get(c).Status != model.StatusQueued || get(parent.ID).Status != model.StatusDraft {
 		t.Fatal("queue all didn't queue the drafts, or queued the parent")
 	}
-	if !get(parent.ID).Held {
-		t.Fatal("queue all didn't hold the parent: its tasks would leave its card")
-	}
 
 	// Taking Gamma out: PUT …/parent with "".
 	if w := do(t, h, "PUT", "/api/todos/"+c+"/parent", `{"parent_id":""}`); w.Code != http.StatusOK || get(c).ParentID != "" {
@@ -260,8 +257,8 @@ func TestParentEndpointsAcrossOrgs(t *testing.T) {
 	}
 
 	// Org Two's parent and children are as they were; mine is still alone.
-	if got, err := st.GetTodo(parent.ID); err != nil || !got.IsParent() || got.Status != model.StatusDraft || got.Held {
-		t.Errorf("their parent after: kind %q, status %s, held %v, %v", got.Kind, got.Status, got.Held, err)
+	if got, err := st.GetTodo(parent.ID); err != nil || !got.IsParent() || got.Status != model.StatusDraft {
+		t.Errorf("their parent after: kind %q, status %s, %v", got.Kind, got.Status, err)
 	}
 	for id, want := range map[string]string{b1: parent.ID, b2: parent.ID, b3: "", mine: ""} {
 		if got, err := st.GetTodo(id); err != nil || got.ParentID != want || got.Status != model.StatusDraft {

@@ -33,7 +33,8 @@ import { creator, mineOn, multiMember, myID, people, setMine } from "./people.js
 import { isQuestion } from "./chatparts.js";
 import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, filtering, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
-import { holderOf, inParent, isParent, nested, parentCard, parentLane, parentOpen } from "./parents.js";
+import { groupOf, groupOpen, headLanes, isParent, laneCount, nested, parentCard, setForcedOpen, setHeads } from "./parents.js";
+import { nestLane } from "../grouplogic.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
 import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, rowFolded, shownProjects, swimHead, swimRows } from "./allboard.js";
@@ -185,12 +186,12 @@ const isOld = (t) => t.status === "merged" && Date.now() - new Date(t.finished_a
 
 // laneItems is the board's tasks by lane, as shown: only the goal filtered
 // to, if any, only the user's own with Mine on, and only those the tag
-// filter and search let through. Drafts hold parent tasks (parents.js),
-// each followed by its draft children while it is open, so a child is a row
-// of its own for the keyboard and the drag. A held parent, followed by all
-// its tasks, is in the lane its tasks put it in (parentLane): Running once
-// they all run, Done once they are all merged.
-// all: every task, as the review count and priorities need, without parents.
+// filter and search let through. A group (parents.js) shows in every lane
+// it has tasks in: its header where its first task there would be, followed
+// by its tasks there while it is open (nestLane), so a task is a row of its
+// own for the keyboard and the drag. A group with no tasks to show is a
+// header in Drafts.
+// all: every task, as the review count and priorities need, without groups.
 export function laneItems(all = false) {
   const out = Object.fromEntries(LANES.map((l) => [l.key, []]));
   const mine = mineOn() && myID();
@@ -201,71 +202,41 @@ export function laneItems(all = false) {
     if (!all && mine && t.created_by !== mine) return false;
     return true;
   };
-  const kids = new Map(); // a parent's id → its draft children shown
-  const opened = new Set(); // parents a filter match inside opens
+  const shown = new Set(); // groups with a task shown
+  const opened = new Set(); // groups a filter match inside opens
   const parents = [];
   for (const x of state.todos.values()) {
     const t = shownTodo(x);
     if (isParent(t)) {
-      // A closed parent (all its tasks done) is off the board, but for a
-      // held one (queued as a group), which moves to Done with its tasks.
-      if (!all && (t.status === "draft" || (t.held && t.status === "merged" && passes(t)))) parents.push(t);
+      if (!all && t.status === "draft") parents.push(t);
       continue;
     }
     if (!passes(t)) continue;
-    const p = all ? null : holderOf(t);
-    if (!all && p) {
-      // A child shows when it matches the filters, or its parent does.
+    const p = all ? null : groupOf(t);
+    if (p) {
+      // A task in a group shows when it matches the filters, or its group does.
       const hit = onBoard(t);
       if (!hit && !onBoard(p)) continue;
-      if (!kids.has(p.id)) kids.set(p.id, []);
-      kids.get(p.id).push(t);
+      shown.add(p.id);
       if (hit && filtering()) opened.add(p.id);
-      continue;
-    }
-    if (!all && !onBoard(t)) continue;
+    } else if (!all && !onBoard(t)) continue;
     const lane = LANES.find((l) => l.statuses.includes(t.status));
     if (lane) out[lane.key].push(t);
+  }
+  // A group with no task shown is a header in Drafts, only while it matches
+  // the filters itself (and nothing filters to a goal or the user's own tasks).
+  for (const p of parents) {
+    if (!shown.has(p.id) && onBoard(p) && !state.goalFilter && !mine && !(state.all && !allShows(p.project_id))) out.draft.push(p);
   }
   for (const k in out) {
     out[k].sort(k === "done" ? (a, b) => byTime(b.updated_at, a.updated_at) : k === "merging" ? byMergeQueue : byPriority);
   }
   if (all) return out;
-  // A parent sits in its lane (parentLane) where its first child would (a
-  // closed held one in Done, by when it closed); one with no child shown is
-  // shown only while it matches the filters itself (and nothing filters to
-  // a goal or the user's own tasks).
-  const lead = new Map();
-  const tops = {};
-  for (const p of parents) {
-    const list = (kids.get(p.id) || []).sort(byPriority);
-    if (!list.length && (!onBoard(p) || state.goalFilter || mine || (state.all && !allShows(p.project_id)))) continue;
-    lead.set(p.id, list[0] || p);
-    const k = parentLane(p);
-    (tops[k] ||= [...out[k]]).push(p);
-  }
-  for (const k in tops) {
-    if (k === "done") tops[k].sort((a, b) => byTime(b.updated_at, a.updated_at));
-    else tops[k].sort((a, b) => (k === "merging" ? byMergeQueue : byPriority)(lead.get(a.id) || a, lead.get(b.id) || b));
-  }
-  for (const k in tops) out[k] = tops[k].flatMap((t) => (lead.has(t.id) && (parentOpen(t.id) || opened.has(t.id)) ? [t, ...(kids.get(t.id) || [])] : [t]));
-  forcedOpen = opened;
+  setForcedOpen(opened);
+  const heads = {};
+  for (const k in out) ({ items: out[k], heads: heads[k] } = nestLane(out[k], groupOf, (p) => groupOpen(p.id, k)));
+  setHeads(heads);
   return out;
-}
-
-// forcedOpen are the parents laneItems last showed open because a child
-// matched the filters.
-let forcedOpen = new Set();
-
-// laneCount is how many tasks lane list has, as its head counts them: a
-// parent counts as its tasks of the lane's statuses (a held one's tasks
-// under it that are further on count in no lane's head).
-function laneCount(key, list) {
-  const statuses = LANES.find((l) => l.key === key)?.statuses || [];
-  const parents = list.filter(isParent);
-  if (!parents.length) return list.length;
-  return list.filter((t) => !isParent(t) && !nested(t)).length
-    + parents.reduce((n, p) => n + [...state.todos.values()].filter((t) => t.parent_id === p.id && !isParent(t) && statuses.includes(t.status)).length, 0);
 }
 
 export function renderBoard() {
@@ -319,10 +290,13 @@ function flipFirst() {
   const m = new Map();
   for (const el of els) {
     const r = el.getBoundingClientRect();
-    m.set(el.dataset.id, !r.width || onScreen(r) ? r : null); // width 0: in a hidden lane (mobile)
+    m.set(flipKey(el), !r.width || onScreen(r) ? r : null); // width 0: in a hidden lane (mobile)
   }
   return m;
 }
+// flipKey names a card across renders: a task's id; a group's header, which
+// shows in several columns, its id and column (data-flip).
+const flipKey = (el) => el.dataset.flip || el.dataset.id;
 let boardRendered = false;
 function flipPlay(before) {
   boardRendered = true;
@@ -330,7 +304,7 @@ function flipPlay(before) {
   const els = $$(".todo[data-id]");
   if (els.length > FLIP_MAX) return;
   for (const el of els) {
-    const was = before.get(el.dataset.id);
+    const was = before.get(flipKey(el));
     if (was === null) continue; // off screen before
     const now = el.getBoundingClientRect();
     if (!onScreen(now)) continue; // off screen, or in a hidden lane (mobile)
@@ -552,8 +526,8 @@ function laneColumn(l, li, items, gi = 0) {
   // Drafts' Select and Group, and Delete merged, act in one project.
   const one = !state.all;
   const n = laneCount(l.key, items);
-  // What Select and Group & combine take: the lane's own tasks (not a held
-  // parent's queued or running ones under it).
+  // What Select and Group & combine take: the lane's tasks shown (not the
+  // groups' headers).
   const tasks = items.filter((t) => !isParent(t) && l.statuses.includes(t.status));
   return h("section", {
     "data-lane": l.key, hidden: laneHidden(l.key), id: laneId(l.key, gi), role: "tabpanel", "aria-labelledby": `lane-tab-${l.key}`,
@@ -577,15 +551,17 @@ function laneColumn(l, li, items, gi = 0) {
 }
 
 // cardItem is the list item of task t's card, the ri-th of lane li: a
-// parent's card (open: data-open, its children's items following with
-// data-parent, the last one data-last), or a task's. next is the item
-// after it, to mark the last child.
+// group's header (open: data-open, its tasks' items following with
+// data-parent, the last one with .last), or a task's. next is the item
+// after it, to mark the last task under a header.
 function cardItem(t, li, ri, next) {
   const atCursor = keys.active && keys.cur.lane === li && keys.cur.row === ri;
   if (isParent(t)) {
-    const forced = forcedOpen.has(t.id);
+    const lane = LANES[li].key;
     const cls = `${atCursor ? " cursor" : ""}${state.all ? cardClass(t).cls : ""}`;
-    return h("li", { class: "parent-item", "data-id": t.id, "data-open": parentOpen(t.id) || forced ? "true" : null }, parentCard(t, cls, forced));
+    // A new name is typed in one header: the group's first.
+    const edit = headLanes(t.id)[0] === lane;
+    return h("li", { class: "parent-item", "data-id": t.id, "data-open": groupOpen(t.id, lane) ? "true" : null }, parentCard(t, lane, cls, edit));
   }
   if (nested(t)) {
     const last = !next || next.parent_id !== t.parent_id || isParent(next);
@@ -1143,7 +1119,7 @@ export function todoRow(t, li = -1, ri = -1) {
       h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t)), projectLabel(t)),
       h("span", { class: subClass }, sub),
       linkRow(t),
-      tagRow(t, [inParent(t), prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null, t.prefers?.length ? preferChip(t.prefers) : null]),
+      tagRow(t, [prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null, t.prefers?.length ? preferChip(t.prefers) : null]),
       goalChip(t)),
     // A draft's Queue and pick box: on hover or focus, the box on every draft while picking.
     t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), state.all ? null : pickBox(t)) : null,

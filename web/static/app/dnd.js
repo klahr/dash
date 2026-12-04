@@ -29,9 +29,9 @@ const rowOf = (el) => (grouping() ? el?.closest(".swimlane")?.dataset.project ||
 //
 // In Drafts a draft also groups (parents.js): let go over the middle of
 // another draft's card (GROUP_EDGE keeps its top and bottom for the gap)
-// and the two go under one parent, or the draft joins the parent that card
-// is in, or is. A gap among an open parent's children puts the draft in that
-// parent; a child's gap anywhere else in Drafts takes it out.
+// and the two go under one parent, or the draft joins the group that card
+// is in, or heads. A gap among an open group's drafts puts the draft in that
+// group; a gap anywhere else in Drafts takes it out.
 
 // What dropping a todo of a status into a lane does (null = not allowed).
 function dropAction(t, lane) {
@@ -251,8 +251,7 @@ async function reorder(t, laneKey, index, inLane = false) {
   // The card sits where it was dropped (carddrag.js): a drop that changes
   // nothing still renders, to glide it back to its place in the order.
   if (inLane && shown.findIndex((x) => x.id === t.id) === index) { renderBoard(); return; }
-  // Parents have no priority of their own: counted out, as are the tasks
-  // of a held parent that aren't of the lane's statuses.
+  // Group headers have no priority of their own: counted out.
   const statuses = LANES.find((l) => l.key === laneKey)?.statuses || [];
   const ranked = (x) => !isParent(x) && statuses.includes(x.status);
   index = shown.filter((x) => x.id !== t.id).slice(0, index).filter(ranked).length;
