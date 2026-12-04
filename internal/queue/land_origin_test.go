@@ -101,6 +101,7 @@ func TestRunnerLandsHubTaskOnOriginWithoutPR(t *testing.T) {
 // rejected, so it merges again on top of origin's new tip, runs the checks
 // again and pushes.
 func TestRunnerRetriesPushWhenOriginMoved(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	h := newHarness(t, &fakeExec{fn: writeFile("", "mine.txt")}, model.Project{Name: "p", TestCommand: "test -f mine.txt"})
@@ -137,6 +138,7 @@ func TestRunnerRetriesPushWhenOriginMoved(t *testing.T) {
 // again conflicts, which goes back to Claude as a normal fix pass; once
 // fixed it lands on origin.
 func TestRunnerPushRaceConflictGoesToClaude(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	exe := &fakeExec{fn: func(n int, req agent.ExecRequest) error {

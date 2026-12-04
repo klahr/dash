@@ -46,6 +46,7 @@ func git(t *testing.T, dir string, args ...string) string {
 // request is opened, and the hub shows it merged with the pushed commit.
 // Reverting it on the hub reverts it on origin the same way.
 func TestHubTaskOnRunnerLandsOnOriginWithoutPR(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	if _, err := exec.LookPath("git"); err != nil {

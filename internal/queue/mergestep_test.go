@@ -63,6 +63,7 @@ func gate(t *testing.T) (cmd, file string) {
 // Tasks waiting in a project's merge queue know their place in it and the
 // task ahead of them; as each one leaves, those behind it move up.
 func TestMergeStepPositionsShiftAsTasksLand(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"a", "b", "c"}
@@ -99,6 +100,7 @@ func TestMergeStepPositionsShiftAsTasksLand(t *testing.T) {
 
 // Tasks tested together in a batch say so, and how many there are.
 func TestMergeStepBatch(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"a", "b", "c"}
@@ -130,6 +132,7 @@ func TestMergeStepBatch(t *testing.T) {
 // A merge waiting for uncommitted changes in the project's folder says so,
 // and the task behind it moves up meanwhile.
 func TestMergeStepDirtyCheckout(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	h := newHarness(t, byTitle(t, []string{"a", "b"}, ownFile), model.Project{Name: "p"})

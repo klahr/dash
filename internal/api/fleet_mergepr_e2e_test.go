@@ -24,6 +24,7 @@ import (
 // pull request: the merge runs with the runner's gh, with the hub
 // project's merge method, and the hub shows the task merged.
 func TestHubMergesPullRequestOnRunner(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	if _, err := exec.LookPath("git"); err != nil {

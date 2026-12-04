@@ -85,6 +85,7 @@ func commitFile(t *testing.T, remote, name, content string) string {
 // project, on their own runner, may ask; the run is confined to the
 // preview's worktree.
 func TestLiveEditCommitPreviewThroughTheHub(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	hub, _, _ := boardServer(t)

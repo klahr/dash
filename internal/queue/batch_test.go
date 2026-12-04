@@ -149,6 +149,7 @@ func TestBatchLandsTasksTestedTogether(t *testing.T) {
 // When a batch fails, the task that fails on its own is sent back and the
 // others land.
 func TestBatchFailureBlamesOnlyTheCulprit(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"good1", "bad", "good2"}
@@ -200,6 +201,7 @@ func TestBatchFailureBlamesOnlyTheCulprit(t *testing.T) {
 // A batch failing once, flakily, blames nobody: each task passes on its own
 // and they all land.
 func TestFlakyBatchBlamesNobody(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"a", "b"}
@@ -220,6 +222,7 @@ func TestFlakyBatchBlamesNobody(t *testing.T) {
 // Tasks that conflict with each other aren't tested together: the later one
 // waits for a later merge (here, sent back to resolve the conflict).
 func TestConflictingTasksAreNotBatchedTogether(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"x1", "x2", "c"}
@@ -257,6 +260,7 @@ func TestConflictingTasksAreNotBatchedTogether(t *testing.T) {
 // When main moves while a batch is tested, nothing untested lands: the
 // batch is built and tested again on top of the new main.
 func TestBatchRetestsWhenMainMoves(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"a", "b"}
@@ -304,6 +308,7 @@ func (h *harness) batchTree() string {
 // A batch size of 1, or a batch of one task, merges as before: one task at
 // a time, and no test run again on a commit it passed on.
 func TestBatchOfOneMergesAsBefore(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	for _, size := range []int{0, 1, 3} {

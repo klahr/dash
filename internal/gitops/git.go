@@ -478,6 +478,13 @@ func (g *Git) InitRepo(ctx context.Context, projectID, path, branch string) erro
 
 // SeedRepo is InitRepo, and reports whether it made the first commit.
 func (g *Git) SeedRepo(ctx context.Context, projectID, path, branch string) (seeded bool, err error) {
+	if copied, err := g.copyRepoTemplate(ctx, path, branch); copied || err != nil {
+		return copied, err // tests only (UseRepoTemplateInTests)
+	}
+	return g.seedRepo(ctx, projectID, path, branch)
+}
+
+func (g *Git) seedRepo(ctx context.Context, projectID, path, branch string) (seeded bool, err error) {
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return false, err
 	}

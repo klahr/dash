@@ -14,6 +14,7 @@ import (
 // and settings (see testgit).
 func TestMain(m *testing.M) {
 	store.UseMigratedTemplateInTests() // new databases copy one migrated once
+	gitops.UseRepoTemplateInTests()    // new repositories copy one seeded once
 	gitops.WriteGap = 0                // the fake gh's writes needn't be spaced out
 	os.Exit(testgit.Run(m))
 }

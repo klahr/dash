@@ -44,6 +44,17 @@ func serial(t *testing.T) {
 	t.Cleanup(func() { testMode.Delete(t) })
 }
 
+// slow skips t under -short: it is an end-to-end test that runs git
+// hundreds of times, which is slow where starting a process is (Windows).
+// Project settings → Tests at merge: Short runs go test -short; the full
+// run keeps it.
+func slow(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("slow end-to-end test (skipped with -short)")
+	}
+}
+
 // parallel runs t in parallel with the other tests that build a server
 // (each has its own store and folders), unless it is serial or already
 // parallel.

@@ -23,6 +23,17 @@ func allStacks() string {
 	return string(buf[:runtime.Stack(buf, true)])
 }
 
+// slow skips t under -short: it is an end-to-end test that runs git
+// hundreds of times, which is slow where starting a process is (Windows).
+// Project settings → Tests at merge: Short runs go test -short; the full
+// run keeps it.
+func slow(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("slow end-to-end test (skipped with -short)")
+	}
+}
+
 // parallelTests holds the tests that already called t.Parallel, which
 // panics when called twice.
 var parallelTests sync.Map // *testing.T → struct{}

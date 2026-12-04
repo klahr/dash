@@ -72,7 +72,9 @@ rather than changing `scripts/check.sh`; see
 
 For a quick loop while you work, `go test -short ./...` skips the end-to-end tests in
 [`cmd/dash`](cmd/dash) (the `TestHub…` and `TestBrowser…` tests, which build dash and run a
-real hub and runner). Run the full suite, without `-short`, before you open a pull request; CI
+real hub and runner), and the slowest end-to-end tests in [`internal/queue`](internal/queue) and
+[`internal/api`](internal/api) (they call `slow(t)`: batches, conflict chains, hub and runner
+fleets). Run the full suite, without `-short`, before you open a pull request; CI
 always does.
 
 A package whose tests run git calls `testgit.Run` from its `TestMain`
@@ -84,6 +86,11 @@ A package whose tests open stores calls `store.UseMigratedTemplateInTests()` fro
 every new database is then copied from one migrated once per test binary, instead of running
 all the migrations again (slow under `-race`). An existing database is still migrated for real.
 Tests of a migration build the older schema themselves, so they aren't affected.
+
+A package whose tests make many repositories calls `gitops.UseRepoTemplateInTests()` from its
+`TestMain`: `InitRepo` into a new, empty folder then copies a repository seeded once per test
+binary, instead of starting eight git processes, which is slow on Windows. A folder with files
+in it is still seeded with git.
 
 Tests live next to the code they test (`foo.go` and `foo_test.go`) and use the standard
 `testing` package. They must not depend on your own setup: no network, no real Claude, no

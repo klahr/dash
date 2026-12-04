@@ -400,6 +400,7 @@ func TestConflictIsResolvedByClaudeAndMerged(t *testing.T) {
 // Two approved todos that both conflict are fixed one after the other: the
 // second waits for the first to land, so one fix each covers everything.
 func TestConflictsAreFixedOneAtATime(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	var mu sync.Mutex

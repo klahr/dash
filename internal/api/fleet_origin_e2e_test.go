@@ -68,6 +68,7 @@ func (d *drainHandler) drain() {
 // adopted clone with uncommitted changes stays as it is and shows on the hub
 // as behind, with a Pull that refuses until it can fast-forward.
 func TestRunnersFollowEachOthersPushes(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	if _, err := exec.LookPath("git"); err != nil {
@@ -290,6 +291,7 @@ func TestRunnersFollowEachOthersPushes(t *testing.T) {
 // A runner takes "origin moved" only from its hub, about a project linked
 // to it, naming a branch and a commit.
 func TestRunnerChecksOriginNews(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	s, h, remote := runnerSide(t, 7)

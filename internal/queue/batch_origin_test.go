@@ -72,6 +72,7 @@ func TestSharedBatchLandsWithOnePush(t *testing.T) {
 // A shared project's batch that fails: the culprit is found one by one and
 // sent back; the others land on origin.
 func TestSharedBatchFailureBlamesOnlyTheCulprit(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"good1", "bad", "good2"}
@@ -114,6 +115,7 @@ func TestSharedBatchFailureBlamesOnlyTheCulprit(t *testing.T) {
 // rejected, nothing lands twice, and the batch is built and tested again on
 // top of origin's new tip before it is pushed.
 func TestSharedBatchRetestsWhenOriginMoves(t *testing.T) {
+	slow(t)
 	parallel(t)
 
 	titles := []string{"a", "b"}
