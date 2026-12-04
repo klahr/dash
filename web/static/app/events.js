@@ -1,4 +1,4 @@
-import { $, debounce } from "./dom.js";
+import { $, debounce, webURL } from "./dom.js";
 import { setStatus } from "./status.js";
 import { wsURL } from "./viewport.js";
 import { api, here, on } from "./api.js";
@@ -253,10 +253,10 @@ function onTodoUpdated({ ev, cards, where }) {
   if (prev && moved) announceStatus(t, ev.todo_id, where);
   if (prev && prev.revert?.commit !== t.revert?.commit) loadUnpushed().catch(fail);
   if (prev && !prev.revert && t.revert) {
-    const url = t.revert.pr_url;
+    const url = webURL(t.revert.pr_url);
     toast(title(t), { tone: "pr", icon: "undo", where, head: url ? "Revert pull request opened" : "Reverted", action: url ? { label: "View", run: () => window.open(url, "_blank", "noopener") } : openTodo(ev.todo_id) });
   }
-  if (prev && !prev.pr && t.pr) toast(title(t), { tone: "pr", where, head: `Pull request #${t.pr.number} opened`, action: { label: "View", run: () => window.open(t.pr.url, "_blank", "noopener") } });
+  if (prev && !prev.pr && t.pr) toast(title(t), { tone: "pr", where, head: `Pull request #${t.pr.number} opened`, action: webURL(t.pr.url) ? { label: "View", run: () => window.open(t.pr.url, "_blank", "noopener") } : openTodo(ev.todo_id) });
 }
 
 // STATUS_NEWS says how a task of the open project that moved to a status is

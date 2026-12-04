@@ -1,6 +1,6 @@
 import { setStatus } from "./status.js";
 import { cap, sentence } from "../textcase.js";
-import { $, $$, avatar, dateTimeText, focusName, h, ib, ico, keepFocus, plural, rovingKey, searchBox } from "./dom.js";
+import { $, $$, avatar, dateTimeText, focusName, h, ib, ico, keepFocus, plural, rovingKey, searchBox, webURL } from "./dom.js";
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
 import { api, here, on } from "./api.js";
@@ -93,7 +93,7 @@ function renderBranches() {
     if (res?.behind) parts.push(`${res.behind} behind`);
     let action;
     if (res?.pr) {
-      action = h("a", { class: "btn primary", href: res.pr.url, target: "_blank", rel: "noopener" }, ico("external"), `Pull request #${res.pr.number}`);
+      action = h("a", { class: "btn primary", href: webURL(res.pr.url) || null, target: "_blank", rel: "noopener" }, ico("external"), `Pull request #${res.pr.number}`);
     } else {
       const why = !p.remote_url ? "The project has no GitHub repository" : res && !res.ahead ? `${cur} has nothing to merge into ${def} yet` : "";
       action = ib({ type: "button", class: "btn primary", id: "branch-pr", disabled: !!why || !res, title: why || `Push ${cur} and open a pull request into ${def}`,
@@ -153,7 +153,7 @@ async function createBranchPR(btn) {
   await busy(btn, async () => {
     const pr = await api("POST", `/api/projects/${s.p.id}/branch/pr`, {}, s.p.prefix || "");
     if (branchSheet === s && s.res) { s.res.pr = pr; renderBranches(); }
-    toast(`Pull request #${pr.number} is open`, { head: "Pull request created", icon: "pr", action: { label: "Open", run: () => window.open(pr.url, "_blank", "noopener") } });
+    toast(`Pull request #${pr.number} is open`, { head: "Pull request created", icon: "pr", action: webURL(pr.url) ? { label: "Open", run: () => window.open(pr.url, "_blank", "noopener") } : null });
   });
 }
 
@@ -1349,7 +1349,7 @@ export function prChecksEl(pr) {
 // The card's "PR #N", opening the pull request.
 function prTag(pr) {
   return h("a", {
-    class: "pr-tag", href: pr.url, target: "_blank", rel: "noopener", title: `Open pull request #${pr.number} on GitHub`,
+    class: "pr-tag", href: webURL(pr.url) || null, target: "_blank", rel: "noopener", title: `Open pull request #${pr.number} on GitHub`,
     onpointerdown: (e) => e.stopPropagation(), onclick: (e) => e.stopPropagation(),
   }, `PR #${pr.number}`);
 }
@@ -1360,7 +1360,7 @@ function reviewChip(t) {
   const stop = (e) => e.stopPropagation();
   if (t.pr) {
     return h("a", {
-      class: "review-chip", href: t.pr.url, target: "_blank", rel: "noopener",
+      class: "review-chip", href: webURL(t.pr.url) || null, target: "_blank", rel: "noopener",
       title: `Pull request #${t.pr.number}`, onpointerdown: stop, onclick: stop,
     }, ico("eye"), h("span", { class: "chip-label" }, "Review"));
   }

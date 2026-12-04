@@ -1,7 +1,7 @@
 import { renderMarkdown } from "../editor.js";
 import { stepCommit } from "../commitnav.js";
 import { KIND_LABEL, applyEvent, deployToCheck, needKey, nextKey, sortNeeds, waitedText } from "../needslogic.js";
-import { $, dateTimeText, factRow, fill, h } from "./dom.js";
+import { $, dateTimeText, factRow, fill, h, webURL } from "./dom.js";
 import { api } from "./api.js";
 import { fail } from "./dialogs.js";
 import { statusLabel, state } from "./state.js";
@@ -313,7 +313,7 @@ export function renderNeed() {
     p ? h("span", { class: "need-project" }, projectDot(p), projectName(p)) : null,
     h("span", { title: dateTimeText(n.since) }, `waiting ${waitedText(n.since)}`),
     t && n.perm ? h("span", { class: `status s-${t.status}` }, statusLabel(t)) : null,
-    t?.pr ? h("a", { class: "pr-link", href: t.pr.url, target: "_blank", rel: "noopener" }, `Pull request #${t.pr.number}`) : null);
+    t?.pr ? h("a", { class: "pr-link", href: webURL(t.pr.url) || null, target: "_blank", rel: "noopener" }, `Pull request #${t.pr.number}`) : null);
   $("#nd-open").hidden = !t || !p;
   const actions = $("#nd-actions");
   delete actions.dataset.deploy; // renderDeployNeed's

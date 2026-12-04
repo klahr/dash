@@ -1,4 +1,4 @@
-import { clockTime, h } from "./dom.js";
+import { clockTime, h, webURL } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -43,7 +43,7 @@ export async function openBuilds() {
 // releaseNews toasts how a release build ended.
 export function releaseNews(prev, rel) {
   if (!rel || prev?.tag !== rel.tag || prev.state !== "building" || rel.state === "building") return;
-  const view = rel.url ? { label: "View", run: () => window.open(rel.url, "_blank", "noopener") } : null;
+  const view = webURL(rel.url) ? { label: "View", run: () => window.open(rel.url, "_blank", "noopener") } : null;
   const p = state.project;
   if (rel.state === "published") toast("", { tone: "ok", icon: "tag", head: `Released ${rel.tag}`, action: view });
   else if (rel.state === "failed") toast("The release workflow failed.", { tone: "error", head: `Release ${rel.tag} failed`, action: { label: "Ask Claude to fix it", run: attempt(() => investigateBuild(p)) } });

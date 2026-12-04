@@ -1,4 +1,4 @@
-import { $, $$, isApple } from "./dom.js";
+import { $, $$, isApple, webURL } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
 import { ask, attempt, railOf, toast } from "./dialogs.js";
@@ -155,6 +155,7 @@ export async function todoKey(t, k) {
     case "u": return revertTodo(t);
     case "gx":
       if (!t.pr) throw new Error("This task has no pull request.");
+      if (!webURL(t.pr.url)) throw new Error("This pull request has no web address.");
       return window.open(t.pr.url, "_blank", "noopener");
     case "e": return editTodo(t);
     case "+": return api("PATCH", `/api/todos/${t.id}`, { priority: hasPriority(t) ? t.priority - 1 : nextPriority(t) });

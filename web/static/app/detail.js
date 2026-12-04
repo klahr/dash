@@ -1,6 +1,6 @@
 import { renderMarkdown } from "../editor.js";
 import { isParent, showParent } from "./parents.js";
-import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural, whenText } from "./dom.js";
+import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural, webURL, whenText } from "./dom.js";
 import { desktop } from "./viewport.js";
 import "./detailpane.js"; // fills and names #d-close, a .pane-close
 import { api } from "./api.js";
@@ -256,14 +256,14 @@ export function renderDetail() {
     t.auto_fixes ? h("span", {}, `Fixed automatically ${t.auto_fixes}×`) : null,
     t.status === "queued" && t.start_now ? h("span", { class: "start-now-tag", title: "It starts as soon as a lane is free, while the queue waits for the weekly pace. A usage limit or a paused queue still holds it back." }, "Starts now, despite the pace") : null,
     t.status === "in_progress" && t.started_now ? h("span", { class: "start-now-tag", title: "This run counts toward usage, so the queue may wait a little longer for the pace afterwards." }, "Started now, despite the pace") : null,
-    t.pr ? h("a", { class: "pr-link", href: t.pr.url, target: "_blank", rel: "noopener" }, `Pull request #${t.pr.number}${t.pr.state === "OPEN" ? "" : ` · ${t.pr.state.toLowerCase()}`}`) : null,
+    t.pr ? h("a", { class: "pr-link", href: webURL(t.pr.url) || null, target: "_blank", rel: "noopener" }, `Pull request #${t.pr.number}${t.pr.state === "OPEN" ? "" : ` · ${t.pr.state.toLowerCase()}`}`) : null,
     waitsOnGitHub(t) ? prReviewTag(t.pr) : null,
     waitsOnGitHub(t) ? h("span", { class: `pr-status ${prTone(prStatus(t.pr))}`, title: prChecksTitle(t.pr) }, prStatus(t.pr)) : null,
     waitsOnGitHub(t) ? prChecksEl(t.pr) : null,
     t.merged_commit ? h("span", { class: "branch", title: t.merged_commit }, t.merged_commit.slice(0, 8)) : null,
     autoTag(t),
     liveMeta(t),
-    t.revert ? (t.revert.pr_url
+    t.revert ? (webURL(t.revert.pr_url)
       ? h("a", { class: "revert-tag", href: t.revert.pr_url, target: "_blank", rel: "noopener" }, "Revert pull request")
       : h("span", { class: "revert-tag", title: t.revert.commit }, "Reverted")) : null,
   ].filter(Boolean));
@@ -369,16 +369,16 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
           toast(waitsOnGitHub(t) ? "Pushing the pull request again" : "Approved — merging");
         }), "review grow"));
       } else if (canMergePR(t)) {
-        btns.push(h("a", { class: "btn", href: t.pr.url, target: "_blank", rel: "noopener", title: `Open pull request #${t.pr.number} on GitHub` }, ico("external"), "GitHub"));
+        btns.push(h("a", { class: "btn", href: webURL(t.pr.url) || null, target: "_blank", rel: "noopener", title: `Open pull request #${t.pr.number} on GitHub` }, ico("external"), "GitHub"));
         btns.push(b("merge", "Merge pull request", attempt(() => mergePR(t, project)), "review grow"));
       } else {
         // Reviewed on GitHub: a review asking for changes comes back to Claude.
-        btns.push(h("a", { class: "btn primary grow", href: t.pr.url, target: "_blank", rel: "noopener", title: "Review, approve or close it on GitHub" },
+        btns.push(h("a", { class: "btn primary grow", href: webURL(t.pr.url) || null, target: "_blank", rel: "noopener", title: "Review, approve or close it on GitHub" },
           ico("external"), `Review PR #${t.pr.number} on GitHub`));
       }
       break;
     case "merging":
-      if (t.pr) btns.push(h("a", { class: "btn primary grow", href: t.pr.url, target: "_blank", rel: "noopener" }, ico("external"), `Open pull request #${t.pr.number}`));
+      if (t.pr) btns.push(h("a", { class: "btn primary grow", href: webURL(t.pr.url) || null, target: "_blank", rel: "noopener" }, ico("external"), `Open pull request #${t.pr.number}`));
       break;
     case "failed":
       btns.push(t.worktree ? reworkButton() : edit());
@@ -496,7 +496,7 @@ $("#d-more").addEventListener("click", attempt(async (e) => {
     if (here) worktree.push(["copy", "Copy worktree path", () => copy(t.worktree.path, "Path copied")]);
   }
   if (previewOf(t.id)) worktree.push(["stop", "Stop the live preview", () => stopPreview(t.id)]);
-  if (t.pr) worktree.push(["external", `Open pull request #${t.pr.number}`, () => window.open(t.pr.url, "_blank", "noopener")]);
+  if (webURL(t.pr?.url)) worktree.push(["external", `Open pull request #${t.pr.number}`, () => window.open(t.pr.url, "_blank", "noopener")]);
 
   if (settled) organise.push(["copy", "Duplicate as a new draft", () => api("POST", `/api/todos/${t.id}/duplicate`).then(() => toast("Duplicated as a draft"))]);
   // Planning is the hub's: its cards link to the tasks it has.
