@@ -373,7 +373,7 @@ function buildHUD() {
     h("div", {}, h("b", {}, "Boat"), " drafts kitting up, and merged tasks back aboard"),
     h("div", {}, h("b", {}, "By the line"), " queued; holding it: blocked"),
     h("div", {}, h("b", {}, "At the wreck"), " running, at its project's light"),
-    h("div", {}, h("b", {}, "Safety stop"), " in review; at the ladder: merging"),
+    h("div", {}, h("b", {}, "Safety stop"), " in review and merging, until merged"),
       h("div", {}, h("b", { class: "orange" }, "Orange buoy"), " failed")));
   return hud;
 }

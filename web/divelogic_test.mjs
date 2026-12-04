@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, SURFACE_Y, WRECK_SLOTS, POSE,
+  BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   pathDuration, planPath, samplePath, targets,
 } from "./static/wallviews/divelogic.js";
@@ -51,8 +51,9 @@ test("each state has its place", () => {
   assert.ok(Math.abs(at("b").x - LINE.x) < 1, "blocked on the line");
   assert.ok(Math.hypot(at("r").x - poi.x, at("r").z - poi.z) < 3, "running at its POI");
   assert.ok(Math.abs(at("v").y - SAFETY_Y) < 2, "review at the safety stop");
-  assert.ok(Math.abs(at("m1").x - LADDER.x) < 1, "the oldest merging task is at the ladder");
-  assert.ok(at("m2").x > at("m1").x + 1, "the next one waits behind it");
+  assert.ok(Math.abs(at("m1").y - SAFETY_Y) < 2 && Math.abs(at("m2").y - SAFETY_Y) < 2, "merging waits at the safety stop");
+  assert.ok(Math.abs(at("m1").x - LADDER.x) < 1.5, "the oldest merging task is at the ladder's end of the bar");
+  assert.ok(at("m2").x > at("m1").x && at("v").x > at("m2").x, "then the next merging one, then review");
   assert.equal(at("f").pose, POSE.limp);
   assert.ok(at("f").y < SURFACE_Y && at("f").y > -2, "failed floats at the surface");
 });
@@ -98,6 +99,24 @@ test("the descent goes down the line, the ascent up it, and back on board climbs
   assert.ok(climb.some((l) => l.pose === POSE.climb && Math.abs(l.to.x - LADDER.x) < 1), "up the ladder");
   assert.ok(samplePath(climb, 1e9).y > SURFACE_Y);
 });
+
+test("a diver coming up from the wreck stops at 5 m before going on up", () => {
+  const pois = layoutPOIs(projects(1));
+  const r = targets([task("a", "running")], pois).get("a");
+  for (const state of ["merged", "queued"]) {
+    const to = targets([task("a", state)], pois).get("a");
+    const legs = planPath(r, "running", to);
+    const stop = legs.findIndex((l) => l.pose === POSE.hold && l.dur >= STOP_S && Math.abs(l.to.y - SAFETY_Y) < 2 && dist0(l) < 0.01);
+    assert.ok(stop > 0, `${state}: a pause at the safety stop`);
+    assert.ok(legs.slice(0, stop).every((l) => l.to.y < SAFETY_Y + 1), `${state}: nothing above the stop before it`);
+  }
+  // From the stop itself (review, merging), straight up.
+  const v = targets([task("a", "review")], pois).get("a");
+  const m = targets([task("a", "merged")], pois).get("a");
+  assert.ok(!planPath(v, "review", m).some((l) => l.dur >= STOP_S && dist0(l) < 0.01), "no second pause");
+});
+
+const dist0 = (l) => Math.hypot(l.to.x - l.from.x, l.to.y - l.from.y, l.to.z - l.from.z);
 
 test("a task that starts between polls rolls off the boat and descends the line", () => {
   assert.ok(entersFromBoat("running") && entersFromBoat("queued") && entersFromBoat("blocked"));

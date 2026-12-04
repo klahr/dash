@@ -199,12 +199,16 @@ export function targets(tasks, pois) {
   };
   for (const t of tasks || []) {
     if (!t || !t.id) continue;
-    add(t.state === "running" ? "running:" + t.project_id : t.state, t);
+    // Review and merging divers share the safety stop: nobody surfaces
+    // before its task is merged.
+    const key = t.state === "running" ? "running:" + t.project_id : t.state === "review" || t.state === "merging" ? "stop" : t.state;
+    add(key, t);
   }
   const out = new Map();
   const put = (t, spot, pose, extra = {}) => out.set(t.id, { state: t.state, pose, x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw || 0, ...extra });
   for (const [key, list] of groups) {
-    list.sort(order);
+    // At the stop, merging divers hang at the ladder's end of the bar.
+    list.sort(key === "stop" ? (a, b) => (a.state === b.state ? order(a, b) : a.state === "merging" ? -1 : 1) : order);
     list.forEach((t, i) => {
       const n = list.length;
       switch (key.split(":")[0]) {
@@ -235,17 +239,14 @@ export function targets(tasks, pois) {
           put(t, { x, y: poi.y + 0.6 + ring * 0.8, z, yaw: Math.atan2(poi.x - x, poi.z - z) }, POSE.work);
           break;
         }
-        case "review": {
-          // Hanging on the safety stop's bar, a second row below when it's full.
+        case "stop": {
+          // Hanging on the safety stop's bar, a second row below when it's
+          // full; merging divers first, at the end nearest the ladder.
           const per = 8, row = Math.floor(i / per), k = i % per;
           const x = BAR.x0 + 0.5 + k * ((BAR.x1 - BAR.x0 - 1) / (per - 1));
           put(t, { x, y: BAR.y - 0.9 - row * 1.4, z: BAR.z + (k % 2 ? 0.5 : -0.5) + row * 0.6, yaw: 0 }, POSE.hold);
           break;
         }
-        case "merging":
-          // In line for the ladder, the first one at its foot.
-          put(t, { x: LADDER.x + 0.4 + i * 1.3, y: LADDER.bottomY + 0.2 - (i ? 0.6 : 0), z: LADDER.z + (i ? 0.8 : 0), yaw: -Math.PI / 2 }, i ? POSE.float : POSE.hold);
-          break;
         case "failed":
           put(t, failedSpot(t.id, i), POSE.limp);
           break;
@@ -266,6 +267,10 @@ export function targets(tasks, pois) {
 
 export const SPEED = { swim: 2.2, rise: 0.9, climb: 0.7, walk: 1 };
 const ROLL_S = 1.8;
+// The pause on the safety stop's bar of a diver that goes past it on the
+// way up, and where on the bar (the end nearest the ladder).
+export const STOP_S = 5;
+const STOP_SPOT = { x: BAR.x0 + 0.5, y: BAR.y - 0.9, z: BAR.z };
 
 const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 const pt = (p) => ({ x: p.x, y: p.y, z: p.z });
@@ -282,6 +287,13 @@ export function planPath(from, fromState, to, { reducedMotion = false } = {}) {
     legs.push({ from: at, to: pt(p), pose, dur: extra.dur || Math.max(0.6, d / speed), roll: !!extra.roll });
     at = pt(p);
   };
+  // The ascent from deep: up the line to below the bar, onto it, and a
+  // pause there before going on up.
+  const safetyStop = () => {
+    go({ x: LINE.x + 0.7, y: SAFETY_Y - 5, z: LINE.z + 0.3 }, POSE.swim, SPEED.swim * 0.7);
+    go(STOP_SPOT, POSE.swim, SPEED.rise);
+    go(STOP_SPOT, POSE.hold, SPEED.rise, { dur: STOP_S });
+  };
   const wasOnBoat = onBoat(fromState) || (from.y > SURFACE_Y + 0.3 && fromState !== "failed");
   const toBoat = onBoat(to.state);
   if (wasOnBoat && !toBoat) {
@@ -291,8 +303,9 @@ export function planPath(from, fromState, to, { reducedMotion = false } = {}) {
     go(edge, POSE.sit, SPEED.walk);
     go({ x: at.x, y: -1.4, z: edge.z + side * 2.4 }, reducedMotion ? POSE.float : POSE.roll, SPEED.swim, { dur: ROLL_S, roll: !reducedMotion });
   } else if (!wasOnBoat && toBoat) {
-    // Back on board: to the foot of the ladder, up it, then to its seat.
-    if (at.y < SAFETY_Y - 2) go({ x: LADDER.x + 1, y: SAFETY_Y, z: LADDER.z + 1 }, POSE.swim, SPEED.swim);
+    // Back on board: from deep, up the line and a stop on the bar first;
+    // then to the foot of the ladder, up it, and to its seat.
+    if (at.y < SAFETY_Y - 2) safetyStop();
     go({ x: LADDER.x + 0.4, y: LADDER.bottomY, z: LADDER.z }, POSE.swim, SPEED.swim);
     go({ x: LADDER.x + 0.4, y: LADDER.topY + 0.4, z: LADDER.z }, POSE.climb, SPEED.climb);
     go(to, POSE.sit, SPEED.walk);
@@ -312,8 +325,10 @@ export function planPath(from, fromState, to, { reducedMotion = false } = {}) {
     go({ x: LINE.x + 0.7, y: Math.min(at.y, -2), z: LINE.z + 0.3 }, POSE.swim, SPEED.swim);
     go({ x: LINE.x + 0.7, y: Math.max(to.y + 4, SEABED_Y + 4), z: LINE.z + 0.3 }, POSE.swim, SPEED.swim);
   } else if (!deep(to) && deep(at)) {
-    // The ascent: up to the line below the safety stop, then up to it.
-    go({ x: LINE.x + 0.7, y: SAFETY_Y - 5, z: LINE.z + 0.3 }, POSE.swim, SPEED.swim * 0.7);
+    // The ascent: up the line to the safety stop. A diver going on above it
+    // (requeued, blocked) waits on the bar first.
+    if (to.y > SAFETY_Y + 1) safetyStop();
+    else go({ x: LINE.x + 0.7, y: SAFETY_Y - 5, z: LINE.z + 0.3 }, POSE.swim, SPEED.swim * 0.7);
   }
   go(to, POSE.swim, SPEED.swim);
   return legs;
@@ -389,7 +404,7 @@ export const STATE_WORDS = {
   blocked: "Holding the line (blocked)",
   running: "Working (running)",
   review: "At the safety stop (review)",
-  merging: "At the ladder (merging)",
+  merging: "At the safety stop (merging)",
   merged: "Back on board (merged)",
   failed: "Needs help (failed)",
 };
