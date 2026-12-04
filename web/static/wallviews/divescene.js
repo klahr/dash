@@ -143,6 +143,13 @@ function instanced(geo, mat, n, { fade = false } = {}) {
 
 const CAP = 260; // the wall's data has at most 200 tasks, and a few leaving
 
+// Where a catch bag's items sit in it (divemodels.js catchBag, at size 1),
+// filled from the bottom: two layers of four.
+const CATCH_SLOTS = [];
+for (const y of [-0.8, -0.47]) for (const [x, z] of [[-0.17, 0.11], [0.17, -0.11], [0.17, 0.11], [-0.17, -0.11]]) CATCH_SLOTS.push([x, y, z]);
+const ITEM = 0.3;
+const GREEN = new THREE.Color(0x3fdc6e), RED = new THREE.Color(0xff4b4b);
+
 class Divers {
   constructor(scene) {
     const p = M.diverParts();
@@ -153,7 +160,10 @@ class Divers {
       color: 0xfff2c4, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     }), CAP);
     this.bags = instanced(M.liftBag(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a1500 }), CAP);
-    for (const m of [...this.body, ...this.legs, this.beams, this.bags]) scene.add(m);
+    // The catch bags, and the items in them (green added, red removed).
+    this.nets = instanced(M.catchBag(), lambert(), CAP, { fade: true });
+    this.items = instanced(M.catchItem(), fading(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x161616 })), CAP * CATCH_SLOTS.length, { fade: true });
+    for (const m of [...this.body, ...this.legs, this.beams, this.bags, this.nets, this.items]) scene.add(m);
     this.ids = [];
     this.m = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
@@ -162,6 +172,7 @@ class Divers {
     this.s = new THREE.Vector3();
     this.part = new THREE.Matrix4();
     this.tmp = new THREE.Matrix4();
+    this.bagM = new THREE.Matrix4();
     this.c = new THREE.Color();
   }
 
@@ -169,12 +180,15 @@ class Divers {
     this.n = 0;
     this.nb = 0;
     this.ng = 0;
+    this.nc = 0;
+    this.ni = 0;
     this.ids.length = 0;
   }
 
   // draw adds a diver: d has x, y, z, yaw, pitch, scale, legs [a, b]
   // (radians), fade, look (divelogic diverLook), color (its project's),
-  // beam and bag (bool), and id.
+  // beam and bag (bool), id, and catch: its catch bag, or null ({ x, y, z
+  // (where it hangs from), yaw, size, items, green, sway (bool) }).
   draw(d) {
     if (this.n >= CAP) return;
     const i = this.n++;
@@ -210,6 +224,30 @@ class Divers {
       this.tmp.compose(this.v.set(d.x + 0.4, -0.55 + Math.sin(d.t * 1.1 + d.x) * 0.06, d.z), this.q, this.s.set(1.2, 1.2, 1.2));
       this.bags.setMatrixAt(this.ng++, this.tmp);
     }
+    if (d.catch) this.drawCatch(d.catch, d.fade, d.t);
+  }
+
+  // drawCatch adds a catch bag (draw's d.catch), its items green first, from
+  // the bottom.
+  drawCatch(c, fade, t) {
+    const k = this.nc++;
+    const sw = c.sway ? 1 : 0;
+    this.e.set(Math.sin(t * 0.9 + c.x) * 0.1 * sw, c.yaw, Math.cos(t * 0.75 + c.z) * 0.1 * sw);
+    this.q.setFromEuler(this.e);
+    const bag = this.bagM.compose(this.v.set(c.x, c.y, c.z), this.q, this.s.set(c.size, c.size, c.size));
+    this.nets.setMatrixAt(k, bag);
+    this.nets.geometry.attributes.fade.array[k] = fade;
+    const n = Math.min(c.items, CATCH_SLOTS.length);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = n === 1 ? [0, CATCH_SLOTS[0][1], 0] : CATCH_SLOTS[i];
+      this.e.set(i * 0.7, i * 1.3, i * 0.4);
+      this.part.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e), this.s.set(ITEM, ITEM, ITEM));
+      this.tmp.multiplyMatrices(bag, this.part);
+      const j = this.ni++;
+      this.items.setMatrixAt(j, this.tmp);
+      this.items.setColorAt(j, i < c.green ? GREEN : RED);
+      this.items.geometry.attributes.fade.array[j] = fade;
+    }
   }
 
   end() {
@@ -229,6 +267,13 @@ class Divers {
     this.beams.instanceMatrix.needsUpdate = true;
     this.bags.count = this.ng;
     this.bags.instanceMatrix.needsUpdate = true;
+    this.nets.count = this.nc;
+    this.items.count = this.ni;
+    for (const mesh of [this.nets, this.items]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.geometry.attributes.fade.needsUpdate = true;
+    }
+    this.items.instanceColor.needsUpdate = true;
   }
 
   // pick is the id of the diver under a ray, if any.

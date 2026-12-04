@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
-  colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
+  BAG, BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
+  catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf,
 } from "./static/wallviews/divelogic.js";
 
@@ -189,4 +189,26 @@ test("a speech bubble moves aside to keep clear, else hides", () => {
   const a = sayOffset(100, 100, 40, 30, []), b = sayOffset(110, 100, 40, 30, [a.r]);
   assert.ok(b.r.x1 <= a.r.x0 || b.r.x0 >= a.r.x1 || b.r.y1 <= a.r.y0 || b.r.y0 >= a.r.y1);
   assert.equal(sayOffset(100, 100, 40, 30, [{ x0: 0, x1: 300, y0: 0, y1: 300 }]), null, "nowhere free");
+});
+
+test("the catch bag: none for an empty diff, log-sized and capped, split green and red", () => {
+  assert.equal(catchOf(task("a", "running"), null, null), null);
+  assert.equal(catchOf(task("a", "review", { add: 0, del: 0 }), { add: 0, del: 0, files: 3 }, null), null);
+  const small = catchOf(task("a", "review", { add: 5 }), null, null);
+  const big = catchOf(task("a", "review", { add: 4000, del: 1000 }), null, null);
+  const huge = catchOf(task("a", "review", { add: 900000 }), null, null);
+  assert.ok(small.size >= BAG.min && small.size < big.size, "it grows with the lines");
+  assert.ok(big.size <= BAG.max && huge.size === BAG.max, "up to a cap");
+  assert.ok(small.size > BAG.min + 0.1 && big.size - small.size < 0.6, "5 and 5,000 lines both look sensible");
+  // Only added lines: all green; only removed: all red.
+  assert.equal(small.green, small.items);
+  assert.equal(catchOf(task("a", "merged", { del: 7 }), null, null).green, 0);
+  // The items are the files, capped; with both kinds, one of each at least.
+  const run = catchOf(task("a", "running", { add: 1, del: 1 }), { add: 90, del: 10, files: 4 }, null, 4);
+  assert.deepEqual([run.add, run.del, run.items, run.green], [90, 10, 4, 3], "running[]'s counts come first");
+  assert.equal(catchOf(task("a", "running"), { add: 5, del: 5, files: 50 }, null, 50).items, BAG.items);
+  const one = catchOf(task("a", "review"), null, { add: 300, del: 1 }, 1);
+  assert.deepEqual([one.items, one.green], [2, 1], "a needs[] entry counts too, and both kinds show");
+  assert.equal(catchWords(run), "+90 −10 · 4 files");
+  assert.equal(catchWords(catchOf(task("a", "review", { add: 1200 }), null, null)), "+1,200 −0");
 });

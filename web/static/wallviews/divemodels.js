@@ -363,6 +363,43 @@ export function liftBag() {
     .geometry();
 }
 
+// catchBag is the mesh of a diver's catch bag at size 1, hanging from the
+// origin: a drawstring and a loop on top, a net of thin cords around the
+// space below (y 0 … −1, 0.76 wide, 0.56 deep) where its items go.
+export const CATCH = { w: 0.76, d: 0.56, h: 1 };
+export function catchBag() {
+  const v = new Voxels();
+  const ROPE = 0xe9dfbf, NET = 0xd8c99a;
+  const t = 0.035, hw = CATCH.w / 2, hd = CATCH.d / 2, top = -0.12;
+  // The loop it hangs by, and the cinched neck.
+  v.span(-0.03, top, -0.03, 0.03, 0, 0.03, ROPE);
+  v.span(-0.2, top - 0.06, -0.14, 0.2, top, 0.14, ROPE);
+  // The net: rings round it, and cords down each face and corner.
+  for (const y of [top - 0.1, -0.42, -0.72, -CATCH.h + 0.02]) {
+    v.span(-hw, y - t / 2, hd - t, hw, y + t / 2, hd, NET);
+    v.span(-hw, y - t / 2, -hd, hw, y + t / 2, -hd + t, NET);
+    v.span(-hw, y - t / 2, -hd, -hw + t, y + t / 2, hd, NET);
+    v.span(hw - t, y - t / 2, -hd, hw, y + t / 2, hd, NET);
+  }
+  for (const x of [-hw, -hw / 3, hw / 3, hw - t]) {
+    v.span(x, -CATCH.h, hd - t, x + t, top - 0.06, hd, NET);
+    v.span(x, -CATCH.h, -hd, x + t, top - 0.06, -hd + t, NET);
+  }
+  for (const z of [-hd / 3, hd / 3]) {
+    v.span(-hw, -CATCH.h, z, -hw + t, top - 0.06, z + t, NET);
+    v.span(hw - t, -CATCH.h, z, hw, top - 0.06, z + t, NET);
+  }
+  // The bottom, a little closer knit.
+  for (const x of [-hw / 2, 0, hw / 2]) v.span(x - t / 2, -CATCH.h, -hd, x + t / 2, -CATCH.h + t, hd, NET);
+  return v.geometry();
+}
+
+// catchItem is one item in a catch bag, a little rounded lump; white, so
+// it takes its instance's colour.
+export function catchItem() {
+  return new Voxels().box(0, 0, 0, 1, 0.8, 0.8, 0xffffff).box(0, 0, 0, 0.8, 1, 0.8, 0xffffff).box(0, 0, 0, 0.8, 0.8, 1, 0xffffff).geometry();
+}
+
 // fish is a small blocky fish facing +z; white parts take its colour.
 export function fish() {
   return new Voxels()

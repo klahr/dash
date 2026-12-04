@@ -11,7 +11,7 @@
 // things go (Node tests check it), divescene.js and divemodels.js draw.
 import { createScene } from "./divescene.js";
 import {
-  BAR, BOAT, POSE, STATE_WORDS, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
+  BAR, BOAT, POSE, STATE_WORDS, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
   entersFromBoat, onBoat, pathDuration, planPath, samplePath, sayOffset, speechOf, targets,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
@@ -29,7 +29,9 @@ let hud = null, tags = null, card = null;
 // A diver record: { id, task, state, target, legs (its path, planPath),
 // start (s, when the path began), born (s), pos (where it is, without its
 // bob), yaw, pitch, look, color, leaving, tag (its label), bubbleAt, run
-// (its running[] entry), say (its speech bubble), sayKind, sayOff }.
+// (its running[] entry), say (its speech bubble), sayKind, sayOff, files
+// (its latest file count), catch (its catch bag, catchOf), bagSize (the
+// bag's size as drawn, easing to the catch's) }.
 const divers = new Map();
 let pois = new Map();
 let poiKey = "";
@@ -57,6 +59,7 @@ function syncDivers(data) {
   const now = clock();
   const list = data.tasks || [];
   const runs = new Map((data.running || []).map((r) => [r.id, r]));
+  const needs = new Map((data.needs || []).map((n) => [n.id, n]));
   const tgts = targets(list, pois);
   const seen = new Set();
   for (const t of list) {
@@ -88,6 +91,9 @@ function syncDivers(data) {
     }
     d.task = t;
     d.run = runs.get(t.id) || null;
+    // The file count is only in running[]: the bag keeps it after.
+    if (d.run?.files > 0) d.files = d.run.files;
+    d.catch = catchOf(t, d.run, needs.get(t.id), d.files);
     d.state = t.state;
     d.target = tgt;
     d.color = color;
@@ -187,6 +193,7 @@ function frame() {
       id: d.id, x: d.pos.x, y, z: d.pos.z, yaw: d.yaw, pitch: d.pitch, scale: d.look.scale,
       legs: [P.leg + kick, P.leg - kick], fade, look: d.look, color: d.color, t,
       beam: working, bag: d.state === "failed" && !d.leaving && (!moving || d.pos.y > -4),
+      catch: catchAt(d, pose, y, still, ease),
     });
 
     // Bubbles from the regulator, quicker while working.
@@ -214,6 +221,30 @@ function frame() {
     layoutTags();
     layoutAt = t + 0.25;
   }
+}
+
+// ---- the catch bag ----
+
+// catchAt is where diver d's catch bag is drawn this frame (divescene's
+// draw catch), or null with no diff. In the water it hangs from the
+// diver's side (away from its torch). On the boat it hangs over the rail
+// by the diver, down the hull's side toward the camera, as the camera is
+// under water and the hull hides the deck. Its size eases to a new diff's,
+// or jumps there with reduced motion.
+function catchAt(d, pose, y, still, ease) {
+  const c = d.catch;
+  if (!c) {
+    d.bagSize = 0;
+    return null;
+  }
+  d.bagSize = still || !d.bagSize ? c.size : d.bagSize + (c.size - d.bagSize) * ease(2);
+  const bag = { size: d.bagSize, items: c.items, green: c.green, sway: !still };
+  if (pose === POSE.sit) {
+    // Divers on deck sit three abreast: their bags hang a little apart.
+    return { ...bag, x: d.pos.x + 0.5 + d.pos.z * 0.3, y: BOAT.deckY + 0.25 + scene.boatBob.y, z: BOAT.halfWidth + 0.18 + (d.pos.z + 2) * 0.04, yaw: 0, sway: false };
+  }
+  const lx = -0.6 * d.look.scale;
+  return { ...bag, x: d.pos.x + lx * Math.cos(d.yaw), y: y + 0.35, z: d.pos.z - lx * Math.sin(d.yaw), yaw: d.yaw };
 }
 
 // ---- labels ----
@@ -507,7 +538,8 @@ function showCard(id, x, y) {
     h("div", { class: "title" }, String(t.title || "").trim() || "Task"),
     h("div", { class: "meta" }, h("span", { class: "dot", style: `background:#${d.color.toString(16).padStart(6, "0")}` }), t.project || "Project"),
     h("div", { class: "meta" }, (STATE_WORDS[t.state] || t.state) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")),
-    ...(sp ? [h("div", { class: "meta" }, SAY_NAMES[sp.kind])] : []));
+    ...(sp ? [h("div", { class: "meta" }, SAY_NAMES[sp.kind])] : []),
+    ...(d.catch ? [h("div", { class: "meta" }, "Catch: " + catchWords(d.catch))] : []));
   card.hidden = false;
   const w = box.clientWidth, ht = box.clientHeight;
   card.style.left = Math.min(Math.max(8, x + 16), w - card.offsetWidth - 8) + "px";

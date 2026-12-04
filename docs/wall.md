@@ -221,6 +221,13 @@ A working diver shows a speech bubble with an icon for what its agent is doing: 
 15 seconds without a tool call. Bubbles move aside, or hide, rather than cover a label or each
 other. They show only an icon, so the public view shows them too.
 
+A diver with changes carries a mesh catch bag: its task's diff. The bag grows with the lines
+changed, slowly (a log scale) and up to a cap, so a 5-line change and a 5,000-line one both fit.
+The items in it are the files changed (up to 8): green for added lines, red for removed ones, in
+that share. A task with no diff has no bag. The diver takes the bag down to the wreck, holds it
+at the safety stop, and on board hangs it over the boat's rail. Tap a diver to see the counts.
+The public view shows the bag too.
+
 When a task changes state its diver swims there: a backward roll off the boat, down the line to
 the wreck, up to the safety stop, up the ladder. A diver coming up from the wreck always stops at
 5 m, and stays there until its task is merged. A new task that is queued or already running
@@ -229,10 +236,10 @@ the board swims out of view.
 
 The box at the bottom left has the organization, the clock, the overall status and the counts:
 divers in the water, working, at the safety stop, and back on board today (today's merges).
-Tap or click a diver to see its title and state.
+Tap or click a diver to see its title, its state and its diff.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
-move without kicking or bobbing, the fish and the water stand still, no bubbles rise, and speech
+move without kicking or bobbing, catch bags hang still and change size at once, the fish and the water stand still, no bubbles rise, and speech
 bubbles fade in without popping. In privacy mode
 the tags show only what the public view shows. When the data goes stale, the scene dims and
 the notice says how old it is.

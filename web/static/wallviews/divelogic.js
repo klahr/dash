@@ -440,6 +440,46 @@ export function sayOffset(x, y, w, h, taken) {
   return best;
 }
 
+// ---- the catch bag ----
+//
+// A diver carries its task's diff in a mesh catch bag: the bag grows with
+// the lines changed, on a log scale up to a cap, so 5 lines and 5,000 both
+// look right; the items in it are the files changed (capped), green for
+// added lines and red for removed ones, in that share. Diff counts are no
+// secret, so public mode shows the bag too.
+
+// BAG: the bag's size (its scale) for one line and from FULL lines on, and
+// the most items it holds.
+export const BAG = { min: 0.55, max: 1.35, full: 5000, items: 8 };
+
+// catchOf is what a diver's bag holds: { add, del, files, size, items,
+// green (how many of the items are green) }, or null when the diff is
+// empty. The counts come from the first of the task's running[] entry, its
+// tasks[] entry and its needs[] entry that has any; files is the latest
+// file count seen (running[] has it), else 0, and then the items follow
+// the lines.
+export function catchOf(task, run, need, files = 0) {
+  const n = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  const src = [run, task, need].find((s) => s && (n(s.add) > 0 || n(s.del) > 0));
+  if (!src) return null;
+  const add = n(src.add), del = n(src.del), lines = add + del;
+  const grow = Math.min(1, Math.log10(1 + lines) / Math.log10(1 + BAG.full));
+  const size = BAG.min + (BAG.max - BAG.min) * grow;
+  files = n(files);
+  let items = files > 0 ? files : Math.round(1 + grow * 4);
+  items = Math.min(BAG.items, Math.max(add && del ? 2 : 1, items));
+  // Both kinds show when there are both: at least one item of each.
+  const green = !del ? items : !add ? 0 : Math.min(items - 1, Math.max(1, Math.round((items * add) / lines)));
+  return { add, del, files, size, items, green };
+}
+
+// catchWords is a bag's diff in words, for a tapped diver's card.
+export function catchWords(c) {
+  if (!c) return "";
+  const num = (v) => v.toLocaleString("en-US");
+  return `+${num(c.add)} −${num(c.del)}` + (c.files ? ` · ${num(c.files)} file${c.files === 1 ? "" : "s"}` : "");
+}
+
 // ---- words ----
 
 // labelText is a diver's tag: its title, shortened, or "Task" when the data
