@@ -524,16 +524,29 @@ func (a *Accounts) Audit(e AuthEvent) error {
 	return err
 }
 
+// authEventCols are an auth_events row's columns (e) with the usernames of
+// its user (u) and actor (x), for scanAuthEvent.
+const authEventCols = `e.id, e.at, COALESCE(e.org_id, 0), COALESCE(e.user_id, 0), COALESCE(e.actor_id, 0),
+	COALESCE(u.username, ''), COALESCE(x.username, ''), e.kind, e.detail, e.ip
+	FROM auth_events e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN users x ON x.id = e.actor_id`
+
+func scanAuthEvent(sc scanner) (AuthEvent, error) {
+	var e AuthEvent
+	var at int64
+	err := sc.Scan(&e.ID, &at, &e.OrgID, &e.UserID, &e.Actor, &e.User, &e.ActorN, &e.Kind, &e.Detail, &e.IP)
+	e.At = time.Unix(at, 0).UTC()
+	return e, err
+}
+
+// authEvents are the log entries that rest (a WHERE clause on e, with its
+// ORDER BY and LIMIT) picks, with every AuthEvent field filled.
+func (a *Accounts) authEvents(rest string, args ...any) ([]AuthEvent, error) {
+	return queryAll(a.db, scanAuthEvent, "SELECT "+authEventCols+" "+rest, args...)
+}
+
 // AuthEvents is orgID's latest log entries, newest first, at most limit.
 func (a *Accounts) AuthEvents(orgID int64, limit int) ([]AuthEvent, error) {
-	return queryAll(a.db, func(sc scanner) (e AuthEvent, err error) {
-		var at int64
-		err = sc.Scan(&e.ID, &at, &e.UserID, &e.Actor, &e.User, &e.ActorN, &e.Kind, &e.Detail, &e.IP)
-		e.At, e.OrgID = time.Unix(at, 0).UTC(), orgID
-		return e, err
-	}, `SELECT e.id, e.at, COALESCE(e.user_id, 0), COALESCE(e.actor_id, 0), COALESCE(u.username, ''), COALESCE(x.username, ''), e.kind, e.detail, e.ip
-		FROM auth_events e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN users x ON x.id = e.actor_id
-		WHERE e.org_id = ? ORDER BY e.id DESC LIMIT ?`, orgID, limit)
+	return a.authEvents("WHERE e.org_id = ? ORDER BY e.id DESC LIMIT ?", orgID, limit)
 }
 
 // AnyOrgGoogleClient reports whether some org has its own Google client.

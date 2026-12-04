@@ -41,6 +41,38 @@ func scanPlanningBoard(sc scanner) (model.CardBoard, error) {
 // query's argument): planning_card_boards keeps which board a card is on.
 const onBoard = "id IN (SELECT card_id FROM planning_card_boards WHERE board_id = ?)"
 
+// columnEnd is the position after the last card of column col on the org's
+// board.
+func columnEnd(tx execQuerier, org int64, board string, col model.CardColumn) (int, error) {
+	var end int
+	err := tx.QueryRow("SELECT COALESCE(MAX(position) + 1, 0) FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ?", org, board, col).Scan(&end)
+	return end, err
+}
+
+// closeColumnGap moves up the cards of column col on the org's board that
+// are below position pos, where a card left.
+func closeColumnGap(tx execQuerier, org int64, board string, col model.CardColumn, pos int) error {
+	_, err := tx.Exec("UPDATE planning_cards SET position = position - 1 WHERE org_id = ? AND "+onBoard+" AND col = ? AND position > ?", org, board, col, pos)
+	return err
+}
+
+// columnCardIDs are the ids of the cards of column col on the org's board,
+// in their order, without the card except ("": none left out).
+func columnCardIDs(tx execQuerier, org int64, board string, col model.CardColumn, except string) ([]string, error) {
+	return queryAll(tx, scanOne[string], "SELECT id FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ? AND id != ? ORDER BY position, created_at, id", org, board, col, except)
+}
+
+// renumber gives the rows of table (planning_cards or planning_boards) with
+// ids the positions from, from+1, … in their order.
+func renumber(tx execQuerier, table string, ids []string, from int) error {
+	for i, x := range ids {
+		if _, err := tx.Exec("UPDATE "+table+" SET position = ? WHERE id = ?", from+i, x); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // setBoard puts a card on a board.
 func setBoard(tx execQuerier, cardID, boardID string) error {
 	_, err := tx.Exec("INSERT INTO planning_card_boards (card_id, board_id) VALUES (?, ?) ON CONFLICT (card_id) DO UPDATE SET board_id = excluded.board_id", cardID, boardID)
@@ -131,6 +163,12 @@ func (o *OrgStore) emitPlanningBoards() {
 	}
 }
 
+// boardsTx runs fn in a transaction under the store's lock and announces a
+// change to the org's boards if fn succeeds.
+func (o *OrgStore) boardsTx(fn func(tx *sql.Tx) error) error {
+	return o.lockedTx(fn, o.emitPlanningBoards)
+}
+
 // CreatePlanningBoard adds a board after the org's others.
 func (o *OrgStore) CreatePlanningBoard(name string) (model.CardBoard, error) {
 	if o.org == 0 {
@@ -141,8 +179,7 @@ func (o *OrgStore) CreatePlanningBoard(name string) (model.CardBoard, error) {
 		return model.CardBoard{}, fmt.Errorf("%w: %v", ErrBadPlanningBoard, err)
 	}
 	b := model.CardBoard{ID: NewID(), Name: name, CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	o.s.mu.Lock()
-	err = inTx(o.s.db, func(tx *sql.Tx) error {
+	err = o.boardsTx(func(tx *sql.Tx) error {
 		if _, err := defaultPlanningBoard(tx, o.org); err != nil {
 			return err
 		}
@@ -156,11 +193,9 @@ func (o *OrgStore) CreatePlanningBoard(name string) (model.CardBoard, error) {
 			b.ID, o.org, b.Name, b.Position, b.CreatedAt.Unix())
 		return err
 	})
-	o.s.mu.Unlock()
 	if err != nil {
 		return model.CardBoard{}, err
 	}
-	o.emitPlanningBoards()
 	return b, nil
 }
 
@@ -171,8 +206,7 @@ func (o *OrgStore) RenamePlanningBoard(id, name string) (model.CardBoard, error)
 		return model.CardBoard{}, fmt.Errorf("%w: %v", ErrBadPlanningBoard, err)
 	}
 	var b model.CardBoard
-	o.s.mu.Lock()
-	err = inTx(o.s.db, func(tx *sql.Tx) error {
+	err = o.boardsTx(func(tx *sql.Tx) error {
 		var err error
 		if b, err = o.planningBoardByID(tx, id); err != nil {
 			return err
@@ -184,11 +218,9 @@ func (o *OrgStore) RenamePlanningBoard(id, name string) (model.CardBoard, error)
 		_, err = tx.Exec("UPDATE planning_boards SET name = ? WHERE id = ?", name, b.ID)
 		return err
 	})
-	o.s.mu.Unlock()
 	if err != nil {
 		return model.CardBoard{}, err
 	}
-	o.emitPlanningBoards()
 	return b, nil
 }
 
@@ -197,8 +229,7 @@ func (o *OrgStore) RenamePlanningBoard(id, name string) (model.CardBoard, error)
 // The board that was the default stays, as an ordinary board.
 func (o *OrgStore) SetDefaultPlanningBoard(id string) (model.CardBoard, error) {
 	var b model.CardBoard
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
+	err := o.boardsTx(func(tx *sql.Tx) error {
 		var err error
 		if b, err = o.planningBoardByID(tx, id); err != nil {
 			return err
@@ -214,11 +245,9 @@ func (o *OrgStore) SetDefaultPlanningBoard(id string) (model.CardBoard, error) {
 		_, err = tx.Exec("UPDATE planning_boards SET is_default = 1 WHERE id = ?", b.ID)
 		return err
 	})
-	o.s.mu.Unlock()
 	if err != nil {
 		return model.CardBoard{}, err
 	}
-	o.emitPlanningBoards()
 	return b, nil
 }
 
@@ -235,8 +264,7 @@ func (o *OrgStore) planningBoardByID(q querier, id string) (model.CardBoard, err
 // first; past the end is the last), and renumbers the others.
 func (o *OrgStore) MovePlanningBoard(id string, position int) (model.CardBoard, error) {
 	var b model.CardBoard
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
+	err := o.boardsTx(func(tx *sql.Tx) error {
 		var err error
 		if b, err = o.planningBoardByID(tx, id); err != nil {
 			return err
@@ -247,27 +275,22 @@ func (o *OrgStore) MovePlanningBoard(id string, position int) (model.CardBoard, 
 		}
 		position = max(0, min(position, len(ids)))
 		ids = slices.Insert(ids, position, id)
-		for i, x := range ids {
-			if _, err := tx.Exec("UPDATE planning_boards SET position = ? WHERE id = ?", i, x); err != nil {
-				return err
-			}
+		if err := renumber(tx, "planning_boards", ids, 0); err != nil {
+			return err
 		}
 		b.Position = position
 		return nil
 	})
-	o.s.mu.Unlock()
 	if err != nil {
 		return model.CardBoard{}, err
 	}
-	o.emitPlanningBoards()
 	return b, nil
 }
 
 // DeletePlanningBoard deletes one of the org's boards, not its default one. Its
 // cards move to the default board, after the cards of each column there.
 func (o *OrgStore) DeletePlanningBoard(id string) error {
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
+	return o.boardsTx(func(tx *sql.Tx) error {
 		b, err := o.planningBoardByID(tx, id)
 		if err != nil {
 			return err
@@ -280,18 +303,18 @@ func (o *OrgStore) DeletePlanningBoard(id string) error {
 			return err
 		}
 		for _, col := range model.CardColumns {
-			var end int
-			if err := tx.QueryRow("SELECT COALESCE(MAX(position) + 1, 0) FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ?", o.org, def, col).Scan(&end); err != nil {
-				return err
-			}
-			ids, err := queryAll(tx, scanOne[string], "SELECT id FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ? ORDER BY position, created_at, id", o.org, id, col)
+			end, err := columnEnd(tx, o.org, def, col)
 			if err != nil {
 				return err
 			}
-			for i, x := range ids {
-				if _, err := tx.Exec("UPDATE planning_cards SET position = ? WHERE id = ?", end+i, x); err != nil {
-					return err
-				}
+			ids, err := columnCardIDs(tx, o.org, id, col, "")
+			if err != nil {
+				return err
+			}
+			if err := renumber(tx, "planning_cards", ids, end); err != nil {
+				return err
+			}
+			for _, x := range ids {
 				if err := setBoard(tx, x, def); err != nil {
 					return err
 				}
@@ -302,13 +325,7 @@ func (o *OrgStore) DeletePlanningBoard(id string) error {
 		}
 		_, err = tx.Exec("UPDATE planning_boards SET position = position - 1 WHERE org_id = ? AND position > ?", o.org, b.Position)
 		return err
-	})
-	o.s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	o.emitPlanningBoards() // its cards' new board too: Planning reads them all again
-	return nil
+	}) // the announcement covers its cards' new board too: Planning reads them all again
 }
 
 // PlanningBoardCounts is how many cards each of the org's boards has.

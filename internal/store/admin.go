@@ -576,13 +576,5 @@ func (a *Accounts) DeleteOrg(orgID int64) (DeletedOrg, error) {
 // UserAuthEvents is the latest sign-in log entries about uid, in any org,
 // newest first, at most limit.
 func (a *Accounts) UserAuthEvents(uid int64, limit int) ([]AuthEvent, error) {
-	return queryAll(a.db, func(sc scanner) (AuthEvent, error) {
-		var e AuthEvent
-		var at int64
-		err := sc.Scan(&e.ID, &at, &e.OrgID, &e.User, &e.ActorN, &e.Kind, &e.Detail, &e.IP)
-		e.At, e.UserID = time.Unix(at, 0).UTC(), uid
-		return e, err
-	}, `SELECT e.id, e.at, COALESCE(e.org_id, 0), COALESCE(u.username, ''), COALESCE(x.username, ''), e.kind, e.detail, e.ip
-		FROM auth_events e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN users x ON x.id = e.actor_id
-		WHERE e.user_id = ? ORDER BY e.id DESC LIMIT ?`, uid, limit)
+	return a.authEvents("WHERE e.user_id = ? ORDER BY e.id DESC LIMIT ?", uid, limit)
 }

@@ -421,9 +421,12 @@ func (a *Accounts) ExportUser(uid int64, now time.Time) (AccountExport, error) {
 		FROM planning_comments m JOIN planning_cards c ON c.id = m.card_id WHERE m.author = ? ORDER BY m.id`, uid); err != nil {
 		return x, err
 	}
-	if x.AuthEvents, err = queryAll(a.db, scanExportAuthEvent, `SELECT id, at, COALESCE(org_id, 0), COALESCE(user_id, 0), COALESCE(actor_id, 0), kind, detail, ip
-		FROM auth_events WHERE user_id = ?1 OR actor_id = ?1 ORDER BY id`, uid); err != nil {
+	if x.AuthEvents, err = a.authEvents("WHERE e.user_id = ?1 OR e.actor_id = ?1 ORDER BY e.id", uid); err != nil {
 		return x, err
+	}
+	// Without usernames: the other side of an entry is someone else's data.
+	for i := range x.AuthEvents {
+		x.AuthEvents[i].User, x.AuthEvents[i].ActorN = "", ""
 	}
 	x.Tasks, x.Messages = a.s.authoredBy(uid)
 	// Their past chats (put aside with New chat): what they asked there.
@@ -510,14 +513,6 @@ func scanExportComment(r scanner) (ExportComment, error) {
 	err := r.Scan(&m.OrgID, &m.CardID, &m.Card, &m.Text, &at)
 	m.Created = time.Unix(at, 0).UTC()
 	return m, err
-}
-
-func scanExportAuthEvent(r scanner) (AuthEvent, error) {
-	var e AuthEvent
-	var at int64
-	err := r.Scan(&e.ID, &at, &e.OrgID, &e.UserID, &e.Actor, &e.Kind, &e.Detail, &e.IP)
-	e.At = time.Unix(at, 0).UTC()
-	return e, err
 }
 
 // scanPastChatAsks reads a past chat: the messages the user wrote in it.

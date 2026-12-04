@@ -141,22 +141,30 @@ func (o *OrgStore) cardTx(cardID string, fn func(tx *sql.Tx, c model.Card) error
 // cardTxThen is cardTx that, when fn succeeds, also runs then (if not nil)
 // after the lock is released and before the change is announced.
 func (o *OrgStore) cardTxThen(cardID string, fn func(tx *sql.Tx, c model.Card) error, then func()) error {
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
+	return o.lockedTx(func(tx *sql.Tx) error {
 		c, err := getCard(tx, o.org, cardID)
 		if err != nil {
 			return err
 		}
 		return fn(tx, c)
+	}, func() {
+		if then != nil {
+			then()
+		}
+		o.emitCard(cardID, false)
 	})
+}
+
+// lockedTx runs fn in a transaction under the store's lock and, when fn
+// succeeds, runs after (it announces the change) once the lock is released.
+func (o *OrgStore) lockedTx(fn func(tx *sql.Tx) error, after func()) error {
+	o.s.mu.Lock()
+	err := inTx(o.s.db, fn)
 	o.s.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if then != nil {
-		then()
-	}
-	o.emitCard(cardID, false)
+	after()
 	return nil
 }
 
@@ -488,15 +496,15 @@ func (o *OrgStore) CreateCard(c model.Card) (model.Card, error) {
 	c.ID, c.OrgID, c.CreatedBy = NewID(), o.org, o.user
 	c.CreatedAt = time.Now().UTC().Truncate(time.Second)
 	c.UpdatedAt = c.CreatedAt
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
+	err := o.lockedTx(func(tx *sql.Tx) error {
 		if err := o.cardBoard(tx, &c.BoardID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow("SELECT COALESCE(MAX(position) + 1, 0) FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ?", o.org, c.BoardID, c.Column).Scan(&c.Position); err != nil {
+		var err error
+		if c.Position, err = columnEnd(tx, o.org, c.BoardID, c.Column); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`INSERT INTO planning_cards (id, org_id, project_id, title, description, col, position, priority, target, assignee, created_by, created_at, updated_at)
+		_, err = tx.Exec(`INSERT INTO planning_cards (id, org_id, project_id, title, description, col, position, priority, target, assignee, created_by, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), ?, ?)`,
 			c.ID, c.OrgID, c.ProjectID, c.Title, c.Description, c.Column, c.Position, c.Priority, c.Target, c.Owner, c.CreatedBy, c.CreatedAt.Unix(), c.UpdatedAt.Unix())
 		if err != nil {
@@ -515,13 +523,8 @@ func (o *OrgStore) CreateCard(c model.Card) (model.Card, error) {
 			return err
 		}
 		return setTags(tx, c.ID, c.Tags)
-	})
-	o.s.mu.Unlock()
-	if err != nil {
-		return c, err
-	}
-	o.emitCard(c.ID, false)
-	return c, nil
+	}, func() { o.emitCard(c.ID, false) })
+	return c, err
 }
 
 // UpdateCard applies fn to the card and stores its title, description,
@@ -531,12 +534,8 @@ func (o *OrgStore) CreateCard(c model.Card) (model.Card, error) {
 // position change with MoveCard only.
 func (o *OrgStore) UpdateCard(id string, fn func(*model.Card) error) (model.Card, error) {
 	var c model.Card
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
-		var err error
-		if c, err = getCard(tx, o.org, id); err != nil {
-			return err
-		}
+	err := o.cardTx(id, func(tx *sql.Tx, got model.Card) error {
+		c = got
 		col, pos, members, board := c.Column, c.Position, c.Members, c.BoardID
 		if err := fn(&c); err != nil {
 			return err
@@ -562,7 +561,7 @@ func (o *OrgStore) UpdateCard(id string, fn func(*model.Card) error) (model.Card
 			return err
 		}
 		c.UpdatedAt = time.Now().UTC().Truncate(time.Second)
-		_, err = tx.Exec("UPDATE planning_cards SET project_id = ?, title = ?, description = ?, priority = ?, target = ?, assignee = NULLIF(?, 0), updated_at = ? WHERE id = ?",
+		_, err := tx.Exec("UPDATE planning_cards SET project_id = ?, title = ?, description = ?, priority = ?, target = ?, assignee = NULLIF(?, 0), updated_at = ? WHERE id = ?",
 			c.ProjectID, c.Title, c.Description, c.Priority, c.Target, c.Owner, c.UpdatedAt.Unix(), id)
 		if err != nil {
 			return err
@@ -575,12 +574,7 @@ func (o *OrgStore) UpdateCard(id string, fn func(*model.Card) error) (model.Card
 		}
 		return setTags(tx, id, c.Tags)
 	})
-	o.s.mu.Unlock()
-	if err != nil {
-		return c, err
-	}
-	o.emitCard(id, false)
-	return c, nil
+	return c, err
 }
 
 // MoveCard puts the card in column col of its board at position (0 is the
@@ -591,51 +585,35 @@ func (o *OrgStore) MoveCard(id string, col model.CardColumn, position int) (mode
 	if !col.Valid() {
 		return c, errors.New("unknown column")
 	}
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
-		var err error
-		if c, err = getCard(tx, o.org, id); err != nil {
-			return err
-		}
+	err := o.cardTx(id, func(tx *sql.Tx, got model.Card) error {
+		c = got
 		from := c.Column
-		ids := func(col model.CardColumn) ([]string, error) {
-			return queryAll(tx, scanOne[string], "SELECT id FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ? AND id != ? ORDER BY position, created_at, id", o.org, c.BoardID, col, id)
-		}
-		dest, err := ids(col)
+		dest, err := columnCardIDs(tx, o.org, c.BoardID, col, id)
 		if err != nil {
 			return err
 		}
 		position = max(0, min(position, len(dest)))
 		dest = slices.Insert(dest, position, id)
 		now := time.Now().UTC().Truncate(time.Second)
-		for i, x := range dest {
-			if _, err := tx.Exec("UPDATE planning_cards SET col = ?, position = ? WHERE id = ?", col, i, x); err != nil {
-				return err
-			}
+		if _, err := tx.Exec("UPDATE planning_cards SET col = ?, updated_at = ? WHERE id = ?", col, now.Unix(), id); err != nil {
+			return err
 		}
-		if _, err := tx.Exec("UPDATE planning_cards SET updated_at = ? WHERE id = ?", now.Unix(), id); err != nil {
+		if err := renumber(tx, "planning_cards", dest, 0); err != nil {
 			return err
 		}
 		if from != col {
-			rest, err := ids(from)
+			rest, err := columnCardIDs(tx, o.org, c.BoardID, from, id)
 			if err != nil {
 				return err
 			}
-			for i, x := range rest {
-				if _, err := tx.Exec("UPDATE planning_cards SET position = ? WHERE id = ?", i, x); err != nil {
-					return err
-				}
+			if err := renumber(tx, "planning_cards", rest, 0); err != nil {
+				return err
 			}
 		}
 		c.Column, c.Position, c.UpdatedAt = col, position, now
 		return nil
 	})
-	o.s.mu.Unlock()
-	if err != nil {
-		return c, err
-	}
-	o.emitCard(id, false)
-	return c, nil
+	return c, err
 }
 
 // DeleteCard deletes a card with its comments, links and dependencies
@@ -643,8 +621,7 @@ func (o *OrgStore) MoveCard(id string, col model.CardColumn, position int) (mode
 // longer do.
 func (o *OrgStore) DeleteCard(id string) error {
 	var dependents []string
-	o.s.mu.Lock()
-	err := inTx(o.s.db, func(tx *sql.Tx) error {
+	return o.lockedTx(func(tx *sql.Tx) error {
 		c, err := getCard(tx, o.org, id)
 		if err != nil {
 			return err
@@ -655,19 +632,14 @@ func (o *OrgStore) DeleteCard(id string) error {
 		if _, err := tx.Exec("DELETE FROM planning_cards WHERE id = ?", id); err != nil {
 			return err
 		}
-		_, err = tx.Exec("UPDATE planning_cards SET position = position - 1 WHERE org_id = ? AND "+onBoard+" AND col = ? AND position > ?", o.org, c.BoardID, c.Column, c.Position)
-		return err
+		return closeColumnGap(tx, o.org, c.BoardID, c.Column, c.Position)
+	}, func() {
+		o.s.unindexCard(id)
+		o.emitCard(id, true)
+		for _, x := range dependents {
+			o.emitCard(x, false)
+		}
 	})
-	o.s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	o.s.unindexCard(id)
-	o.emitCard(id, true)
-	for _, x := range dependents {
-		o.emitCard(x, false)
-	}
-	return nil
 }
 
 // cardBoard checks that *board is one of the org's boards, by id; "" is
@@ -686,7 +658,8 @@ func (o *OrgStore) cardBoard(tx execQuerier, board *string) error {
 // c.BoardID, and closes the gap it leaves on from.
 func (o *OrgStore) changeBoard(tx *sql.Tx, c *model.Card, from string) error {
 	old := c.Position
-	if err := tx.QueryRow("SELECT COALESCE(MAX(position) + 1, 0) FROM planning_cards WHERE org_id = ? AND "+onBoard+" AND col = ?", o.org, c.BoardID, c.Column).Scan(&c.Position); err != nil {
+	var err error
+	if c.Position, err = columnEnd(tx, o.org, c.BoardID, c.Column); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE planning_cards SET position = ? WHERE id = ?", c.Position, c.ID); err != nil {
@@ -695,9 +668,7 @@ func (o *OrgStore) changeBoard(tx *sql.Tx, c *model.Card, from string) error {
 	if err := setBoard(tx, c.ID, c.BoardID); err != nil {
 		return err
 	}
-	_, err := tx.Exec("UPDATE planning_cards SET position = position - 1 WHERE org_id = ? AND "+onBoard+" AND col = ? AND position > ?",
-		o.org, from, c.Column, old)
-	return err
+	return closeColumnGap(tx, o.org, from, c.Column, old)
 }
 
 // ErrTooManyFiles: a card has at most model.MaxCardFiles files.

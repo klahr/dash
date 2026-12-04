@@ -689,14 +689,7 @@ func (a *Accounts) NeedsPassword(uid int64) (bool, error) {
 // (prefix to prefix with '/', the byte after '.') use the
 // auth_events_kind index, which LIKE can't.
 func (a *Accounts) LockdownEvents(limit int) ([]AuthEvent, error) {
-	return queryAll(a.db, func(sc scanner) (e AuthEvent, err error) {
-		var at int64
-		err = sc.Scan(&e.ID, &at, &e.Actor, &e.ActorN, &e.Kind, &e.Detail, &e.IP)
-		e.At = time.Unix(at, 0).UTC()
-		return e, err
-	}, `SELECT e.id, e.at, COALESCE(e.actor_id, 0), COALESCE(x.username, ''), e.kind, e.detail, e.ip
-		FROM auth_events e LEFT JOIN users x ON x.id = e.actor_id
-		WHERE e.id IN (
+	return a.authEvents(`WHERE e.id IN (
 			SELECT id FROM auth_events WHERE kind >= 'admin.lockdown.' AND kind < 'admin.lockdown/'
 			UNION ALL
 			SELECT id FROM auth_events WHERE kind >= 'admin.notice.' AND kind < 'admin.notice/')
