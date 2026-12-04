@@ -36,10 +36,13 @@ echo "== go test"
 # it trusts a cached result. That took over 20 minutes; running afresh takes 3.
 nocache=
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) nocache=-count=1 ;; esac
+# internal/queue alone takes about 9 minutes on Windows, and longer while the
+# other packages run beside it, so go test's default 10 minute limit per
+# package is too tight there.
 if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then
-	go test $nocache -short ./...
+	go test $nocache -timeout 30m -short ./...
 else
-	go test $nocache ./...
+	go test $nocache -timeout 30m ./...
 fi
 
 if command -v node >/dev/null 2>&1; then

@@ -6,6 +6,7 @@ import { title } from "./branches.js";
 import { setStatus } from "./status.js";
 import { renderTryButton } from "./try.js";
 import { openPipeline } from "./releasesview.js";
+import { projectKey } from "./events.js";
 
 // ------------------------------------------------------------------ GitHub Actions
 // The open project's builds on GitHub Actions (state.ci): Run ▾'s Builds…
@@ -17,8 +18,9 @@ export const CI_LABEL = { passing: "Build passing", failing: "Build failing", ru
 export async function loadCI() {
   const id = state.project?.id;
   if (!id || !state.project.remote_url) return;
+  const key = projectKey(state.project); // ids are per runner: compare the key
   const st = await api("GET", `/api/projects/${id}/ci`);
-  if (state.project?.id === id) { state.ci = st; renderCI(); }
+  if (projectKey(state.project) === key) { state.ci = st; renderCI(); }
 }
 
 export function runState(r) {
@@ -109,7 +111,7 @@ export function renderCI() {
 // Releases page's … menu. It answers the project's CI status.
 export async function retryBuild(p) {
   const st = await api("POST", `/api/projects/${p.id}/ci/retry`, null, p.prefix || "");
-  if (state.project?.id === p.id && !state.all) { state.ci = st; renderCI(); }
+  if (projectKey(state.project) === projectKey(p) && !state.all) { state.ci = st; renderCI(); }
   toast("Build restarted on GitHub");
   return st;
 }
