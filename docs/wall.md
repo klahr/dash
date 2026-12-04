@@ -125,7 +125,7 @@ them wait on GitHub, Claude or their checks rather than a person.
 Signed in, open `https://<your dash>/wall`: it shows your active organization, across all
 of its projects.
 
-**Organization → Wall view** (account menu → Organization) configures it: pick a project, privacy mode and **Hide spend**, open the
+**Organization → Wall view** (account menu → Organization) configures it: pick a **View**, a project, privacy mode and **Hide spend**, open the
 wall with them, and (org admins) make and revoke TV links, below. The options are kept in
 that browser; they become part of the link.
 
@@ -133,11 +133,12 @@ Options (combine them with `&`):
 
 | Option | Effect |
 | --- | --- |
+| `?view=<id>` | The wall view to show: `dashboard` (the default). An unknown id shows the dashboard |
 | `?project=<name or id>` | Only that project |
 | `?privacy=1` | The public view (below) |
 | `?nospend=1` | No costs: the spend in Today and its average. Dash leaves them out of the data, not only off the screen |
-| `?hours=8-18` | Work hours, for the off-hours summary (`22-6` wraps past midnight; `all` turns the summary off) |
-| `?days=1-5` | Work days, 0 is Sunday (`1-5` is Monday to Friday) |
+| `?hours=8-18` | Dashboard: work hours, for the off-hours summary (`22-6` wraps past midnight; `all` turns the summary off) |
+| `?days=1-5` | Dashboard: work days, 0 is Sunday (`1-5` is Monday to Friday) |
 | `?token=<wall token>` | Open it without signing in (below) |
 
 `?nospend=1` is for a screen where spend is sensitive. Anyone who can edit the link can remove
@@ -189,3 +190,115 @@ Who should act is a review's author (who created the task) and, for a failed tas
 its latest run (else who created it). Dash has no assigned reviewers.
 Typical run times come from runs Dash timed; until a project has some, they come from the runs
 of its tasks in Review or failed.
+
+## Write your own wall view
+
+`/wall` is a host for wall views. The host polls `/api/wall`, keeps the server's clock, shows
+the "Last updated" notice when the data goes stale, and says when a link doesn't work. A view
+only draws. The dashboard above is the view `dashboard`.
+
+A view is an ES module in [`web/static/wallviews`](../web/static/wallviews), named `<id>.js`.
+To add one:
+
+1. Put the module (and its stylesheet or images, if any) in `web/static/wallviews/`.
+2. Add it to `VIEWS` in [`wallviews/index.js`](../web/static/wallviews/index.js):
+   `{ id: "<id>", name: "<name>" }`.
+3. Rebuild `dash`. Open `/wall?view=<id>`, or pick it under **Organization → Wall view → View**.
+
+The wall loads only the views listed there, from that folder, never from a URL in the link.
+Anyone can load the files in `wallviews/` without signing in (a TV with a wall token loads them
+too), so don't put secrets there. There is no way to load a view hosted elsewhere yet.
+
+The module default-exports an object:
+
+```js
+export default {
+  id: "list",                 // the file name, without .js
+  name: "List",               // as Organization → Wall view shows it
+  async mount(root, ctx) {},  // once, before the first data; may return a promise
+  update(data) {},            // each time /api/wall answers with new data
+  tick() {},                  // optional: every second while the page is shown
+  stale(info) {},             // optional: the data went stale, or is live again
+  unmount() {},               // optional: remove what mount added
+};
+```
+
+`ctx` has:
+
+| Field | What it is |
+| --- | --- |
+| `params` | The page's options, a `URLSearchParams`. A view may read options of its own |
+| `brand` | This Dash's name |
+| `reducedMotion` | `true` when the screen asks for no animations |
+| `assetURL(path)` | The URL of a file in `wallviews/`, such as the view's stylesheet |
+| `withToken(url)` | A wall image's URL (`icon`, `avatar` in the data) with the wall's token, which it needs |
+| `now()` | The server's time in ms to draw the data at. While the data is stale, the time it was last good |
+| `liveNow()` | The server's time in ms, stale or not, for a clock |
+
+`stale(info)` gets `{ stale, lastOk, text }`: whether the data is stale, the server's time of the
+last good answer, and the notice's text. While it is stale the page also has the class
+`is-stale` on `<html>`, so a view can grey itself out in CSS. The host shows the notice.
+
+The page's palette is CSS variables a view can use: `--bg`, `--panel`, `--raised`, `--line`,
+`--text`, `--dim`, `--faint`, and the states `--queue`, `--run`, `--rev`, `--merge`, `--ok`,
+`--bad`. `DashPage.el(tag, attrs, ...children)` builds an element; strings become text, never
+HTML.
+
+### The data for a view that draws each task
+
+Besides the dashboard's fields, `/api/wall` has:
+
+- `tasks`: one entry per draft, queued, running, review, merging and failed task, and each task
+  merged in the last hour. Running ones come first, then review, failed, merging, queued, blocked,
+  merged and drafts last; newest first within each.
+- `tasks_cut`: how many tasks were left out, if there were more than 200 (drafts and merges go
+  first). Missing when none were.
+- `projects`: every project the wall shows, with tasks or not, so a view can place each one.
+
+A task:
+
+| Field | What it is |
+| --- | --- |
+| `id` | The task's id |
+| `project`, `project_id` | Its project's name and id |
+| `color` | Its project's color (`#rrggbb`), if it has one |
+| `state` | `draft`, `queued`, `blocked` (queued, waiting on other tasks), `running`, `review`, `merging`, `merged` or `failed` |
+| `since` | When it got to that state (a draft: when it was made; merging: its last change) |
+| `title` | Its title |
+| `add`, `del` | Lines added and removed |
+| `parent` | The parent task it is grouped under on the Board, if any |
+| `goal` | The goal that made it, if any |
+| `run` | Its run: the one going on while it runs, else its last one |
+
+A project has `id`, `name`, `color` and `icon` (a URL for `ctx.withToken`; missing when it has
+none).
+
+The public view applies here too: titles are "Task in Project A", project names are
+"Project A"…, and there are no project icons. No entry names a person.
+
+### A minimal view
+
+`web/static/wallviews/list.js`, with `{ id: "list", name: "List" }` added to `VIEWS`:
+
+```js
+const h = DashPage.el;
+let list = null;
+
+export default {
+  id: "list",
+  name: "List",
+  mount(root) {
+    list = h("ul", { style: "font-size:28px;padding:40px;color:var(--text)" });
+    root.replaceChildren(list);
+  },
+  update(data) {
+    list.replaceChildren(...data.tasks.map((t) =>
+      h("li", { style: `color:${t.color || "var(--text)"}` }, `${t.state}: ${t.title}`)));
+  },
+  stale(info) {
+    list.style.opacity = info.stale ? "0.4" : "";
+  },
+  unmount() {
+    list.remove();
+  },
+};

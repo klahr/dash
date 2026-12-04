@@ -1,5 +1,5 @@
 // How long ago, how long until and how long: the time wording every page
-// shares (the app's modules, wall.js, usagetime.js, eta.js). Pure, with no
+// shares (the app's modules, wall.js and its views, usagetime.js, eta.js). Pure, with no
 // imports, so Node tests can load it and the wall view (no session) can too.
 
 export const SECOND = 1000, MIN = 60 * SECOND, HOUR = 60 * MIN, DAY = 24 * HOUR;

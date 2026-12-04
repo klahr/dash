@@ -909,9 +909,9 @@ var public = map[string]bool{
 	"/projecticon.js":       true, // sw.js imports it
 	"/wall.js":              true, // the wall view's script: a TV with a wall token has no session
 	"/time.js":              true, // wall.js imports it
-	"/walllogic.js":         true, // wall.js imports it
+	"/walllogic.js":         true, // wall.js and its views import it
 	"/eta.js":               true, // walllogic.js imports it
-	"/runnerstate.js":       true, // wall.js imports it
+	"/runnerstate.js":       true, // the wall's Dashboard view imports it
 	"/api/login":            true,
 	"/api/login/totp":       true, // the login's ticket is its credential
 	// An invitation link's token is its own credential.
@@ -951,9 +951,6 @@ var public = map[string]bool{
 	BillingReturnPath: true,
 }
 
-// publicAsset reports whether path is static artwork the sign-in and
-// invitation pages need before there's a session: images and the
-// self-hosted fonts.
 // WallPaths are the wall view's page, data, project icons and avatars. Opened with
 // ?token=, they skip the session: the handler checks the token (a
 // store.WallToken), which grants these paths and nothing else. Without one,
@@ -965,8 +962,12 @@ func wallToken(r *http.Request) bool {
 	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && WallPaths[r.URL.Path] && r.URL.Query().Get("token") != ""
 }
 
+// publicAsset reports whether path is a static file pages need before
+// there's a session: the sign-in and invitation pages' images and the
+// self-hosted fonts, and the wall's views (web/static/wallviews/), which a TV
+// with only a wall token loads. None of them hold data.
 func publicAsset(path string) bool {
-	return strings.HasPrefix(path, "/img/") || strings.HasPrefix(path, "/vendor/fonts/")
+	return strings.HasPrefix(path, "/img/") || strings.HasPrefix(path, "/vendor/fonts/") || strings.HasPrefix(path, "/wallviews/")
 }
 
 // orgFree are the API paths a signed-in user with no org may use: who am I,

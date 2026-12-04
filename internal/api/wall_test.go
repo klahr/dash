@@ -26,7 +26,8 @@ import (
 func wallServer(t *testing.T) (*Server, model.Project) {
 	t.Helper()
 	s, _, web := boardServer(t)
-	s.Static = fstest.MapFS{"index.html": {Data: []byte("ok")}, "wall.html": {Data: []byte("<title>{{DASH_NAME}} wall</title>")}}
+	s.Static = fstest.MapFS{"index.html": {Data: []byte("ok")}, "wall.html": {Data: []byte("<title>{{DASH_NAME}} wall</title>")},
+		"wall.js": {Data: []byte("// host")}, "wallviews/index.js": {Data: []byte("// views")}, "wallviews/dashboard.css": {Data: []byte("/* css */")}}
 	return s, web
 }
 
@@ -386,6 +387,15 @@ func TestWallTokens(t *testing.T) {
 	routes.ServeHTTP(w, httptest.NewRequest("GET", "/wall?token="+made.Secret, nil))
 	if w.Code != http.StatusOK {
 		t.Errorf("page with token: %d", w.Code)
+	}
+	// A TV with only the token loads the wall's scripts and its views (no
+	// session, no token: they hold no data).
+	for _, url := range []string{"/wall.js", "/wallviews/index.js", "/wallviews/dashboard.css"} {
+		w = httptest.NewRecorder()
+		routes.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("%s without a session: %d", url, w.Code)
+		}
 	}
 	// ...and nothing else: not the API, as a query or a bearer token.
 	for _, url := range []string{"/api/projects?token=" + made.Secret, "/api/wall/tokens?token=" + made.Secret, "/?token=" + made.Secret} {
@@ -846,5 +856,147 @@ func TestWallRunnerState(t *testing.T) {
 		if r := got[name]; r.Updating != want[0] || r.Limited != want[1] {
 			t.Errorf("%s: updating %v limited %v, want %v", name, r.Updating, r.Limited, want)
 		}
+	}
+}
+
+// The per-task list (wallData.Tasks) and the projects, for views that draw
+// each task: one entry per task in a state they show, with its state and
+// since when, and the same privacy as the rest of the wall.
+func TestWallTasks(t *testing.T) {
+	parallel(t)
+
+	s, web := wallServer(t)
+	h := loginAs(t, s.Routes(), "u", "p")
+	if _, err := raw(s).UpdateProject(web.ID, func(p *model.Project) error { p.Color = "#336699"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	dep := setTodo(t, s, web, func(x *model.Todo) { x.Title = "a draft" })
+	dep2 := setTodo(t, s, web, func(x *model.Todo) { x.Title = "another draft" })
+	parent, err := raw(s).GroupTodos(web.ID, "", "the group", []string{dep.ID, dep2.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.QueuedAt = "queued one", model.StatusQueued, at(-3*time.Minute)
+	})
+	blocked := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.DependsOn = "blocked one", model.StatusQueued, []string{dep.ID}
+	})
+	running := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.StartedAt, x.Runs, x.DiffAdd, x.DiffDel, x.GoalID = "running one", model.StatusInProgress, at(-10*time.Minute), 1, 12, 4, "g1"
+	})
+	review := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.FinishedAt, x.Runs = "in review", model.StatusReview, at(-20*time.Minute), 1
+	})
+	merging := setTodo(t, s, web, func(x *model.Todo) { x.Title, x.Status = "merging one", model.StatusMerging })
+	merged := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.FinishedAt = "just merged", model.StatusMerged, at(-30*time.Minute)
+	})
+	setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.FinishedAt = "merged long ago", model.StatusMerged, at(-3*time.Hour)
+	})
+	failed := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.FinishedAt, x.Error = "broke", model.StatusFailed, at(-5*time.Minute), "secret error"
+	})
+
+	d, code := getWallJSON(t, h, "/api/wall")
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/wall: %d", code)
+	}
+	byID := map[string]wallTask{}
+	for _, x := range d.Tasks {
+		byID[x.ID] = x
+	}
+	want := map[string]string{dep.ID: "draft", dep2.ID: "draft", queued.ID: "queued", blocked.ID: "blocked", running.ID: "running", review.ID: "review",
+		merging.ID: "merging", merged.ID: "merged", failed.ID: "failed"}
+	if len(d.Tasks) != len(want) || d.TasksCut != 0 {
+		t.Errorf("tasks: %d (cut %d), want %d: %+v", len(d.Tasks), d.TasksCut, len(want), d.Tasks)
+	}
+	for id, st := range want {
+		if byID[id].State != st {
+			t.Errorf("task %s: state %q, want %q", id, byID[id].State, st)
+		}
+	}
+	// Sorted by state: what is going on first, drafts last.
+	if d.Tasks[0].ID != running.ID || d.Tasks[len(d.Tasks)-1].State != "draft" {
+		t.Errorf("order: %+v", d.Tasks)
+	}
+	r := byID[running.ID]
+	if r.Title != "running one" || r.Project != web.Name || r.ProjectID != web.ID || r.Color != "#336699" || r.Run != 2 ||
+		r.Add != 12 || r.Del != 4 || r.Goal != "g1" || time.Since(r.Since) < 9*time.Minute || time.Since(r.Since) > 11*time.Minute {
+		t.Errorf("running task: %+v", r)
+	}
+	if byID[dep.ID].Parent != parent.ID || byID[review.ID].Run != 1 {
+		t.Errorf("draft %+v, review %+v", byID[dep.ID], byID[review.ID])
+	}
+	if q := byID[queued.ID]; time.Since(q.Since) < 2*time.Minute || time.Since(q.Since) > 4*time.Minute {
+		t.Errorf("queued since %v", q.Since)
+	}
+	if f := byID[failed.ID]; time.Since(f.Since) > 6*time.Minute {
+		t.Errorf("failed since %v", f.Since)
+	}
+	if len(d.Projects) != 2 {
+		t.Fatalf("projects: %+v", d.Projects)
+	}
+	for _, p := range d.Projects {
+		if p.ID == web.ID && (p.Name != web.Name || p.Color != "#336699") {
+			t.Errorf("project %+v", p)
+		}
+	}
+
+	// One project: only its tasks and itself.
+	if d, _ := getWallJSON(t, h, "/api/wall?project=other"); len(d.Tasks) != 0 || len(d.Projects) != 1 || d.Projects[0].Name != "other" {
+		t.Errorf("filtered: %+v %+v", d.Tasks, d.Projects)
+	}
+
+	// Public mode: no titles, project names or icons; ids and states stay.
+	if _, err := raw(s).UpdateProject(web.ID, func(p *model.Project) error { p.Icon = "up1/icon.png"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := getWallJSON(t, h, "/api/wall"); !slices.ContainsFunc(d.Projects, func(p wallProject) bool { return p.Icon != "" }) {
+		t.Errorf("no icon outside public mode: %+v", d.Projects)
+	}
+	d, _ = getWallJSON(t, h, "/api/wall?privacy=1")
+	body, _ := json.Marshal(struct {
+		T []wallTask
+		P []wallProject
+	}{d.Tasks, d.Projects})
+	for _, secret := range []string{"running one", "a draft", "the group", "broke", "secret", `"` + web.Name + `"`, "icon"} {
+		if strings.Contains(string(body), secret) {
+			t.Errorf("public mode shows %q: %s", secret, body)
+		}
+	}
+	for _, x := range d.Tasks {
+		if !strings.HasPrefix(x.Title, "Task in Project ") || !strings.HasPrefix(x.Project, "Project ") {
+			t.Errorf("public mode task: %+v", x)
+		}
+	}
+	if len(d.Tasks) != len(want) {
+		t.Errorf("public mode: %d tasks", len(d.Tasks))
+	}
+}
+
+// The per-task list is cut at wallMaxTasks, keeping what is going on and
+// dropping the drafts first, and says how many it left out.
+func TestWallTasksCap(t *testing.T) {
+	now := time.Now()
+	v := &wallTally{now: now}
+	for i := range wallMaxTasks + 30 {
+		v.tasks = append(v.tasks, wallTask{ID: fmt.Sprint("d", i), State: "draft", Since: now.Add(-time.Duration(i) * time.Minute)})
+	}
+	v.tasks = append(v.tasks, wallTask{ID: "r", State: "running", Since: now})
+	var d wallData
+	v.finishTasks(&d)
+	if len(d.Tasks) != wallMaxTasks || d.TasksCut != 31 {
+		t.Fatalf("%d tasks, cut %d", len(d.Tasks), d.TasksCut)
+	}
+	if d.Tasks[0].ID != "r" || d.Tasks[1].ID != "d0" || d.Tasks[len(d.Tasks)-1].ID != fmt.Sprint("d", wallMaxTasks-2) {
+		t.Errorf("kept %s, %s … %s", d.Tasks[0].ID, d.Tasks[1].ID, d.Tasks[len(d.Tasks)-1].ID)
+	}
+	// The JSON says so.
+	b, _ := json.Marshal(d)
+	if !strings.Contains(string(b), `"tasks_cut":31`) {
+		t.Errorf("no tasks_cut in %s", b)
 	}
 }

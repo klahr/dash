@@ -1,4 +1,4 @@
-// A runner's state as every page shows it: the wall (wall.js), the Runners
+// A runner's state as every page shows it: the wall (wallviews/dashboard.js), the Runners
 // sheet, the status popover and the Run ▾ menu (app/runners.js runnerTone,
 // app/try.js). One mark everywhere, a shape as well as a colour, so a paused
 // runner isn't taken for a busy one:

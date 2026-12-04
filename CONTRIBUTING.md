@@ -47,12 +47,12 @@ go mod tidy && git diff --exit-code go.mod go.sum
 go vet ./...
 go build ./...
 go test -race ./...
-for f in web/static/*.js web/static/app/*.js; do node --check "$f"; done
+for f in web/static/*.js web/static/app/*.js web/static/wallviews/*.js; do node --check "$f"; done
 node --test web/*_test.mjs                  # also run by go test, when node is installed
 ```
 
 `node --check` only checks syntax. [`web/importcheck_test.mjs`](web/importcheck_test.mjs), one of
-the Node tests, checks names: every name a script in `web/static` or `web/static/app` uses must be
+the Node tests, checks names: every name a script in `web/static`, `web/static/app` or `web/static/wallviews` uses must be
 declared in it, imported, or a browser or JavaScript global, and every name it imports must be
 exported by that module. When it flags a real browser global, add the name to `BROWSER_GLOBALS`
 in that file.

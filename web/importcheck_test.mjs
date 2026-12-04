@@ -223,7 +223,7 @@ async function exportsOf(file, seen = new Set()) {
   return names;
 }
 
-const scripts = [staticDir, join(staticDir, "app")].flatMap((dir) =>
+const scripts = [staticDir, join(staticDir, "app"), join(staticDir, "wallviews")].flatMap((dir) =>
   readdirSync(dir)
     .filter((f) => f.endsWith(".js"))
     .map((f) => join(dir, f)),

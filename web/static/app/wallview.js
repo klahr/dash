@@ -6,20 +6,22 @@ import { state } from "./state.js";
 import { accountSection, openAccount, orgSection } from "./accountsheet.js";
 import { connectorSteps, copyBlock } from "./prefs.js";
 import { agoText } from "../time.js";
+import { DEFAULT_VIEW, VIEWS, viewID } from "../wallviews/index.js";
 
 // ------------------------------------------------------------------ wall view
-// Organization → Wall view configures /wall: which projects it shows, privacy mode and hiding spend (kept in this
+// Organization → Wall view configures /wall: its view (wallviews/index.js), which projects it shows, privacy mode and hiding spend (kept in this
 // browser), a link to open it here, and the org admins' TV links (wall
 // tokens). A TV link's secret is shown only when it's made; while the sheet
 // stays open its link follows the options.
 const wall = { secret: "", tokenName: "" };
 const wallOpts = () => {
   const f = $("#wall-form");
-  return { project: f.project.value, privacy: f.privacy.checked, nospend: f.nospend.checked };
+  return { view: f.view.value, project: f.project.value, privacy: f.privacy.checked, nospend: f.nospend.checked };
 };
 function wallURL(secret = "") {
   const o = wallOpts(), q = new URLSearchParams();
   if (secret) q.set("token", secret);
+  if (o.view && o.view !== DEFAULT_VIEW) q.set("view", o.view);
   if (o.project) q.set("project", o.project);
   if (o.privacy) q.set("privacy", "1");
   else if (o.nospend) q.set("nospend", "1");
@@ -33,6 +35,8 @@ async function loadWall() {
   const f = $("#wall-form");
   const saved = store.getJSON("dash.wall", {});
   const projects = await api("GET", "/api/projects", null, "").catch(() => []);
+  $("#wall-view").replaceChildren(...VIEWS.map((v) => h("option", { value: v.id }, v.name)));
+  f.view.value = viewID(saved.view);
   $("#wall-project").replaceChildren(h("option", { value: "" }, "All projects"),
     ...projects.map((p) => h("option", { value: p.name }, p.name)));
   f.project.value = projects.some((p) => p.name === saved.project) ? saved.project : "";
@@ -57,7 +61,7 @@ function renderWallLink() {
       h("p", {}, `Copy the link for ${wall.tokenName} now: Dash doesn't show it again.`),
       copyBlock(link, "Wall link copied", { pre: true }),
       h("p", { class: "hint" }, "Open it on the TV. It follows the options above while this stays open; later, change ",
-        h("code", {}, "project"), ", ", h("code", {}, "privacy"), " and ", h("code", {}, "nospend"), " in the link itself."));
+        h("code", {}, "view"), ", ", h("code", {}, "project"), ", ", h("code", {}, "privacy"), " and ", h("code", {}, "nospend"), " in the link itself."));
   }
 }
 

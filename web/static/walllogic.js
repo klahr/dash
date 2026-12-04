@@ -1,4 +1,4 @@
-// The wall view's decisions, apart from its drawing (wall.js), so Node tests
+// The wall view's decisions, apart from its drawing (wall.js and wallviews/dashboard.js), so Node tests
 // can check them: when its data is stale, how a running task compares with
 // its typical time, when to switch the running list to compact rows, the
 // burn-in drift, off hours, and how figures and the overall status are

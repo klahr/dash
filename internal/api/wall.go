@@ -52,6 +52,10 @@ const (
 	// is taken as retired.
 	wallRunnerGone = 24 * time.Hour
 	wallAvgDays    = 7 // the days the "avg" figures in Today average over
+	// The per-task list (wallData.Tasks): at most this many tasks, with the
+	// merges of the last wallTaskMerged.
+	wallMaxTasks   = 200
+	wallTaskMerged = time.Hour
 )
 
 type wallData struct {
@@ -73,6 +77,44 @@ type wallData struct {
 	Status    wallStatus   `json:"status"`
 	Landed    []wallLanded `json:"landed"` // the newest merges, newest first
 	Week      wallWeek     `json:"week"`
+	// Tasks are the org's tasks one by one, for a view that draws each
+	// (docs/wall.md): drafts, queued, running, in review, merging and
+	// failed ones, and those merged in the last wallTaskMerged. At most
+	// wallMaxTasks; TasksCut says how many more there were (the drafts and
+	// merges go first, then the oldest of each state).
+	Tasks    []wallTask `json:"tasks"`
+	TasksCut int        `json:"tasks_cut,omitempty"`
+	// Projects are the projects the wall shows, so a view can place each
+	// one, with tasks or not.
+	Projects []wallProject `json:"projects"`
+}
+
+// wallTask is one task in wallData.Tasks, with the names and words public
+// mode allows (wallTally.title).
+type wallTask struct {
+	ID        string `json:"id"`
+	Project   string `json:"project"` // its name ("Project A" in public mode)
+	ProjectID string `json:"project_id"`
+	Color     string `json:"color,omitempty"` // the project's
+	// State is draft, queued, blocked (queued, waiting on other tasks),
+	// running, review, merging, merged or failed; Since is when it got there
+	// (a draft: when it was made; merging: its last change).
+	State  string    `json:"state"`
+	Since  time.Time `json:"since"`
+	Title  string    `json:"title"`
+	Add    int       `json:"add,omitempty"`
+	Del    int       `json:"del,omitempty"`
+	Parent string    `json:"parent,omitempty"` // the parent task it is grouped under on the Board
+	Goal   string    `json:"goal,omitempty"`   // the goal that made it
+	Run    int       `json:"run,omitempty"`    // its run: the one going on while it runs, else the last one
+}
+
+// wallProject is a project in wallData.Projects.
+type wallProject struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"` // "Project A"… in public mode
+	Color string `json:"color,omitempty"`
+	Icon  string `json:"icon,omitempty"` // GET /api/wall/icon; empty in public mode
 }
 
 // wallStatus is the wall's one overall state, from the rest of its data
@@ -373,7 +415,7 @@ func (s *Server) wall(c Caller, project string, o wallOpts, now time.Time) (wall
 	privacy := o.privacy
 	data := s.Store.ForOrg(c.Org)
 	d := wallData{Now: now, Privacy: privacy, HideSpend: o.noSpend, Running: []wallRun{}, Needs: []wallNeed{}, Runners: []wallRunner{},
-		Issues: wallIssues{Severity: map[string]int{}, Top: []string{}}, Landed: []wallLanded{}}
+		Issues: wallIssues{Severity: map[string]int{}, Top: []string{}}, Landed: []wallLanded{}, Tasks: []wallTask{}, Projects: []wallProject{}}
 	if o, err := s.Store.Accounts().Org(c.Org); err == nil {
 		d.Org = o.Name
 	}
@@ -405,8 +447,16 @@ func (s *Server) wall(c Caller, project string, o wallOpts, now time.Time) (wall
 	for _, t := range todos {
 		v.card(&d, t)
 		v.history(t)
+		v.task(t)
 	}
 	v.finish(&d)
+	for _, p := range projects {
+		wp := wallProject{ID: p.ID, Name: byProject[p.ID].Name, Color: p.Color}
+		if !privacy {
+			wp.Icon = wallIconURL(p)
+		}
+		d.Projects = append(d.Projects, wp)
+	}
 	wallOpenIssues(&d, data, byProject, privacy)
 	s.wallRunners(&d, todos, projects, runners, v.runnerName)
 	s.wallQueue(&d, c, runners, func(r tunnel.Runner) string { return v.runnerName(r.ID) })
@@ -482,6 +532,7 @@ type wallTally struct {
 	weekMerged                     int
 	avgSpend                       float64
 	landed                         []wallLanded
+	tasks                          []wallTask
 }
 
 func newWallTally(s *Server, now time.Time, privacy bool, byProject map[string]model.Project, byID map[string]model.Todo, runners []tunnel.Runner) *wallTally {
@@ -750,6 +801,71 @@ func failedSince(t model.Todo) time.Time {
 	return t.UpdatedAt
 }
 
+// task adds t to the per-task list, if it is in a state the list has.
+func (v *wallTally) task(t model.Todo) {
+	if t.IsParent() {
+		return
+	}
+	since := t.UpdatedAt
+	run := t.Runs
+	var state string
+	switch t.Status {
+	case model.StatusDraft:
+		state, since = "draft", t.CreatedAt
+	case model.StatusQueued:
+		state = "queued"
+		if len(t.BlockersIn(v.byID)) > 0 {
+			state = "blocked"
+		}
+		if t.QueuedAt != nil {
+			since = *t.QueuedAt
+		}
+	case model.StatusInProgress:
+		state, run = "running", t.Runs+1
+		if t.StartedAt != nil {
+			since = *t.StartedAt
+		}
+	case model.StatusReview:
+		state = "review"
+		if t.FinishedAt != nil {
+			since = *t.FinishedAt
+		}
+	case model.StatusMerging:
+		state = "merging"
+	case model.StatusMerged:
+		if t.FinishedAt == nil || v.now.Sub(*t.FinishedAt) > wallTaskMerged {
+			return
+		}
+		state, since = "merged", *t.FinishedAt
+	case model.StatusFailed:
+		state, since = "failed", failedSince(t)
+	default:
+		return
+	}
+	p := v.byProject[t.ProjectID]
+	v.tasks = append(v.tasks, wallTask{ID: t.ID, Project: p.Name, ProjectID: t.ProjectID, Color: p.Color, State: state, Since: since,
+		Title: v.title(t), Add: t.DiffAdd, Del: t.DiffDel, Parent: t.ParentID, Goal: t.GoalID, Run: run})
+}
+
+// wallTaskRank orders the per-task list's states, and which it keeps when
+// it has too many: what is going on first, drafts last.
+var wallTaskRank = map[string]int{"running": 0, "review": 1, "failed": 2, "merging": 3, "queued": 4, "blocked": 5, "merged": 6, "draft": 7}
+
+// finishTasks sorts the per-task list by state, newest first in each, and
+// cuts it at wallMaxTasks.
+func (v *wallTally) finishTasks(d *wallData) {
+	sort.SliceStable(v.tasks, func(i, j int) bool {
+		a, b := v.tasks[i], v.tasks[j]
+		if a.State != b.State {
+			return wallTaskRank[a.State] < wallTaskRank[b.State]
+		}
+		return a.Since.After(b.Since)
+	})
+	n := min(len(v.tasks), wallMaxTasks)
+	d.Tasks = append(d.Tasks, v.tasks[:n]...)
+	d.TasksCut = len(v.tasks) - n
+}
+
 // finish sorts d's lists and sums up the day once every card is counted.
 func (v *wallTally) finish(d *wallData) {
 	if d.Stages.Running > 0 {
@@ -793,6 +909,7 @@ func (v *wallTally) finish(d *wallData) {
 	}
 	sort.Slice(v.landed, func(i, j int) bool { return v.landed[i].At.After(v.landed[j].At) })
 	d.Landed = append(d.Landed, v.landed[:min(len(v.landed), wallLandedMax)]...)
+	v.finishTasks(d)
 }
 
 // wallRunKind sorts runs for their typical time: a project's first runs of
