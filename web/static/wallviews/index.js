@@ -13,6 +13,7 @@
 // them. An id is the module's file name, without .js.
 export const VIEWS = [
   { id: "dashboard", name: "Dashboard" },
+  { id: "dive", name: "Dive" },
 ];
 
 // DEFAULT_VIEW is the view of a link without ?view=, or with an unknown one.

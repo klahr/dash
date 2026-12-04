@@ -964,10 +964,12 @@ func wallToken(r *http.Request) bool {
 
 // publicAsset reports whether path is a static file pages need before
 // there's a session: the sign-in and invitation pages' images and the
-// self-hosted fonts, and the wall's views (web/static/wallviews/), which a TV
-// with only a wall token loads. None of them hold data.
+// self-hosted fonts, and the wall's views (web/static/wallviews/) and the
+// Three.js its Dive view draws with (vendor/three/), which a TV with only a
+// wall token loads. None of them hold data.
 func publicAsset(path string) bool {
-	return strings.HasPrefix(path, "/img/") || strings.HasPrefix(path, "/vendor/fonts/") || strings.HasPrefix(path, "/wallviews/")
+	return strings.HasPrefix(path, "/img/") || strings.HasPrefix(path, "/vendor/fonts/") || strings.HasPrefix(path, "/wallviews/") ||
+		strings.HasPrefix(path, "/vendor/three/")
 }
 
 // orgFree are the API paths a signed-in user with no org may use: who am I,

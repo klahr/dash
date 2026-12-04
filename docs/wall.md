@@ -133,7 +133,7 @@ Options (combine them with `&`):
 
 | Option | Effect |
 | --- | --- |
-| `?view=<id>` | The wall view to show: `dashboard` (the default). An unknown id shows the dashboard |
+| `?view=<id>` | The wall view to show: `dashboard` (the default) or `dive` ([Dive view](#dive-view)). An unknown id shows the dashboard |
 | `?project=<name or id>` | Only that project |
 | `?privacy=1` | The public view (below) |
 | `?nospend=1` | No costs: the spend in Today and its average. Dash leaves them out of the data, not only off the screen |
@@ -190,6 +190,44 @@ Who should act is a review's author (who created the task) and, for a failed tas
 its latest run (else who created it). Dash has no assigned reviewers.
 Typical run times come from runs Dash timed; until a project has some, they come from the runs
 of its tasks in Review or failed.
+
+## Dive view
+
+`/wall?view=dive` shows the board as a calm 3D dive, for a TV that runs all day. Pick **Dive**
+under **Organization → Wall view → View**.
+
+![The Dive view](img/wall-dive.jpg)
+
+A dive boat floats at the surface and an old wreck lies on the sand below. Each project is a
+place on the wreck (the bow, the cabin, the cargo hold, the mast…) with a light in the project's
+colour and its name; past ten projects, the rest are on the sand around it. A project keeps its
+place on every reload. Each task is a diver with a stripe in its project's colour:
+
+| Where the diver is | The task |
+| --- | --- |
+| Sitting on the boat's edge, kitting up | Draft |
+| Floating near the surface by the line | Queued |
+| Holding on to the line | Blocked |
+| At its project's place on the wreck, torch on | Running. The project's label lists them |
+| Hanging at the safety stop (5 m) | In review |
+| First in line at the ladder | Merging |
+| Sitting on deck, then fading out | Merged (in the last hour) |
+| Floating at the surface with an orange buoy | Failed |
+
+When a task changes state its diver swims there: a backward roll off the boat, down the line to
+the wreck, up to the safety stop, up the ladder. A task that leaves the board swims out of view.
+
+The box at the bottom left has the organization, the clock, the overall status and the counts:
+divers in the water, working, at the safety stop, and back on board today (today's merges).
+Tap or click a diver to see its title and state.
+
+Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
+move without kicking or bobbing, the fish and the water stand still, and no bubbles rise. In privacy mode
+the tags show only what the public view shows. When the data goes stale, the scene dims and
+the notice says how old it is.
+
+The screen needs WebGL. Dash serves the 3D library (Three.js) itself, so the TV needs no
+internet access, only Dash.
 
 ## Write your own wall view
 

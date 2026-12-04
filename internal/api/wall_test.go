@@ -27,7 +27,8 @@ func wallServer(t *testing.T) (*Server, model.Project) {
 	t.Helper()
 	s, _, web := boardServer(t)
 	s.Static = fstest.MapFS{"index.html": {Data: []byte("ok")}, "wall.html": {Data: []byte("<title>{{DASH_NAME}} wall</title>")},
-		"wall.js": {Data: []byte("// host")}, "wallviews/index.js": {Data: []byte("// views")}, "wallviews/dashboard.css": {Data: []byte("/* css */")}}
+		"wall.js": {Data: []byte("// host")}, "wallviews/index.js": {Data: []byte("// views")}, "wallviews/dashboard.css": {Data: []byte("/* css */")},
+		"vendor/three/three.module.js": {Data: []byte("// three")}, "vendor/xterm/xterm.js": {Data: []byte("// xterm")}}
 	return s, web
 }
 
@@ -390,7 +391,7 @@ func TestWallTokens(t *testing.T) {
 	}
 	// A TV with only the token loads the wall's scripts and its views (no
 	// session, no token: they hold no data).
-	for _, url := range []string{"/wall.js", "/wallviews/index.js", "/wallviews/dashboard.css"} {
+	for _, url := range []string{"/wall.js", "/wallviews/index.js", "/wallviews/dashboard.css", "/vendor/three/three.module.js"} {
 		w = httptest.NewRecorder()
 		routes.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
 		if w.Code != http.StatusOK {
@@ -398,7 +399,7 @@ func TestWallTokens(t *testing.T) {
 		}
 	}
 	// ...and nothing else: not the API, as a query or a bearer token.
-	for _, url := range []string{"/api/projects?token=" + made.Secret, "/api/wall/tokens?token=" + made.Secret, "/?token=" + made.Secret} {
+	for _, url := range []string{"/api/projects?token=" + made.Secret, "/api/wall/tokens?token=" + made.Secret, "/?token=" + made.Secret, "/vendor/xterm/xterm.js"} {
 		w = httptest.NewRecorder()
 		routes.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
 		if w.Code == http.StatusOK {

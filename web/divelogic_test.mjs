@@ -1,0 +1,134 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, SURFACE_Y, WRECK_SLOTS, POSE,
+  colorOf, counts, diverLook, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
+  pathDuration, planPath, samplePath, targets,
+} from "./static/wallviews/divelogic.js";
+
+const projects = (n) => Array.from({ length: n }, (_, i) => ({ id: "p" + String(i).padStart(3, "0"), name: "Project " + i, color: "" }));
+const task = (id, state, extra = {}) => ({ id, state, project_id: "p000", since: "2026-12-04T10:00:00Z", title: "T " + id, ...extra });
+
+test("hash is stable and unsigned", () => {
+  assert.equal(hash("abc"), hash("abc"));
+  assert.notEqual(hash("abc"), hash("abd"));
+  assert.ok(hash("x") >= 0 && hash("x") < 2 ** 32);
+});
+
+test("a project's colour is its own, else a stable fallback", () => {
+  assert.equal(colorOf("#ff0000", "a"), 0xff0000);
+  assert.equal(colorOf("", "a"), colorOf(undefined, "a"));
+  assert.equal(typeof colorOf("nonsense", "b"), "number");
+});
+
+test("POIs are stable, distinct, and the wreck fills first", () => {
+  const ps = projects(3);
+  const a = layoutPOIs(ps), b = layoutPOIs([...ps].reverse());
+  for (const p of ps) assert.deepEqual(a.get(p.id), b.get(p.id), "same place in any order");
+  for (const poi of a.values()) assert.ok(WRECK_SLOTS.some((s) => s.name === poi.place), "on the wreck");
+  const many = layoutPOIs(projects(25));
+  assert.equal(many.size, 25);
+  const spots = new Set([...many.values()].map((p) => `${p.x.toFixed(2)},${p.z.toFixed(2)},${p.y.toFixed(2)}`));
+  assert.equal(spots.size, 25, "no two projects share a spot");
+  const onWreck = [...many.values()].filter((p) => p.place !== "Seabed").length;
+  assert.equal(onWreck, WRECK_SLOTS.length);
+  for (const p of many.values()) assert.ok(p.y < SAFETY_Y - 5 && p.y >= SEABED_Y, `${p.place} is deep`);
+});
+
+test("each state has its place", () => {
+  const pois = layoutPOIs(projects(1));
+  const poi = pois.get("p000");
+  const ts = targets([
+    task("d", "draft"), task("q", "queued"), task("b", "blocked"), task("r", "running"),
+    task("v", "review"), task("m1", "merging", { since: "2026-12-04T09:00:00Z" }), task("m2", "merging"),
+    task("x", "merged"), task("f", "failed"),
+  ], pois);
+  const at = (id) => ts.get(id);
+  assert.equal(at("d").pose, POSE.sit);
+  assert.ok(at("d").y > SURFACE_Y && at("d").x >= BOAT.x0 && at("d").x <= BOAT.x1, "draft on the boat");
+  assert.ok(at("x").y > SURFACE_Y, "merged on the boat");
+  assert.ok(at("q").y < SURFACE_Y && at("q").y > SAFETY_Y, "queued near the surface");
+  assert.ok(Math.abs(at("b").x - LINE.x) < 1, "blocked on the line");
+  assert.ok(Math.hypot(at("r").x - poi.x, at("r").z - poi.z) < 3, "running at its POI");
+  assert.ok(Math.abs(at("v").y - SAFETY_Y) < 2, "review at the safety stop");
+  assert.ok(Math.abs(at("m1").x - LADDER.x) < 1, "the oldest merging task is at the ladder");
+  assert.ok(at("m2").x > at("m1").x + 1, "the next one waits behind it");
+  assert.equal(at("f").pose, POSE.limp);
+  assert.ok(at("f").y < SURFACE_Y && at("f").y > -2, "failed floats at the surface");
+});
+
+test("divers at one POI spread around it", () => {
+  const pois = layoutPOIs(projects(1));
+  const ts = targets(["a", "b", "c", "d"].map((id) => task(id, "running")), pois);
+  const ps = [...ts.values()];
+  for (let i = 0; i < ps.length; i++)
+    for (let j = i + 1; j < ps.length; j++) assert.ok(Math.hypot(ps[i].x - ps[j].x, ps[i].z - ps[j].z) > 1, "apart");
+});
+
+test("a full boat hides the extra divers", () => {
+  const ts = targets(Array.from({ length: 40 }, (_, i) => task("d" + i, "draft", { since: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() })), new Map());
+  assert.equal([...ts.values()].filter((t) => t.hidden).length, 16);
+});
+
+test("off the boat is a backward roll, and the path is continuous", () => {
+  const pois = layoutPOIs(projects(1));
+  const from = targets([task("a", "draft")], pois).get("a");
+  const to = targets([task("a", "queued")], pois).get("a");
+  const legs = planPath(from, "draft", to);
+  assert.ok(legs.some((l) => l.roll), "rolls");
+  assert.ok(!planPath(from, "draft", to, { reducedMotion: true }).some((l) => l.roll), "no roll with reduced motion");
+  const start = samplePath(legs, 0);
+  assert.ok(Math.abs(start.x - from.x) < 1e-9 && Math.abs(start.y - from.y) < 1e-9, "starts where it is");
+  const end = samplePath(legs, pathDuration(legs) + 1);
+  assert.ok(end.done && Math.abs(end.x - to.x) < 1e-9 && Math.abs(end.z - to.z) < 1e-9, "ends at the target");
+  for (let i = 1; i < legs.length; i++) assert.deepEqual(legs[i].from, legs[i - 1].to, "legs join");
+});
+
+test("the descent goes down the line, the ascent up it, and back on board climbs the ladder", () => {
+  const pois = layoutPOIs(projects(1));
+  const q = targets([task("a", "queued")], pois).get("a");
+  const r = targets([task("a", "running")], pois).get("a");
+  const v = targets([task("a", "review")], pois).get("a");
+  const m = targets([task("a", "merged")], pois).get("a");
+  const down = planPath(q, "queued", r);
+  assert.ok(down.some((l) => Math.abs(l.to.x - LINE.x) < 1 && l.to.y < SAFETY_Y), "down the line");
+  const up = planPath(r, "running", v);
+  assert.ok(up.length >= 2 && Math.abs(up[0].to.x - LINE.x) < 1, "up the line");
+  const climb = planPath(v, "review", m);
+  assert.ok(climb.some((l) => l.pose === POSE.climb && Math.abs(l.to.x - LADDER.x) < 1), "up the ladder");
+  assert.ok(samplePath(climb, 1e9).y > SURFACE_Y);
+});
+
+test("a task that leaves swims out of view", () => {
+  const legs = leavingPath({ x: 10, y: -20, z: 0 }, "running");
+  const end = samplePath(legs, 1e9);
+  assert.ok(Math.abs(end.x) > 50);
+});
+
+test("a merged diver stays, then fades", () => {
+  const since = "2026-12-04T10:00:00Z", t0 = Date.parse(since);
+  assert.equal(mergedFade(since, t0 + 1000), 1);
+  assert.equal(mergedFade(since, t0 + MERGED_STAY_MS + MERGED_FADE_MS / 2), 0.5);
+  assert.equal(mergedFade(since, t0 + MERGED_STAY_MS + MERGED_FADE_MS * 2), 0);
+});
+
+test("labels fall back to Task and are short", () => {
+  assert.equal(labelText(""), "Task");
+  assert.equal(labelText("  "), "Task");
+  assert.equal(labelText("Fix it"), "Fix it");
+  const long = labelText("A very long title that goes on and on and on", 20);
+  assert.equal(long.length, 20);
+  assert.ok(long.endsWith("…"));
+});
+
+test("looks vary by id and are stable", () => {
+  assert.deepEqual(diverLook("a"), diverLook("a"));
+  const looks = new Set(["a", "b", "c", "d", "e", "f"].map((id) => JSON.stringify(diverLook(id))));
+  assert.ok(looks.size > 1);
+});
+
+test("the HUD's counts", () => {
+  const c = counts({ stages: { merged_today: 7 }, tasks: [task("1", "draft"), task("2", "running"), task("3", "review"), task("4", "merging"), task("5", "queued"), task("6", "failed"), task("7", "merged")] });
+  assert.deepEqual({ water: c.water, working: c.working, stop: c.stop, board: c.board, drafts: c.drafts }, { water: 5, working: 1, stop: 2, board: 7, drafts: 1 });
+  assert.equal(counts({}).water, 0);
+});

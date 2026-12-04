@@ -1,0 +1,407 @@
+// The Dive wall view's decisions, apart from its drawing (dive.js,
+// divescene.js), so Node tests can check them (web/divelogic_test.mjs):
+// where each project's point of interest is on the wreck, where each task's
+// diver should be for its state, the path a diver swims from where it is to
+// there, and the HUD's counts. Pure: no Three.js, no DOM.
+//
+// The world, in metres: y is up, the water's surface is y = 0 and the sand
+// y = −30. The boat floats at the left, the wreck lies on the sand at the
+// right, and the camera looks at both from the front (+z).
+
+export const SURFACE_Y = 0;
+export const SEABED_Y = -30;
+export const SAFETY_Y = -5; // the safety stop
+
+// The boat: its hull runs along x, the stern (with the ladder) faces the wreck.
+export const BOAT = { x0: -20, x1: -8, z: 0, halfWidth: 2, deckY: 0.8 };
+export const LADDER = { x: -7.5, z: 0, bottomY: -1.6, topY: BOAT.deckY };
+// The descent line hangs from a buoy beside the boat down to the sand; the
+// safety stop's bar hangs off it at SAFETY_Y.
+export const LINE = { x: -3.5, z: 3 };
+export const BAR = { x0: -7, x1: 0, y: SAFETY_Y, z: 3 };
+export const WRECK = { x: 8, z: -1 };
+
+// The points of interest on the wreck, in the order a project's hash picks
+// them. Past these, projects get a spot on the sand around the wreck.
+export const WRECK_SLOTS = [
+  { name: "Bow", x: 18.5, y: -24.6, z: -0.6 },
+  { name: "Cabin", x: 4.5, y: -22.4, z: -1 },
+  { name: "Cargo hold", x: 10.5, y: -26, z: 0.4 },
+  { name: "Mast", x: 9.5, y: -20.5, z: -0.9 },
+  { name: "Anchor", x: 22.5, y: -29, z: 3 },
+  { name: "Cannon deck", x: 14, y: -26.6, z: 2.6 },
+  { name: "Treasure room", x: 7, y: -28.4, z: 3.2 },
+  { name: "Rudder", x: -5, y: -27.4, z: -1 },
+  { name: "Galley", x: 0.5, y: -26.4, z: 2.4 },
+  { name: "Crow's nest", x: 9.5, y: -15.6, z: -0.9 },
+];
+// The mast stands behind its two points of interest.
+export const MAST = { x: 9.5, z: -2 };
+
+// ---- hashing ----
+
+// hash is a string's FNV-1a hash, an unsigned 32-bit number: the same id
+// gives the same layout and look on every TV and after every reload.
+export function hash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+// unit is a number in [0, 1) from a string and a salt, for small stable
+// variations.
+export const unit = (s, salt = "") => hash(salt + ":" + s) / 4294967296;
+
+// ---- colours ----
+
+// A project without a colour gets one of these, by its id.
+export const FALLBACK_COLORS = ["#ff8a3d", "#ffd23f", "#4fd1c5", "#f472b6", "#a78bfa", "#60a5fa", "#84cc16", "#fb7185"];
+
+// colorOf is a project's colour as a number (0xrrggbb): its own, else a
+// stable one from FALLBACK_COLORS.
+export function colorOf(color, id) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(color || "");
+  if (m) return parseInt(m[1], 16);
+  return parseInt(FALLBACK_COLORS[hash(id || "") % FALLBACK_COLORS.length].slice(1), 16);
+}
+
+const SUITS = [0x1d2430, 0x223a5e, 0x2e2e38, 0x14424a, 0x3a2346];
+const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0x5c3a21];
+const TANKS = [0xe8e8e8, 0xffd23f, 0x3aa0ff, 0xff5a5a, 0x9be15d];
+const FINS = [0x111111, 0xffd23f, 0x2b7fff, 0xff7a1a, 0x22c55e];
+
+// diverLook is how a task's diver looks, varied by its id: the colours of
+// its wetsuit, skin, tank and fins, its size, and a phase that keeps
+// divers from bobbing in step.
+export function diverLook(id) {
+  const h = hash(id);
+  return {
+    suit: SUITS[h % SUITS.length],
+    skin: SKINS[(h >>> 4) % SKINS.length],
+    tank: TANKS[(h >>> 8) % TANKS.length],
+    fins: FINS[(h >>> 12) % FINS.length],
+    scale: 0.92 + ((h >>> 16) % 17) / 100, // 0.92 … 1.08
+    phase: ((h >>> 20) % 1000) / 1000 * Math.PI * 2,
+  };
+}
+
+// ---- the points of interest ----
+
+// seabedSpot is the k-th spot on the sand around the wreck, past the wreck's
+// own slots: rings of 16, each a little wider.
+export function seabedSpot(k) {
+  const ring = Math.floor(k / 16), i = k % 16;
+  const a = (i / 16) * Math.PI * 2 + ring * 0.2;
+  return { name: "Seabed", x: WRECK.x + Math.cos(a) * (19 + ring * 6), y: SEABED_Y + 0.6, z: WRECK.z + Math.sin(a) * (10 + ring * 4) };
+}
+
+// layoutPOIs places each project (the wall data's projects: id, name,
+// color) at a point of interest: the wreck's slots first, then the sand
+// around it. A project's slot comes from its id's hash, and projects are
+// placed in the order of their ids, so the layout is the same on every load
+// of the same projects. Returns a Map from project id to { id, name, color,
+// place, x, y, z }.
+export function layoutPOIs(projects) {
+  const list = [...(projects || [])].filter((p) => p && p.id).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const out = new Map();
+  const taken = new Set();
+  const n = WRECK_SLOTS.length;
+  const pick = (start, size, ok) => {
+    for (let i = 0; i < size; i++) if (ok((start + i) % size)) return (start + i) % size;
+    return -1;
+  };
+  let extra = 0;
+  const seabedCount = Math.max(16, list.length - n);
+  const takenSea = new Set();
+  for (const p of list) {
+    const h = hash(p.id);
+    let spot;
+    if (taken.size < n) {
+      const i = pick(h % n, n, (j) => !taken.has(j));
+      taken.add(i);
+      spot = WRECK_SLOTS[i];
+    } else {
+      let k = pick(h % seabedCount, seabedCount, (j) => !takenSea.has(j));
+      if (k < 0) k = seabedCount + extra++;
+      takenSea.add(k);
+      spot = seabedSpot(k);
+    }
+    out.set(p.id, { id: p.id, name: p.name || "Project", color: colorOf(p.color, p.id), place: spot.name, x: spot.x, y: spot.y, z: spot.z });
+  }
+  return out;
+}
+
+// ---- where each diver goes ----
+
+// The poses a diver takes. A pose says how its body lies and moves; the
+// scene draws it.
+export const POSE = {
+  sit: "sit", // on the boat
+  float: "float", // upright, finning gently
+  hold: "hold", // upright, holding the line
+  swim: "swim", // flat, kicking
+  work: "work", // head down at its point of interest
+  limp: "limp", // on its back, still
+  climb: "climb", // on the ladder
+  roll: "roll", // the backward roll off the boat
+};
+
+// onBoat says whether a state's diver is out of the water.
+export const onBoat = (state) => state === "draft" || state === "merged";
+
+// order sorts a group's tasks so each keeps its place as others come and go:
+// oldest first, then by id.
+function order(a, b) {
+  const sa = Date.parse(a.since) || 0, sb = Date.parse(b.since) || 0;
+  if (sa !== sb) return sa - sb;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+// Where divers on the boat sit: kitting up on its edges (drafts, the side
+// toward the camera first), and on the deck's benches (merged).
+export const EDGE_SPOTS = 24;
+export const DECK_SPOTS = 18;
+
+function edgeSpot(i) {
+  const side = i % 2 === 0 ? 1 : -1;
+  const k = Math.floor(i / 2);
+  return { x: BOAT.x0 + 1.6 + k * 0.85, y: BOAT.deckY + 0.35, z: side * (BOAT.halfWidth + 0.05), yaw: side > 0 ? Math.PI : 0, side };
+}
+
+function deckSpot(i) {
+  const row = i % 3, k = Math.floor(i / 3);
+  return { x: BOAT.x1 - 1.2 - k * 0.85, y: BOAT.deckY + 0.1, z: (row - 1) * 1.1, yaw: 0 };
+}
+
+// failedSpot: failed divers float at the surface between the boat and above
+// the wreck, spread by id so their lift bags stand apart.
+function failedSpot(id, i) {
+  return { x: -1 + unit(id, "fx") * 22, y: SURFACE_Y - 0.9, z: 1 + ((i * 3.7 + unit(id, "fz") * 6) % 7), yaw: unit(id, "fy") * Math.PI * 2 };
+}
+
+// targets is where each task's diver should be: a Map from task id to
+// { state, pose, x, y, z, yaw, hidden }. pois is layoutPOIs' map. A diver
+// on a full boat is hidden (the boat's label counts it).
+export function targets(tasks, pois) {
+  const groups = new Map();
+  const add = (key, t) => {
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  };
+  for (const t of tasks || []) {
+    if (!t || !t.id) continue;
+    add(t.state === "running" ? "running:" + t.project_id : t.state, t);
+  }
+  const out = new Map();
+  const put = (t, spot, pose, extra = {}) => out.set(t.id, { state: t.state, pose, x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw || 0, ...extra });
+  for (const [key, list] of groups) {
+    list.sort(order);
+    list.forEach((t, i) => {
+      const n = list.length;
+      switch (key.split(":")[0]) {
+        case "draft":
+          put(t, edgeSpot(Math.min(i, EDGE_SPOTS - 1)), POSE.sit, { hidden: i >= EDGE_SPOTS });
+          break;
+        case "merged":
+          put(t, deckSpot(Math.min(i, DECK_SPOTS - 1)), POSE.sit, { hidden: i >= DECK_SPOTS });
+          break;
+        case "queued": {
+          // Floating near the surface around the top of the line.
+          const ring = Math.floor(i / 8), a = (i % 8) / 8 * Math.PI * 2 + ring * 0.4;
+          const r = 1.6 + ring * 1.1;
+          put(t, { x: LINE.x + Math.cos(a) * r, y: -1.6 - ring * 0.5, z: LINE.z + Math.sin(a) * r, yaw: -a + Math.PI / 2 }, POSE.float);
+          break;
+        }
+        case "blocked":
+          // Holding on to the line, one below the other.
+          put(t, { x: LINE.x + (i % 2 ? -0.45 : 0.45), y: -2.2 - i * 0.9, z: LINE.z + 0.2, yaw: i % 2 ? Math.PI / 2 : -Math.PI / 2 }, POSE.hold);
+          break;
+        case "running": {
+          const poi = pois.get(t.project_id) || { x: WRECK.x, y: SEABED_Y + 2, z: WRECK.z };
+          const ring = Math.floor(i / 6), per = Math.min(6, n - ring * 6);
+          const a = ((i % 6) / per) * Math.PI * 2 + unit(t.project_id || "", "poi") * Math.PI * 2;
+          const r = 1.7 + ring * 1.2;
+          const x = poi.x + Math.cos(a) * r, z = poi.z + Math.sin(a) * r;
+          // Facing the point of interest.
+          put(t, { x, y: poi.y + 0.6 + ring * 0.8, z, yaw: Math.atan2(poi.x - x, poi.z - z) }, POSE.work);
+          break;
+        }
+        case "review": {
+          // Hanging on the safety stop's bar, a second row below when it's full.
+          const per = 8, row = Math.floor(i / per), k = i % per;
+          const x = BAR.x0 + 0.5 + k * ((BAR.x1 - BAR.x0 - 1) / (per - 1));
+          put(t, { x, y: BAR.y - 0.9 - row * 1.4, z: BAR.z + (k % 2 ? 0.5 : -0.5) + row * 0.6, yaw: 0 }, POSE.hold);
+          break;
+        }
+        case "merging":
+          // In line for the ladder, the first one at its foot.
+          put(t, { x: LADDER.x + 0.4 + i * 1.3, y: LADDER.bottomY + 0.2 - (i ? 0.6 : 0), z: LADDER.z + (i ? 0.8 : 0), yaw: -Math.PI / 2 }, i ? POSE.float : POSE.hold);
+          break;
+        case "failed":
+          put(t, failedSpot(t.id, i), POSE.limp);
+          break;
+        default:
+          put(t, { x: LINE.x + 2, y: -1.5, z: LINE.z + 2 }, POSE.float);
+      }
+    });
+  }
+  return out;
+}
+
+// ---- paths ----
+//
+// A path is the way a diver goes from where it is to its target: a list of
+// legs, each { from, to, pose, dur (s), roll }. The scene samples it each
+// frame (samplePath). A state change starts a new path from wherever the
+// diver is, so it never jumps.
+
+export const SPEED = { swim: 2.2, rise: 0.9, climb: 0.7, walk: 1 };
+const ROLL_S = 1.8;
+
+const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+const pt = (p) => ({ x: p.x, y: p.y, z: p.z });
+
+// planPath is the path from a diver at `from` (a point; fromState its state
+// before) to `to` (a target from targets()). With reducedMotion the backward
+// roll is a plain move.
+export function planPath(from, fromState, to, { reducedMotion = false } = {}) {
+  const legs = [];
+  let at = pt(from);
+  const go = (p, pose, speed, extra = {}) => {
+    const d = dist(at, p);
+    if (d < 0.01 && !extra.dur) return;
+    legs.push({ from: at, to: pt(p), pose, dur: extra.dur || Math.max(0.6, d / speed), roll: !!extra.roll });
+    at = pt(p);
+  };
+  const wasOnBoat = onBoat(fromState) || (from.y > SURFACE_Y + 0.3 && fromState !== "failed");
+  const toBoat = onBoat(to.state);
+  if (wasOnBoat && !toBoat) {
+    // Off the boat: a backward roll from the edge into the water.
+    const side = at.z >= BOAT.z ? 1 : -1;
+    const edge = { x: at.x, y: BOAT.deckY + 0.35, z: BOAT.z + side * (BOAT.halfWidth + 0.05) };
+    go(edge, POSE.sit, SPEED.walk);
+    go({ x: at.x, y: -1.4, z: edge.z + side * 2.4 }, reducedMotion ? POSE.float : POSE.roll, SPEED.swim, { dur: ROLL_S, roll: !reducedMotion });
+  } else if (!wasOnBoat && toBoat) {
+    // Back on board: to the foot of the ladder, up it, then to its seat.
+    if (at.y < SAFETY_Y - 2) go({ x: LADDER.x + 1, y: SAFETY_Y, z: LADDER.z + 1 }, POSE.swim, SPEED.swim);
+    go({ x: LADDER.x + 0.4, y: LADDER.bottomY, z: LADDER.z }, POSE.swim, SPEED.swim);
+    go({ x: LADDER.x + 0.4, y: LADDER.topY + 0.4, z: LADDER.z }, POSE.climb, SPEED.climb);
+    go(to, POSE.sit, SPEED.walk);
+    return legs;
+  } else if (wasOnBoat && toBoat) {
+    go(to, POSE.sit, SPEED.walk);
+    return legs;
+  }
+  // In the water.
+  if (to.state === "failed") {
+    go(to, POSE.limp, SPEED.rise);
+    return legs;
+  }
+  const deep = (p) => p.y < SAFETY_Y - 3;
+  if (deep(to) && !deep(at)) {
+    // The descent: along the line, then over to the point of interest.
+    go({ x: LINE.x + 0.7, y: Math.min(at.y, -2), z: LINE.z + 0.3 }, POSE.swim, SPEED.swim);
+    go({ x: LINE.x + 0.7, y: Math.max(to.y + 4, SEABED_Y + 4), z: LINE.z + 0.3 }, POSE.swim, SPEED.swim);
+  } else if (!deep(to) && deep(at)) {
+    // The ascent: up to the line below the safety stop, then up to it.
+    go({ x: LINE.x + 0.7, y: SAFETY_Y - 5, z: LINE.z + 0.3 }, POSE.swim, SPEED.swim * 0.7);
+  }
+  go(to, POSE.swim, SPEED.swim);
+  return legs;
+}
+
+// leaving is the path of a task that left the list: it swims off the side
+// of the scene it is nearer, at its depth (or rolls in from the boat first).
+export function leavingPath(from, fromState, opts = {}) {
+  const side = from.x < WRECK.x - 6 ? -1 : 1;
+  const away = { state: "queued", x: side * 70, y: Math.min(from.y, -2), z: from.z - 10 };
+  return planPath(from, fromState, away, opts);
+}
+
+const smooth = (t) => t * t * (3 - 2 * t);
+const easeIn = (t) => t * t;
+const easeOut = (t) => 1 - (1 - t) * (1 - t);
+
+// pathDuration is how long a path takes, in seconds.
+export const pathDuration = (legs) => legs.reduce((s, l) => s + l.dur, 0);
+
+// samplePath is where a diver on a path is t seconds after it started:
+// { x, y, z, pose, roll (0…1 through a roll leg, else 0), dx, dz (its
+// heading), done }. The legs ease in at the start and out at the end.
+export function samplePath(legs, t) {
+  if (!legs.length) return null;
+  let left = Math.max(0, t);
+  for (let i = 0; i < legs.length; i++) {
+    const l = legs[i];
+    if (left <= l.dur || i === legs.length - 1) {
+      const u = Math.min(1, left / l.dur);
+      const first = i === 0, last = i === legs.length - 1;
+      const e = l.roll ? smooth(u) : first && last ? smooth(u) : first ? easeIn(u) : last ? easeOut(u) : u;
+      const p = {
+        x: l.from.x + (l.to.x - l.from.x) * e,
+        y: l.from.y + (l.to.y - l.from.y) * e,
+        z: l.from.z + (l.to.z - l.from.z) * e,
+      };
+      // A roll arcs up and out before it drops.
+      if (l.roll) p.y += Math.sin(u * Math.PI) * 0.8;
+      return { ...p, pose: l.pose, roll: l.roll ? u : 0, dx: l.to.x - l.from.x, dz: l.to.z - l.from.z, dy: l.to.y - l.from.y, done: last && u >= 1 };
+    }
+    left -= l.dur;
+  }
+  return null;
+}
+
+// ---- after merging ----
+
+// A merged diver sits on deck for a while, then fades out.
+export const MERGED_STAY_MS = 20 * 60 * 1000;
+export const MERGED_FADE_MS = 60 * 1000;
+
+// mergedFade is how visible a merged diver is (1 … 0), since its merge.
+export function mergedFade(since, now) {
+  const age = now - (Date.parse(since) || now);
+  if (age <= MERGED_STAY_MS) return 1;
+  return Math.max(0, 1 - (age - MERGED_STAY_MS) / MERGED_FADE_MS);
+}
+
+// ---- words ----
+
+// labelText is a diver's tag: its title, shortened, or "Task" when the data
+// has none (privacy mode, an untitled task).
+export function labelText(title, max = 26) {
+  const s = String(title || "").replace(/\s+/g, " ").trim();
+  if (!s) return "Task";
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
+}
+
+export const STATE_WORDS = {
+  draft: "Kitting up (draft)",
+  queued: "In the water, waiting (queued)",
+  blocked: "Holding the line (blocked)",
+  running: "Working (running)",
+  review: "At the safety stop (review)",
+  merging: "At the ladder (merging)",
+  merged: "Back on board (merged)",
+  failed: "Needs help (failed)",
+};
+
+// counts are the HUD's numbers: divers in the water, working, at the safety
+// stop (review and merging) and back on board today (merges today, from the
+// stage counts, as the tasks list holds only the last hour's).
+export function counts(data) {
+  const c = { water: 0, working: 0, stop: 0, board: data?.stages?.merged_today || 0, drafts: 0, merged: 0, failed: 0 };
+  for (const t of data?.tasks || []) {
+    if (t.state === "draft") c.drafts++;
+    else if (t.state === "merged") c.merged++;
+    else {
+      c.water++;
+      if (t.state === "running") c.working++;
+      if (t.state === "review" || t.state === "merging") c.stop++;
+      if (t.state === "failed") c.failed++;
+    }
+  }
+  return c;
+}

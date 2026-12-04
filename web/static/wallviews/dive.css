@@ -1,0 +1,78 @@
+/* The Dive wall view (dive.js): the 3D canvas filling the screen, the
+   labels over it, the HUD in a corner and a tapped diver's card. Sizes use
+   the host's --u (a pixel of a 1920×1080 screen), so they read on a TV. */
+.dive{position:fixed;inset:0;overflow:hidden;background:#0f4e78}
+.dive-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;transition:filter .8s}
+.dive-tags{position:absolute;inset:0;pointer-events:none;transition:opacity .8s}
+
+/* Stale data: the scene dims and the host's notice says how old it is. */
+.dive.stale .dive-canvas{filter:saturate(.35) brightness(.45)}
+.dive.stale .dive-tags,.dive.stale .dive-hud .counts{opacity:.45}
+
+/* Labels: the boat's and the stop's, a project's at its point of interest,
+   a diver's tag. */
+.dive-poi,.dive-place,.dive-tag{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform;
+  display:flex;align-items:center;gap:calc(8 * var(--u));line-height:1.2;color:#fff;transform-origin:50% 100%}
+.dive-poi{flex-direction:column;gap:calc(2 * var(--u));padding:calc(6 * var(--u)) calc(14 * var(--u));
+  border-radius:calc(10 * var(--u));background:rgba(6,24,40,.6);font-size:calc(22 * var(--u));font-weight:700;
+  box-shadow:0 calc(2 * var(--u)) calc(10 * var(--u)) rgba(0,0,0,.3);transition:opacity .4s}
+.dive-poi .head{display:flex;align-items:center;gap:calc(8 * var(--u))}
+.dive-poi .where{font-size:calc(16 * var(--u));font-weight:500;color:#a7d6ee}
+.dive-poi .work{font-size:calc(18 * var(--u));font-weight:600;color:#fff;text-align:center}
+.dive-poi .work:empty{display:none}
+.dive-poi.busy{background:rgba(6,24,40,.8);font-size:calc(26 * var(--u))}
+.dive-poi.busy .where{color:#ffe08a}
+.dive-poi.off{opacity:0}
+.dive-place{padding:calc(4 * var(--u)) calc(12 * var(--u));border-radius:calc(8 * var(--u));background:rgba(6,24,40,.5);
+  font-size:calc(20 * var(--u));font-weight:600;color:#e6f4fb}
+.dive-place .where{color:#ffe08a}
+.dive-place .where:empty{display:none}
+.dive-tag{padding:calc(3 * var(--u)) calc(10 * var(--u));border-radius:calc(7 * var(--u));background:rgba(4,18,32,.62);
+  font-size:calc(19 * var(--u));font-weight:600;opacity:var(--f,1);transition:opacity .4s}
+.dive-tag.off{opacity:0}
+.dive-tag.bad{background:rgba(150,50,0,.85);color:#ffe2c8}
+.dive-tag[hidden]{display:none}
+.dive .dot{display:inline-block;flex:none;width:calc(14 * var(--u));height:calc(14 * var(--u));border-radius:calc(3 * var(--u))}
+
+/* The HUD, bottom left (the boat is top left): org, clock, the overall
+   status, the counts, and what each place means. */
+.dive-hud{position:absolute;left:calc(28 * var(--u));bottom:calc(24 * var(--u));padding:calc(16 * var(--u)) calc(22 * var(--u));
+  border-radius:calc(18 * var(--u));background:rgba(6,24,40,.66);color:#fff;
+  box-shadow:0 calc(4 * var(--u)) calc(24 * var(--u)) rgba(0,0,0,.25)}
+.dive-hud .top{display:flex;justify-content:space-between;align-items:baseline;gap:calc(24 * var(--u))}
+.dive-hud .org{font-size:calc(22 * var(--u));color:#cde7f5;font-weight:600}
+.dive-hud .clock{font-size:calc(40 * var(--u));font-weight:700;font-variant-numeric:tabular-nums}
+.dive-hud .status{font-size:calc(26 * var(--u));font-weight:700;margin:0 0 calc(10 * var(--u));display:flex;gap:calc(10 * var(--u))}
+.dive-hud[data-level="ok"] .status{color:var(--ok)}
+.dive-hud[data-level="warn"] .status{color:var(--running)}
+.dive-hud[data-level="bad"] .status{color:var(--bad)}
+.dive-hud .counts{display:grid;grid-template-columns:repeat(2,auto);gap:calc(4 * var(--u)) calc(28 * var(--u));justify-content:start}
+.dive-hud .c{display:flex;align-items:baseline;gap:calc(10 * var(--u));font-size:calc(20 * var(--u));color:#cde7f5}
+.dive-hud .c b{font-size:calc(32 * var(--u));color:#fff;font-variant-numeric:tabular-nums;min-width:1.2em;text-align:right}
+.dive-hud .legend{margin-top:calc(12 * var(--u));padding-top:calc(10 * var(--u));border-top:1px solid rgba(205,231,245,.2);
+  color:#cde7f5;font-size:calc(16 * var(--u));line-height:1.45}
+.dive-hud .legend b{color:#fff}
+.dive-hud .legend b.orange{color:#ff9a4a}
+
+/* A tapped diver. */
+.dive-card{position:absolute;max-width:calc(560 * var(--u));padding:calc(14 * var(--u)) calc(18 * var(--u));border-radius:calc(14 * var(--u));
+  background:rgba(6,24,40,.9);color:#fff;font-size:calc(22 * var(--u));box-shadow:0 calc(6 * var(--u)) calc(30 * var(--u)) rgba(0,0,0,.4)}
+.dive-card[hidden]{display:none}
+.dive-card .title{font-weight:700;margin-bottom:calc(6 * var(--u))}
+.dive-card .meta{display:flex;align-items:center;gap:calc(8 * var(--u));color:#cde7f5}
+
+/* Narrow screens: a smaller HUD, no legend; on a phone, across the top,
+   over open water. --u is larger there (wall.html), so sizes shrink. */
+@media (max-width:1099.98px), (max-aspect-ratio:13/10){
+  .dive-hud{left:calc(12 * var(--u));bottom:calc(12 * var(--u));padding:calc(10 * var(--u)) calc(14 * var(--u))}
+  .dive-hud .clock{font-size:calc(30 * var(--u))}
+  .dive-hud .legend{display:none}
+}
+@media (max-width:759.98px), (max-aspect-ratio:3/4){
+  .dive-hud{right:calc(12 * var(--u));bottom:auto;top:calc(12 * var(--u))}
+  .dive-hud .top{gap:calc(12 * var(--u))}
+  .dive-hud .org{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .dive-hud .counts{gap:calc(2 * var(--u)) calc(16 * var(--u))}
+  .dive-hud .c{font-size:calc(17 * var(--u));gap:calc(6 * var(--u))}
+  .dive-hud .c b{font-size:calc(26 * var(--u))}
+}

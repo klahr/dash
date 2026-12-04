@@ -1,0 +1,501 @@
+// The Dive wall view (/wall?view=dive): the board as a calm 3D dive. A boat
+// floats at the surface, a wreck lies on the sand below with each project
+// at a point of interest on it, and each task is a diver whose state is
+// where it is: kitting up on the boat (draft), in the water by the line
+// (queued, blocked), working at its project (running), at the safety stop
+// (review, merging), back on board (merged), or floating up with an orange
+// buoy (failed). docs/wall.md, "Dive view", says what each place means.
+//
+// This file is the glue: the wall host's interface, the divers' motion
+// from state to state, the labels and the HUD. divelogic.js decides where
+// things go (Node tests check it), divescene.js and divemodels.js draw.
+import { createScene } from "./divescene.js";
+import {
+  BAR, BOAT, POSE, STATE_WORDS, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
+  onBoat, pathDuration, planPath, samplePath, targets,
+} from "./divelogic.js";
+import { STATUS_SYMBOL, age } from "../walllogic.js";
+
+const h = DashPage.el;
+
+let ctx = null; // what the host gave mount (wall.js)
+let root = null, box = null, canvas = null, css = null;
+let scene = null;
+let raf = 0;
+let hud = null, tags = null, card = null;
+
+// ---- the divers ----
+//
+// A diver record: { id, task, state, target, legs (its path, planPath),
+// start (s, when the path began), born (s), pos (where it is, without its
+// bob), yaw, pitch, look, color, leaving, tag (its label), bubbleAt }.
+const divers = new Map();
+let pois = new Map();
+let poiKey = "";
+let drawn = false; // the view has had data: later tasks arrive, not appear
+
+const clock = () => performance.now() / 1000;
+const calm = () => ctx.reducedMotion;
+
+// How a diver holds itself in each pose: its body's pitch, its legs' rest
+// angle, how much and how fast they kick, and how much it bobs at rest.
+const POSES = {
+  sit: { pitch: 0, leg: -1.45, kick: 0.12, rate: 1.3, bob: 0 },
+  float: { pitch: 0.3, leg: 0.15, kick: 0.3, rate: 2.2, bob: 0.15 },
+  hold: { pitch: 0.12, leg: 0.1, kick: 0.15, rate: 1.6, bob: 0.08 },
+  swim: { pitch: 1.45, leg: 0.05, kick: 0.45, rate: 6, bob: 0 },
+  work: { pitch: 1.05, leg: 0.25, kick: 0.2, rate: 3, bob: 0.12 },
+  limp: { pitch: -1.3, leg: 0.15, kick: 0, rate: 0, bob: 0.1 },
+  climb: { pitch: -0.05, leg: 0, kick: 0.5, rate: 5, bob: 0 },
+  roll: { pitch: 0, leg: -0.9, kick: 0, rate: 0, bob: 0 },
+};
+
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+function syncDivers(data) {
+  const now = clock();
+  const list = data.tasks || [];
+  const tgts = targets(list, pois);
+  const seen = new Set();
+  for (const t of list) {
+    const tgt = tgts.get(t.id);
+    if (!tgt) continue;
+    seen.add(t.id);
+    const color = colorOf(t.color || pois.get(t.project_id)?.color, t.project_id);
+    let d = divers.get(t.id);
+    if (!d) {
+      d = { id: t.id, task: t, state: t.state, target: tgt, legs: [], start: now, born: drawn ? now : -10, pos: { x: tgt.x, y: tgt.y, z: tgt.z },
+        yaw: tgt.yaw, pitch: POSES[tgt.pose]?.pitch || 0, look: diverLook(t.id), color, leaving: false, tag: null, bubbleAt: now + Math.random() };
+      divers.set(t.id, d);
+      // A task queued since the last poll rolls in off the boat; one that
+      // turns up in any other state (a new draft, a task moved into this
+      // wall's project) fades in where it belongs.
+      if (drawn && (t.state === "queued" || t.state === "blocked")) {
+        d.pos = { x: BOAT.x1 - 2 - Math.random() * 6, y: BOAT.deckY + 0.35, z: BOAT.halfWidth + 0.05 };
+        d.legs = planPath(d.pos, "draft", tgt, { reducedMotion: calm() });
+        d.yaw = Math.PI;
+      }
+    } else {
+      const moved = Math.hypot(tgt.x - d.target.x, tgt.y - d.target.y, tgt.z - d.target.z) > 0.05;
+      if (d.leaving || moved || tgt.state !== d.state) {
+        d.legs = planPath(d.pos, d.leaving ? "queued" : d.state, tgt, { reducedMotion: calm() });
+        d.start = now;
+        d.leaving = false;
+      }
+    }
+    d.task = t;
+    d.state = t.state;
+    d.target = tgt;
+    d.color = color;
+  }
+  // A task gone from the list swims away out of view.
+  for (const d of divers.values()) {
+    if (seen.has(d.id) || d.leaving) continue;
+    d.leaving = true;
+    d.legs = leavingPath(d.pos, d.state, { reducedMotion: calm() });
+    d.start = now;
+  }
+}
+
+// ---- each frame ----
+
+let lastT = 0;
+let ambientAt = 0;
+let layoutAt = 0;
+
+function frame() {
+  raf = requestAnimationFrame(frame);
+  const t = clock();
+  const dt = Math.min(0.1, Math.max(0, t - lastT));
+  lastT = t;
+  const still = calm();
+  scene.setReducedMotion(still);
+  const nowMs = ctx.now();
+  const ease = (rate) => 1 - Math.exp(-dt * rate);
+
+  scene.divers.begin();
+  for (const d of divers.values()) {
+    let p = null;
+    if (d.legs.length) {
+      p = samplePath(d.legs, t - d.start);
+      if (p.done) {
+        if (d.leaving) {
+          d.tag?.remove();
+          divers.delete(d.id);
+          continue;
+        }
+        d.legs = [];
+        p = null;
+      }
+    }
+    const moving = !!p;
+    const pose = moving ? p.pose : d.target.pose;
+    d.pos = moving ? { x: p.x, y: p.y, z: p.z } : { x: d.target.x, y: d.target.y, z: d.target.z };
+    if (!moving && d.target.hidden) {
+      if (d.tag) d.tag.hidden = true;
+      continue;
+    }
+    const P = POSES[pose] || POSES.float;
+
+    // Facing: where it swims, else where its spot faces.
+    let yaw = d.target.yaw, pitch = P.pitch;
+    if (moving) {
+      const horiz = Math.hypot(p.dx, p.dz);
+      if (pose === POSE.swim) {
+        if (horiz > 0.2) yaw = Math.atan2(p.dx, p.dz);
+        else yaw = d.yaw;
+        pitch = Math.min(2.6, Math.max(0.25, Math.PI / 2 + Math.atan2(-p.dy, horiz) * 0.7));
+      } else if (pose === POSE.climb) {
+        yaw = -Math.PI / 2;
+      } else if (pose === POSE.roll || pose === POSE.limp) {
+        yaw = d.yaw;
+      } else if (horiz > 0.2) {
+        yaw = Math.atan2(p.dx, p.dz);
+      }
+    }
+    d.yaw += wrap(yaw - d.yaw) * ease(2.5);
+    if (pose === POSE.roll) d.pitch = -Math.PI * 2 * p.roll; // the backward roll: head over heels
+    else {
+      d.pitch = wrap(d.pitch);
+      d.pitch += (pitch - d.pitch) * ease(3);
+    }
+
+    // Bobbing at rest, rocking with the boat on board.
+    let y = d.pos.y;
+    if (!still && !moving) y += Math.sin(t * 0.9 + d.look.phase) * P.bob;
+    if (!moving && onBoat(d.state)) y += scene.boatBob.y;
+
+    let fade = Math.min(1, (t - d.born) / 1.2);
+    if (d.leaving) fade = Math.min(fade, (pathDuration(d.legs) - (t - d.start)) / 2.5);
+    if (d.state === "merged") fade = Math.min(fade, mergedFade(d.task.since, nowMs));
+    fade = Math.max(0, fade);
+    if (fade <= 0) {
+      if (d.tag) d.tag.hidden = true;
+      continue;
+    }
+
+    const kick = still ? 0 : Math.sin(t * P.rate + d.look.phase) * P.kick;
+    const working = !moving && d.state === "running";
+    scene.divers.draw({
+      id: d.id, x: d.pos.x, y, z: d.pos.z, yaw: d.yaw, pitch: d.pitch, scale: d.look.scale,
+      legs: [P.leg + kick, P.leg - kick], fade, look: d.look, color: d.color, t,
+      beam: working, bag: d.state === "failed" && !d.leaving && (!moving || d.pos.y > -4),
+    });
+
+    // Bubbles from the regulator, quicker while working.
+    if (!still && d.pos.y < -0.8 && pose !== POSE.limp && t >= d.bubbleAt) {
+      scene.bubbles.emit(d.pos.x + Math.sin(d.yaw) * 0.25, y + 1.2, d.pos.z + Math.cos(d.yaw) * 0.25, working ? 3 : 1 + (Math.random() < 0.4 ? 1 : 0));
+      d.bubbleAt = t + (working ? 0.5 + Math.random() * 0.5 : 1.4 + Math.random() * 1.6);
+    }
+    placeTag(d, y, fade);
+  }
+  scene.divers.end();
+
+  // A trickle of bubbles from the wreck.
+  if (!still && t >= ambientAt) {
+    const list = [...pois.values()];
+    const at = list[Math.floor(Math.random() * list.length)];
+    if (at) scene.bubbles.emit(at.x + (Math.random() - 0.5) * 2, at.y, at.z + (Math.random() - 0.5) * 2, 1);
+    ambientAt = t + 0.7 + Math.random();
+  }
+
+  scene.render(t, dt);
+  placePlaces();
+  if (t >= layoutAt) {
+    layoutTags();
+    layoutAt = t + 0.25;
+  }
+}
+
+// ---- labels ----
+//
+// Labels are HTML over the canvas, so they stay sharp and readable on a TV:
+// the boat's and the safety stop's; each project's at its point of
+// interest, with the titles of the tasks working there; and a short title
+// tag over each other diver in the water. When labels would overlap, the
+// more important ones win (layoutTags).
+
+const PRIORITY = { failed: 5, merging: 4, review: 3, blocked: 1, queued: 1 };
+const ALWAYS = 10; // a fixed label of this rank or more always shows
+const places = []; // the fixed labels: { el, x, y, z, rank, poi, boat, at }
+const hex = (n) => "#" + n.toString(16).padStart(6, "0");
+
+function placePlaces() {
+  for (const pl of places) {
+    const p = (pl.at = scene.project(pl.x, pl.y, pl.z));
+    pl.el.style.visibility = p ? "" : "hidden";
+    if (!p) continue;
+    // Kept inside the screen: the boat's label is near its left edge.
+    const half = (pl.w || 0) / 2;
+    const x = Math.min(Math.max(p.x, half + 4), box.clientWidth - half - 4);
+    pl.el.style.transform = `translate(${x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+    p.x = x;
+  }
+}
+
+function placeTag(d, y, fade) {
+  // On the boat, and at work, the boat's and the project's labels say who.
+  if (!d.leaving && (onBoat(d.state) || d.state === "running")) {
+    if (d.tag) d.tag.hidden = true;
+    return;
+  }
+  if (!d.tag) {
+    d.tag = h("div", { class: "dive-tag" }, h("span", { class: "dot" }), h("span", { class: "txt" }));
+    tags.append(d.tag);
+  }
+  const txt = labelText(d.task.title);
+  const tagText = d.state === "failed" ? "⚠ " + txt : txt;
+  const span = d.tag.lastChild;
+  if (span.textContent !== tagText) {
+    span.textContent = tagText;
+    d.tagW = d.tagH = 0;
+  }
+  d.tag.firstChild.style.background = hex(d.color);
+  d.tag.classList.toggle("bad", d.state === "failed");
+  d.tag.hidden = false;
+  // A failed diver floats at the surface, near the top: its tag goes below it.
+  const below = d.state === "failed";
+  const p = scene.project(d.pos.x, below ? y - 0.7 : y + 2, d.pos.z);
+  if (!p) {
+    d.tag.style.visibility = "hidden";
+    d.at = null;
+    return;
+  }
+  // Nearer divers' tags are bigger.
+  const s = Math.max(0.8, Math.min(1.25, 42 / p.dist));
+  const ty = below ? Math.max(p.y, 4) : Math.max(p.y, (d.tagH || 30) * s + 4);
+  d.tag.style.visibility = "";
+  d.tag.style.transformOrigin = below ? "50% 0" : "";
+  d.tag.style.transform = `translate(${p.x.toFixed(1)}px, ${ty.toFixed(1)}px) translate(-50%, ${below ? "0" : "-100%"}) scale(${s.toFixed(3)})`;
+  d.tag.style.setProperty("--f", Math.min(1, fade * 1.5).toFixed(2));
+  d.at = { x: p.x, y: ty, s, dist: p.dist, below };
+}
+
+// layoutTags hides the labels that would overlap a more important one.
+function layoutTags() {
+  const taken = [];
+  const free = (r) => !taken.some((o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0);
+  for (const pl of [...places].sort((a, b) => b.rank - a.rank)) {
+    if (!pl.at) continue;
+    const w = (pl.w = pl.el.offsetWidth), ht = pl.el.offsetHeight;
+    const r = { x0: pl.at.x - w / 2, x1: pl.at.x + w / 2, y0: pl.at.y - ht, y1: pl.at.y };
+    const ok = pl.rank >= ALWAYS || free(r);
+    pl.el.classList.toggle("off", !ok);
+    if (ok) taken.push(r);
+  }
+  const max = box.clientWidth < 760 ? 8 : box.clientWidth < 1100 ? 16 : 30;
+  const list = [...divers.values()].filter((d) => d.tag && !d.tag.hidden && d.at);
+  list.sort((a, b) => (PRIORITY[b.state] || 0) - (PRIORITY[a.state] || 0) || a.at.dist - b.at.dist);
+  let shown = 0;
+  for (const d of list) {
+    const w = (d.tagW ||= d.tag.offsetWidth) * d.at.s, ht = (d.tagH ||= d.tag.offsetHeight) * d.at.s;
+    const r = { x0: d.at.x - w / 2, x1: d.at.x + w / 2, y0: d.at.below ? d.at.y : d.at.y - ht, y1: d.at.below ? d.at.y + ht : d.at.y };
+    const ok = shown < max && free(r);
+    d.tag.classList.toggle("off", !ok);
+    if (ok) {
+      taken.push(r);
+      shown++;
+    }
+  }
+}
+
+function setPOILabels() {
+  const key = [...pois.values()].map((p) => p.id + p.name + p.color).join("|");
+  if (key === poiKey) return;
+  poiKey = key;
+  scene.setPOIs([...pois.values()]);
+  for (const pl of places.splice(0)) pl.el.remove();
+  for (const p of pois.values()) {
+    const el = h("div", { class: "dive-poi" },
+      h("div", { class: "head" }, h("span", { class: "dot", style: `background:${hex(p.color)}` }), h("span", { class: "name" }, p.name)),
+      h("div", { class: "where" }, p.place), h("div", { class: "work" }));
+    tags.append(el);
+    places.push({ el, x: p.x, y: p.y + 1.5, z: p.z, rank: 1, poi: p, work: "" });
+  }
+  const boatEl = h("div", { class: "dive-place boat" }, h("span", { class: "name" }, "Dive boat"), h("span", { class: "where" }));
+  const stopEl = h("div", { class: "dive-place" }, h("span", { class: "name" }, "Safety stop · 5 m"));
+  tags.append(boatEl, stopEl);
+  places.push({ el: boatEl, x: BOAT.x0 + 3.5, y: 5.4, z: 0, rank: 100, boat: true }, { el: stopEl, x: BAR.x0 - 0.6, y: BAR.y + 0.5, z: BAR.z, rank: 99 });
+}
+
+// setWork lists, in each project's label, the tasks working there: a few
+// titles, and how many more.
+function setWork(data) {
+  const byProject = new Map();
+  for (const t of data.tasks || []) {
+    if (t.state !== "running") continue;
+    if (!byProject.has(t.project_id)) byProject.set(t.project_id, []);
+    byProject.get(t.project_id).push(t);
+  }
+  const lines = box.clientWidth < 760 ? 1 : 3;
+  for (const pl of places) {
+    if (!pl.poi) continue;
+    const list = byProject.get(pl.poi.id) || [];
+    const shown = list.slice(0, lines).map((t) => labelText(t.title, 30));
+    if (list.length > lines) shown.push(`+${list.length - lines} more`);
+    const where = pl.poi.place + (list.length ? ` · ${list.length} working` : "");
+    const key = where + "|" + shown.join("|");
+    pl.rank = list.length ? ALWAYS + list.length : 1;
+    pl.el.classList.toggle("busy", list.length > 0);
+    if (key === pl.work) continue;
+    pl.work = key;
+    pl.el.querySelector(".where").textContent = where;
+    pl.el.querySelector(".work").replaceChildren(...shown.map((s) => h("div", {}, s)));
+  }
+}
+
+// The boat's label counts who is aboard: drafts kitting up, merges back.
+function setBoatLabel(c) {
+  const pl = places.find((p) => p.boat);
+  if (!pl) return;
+  const parts = [];
+  if (c.drafts) parts.push(c.drafts + " kitting up");
+  if (c.merged) parts.push(c.merged + " back aboard");
+  const s = parts.join(" · ");
+  const el = pl.el.lastChild;
+  if (el.textContent !== s) el.textContent = s;
+}
+
+// ---- the HUD ----
+
+const pad = (n) => String(n).padStart(2, "0");
+const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+
+function buildHUD() {
+  const count = (k, words) => h("div", { class: "c" }, h("b", { "data-k": k }, "0"), h("span", {}, words));
+  hud = h("div", { class: "dive-hud" },
+    h("div", { class: "top" }, h("span", { class: "org" }, ctx.brand), h("span", { class: "clock num" }, "")),
+    h("div", { class: "status" }, h("span", { class: "sym" }), h("span", { class: "txt" }, "Loading…")),
+    h("div", { class: "counts" },
+      count("water", "in the water"), count("working", "working"), count("stop", "at the safety stop"), count("board", "back on board today")),
+    h("div", { class: "legend" },
+    h("div", {}, h("b", {}, "Boat"), " drafts kitting up, and merged tasks back aboard"),
+    h("div", {}, h("b", {}, "By the line"), " queued; holding it: blocked"),
+    h("div", {}, h("b", {}, "At the wreck"), " running, at its project's light"),
+    h("div", {}, h("b", {}, "Safety stop"), " in review; at the ladder: merging"),
+      h("div", {}, h("b", { class: "orange" }, "Orange buoy"), " failed")));
+  return hud;
+}
+
+function setHUD(data) {
+  const scope = data.project ? data.project : "all projects";
+  const org = hud.querySelector(".org");
+  const s = (data.org || ctx.brand) + " · " + scope + (data.privacy ? " · public view" : "");
+  if (org.textContent !== s) org.textContent = s;
+  const st = data.status || {};
+  hud.dataset.level = st.level || "ok";
+  hud.querySelector(".sym").textContent = STATUS_SYMBOL[st.level] || "";
+  hud.querySelector(".status .txt").textContent = st.label || "";
+  const c = counts(data);
+  for (const el of hud.querySelectorAll("b[data-k]")) el.textContent = String(c[el.dataset.k]);
+  setBoatLabel(c);
+}
+
+function setClock() {
+  const el = hud?.querySelector(".clock");
+  if (el) {
+    const s = hhmm(new Date(ctx.liveNow()));
+    if (el.textContent !== s) el.textContent = s;
+  }
+}
+
+// ---- a tapped diver's card ----
+
+let cardTimer = 0;
+function showCard(id, x, y) {
+  clearTimeout(cardTimer);
+  const d = id && divers.get(id);
+  if (!d) {
+    card.hidden = true;
+    return;
+  }
+  const t = d.task;
+  card.replaceChildren(
+    h("div", { class: "title" }, String(t.title || "").trim() || "Task"),
+    h("div", { class: "meta" }, h("span", { class: "dot", style: `background:#${d.color.toString(16).padStart(6, "0")}` }), t.project || "Project"),
+    h("div", { class: "meta" }, (STATE_WORDS[t.state] || t.state) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")));
+  card.hidden = false;
+  const w = box.clientWidth, ht = box.clientHeight;
+  card.style.left = Math.min(Math.max(8, x + 16), w - card.offsetWidth - 8) + "px";
+  card.style.top = Math.min(Math.max(8, y + 16), ht - card.offsetHeight - 8) + "px";
+  cardTimer = setTimeout(() => (card.hidden = true), 8000);
+}
+
+function onTap(e) {
+  const r = canvas.getBoundingClientRect();
+  showCard(scene.pick(e.clientX - r.left, e.clientY - r.top), e.clientX - r.left, e.clientY - r.top);
+}
+
+// ---- the view ----
+
+function onResize() {
+  scene.resize(box.clientWidth, box.clientHeight);
+  for (const d of divers.values()) d.tagW = d.tagH = 0;
+}
+
+function stylesheet(href) {
+  return new Promise((resolve) => {
+    css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = href;
+    css.addEventListener("load", resolve, { once: true });
+    css.addEventListener("error", resolve, { once: true });
+    document.head.append(css);
+  });
+}
+
+export default {
+  id: "dive",
+  name: "Dive",
+  async mount(el, c) {
+    ctx = c;
+    root = el;
+    await stylesheet(ctx.assetURL("dive.css"));
+    canvas = h("canvas", { class: "dive-canvas", "aria-label": "The board as a dive: a boat, a wreck, and a diver for each task" });
+    tags = h("div", { class: "dive-tags", "aria-hidden": "true" });
+    card = h("div", { class: "dive-card", hidden: "" });
+    box = h("div", { class: "dive" }, canvas, tags, buildHUD(), card);
+    root.replaceChildren(box);
+    try {
+      scene = createScene(canvas, { reducedMotion: calm() });
+    } catch (e) {
+      root.replaceChildren();
+      css.remove();
+      throw new Error("this screen can't draw 3D (WebGL is off or missing)", { cause: e });
+    }
+    addEventListener("resize", onResize);
+    canvas.addEventListener("click", onTap);
+    onResize();
+    setClock();
+    lastT = clock();
+    raf = requestAnimationFrame(frame);
+  },
+  update(data) {
+    pois = layoutPOIs(data.projects || []);
+    setPOILabels();
+    setWork(data);
+    syncDivers(data);
+    setHUD(data);
+    drawn = true;
+  },
+  tick() {
+    setClock();
+  },
+  stale(info) {
+    box?.classList.toggle("stale", info.stale);
+  },
+  unmount() {
+    cancelAnimationFrame(raf);
+    removeEventListener("resize", onResize);
+    clearTimeout(cardTimer);
+    scene?.dispose();
+    scene = null;
+    divers.clear();
+    places.length = 0;
+    pois = new Map();
+    poiKey = "";
+    drawn = false;
+    root?.replaceChildren();
+    css?.remove();
+  },
+};
