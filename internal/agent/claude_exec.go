@@ -150,9 +150,7 @@ func (s *claudeRunState) line(l string) {
 	}
 	switch ev.Type {
 	case "rate_limit_event":
-		if s.c.OnRateLimit != nil && len(ev.RateLimitInfo) > 0 {
-			s.c.OnRateLimit(ev.RateLimitInfo)
-		}
+		rateLimit(ev, s.c.OnRateLimit)
 		return
 	case "system":
 		if ev.Subtype == "init" {
@@ -204,13 +202,44 @@ func (s *claudeRunState) assistant(ev streamEvent) {
 func (s *claudeRunState) result(ev streamEvent) {
 	res := s.res
 	res.CostUSD, res.Turns, res.Stop, res.Result = ev.Cost, ev.NumTurns, ev.Subtype, ev.Result
-	res.Usage = ev.Usage.chatUsage()
-	res.Usage.DurationMS = ev.DurationMS
-	if ev.IsError || ev.Subtype != "success" {
-		s.resultErr = fmt.Errorf("claude reported %s: %s", ev.Subtype, strings.TrimSpace(ev.Result))
+	res.Usage = resultUsage(ev)
+	s.resultErr = resultErr(ev)
+}
+
+// resultFailed says whether a result event ends a turn that failed. Claude
+// Code can end a turn early without setting is_error: error_max_turns, for
+// one, comes with is_error false. Only subtype "success" is a turn that ran to
+// its end, so anything else fails a task run and a chat turn alike: the
+// chat's reply may have stopped halfway, and the user should be told.
+func resultFailed(ev streamEvent) bool {
+	return ev.IsError || ev.Subtype != "success"
+}
+
+// resultErr is the error a result event ends its turn with, or nil when the
+// turn succeeded.
+func resultErr(ev streamEvent) error {
+	if !resultFailed(ev) {
+		return nil
+	}
+	return fmt.Errorf("claude reported %s: %s", ev.Subtype, strings.TrimSpace(ev.Result))
+}
+
+// resultUsage is the tokens and time a result event reports for its turn.
+func resultUsage(ev streamEvent) model.ChatUsage {
+	u := ev.Usage.chatUsage()
+	u.DurationMS = ev.DurationMS
+	return u
+}
+
+// rateLimit passes a rate_limit_event's info on to onRateLimit, if both are there.
+func rateLimit(ev streamEvent, onRateLimit func(json.RawMessage)) {
+	if onRateLimit != nil && len(ev.RateLimitInfo) > 0 {
+		onRateLimit(ev.RateLimitInfo)
 	}
 }
 
+// streamEvent is one line of Claude Code's stream-json output, for task runs
+// and chat turns alike.
 type streamEvent struct {
 	Type          string          `json:"type"`
 	Subtype       string          `json:"subtype"`
@@ -224,7 +253,18 @@ type streamEvent struct {
 	APIKeySource  string          `json:"apiKeySource"` // system init: "ANTHROPIC_API_KEY", "none", …
 	Usage         *cliUsage       `json:"usage"`        // result
 	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
-	Message       struct {
+	Event         struct {        // stream_event: a partial message, in a chat turn
+		Type         string `json:"type"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
+		Delta struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
+		} `json:"delta"`
+	} `json:"event"`
+	Message struct {
 		ID      string         `json:"id"`
 		Model   string         `json:"model"`
 		Usage   *cliUsage      `json:"usage"`
@@ -264,7 +304,7 @@ func events(ev streamEvent) []model.RunEvent {
 		return out
 	case "result":
 		e := model.RunEvent{Kind: "result", Text: ev.Result, Turns: ev.NumTurns, CostUSD: ev.Cost}
-		if ev.IsError || ev.Subtype != "success" {
+		if resultFailed(ev) {
 			e.IsError, e.Text = true, fmt.Sprintf("%s: %s", ev.Subtype, ev.Result)
 		}
 		return []model.RunEvent{e}

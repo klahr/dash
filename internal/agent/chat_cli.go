@@ -315,57 +315,29 @@ type chatStreamState struct {
 	resultErr             error
 }
 
-// chatEvent is the part of a stream-json line the chat reads.
-type chatEvent struct {
-	Type          string          `json:"type"`
-	IsError       bool            `json:"is_error"`
-	Result        string          `json:"result"`
-	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
-	DurationMS    int64           `json:"duration_ms"`
-	Usage         *cliUsage       `json:"usage"`
-	Event         struct {
-		Type         string `json:"type"`
-		ContentBlock struct {
-			Type string `json:"type"`
-		} `json:"content_block"`
-		Delta struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
-		} `json:"delta"`
-	} `json:"event"`
-	Message struct {
-		Content []contentBlock `json:"content"`
-	} `json:"message"`
-}
-
-// line handles one stream-json line.
+// line handles one stream-json line. Lines that aren't stream-json events
+// are skipped.
 func (s *chatStreamState) line(line string) {
-	var ev chatEvent
-	if json.Unmarshal([]byte(line), &ev) != nil {
+	ev, ok := parseStreamLine(line)
+	if !ok {
 		return
 	}
 	switch ev.Type {
 	case "rate_limit_event":
-		if s.onRateLimit != nil && len(ev.RateLimitInfo) > 0 {
-			s.onRateLimit(ev.RateLimitInfo)
-		}
+		rateLimit(ev, s.onRateLimit)
 	case "stream_event":
 		s.streamEvent(&ev)
 	case "assistant", "user":
 		s.message(ev.Message.Content)
 	case "result":
-		if ev.IsError {
-			s.resultErr = fmt.Errorf("claude: %s", ev.Result)
-		}
-		u := ev.Usage.chatUsage()
-		u.DurationMS = ev.DurationMS
+		s.resultErr = resultErr(ev) // the same rule as a task run's: see resultFailed
+		u := resultUsage(ev)
 		s.usage = &u
 	}
 }
 
 // streamEvent handles a partial message event: text and thinking deltas.
-func (s *chatStreamState) streamEvent(ev *chatEvent) {
+func (s *chatStreamState) streamEvent(ev *streamEvent) {
 	switch ev.Event.Type {
 	case "message_start":
 		s.newMessage = true

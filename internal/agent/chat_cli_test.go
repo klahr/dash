@@ -245,7 +245,7 @@ func TestCreatedTaskDelta(t *testing.T) {
 		msg("user", `{"type":"tool_result","tool_use_id":"u2","content":"{\"id\":\"t42\"}"}`),
 		msg("assistant", `{"type":"tool_use","id":"u3","name":"mcp__dash_board__create_todo","input":{}}`),
 		msg("user", `{"type":"tool_result","tool_use_id":"u3","content":"title or prompt is required","is_error":true}`),
-		`{"type":"result","is_error":false,"result":""}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":""}`,
 	}
 	var script strings.Builder
 	script.WriteString("#!/bin/sh\ncat >/dev/null\ncat <<'EOF'\n")
@@ -333,7 +333,7 @@ echo '{"type":"stream_event","event":{"type":"content_block_stop"}}'
 echo '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_stop"}}'
-echo '{"type":"result","is_error":false,"result":"hi","duration_ms":4200,"usage":{"input_tokens":12,"output_tokens":345,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"hi","duration_ms":4200,"usage":{"input_tokens":12,"output_tokens":345,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50}}'
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -352,5 +352,28 @@ echo '{"type":"result","is_error":false,"result":"hi","duration_ms":4200,"usage"
 	}
 	if u.ThinkingMS < 250 || u.ThinkingMS > 2000 {
 		t.Errorf("thinking ms = %d, want about 300", u.ThinkingMS)
+	}
+}
+
+// TestChatResultFails: a chat turn fails on the same results a task run
+// does, error_max_turns with is_error false among them.
+func TestChatResultFails(t *testing.T) {
+	for line, fails := range map[string]bool{
+		`{"type":"result","subtype":"success","is_error":false,"result":"hi"}`:               false,
+		`{"type":"result","subtype":"success","is_error":true,"result":"boom"}`:              true,
+		`{"type":"result","subtype":"error_max_turns","is_error":false,"result":"no turns"}`: true,
+	} {
+		s := &chatStreamState{emit: func(ChatDelta) {}}
+		s.line(line)
+		if (s.resultErr != nil) != fails {
+			t.Errorf("%s: err = %v, want fails %v", line, s.resultErr, fails)
+		}
+		ev, _ := parseStreamLine(line)
+		if run := resultErr(ev); (run != nil) != (s.resultErr != nil) {
+			t.Errorf("%s: a run's err %v and a chat's %v disagree", line, run, s.resultErr)
+		}
+		if s.usage == nil {
+			t.Errorf("%s: no usage", line)
+		}
 	}
 }

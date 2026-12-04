@@ -41,7 +41,7 @@ func TestShownFileDelta(t *testing.T) {
 		msg("user", `{"type":"tool_result","tool_use_id":"u4","content":"The user sees report.pdf in your reply."}`),
 		msg("assistant", `{"type":"tool_use","id":"u5","name":"mcp__dash_board__show_image","input":{"path":"`+pdf+`"}}`),
 		msg("user", `{"type":"tool_result","tool_use_id":"u5","content":"…"}`),
-		`{"type":"result","is_error":false,"result":""}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":""}`,
 	}
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat >/dev/null\ncat <<'EOF'\n" + strings.Join(lines, "\n") + "\nEOF\n"
