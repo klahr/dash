@@ -9,8 +9,8 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// The board's columns fit from 1100px wide, with Merging folded away while
-// nothing merges, and where they don't, the edge with more board is shaded.
+// The board's six columns, Merging too while nothing merges, fit from 1280px
+// wide, and where they don't, the edge with more board is shaded.
 // A card in Review is its title, one line of what it is and one row of
 // actions, Review first, at every width. Approve on the card and dropping
 // it on Drafts both wait for an Undo before anything is sent; while it is
@@ -76,20 +76,22 @@ func TestBrowserBoardRiskyActions(t *testing.T) {
 		if size.name == "phone" {
 			b.until("show Review", `document.querySelector("#board .col.active")?.dataset.lane === "review"`,
 				chromedp.Click(chromedp.CSS(`.lane-tab[data-lane=review]`)))
-			b.waitJS("no Merging tab", `document.querySelector(".lane-tab[data-lane=merging]").hidden`)
+			b.waitJS("a Merging tab", `!document.querySelector(".lane-tab[data-lane=merging]").hidden`)
 		} else {
-			b.waitJS("five columns that fit, no Merging", `(() => {
+			// From 1280px they fit; at 1100px the board scrolls, and says so.
+			fits := size.name != "1100"
+			b.waitJS("six columns, Merging too, at "+size.name, fmt.Sprintf(`(() => {
 				const board = document.querySelector("#board"), cols = [...board.querySelectorAll(".col")].filter((c) => c.offsetWidth);
-				return cols.length === 5 && !cols.some((c) => c.dataset.lane === "merging") &&
-					board.scrollWidth <= board.clientWidth && !board.classList.contains("more-right");
-			})()`)
+				return cols.length === 6 && cols.some((c) => c.dataset.lane === "merging") &&
+					(board.scrollWidth <= board.clientWidth) === %t && board.classList.contains("more-right") === %t;
+			})()`, fits, !fits))
 		}
 		b.waitCard(rv.ID, "review")
 		b.waitJS("the review card's layout at "+size.name, layout)
 		shot(b, "board-review-card-"+size.name)
 	}
 
-	// Too narrow for five columns: the board scrolls, and says so.
+	// Too narrow for six columns: the board scrolls, and says so.
 	b.do("a narrow desktop", chromedp.EmulateViewport(1024, 800))
 	b.waitJS("the right edge shaded", `document.querySelector("#board").classList.contains("more-right") && getComputedStyle(document.querySelector("#board"), "::after").opacity === "1"`)
 	b.run("scroll to the end", `const bd = document.querySelector("#board"); bd.scrollLeft = bd.scrollWidth; true`)
@@ -106,7 +108,7 @@ func TestBrowserBoardRiskyActions(t *testing.T) {
 	// and then no click fires; focused, the toast stays, waiting for one.
 	b.clickTextUntil(".toast .toast-action", "Undo", fmt.Sprintf(`!!document.querySelector('#board .col[data-lane="review"] .todo[data-id=%q]')`, rv.ID))
 	b.waitCard(rv.ID, "review")
-	b.waitJS("Merging folded away again", `document.querySelector('#board .col[data-lane=merging]').hidden`)
+	b.waitJS("Merging still shown, empty", `(() => { const c = document.querySelector('#board .col[data-lane=merging]'); return !c.hidden && c.offsetWidth > 0 && !c.querySelector(".todo"); })()`)
 	time.Sleep(6 * time.Second) // past the toast's time: an Undo that failed would have sent it by now
 	if s := status(); s != "review" {
 		t.Fatalf("after Undo the task is %s, want review", s)

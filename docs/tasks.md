@@ -385,8 +385,7 @@ only platform admins see) aren't in it.
 ## Approve
 
 Click **Approve**. The task goes through *Merging* and ends up in *Merged*, as one squashed
-commit on the default branch, pushed if you like. See [Merge queue](merge-queue.md). The
-*Merging* column shows only while a task is merging.
+commit on the default branch, pushed if you like. See [Merge queue](merge-queue.md).
 
 **Approve** on a card waits a few seconds before the merge starts: click **Undo** in the toast to
 keep the task in *Review*. In a narrow column the card's **Approve** is a check-mark button.

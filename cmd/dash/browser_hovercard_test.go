@@ -166,7 +166,10 @@ func TestBrowserHoverCard(t *testing.T) {
 	glide(pt{cur.X + 400, cur.Y})
 	glide(body(cards[1]))
 	b.waitJS("the copy of the second card", float(cards[1]))
-	click(at(".todo-float .todo-sub", 0.5, 0.2), 4 /* Meta */) // in the card's own area
+	// On the copy's text, where it covers the card (the copy is wider than a column).
+	inCard := at(".todo-float .todo-sub", 0.5, 0.2)
+	inCard.X = body(cards[1]).X
+	click(inCard, 4 /* Meta */)
 	b.waitJS("the card got the Cmd-click", fmt.Sprintf(`window.e2eClicks.some((c) => c.id === %q && c.meta)`, cards[1]))
 	b.waitJS("the card's task open", fmt.Sprintf(`!document.querySelector("#detail").hidden && document.querySelector("#board .todo.selected")?.dataset.id === %q`, cards[1]))
 

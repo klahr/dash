@@ -50,8 +50,8 @@ function dropAction(t, lane) {
     return { ...go("cancel", pr ? `Cancel task · close PR #${t.pr.number}` : from === "queued" ? "Move to drafts" : "Cancel task",
       pr ? `Moved to drafts; pull request #${t.pr.number} closed` : "Moved to drafts", from !== "queued"), danger: from !== "queued" };
   }
-  // A task that changed no files is closed: nothing to merge. Merging is
-  // folded away while empty, so Merged takes these drops too.
+  // A task that changed no files is closed: nothing to merge. Merging and
+  // Merged both take these drops.
   if (["merging", "done"].includes(lane) && closable(t)) return { ...go("close", "Close", "Closed", true), status: "merged" };
   // A task whose pull request is open is approved (and merged) on GitHub.
   if (["merging", "done"].includes(lane) && from === "review" && approvable(t)) return { ...go("approve", "Approve", "Approved — merging", true), status: "merging" };
@@ -105,7 +105,7 @@ export const drag = makeCardDrag({
 drag.attach($("#board"));
 $("#board").addEventListener("contextmenu", (e) => { if (e.target.closest(".todo")) e.preventDefault(); });
 
-// The lanes shown, by key (Merging folds away while empty; a desktop's minimized ones aren't columns).
+// The lanes shown, by key (Review hides with auto approve and nothing in it; a desktop's minimized ones aren't columns).
 const shownLanes = () => LANES.filter((l) => !laneHidden(l.key));
 
 // On phones the other lanes are off-screen, so a drag shows a bar of large

@@ -86,11 +86,9 @@ export function cursorTodo() { return laneTodos(keys.cur.lane)[keys.cur.row] || 
 export function laneSkipped(li) { return (desktop.matches && state.collapsed.has(LANES[li].key)) || laneHidden(LANES[li].key); }
 // With auto approve, finished work skips Review; the lane only shows while
 // something still waits there (failing tests, a merge that came back).
-// Merging is folded away while nothing merges.
 export function laneHidden(key) {
-  const has = (...ss) => [...state.todos.values()].some((t) => ss.includes(shownTodo(t).status));
-  if (key === "merging") return !has("merging");
-  return key === "review" && !!state.project?.auto_approve && !has("review", "failed");
+  if (key !== "review" || !state.project?.auto_approve) return false;
+  return ![...state.todos.values()].some((t) => ["review", "failed"].includes(shownTodo(t).status));
 }
 export function stepLane(lane, d) {
   const step = Math.sign(d);

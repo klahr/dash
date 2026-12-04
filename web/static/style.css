@@ -2998,9 +2998,9 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .board {
     flex: 1; display: flex; gap: 0; overflow-x: auto; padding: 0;
   }
-  /* Five columns fit from 1100px (Merging folds away while empty). Where they
-     still don't (a pinned chat), the edge with more board past it is shaded
-     (app/branches.js: syncBoardEdges sets .more-left and .more-right). */
+  /* Where the columns don't fit (a narrow window, a pinned chat), the edge
+     with more board past it is shaded (app/branches.js: syncBoardEdges sets
+     .more-left and .more-right). */
   .board::before, .board::after {
     content: ""; position: sticky; z-index: 3; flex: none; width: 28px; pointer-events: none;
     opacity: 0; transition: opacity .15s var(--ease);

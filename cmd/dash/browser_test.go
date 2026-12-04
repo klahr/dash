@@ -1696,11 +1696,15 @@ func TestBrowserSwipeLanes(t *testing.T) {
 	}
 	b.waitJS("Review hidden", `document.querySelector(".lane-tab[data-lane=review]")?.hidden && document.querySelector('#board .col[data-lane="review"]').hidden`)
 	b.until("show Running", `document.querySelector("#board .col.active")?.dataset.lane === "in_progress"`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane=in_progress]`)))
-	// Nor is Merging, while nothing merges.
-	b.waitJS("Merging folded away", `document.querySelector(".lane-tab[data-lane=merging]")?.hidden`)
-	swipe("swipe left past Review and Merging", 300, 500, 120, 500, 0)
+	// Merging shows, even while nothing merges.
+	b.waitJS("Merging shown", `document.querySelector(".lane-tab[data-lane=merging]")?.hidden === false`)
+	swipe("swipe left past Review", 300, 500, 120, 500, 0)
+	lane("merging")
+	swipe("swipe left to Merged", 300, 500, 120, 500, 0)
 	lane("done")
-	swipe("swipe right past Merging and Review", 120, 500, 300, 500, 0)
+	swipe("swipe right to Merging", 120, 500, 300, 500, 0)
+	lane("merging")
+	swipe("swipe right past Review", 120, 500, 300, 500, 0)
 	lane("in_progress")
 	b.until("show Merged", `document.querySelector("#board .col.active")?.dataset.lane === "done"`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane=done]`)))
 	swipe("swipe left on the last lane", 300, 500, 120, 500, 0)
@@ -1725,7 +1729,9 @@ func TestBrowserSwipeLanes(t *testing.T) {
 	focused("draft")
 	b.do("ArrowLeft on the first tab", chromedp.KeyEvent(kb.ArrowLeft))
 	focused("done")
-	b.do("ArrowLeft past Merging and Review", chromedp.KeyEvent(kb.ArrowLeft))
+	b.do("ArrowLeft to Merging", chromedp.KeyEvent(kb.ArrowLeft))
+	focused("merging")
+	b.do("ArrowLeft past Review", chromedp.KeyEvent(kb.ArrowLeft))
 	focused("in_progress")
 	b.do("End", chromedp.KeyEvent(kb.End))
 	focused("done")
@@ -1743,7 +1749,7 @@ func TestBrowserSwipeLanes(t *testing.T) {
 		b.fail("count the slide-ins", err)
 	}
 	swipe("swipe right with reduced motion", 120, 500, 300, 500, 0)
-	lane("in_progress")
+	lane("merging")
 	b.waitJS("no slide-in", fmt.Sprintf(`window.e2eSlides === %d`, before))
 }
 
