@@ -38,7 +38,7 @@ and the heading says "⚠ waiting too long".
 
 A card shows the task, its project, the run (only from the second run), lines changed, the
 elapsed time and the tool call it is making. When that tool call hasn't changed for 3 minutes,
-the line says so: "stuck on go test ./... for 6m".
+the line says so: "Stuck on go test ./... for 6m".
 
 A bar compares the elapsed time with the typical time of the project's earlier runs of the same
 kind (first runs, or later runs such as rework): the median of the last 10, as the build and
@@ -66,7 +66,7 @@ queue pauses when it gets there.
 ## Today
 
 Merges, spend and first-try merges each compare with an average day of the last 7, up to the
-same time of day: "▲ above avg 9", "▼ below avg 9" or "= avg 9".
+same time of day: "▲ Above avg 9", "▼ Below avg 9" or "= Avg 9".
 
 ## Updates, stale data and motion
 

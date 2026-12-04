@@ -69,7 +69,7 @@ export function renderCheckouts() {
     }
     const why = c.stuck ? `Left alone: ${c.stuck}.` : "Catching up with origin…";
     return h("div", { class: "checkout-behind", title: `${where}: ${c.branch} is ${n} behind origin. ${why}` },
-      h("span", {}, `${where}: ${n} behind origin`, h("span", { class: "hint" }, c.stuck || `catching up on ${c.branch}`)),
+      h("span", {}, `${where}: ${n} behind origin`, h("span", { class: "hint" }, c.stuck || `Catching up on ${c.branch}`)),
       h("button", { class: "btn small", type: "button", title: "Fast-forward to origin (only if nothing local is in the way)",
         "data-focus-key": `pull:${c.runner || ""}`,
         onclick: attempt(async (e) => {

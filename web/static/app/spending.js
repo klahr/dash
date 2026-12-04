@@ -69,7 +69,7 @@ function trend(v) {
   const stats = h("div", { class: "spend-stats" },
     stat("Today", money(v.today_usd), v.spending?.day_usd && `of ${capText(v.spending.day_usd)}`),
     stat("This month", money(v.month_usd), v.spending?.month_usd && `of ${capText(v.spending.month_usd)}`),
-    stat("Per merged task", v.merged.length ? money(v.per_merged_usd) : "–", v.merged.length ? `${v.merged.length} merged` : "none merged"));
+    stat("Per merged task", v.merged.length ? money(v.per_merged_usd) : "–", v.merged.length ? `${v.merged.length} merged` : "None merged"));
   const total = v.days.reduce((a, d) => a + d.cost_usd, 0);
   const out = [stats, chart(v.days), h("p", { class: "hint" }, `${money(total)} in 30 days${est}.`)];
   if (v.merged.length) {
@@ -143,7 +143,7 @@ function chart(days) {
   const pic = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "group",
     "aria-label": "Cost per day, last 30 days. Use the arrow keys to move between days." }, g);
   pic.addEventListener("pointerleave", () => { if (!pic.contains(document.activeElement)) hide(); });
-  const labels = h("div", { class: "spend-labels" }, h("span", {}, dayLabel(days[0].date)), h("span", {}, `peak ${money(max)}`), h("span", {}, "today"));
+  const labels = h("div", { class: "spend-labels" }, h("span", {}, dayLabel(days[0].date)), h("span", {}, `Peak ${money(max)}`), h("span", {}, "Today"));
   const table = h("table", { class: "sr-only" }, h("caption", {}, "Cost per day, last 30 days"),
     h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Day"), h("th", { scope: "col" }, "Cost"))),
     h("tbody", {}, ...days.map((d) => h("tr", {},

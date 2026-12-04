@@ -518,7 +518,7 @@ function taskGroups() {
     return h("section", { class: "vm-group", "aria-label": label },
       h("h4", {}, `${label} · ${list.length}`),
       cards(list.slice(0, GROUP_MAX)),
-      list.length > GROUP_MAX ? h("p", { class: "vm-more" }, `and ${list.length - GROUP_MAX} more`) : null);
+      list.length > GROUP_MAX ? h("p", { class: "vm-more" }, `And ${list.length - GROUP_MAX} more`) : null);
   }).filter(Boolean);
   return groups.length ? groups : [h("p", { class: "vm-empty" }, p ? `Nothing is running, queued, in review or failed in ${p.name}.` : "Open a project to see its tasks.")];
 }

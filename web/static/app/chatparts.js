@@ -33,7 +33,7 @@ export const isSettingsChange = (p) => /^(mcp__dash_board__)?update_project$/.te
 const settingName = (k) => { const s = String(k).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 // settingValue is one setting's value as the card shows it, in full.
 function settingValue(v) {
-  if (v === "" || v == null || (Array.isArray(v) && !v.length)) return h("span", { class: "perm-none" }, "none");
+  if (v === "" || v == null || (Array.isArray(v) && !v.length)) return h("span", { class: "perm-none" }, "None");
   const text = typeof v === "string" ? v
     : Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join("\n")
     : typeof v === "object" ? JSON.stringify(v, null, 2) : String(v);

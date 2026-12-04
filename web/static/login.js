@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const { el, postJSON, post, ServerError, busy, busyForm, formParts, leave, CANT_REACH } = DashPage;
+const { el, postJSON, post, ServerError, sentence, busy, busyForm, formParts, leave, CANT_REACH } = DashPage;
 const loginForm = $("#login");
 const totpForm = $("#totp");
 const enrolCard = $("#enrol");
@@ -69,7 +69,7 @@ busyForm(loginForm, async () => {
     }
     return;
   }
-  err.textContent = data.error || `Sign-in failed (${res.status})`;
+  err.textContent = sentence(data.error) || `Sign-in failed (${res.status})`;
   if (data.code === "password_reset_required") forgotButton(err);
   if (data.code === "unverified" && loginForm.username.value.includes("@")) {
     const email = loginForm.username.value.trim();
@@ -112,10 +112,10 @@ busyForm(totpForm, async () => {
   }
   if (data.code === "ticket_expired") {
     show(loginForm);
-    $("#login-error").textContent = data.error;
+    $("#login-error").textContent = sentence(data.error);
     return;
   }
-  $("#totp-error").textContent = data.error || `Sign-in failed (${res.status})`;
+  $("#totp-error").textContent = sentence(data.error) || `Sign-in failed (${res.status})`;
   totpForm.code.select();
 });
 

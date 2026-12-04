@@ -5,6 +5,7 @@ import { detailPane } from "./detailpane.js";
 import { state } from "./state.js";
 import { eventFor, latest, projectKey } from "./events.js";
 import { agoText } from "../time.js";
+import { cap, sentence } from "../textcase.js";
 import { duration } from "./activity.js";
 import { detailBackground, openDetail } from "./detail.js";
 import { openSettings } from "./settings.js";
@@ -226,7 +227,7 @@ function envCard(e) {
   const live = e.live, active = e.active, pol = e.policy || {};
   const blocked = pol.blocked || [];
   const deployTitle = !pol.can_deploy ? `Only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`
-    : pol.frozen ? pol.frozen
+    : pol.frozen ? sentence(pol.frozen)
     : `${e.source === "promote" ? `Promote what is live on ${e.promote_from} to` : `Pick what to deploy to`} ${e.name}${needsApproval(e) ? " (once approved)" : ""}`;
   const ahead = Object.entries(e.ahead || {}).map(([other, n]) => `${plural(n, "commit")} ahead of ${other}`);
   const url = live?.url || e.url;
@@ -258,8 +259,8 @@ function envCard(e) {
       h("code", {}, short(d.ref || d.commit) || "tip"),
       h("span", { class: "env-subject hint" }, startedBy(d)),
       ...approveButtons(d, pol)))) : null,
-    pol.frozen ? h("p", { class: "env-line warn" }, pol.frozen) : null,
-    blocked.filter((b) => b !== pol.frozen).map((b) => h("p", { class: "env-line hint" }, b)),
+    pol.frozen ? h("p", { class: "env-line warn" }, sentence(pol.frozen)) : null,
+    blocked.filter((b) => b !== pol.frozen).map((b) => h("p", { class: "env-line hint" }, sentence(b))),
     pol.needs?.length ? h("p", { class: "env-line hint" }, `Deploys need ${pol.needs.join(", ")}.`) : null,
     e.rollback ? h("div", { class: "env-line env-rollback" },
       rollbackButton(e.name, e.rollback.of, e.rollback.to)) : null,
@@ -315,7 +316,7 @@ function renderList() {
         d.commit ? h("code", {}, commitLabel(d)) : h("span", { class: "hint" }, d.ref ? commitLabel(d) : "tip"),
         h("span", { class: "deploy-subject" }, d.subject || "")),
       h("span", { class: "deploy-sub" },
-        h("time", { datetime: d.created_at, title: dateTimeText(d.created_at) }, agoText(d.created_at)),
+        h("time", { datetime: d.created_at, title: dateTimeText(d.created_at) }, cap(agoText(d.created_at))),
         startedBy(d) ? h("span", {}, startedBy(d)) : null,
         d.runner ? h("span", {}, `on ${d.runner}`) : null,
         took(d) ? h("span", {}, took(d)) : null,
@@ -538,7 +539,7 @@ function candidateRow(c, i, { res, e, pol, anyway }) {
     : [h("code", {}, short(c.commit)), c.tag ? [" ", h("strong", {}, c.tag)] : null, c.subject ? [" ", h("span", { class: "tag-pick-subject" }, c.subject)] : null];
   return h("label", { class: `radio tag-pick-row${res.source === "promote" ? " tag-pick-promote" : ""}`, "data-tag": c.tag || null, "data-commit": c.commit },
     h("input", { type: "radio", name: "pick", value: String(i), disabled: choice.disabled || blocked ? true : null }),
-    h("span", {}, ...head, c.tag && res.source !== "promote" ? buildBadge(c.build) : null, sub ? h("em", {}, sub) : null));
+    h("span", {}, ...head, c.tag && res.source !== "promote" ? buildBadge(c.build) : null, sub ? h("em", {}, cap(sub)) : null));
 }
 
 // nothingToDeploy is what Deploy's picker says when e's source offers
@@ -656,7 +657,7 @@ export function onDeployEvent(ev, m) {
   if (!d?.id || !eventFor(dp.project, ev, m)) return;
   const was = dp.list.find((x) => x.id === d.id)?.status;
   if (was && was !== "failed" && d.status === "failed" && !d.cancelled) {
-    toast(d.error || "", { tone: "error", head: `${d.rollback ? "Rollback" : "Deploy"} to ${d.environment} failed`, action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
+    toast(sentence(d.error || ""), { tone: "error", head: `${d.rollback ? "Rollback" : "Deploy"} to ${d.environment} failed`, action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
   }
   mergeDeploy(d);
   if (projectKey(dp.project) === projectKey(state.project)) refreshGraph(); // History marks the commits deploys shipped (when it shows)
@@ -774,7 +775,7 @@ function renderDeploy() {
     startedBy(d) ? h("span", {}, startedBy(d)) : null);
   renderDeployActions(d);
   $("#dd-error").hidden = !(dp.error || d.error);
-  $("#dd-error").textContent = dp.error || d.error || "";
+  $("#dd-error").textContent = sentence(dp.error || d.error || "");
   const prev = d.prev_deploy ? h("button", { type: "button", class: "link", onclick: () => openDeploy(d.prev_deploy).catch(fail) }, short(d.prev_commit)) : null;
   fill($("#dd-facts"), ...[
     d.commit || d.subject ? factRow("Commit", h("code", { title: d.commit || "" }, commitLabel(d)), " ", d.subject || "") : null,
@@ -790,7 +791,7 @@ function renderDeploy() {
     d.needs_approval && !d.approval ? factRow("Needs approval", `from ${ROLE_WORD[d.needs_approval] ? `one of the ${ROLE_WORD[d.needs_approval]}` : d.needs_approval}`) : null,
     d.approval ? factRow(d.approval.approved ? "Approved by" : "Rejected by", d.approval.by_name || "someone", " ",
       h("span", { class: "hint", title: dateTimeText(d.approval.at) }, agoText(d.approval.at)), d.approval.note ? ` · ${d.approval.note}` : "") : null,
-    d.tests_passed ? factRow("Tests", "passed on this commit") : null,
+    d.tests_passed ? factRow("Tests", "Passed on this commit") : null,
     d.rollback_of ? factRow("Rolls back", openLink(d.rollback_of)) : null,
     d.rolled_back_by ? factRow("Rolled back by", openLink(d.rolled_back_by)) : null,
     (d.trigger === "merge" || d.trigger === "agent") && d.trigger_ref && d.trigger_ref !== "chat"
@@ -855,7 +856,7 @@ function renderShipped(d) {
   $("#dd-shipped").replaceChildren(...items.map((x) => h("li", {},
     x.kind === "task"
       ? h("button", { type: "button", class: "link", onclick: () => openDetail(x.id).catch(fail) }, x.title || x.id)
-      : h("span", {}, h("span", { class: "scope-tag" }, "card"), " ", x.title || x.id))));
+      : h("span", {}, h("span", { class: "scope-tag" }, "Card"), " ", x.title || x.id))));
 }
 
 // The actions are rebuilt only when what they offer changes (not on each

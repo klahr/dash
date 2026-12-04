@@ -508,7 +508,7 @@ async function handleNormal(k, n, hadCount) {
         // in Review. (New task is n.)
         case "a": {
           const t = keys.active && cursorTodo();
-          if (t?.status !== "review") throw new Error("a approves the task under the cursor, in Review. A new task is n.");
+          if (t?.status !== "review") throw new Error("Press a on a task in Review to approve it. To make a new task, press n.");
           return todoKey(t, "a");
         }
       }

@@ -1,4 +1,5 @@
 import { fill, h, ib, ico, sizeText } from "./dom.js";
+import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ lightbox
 // Previews attached files over the page: images at full size; text files
@@ -93,14 +94,14 @@ function render() {
   } else if (isText(f)) {
     fill(stage, h("p", { class: "lb-note" }, "Loading…"));
     textOf(f).then((el) => { if (me === shown) fill(stage, el); },
-      (e) => { if (me === shown) fill(stage, fileCard(f, `Can't show it: ${e.message}`)); });
+      (e) => { if (me === shown) fill(stage, fileCard(f, sentence(`Can't show it: ${e.message}`))); });
   } else if (isPDF(f)) {
     fill(stage, h("p", { class: "lb-note" }, "Loading…"));
     pdfFrame(f).then(([el, url]) => {
       if (me !== shown) return URL.revokeObjectURL(url);
       pdfURL = url;
       fill(stage, el);
-    }, (e) => { if (me === shown) fill(stage, fileCard(f, `Can't show it: ${e.message}`)); });
+    }, (e) => { if (me === shown) fill(stage, fileCard(f, sentence(`Can't show it: ${e.message}`))); });
   } else {
     fill(stage, fileCard(f, "This kind of file can't be shown here. Download it to open it."));
   }

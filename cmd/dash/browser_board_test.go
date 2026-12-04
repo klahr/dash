@@ -200,7 +200,7 @@ func TestBrowserBoardRiskyActions(t *testing.T) {
 	b.waitCard(waiter.ID, "queued")
 	b.waitJS("waits for the draft, with Queue both", fmt.Sprintf(`(() => {
 		const c = document.querySelector(%q), line = c?.querySelector(".todo-sub.deps");
-		return line?.textContent === "waits for Groundwork" && !line.classList.contains("failed") &&
+		return line?.textContent === "Waits for Groundwork" && !line.classList.contains("failed") &&
 			getComputedStyle(line.querySelector(".dep-link")).color === getComputedStyle(c.querySelector(".todo-title")).color &&
 			[...c.querySelectorAll(".enqueue-chip")].some((e) => e.textContent.trim() === "Queue both");
 	})()`, cardSel(waiter.ID)))

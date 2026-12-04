@@ -58,9 +58,9 @@ function renderClaudeFiles(res) {
 }
 
 function claudeFileRow(f, p) {
-  const where = !f.exists ? h("span", { class: "scope-tag missing" }, "missing")
-    : f.local ? h("span", { class: "scope-tag local", title: "Git doesn't track it: saving writes it straight to disk" }, "local, not in git")
-      : h("span", { class: "scope-tag tracked", title: "Saving opens a task to commit the change" }, "in git");
+  const where = !f.exists ? h("span", { class: "scope-tag missing" }, "Missing")
+    : f.local ? h("span", { class: "scope-tag local", title: "Git doesn't track it: saving writes it straight to disk" }, "Local, not in git")
+      : h("span", { class: "scope-tag tracked", title: "Saving opens a task to commit the change" }, "In git");
   const title = f.name && f.name !== f.path ? h("span", {}, h("strong", {}, f.name), " ", h("code", {}, f.path)) : h("code", {}, f.path);
   const actions = h("div", { class: "claude-file-actions" });
   if (f.exists) {

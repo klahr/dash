@@ -74,7 +74,7 @@ async function renderWallTokens() {
   $("#wall-token-new").hidden = false;
   $("#wall-tokens").replaceChildren(...(list.length ? list.map((t) => h("li", { class: "item-row" },
     h("span", { class: "runner-name" }, t.name, h("code", { class: "hint" }, ` ${t.prefix}…`)),
-    h("span", { class: "item-sub hint" }, [t.last_used ? `used ${agoText(t.last_used)}` : "never used", `created ${dateText(t.created)}`].join(" · ")),
+    h("span", { class: "item-sub hint" }, [t.last_used ? `Used ${agoText(t.last_used)}` : "Never used", `created ${dateText(t.created)}`].join(" · ")),
     h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
       if (!await ask({ title: `Revoke ${t.name}?`, body: "Screens opened with this link stop updating and show that it was revoked.", ok: "Revoke", danger: true })) return;
       await api("DELETE", `/api/wall/tokens/${t.id}`, null, "");

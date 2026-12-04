@@ -28,7 +28,7 @@ export const ghRepoLabel = (x) =>
 
 // The short facts shown under a repository.
 export const ghRepoHints = (x) =>
-  [x.isPrivate && "private", x.isFork && "fork", x.isArchived && "archived", x.updatedAt && `updated ${agoText(x.updatedAt)}`].filter(Boolean);
+  [x.isPrivate && "Private", x.isFork && "Fork", x.isArchived && "Archived", x.updatedAt && `Updated ${agoText(x.updatedAt)}`].filter(Boolean);
 
 // ghRepoRows filters repos by q (lower case; name, description and what
 // also(x) returns), and returns the first limit of them as rows made by
@@ -41,7 +41,7 @@ export function ghRepoRows(repos, { q = "", user = "", limit = 200, also = () =>
   for (const x of hits.slice(0, limit)) {
     if (x.owner !== owner) {
       owner = x.owner;
-      rows.push(h("div", { class: "gh-owner", role: "presentation" }, ghAvatar(owner), h("span", {}, owner), owner === user ? h("em", {}, "you") : null));
+      rows.push(h("div", { class: "gh-owner", role: "presentation" }, ghAvatar(owner), h("span", {}, owner), owner === user ? h("em", {}, "You") : null));
     }
     rows.push(row(x));
   }

@@ -6,6 +6,7 @@ import { state } from "./state.js";
 import { setStatus } from "./status.js";
 import { aheadOfPace, paceMs, paceStateText, paceText, waitText } from "../usagetime.js";
 import { HOUR, resetText } from "../time.js";
+import { cap } from "../textcase.js";
 
 // ------------------------------------------------------------------ usage & queue
 // usageSeq counts loadUsage's calls: /api/usage goes to the open project's
@@ -66,11 +67,11 @@ export function renderUsage() {
   const why = (x) => (x.pacing && x.until && !x.manual_pause
     ? `Waiting ${waitText(new Date(x.until) - Date.now())} to stay on pace` : x.reason);
   const reason = u.paused
-    ? `${why(u)}. No new tasks start${until(u)}; running ones finish.`
+    ? `${cap(why(u))}. No new tasks start${until(u)}; running ones finish.`
     : accts ? "Tasks start normally. A new task goes to a runner on the account with the most usage left." : "Tasks start normally.";
   // One account's wait, under its name, while another still runs tasks.
   const accountReason = (a) => (a.paused && !u.paused
-    ? h("p", { class: `usage-reason${a.pacing ? " pacing" : ""}` }, `${why(a)}: no new tasks on this account${until(a)}.`) : null);
+    ? h("p", { class: `usage-reason${a.pacing ? " pacing" : ""}` }, `${cap(why(a))}: no new tasks on this account${until(a)}.`) : null);
   // What a window's figures say, in words and in exact numbers for tooltips.
   const describe = (w) => {
     const pct = Math.round(w.utilization * 100);
@@ -104,14 +105,14 @@ export function renderUsage() {
         pace !== null ? h("i", { class: "mark pace", style: `left:${pace}%`, title: `Pace: ${pace}% of the window elapsed, ${pct}% used (${pacing})` }) : null),
       compact
         ? h("div", { class: `meter-pace${d.over ? " over" : ""}`, title: `${d.exact}. ${d.resetClock}.` },
-          d.reset, pacing ? ` · ${pacing}` : null)
-        : pacing ? h("div", { class: `meter-pace${d.over ? " over" : ""}`, title: d.exact }, pacing) : null);
+          cap(d.reset), pacing ? ` · ${pacing}` : null)
+        : pacing ? h("div", { class: `meter-pace${d.over ? " over" : ""}`, title: d.exact }, cap(pacing)) : null);
   };
   // With several Claude accounts: each one's meters under its name (and,
   // in the sheet, the runners on it).
   const perAccount = (compact) => accts.map((a) => h(compact ? "div" : "section", { class: "usage-account", "aria-label": `Claude account ${a.label}` },
     h(compact ? "div" : "h3", { class: "usage-account-name" }, a.label),
-    !compact && a.account && a.runners?.length ? h("p", { class: "usage-account-runners" }, `on ${a.runners.join(", ")}`) : null,
+    !compact && a.account && a.runners?.length ? h("p", { class: "usage-account-runners" }, `On ${a.runners.join(", ")}`) : null,
     accountReason(a),
     liveWindows(a).map((w) => meter(w, compact, a.label))));
   // In the status popover: a summary, why the queue waits, and a compact meter per window.

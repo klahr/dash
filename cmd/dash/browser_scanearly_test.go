@@ -64,7 +64,7 @@ func TestBrowserScanEarly(t *testing.T) {
 		chromedp.Click(chromedp.CSS(card("breaking-changes")+` .scan-more`)))
 	b.waitJS("off without a schedule", `(() => {
 		const e = document.querySelector('`+card("breaking-changes")+` .scan-early');
-		return e.querySelector("input").disabled && e.textContent.includes("needs a schedule");
+		return e.querySelector("input").disabled && e.textContent.includes("Needs a schedule");
 	})()`)
 	b.waitJS("the toggle and the hint", `(() => {
 		const e = document.querySelector('`+card("security")+` .scan-early');

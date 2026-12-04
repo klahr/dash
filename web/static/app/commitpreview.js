@@ -9,6 +9,7 @@ import { latestCommit, loadGraph, selectCommit } from "./history.js";
 import { endDraw, previewRow } from "./drawmode.js";
 import { href } from "./routes.js";
 import { byTime } from "../time.js";
+import { sentence } from "../textcase.js"; // the server's reasons start in lower case, for joining to its error
 import { keepLiveEdits } from "./liveedit.js";
 import { projectView, showView } from "./nav.js";
 
@@ -73,9 +74,6 @@ export function commitPreviewWhy(p = state.project) {
   if (tryState.pid === p.id && tryState.loaded && tryState.webDisabled) return sentence(tryState.webDisabled);
   return "";
 }
-
-// The server's reasons start in lower case, for joining to its error.
-const sentence = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.)]$/.test(s) ? "" : "."}`;
 
 // runPreviewWhy says why a web project's Run can't preview its latest commit
 // ("" when it can): History's reasons, and no runner working on it at all.
@@ -477,7 +475,7 @@ function renderPreviewPage() {
   run.addEventListener("click", attempt(() => runLatestPreview(run)));
   return show(title("No preview running"),
     h("p", {}, `Run preview starts the latest ${branch} on ${runner || "a runner you pick"}, in a throwaway worktree.`),
-    h("p", { class: "pv-empty-commit" }, h("code", {}, c ? c.short : branch), " ", c ? h("span", {}, c.subject) : h("span", { class: "hint" }, `latest ${branch}`), c?.when ? h("span", { class: "hint" }, ` · ${c.when}`) : null),
+    h("p", { class: "pv-empty-commit" }, h("code", {}, c ? c.short : branch), " ", c ? h("span", {}, c.subject) : h("span", { class: "hint" }, `Latest ${branch}`), c?.when ? h("span", { class: "hint" }, ` · ${c.when}`) : null),
     h("p", { class: "pv-empty-cmd", title: "Start server command (Project settings → Commands)" }, h("span", { class: "sr-only" }, "Start server command: "), h("code", {}, p.run_command)),
     h("div", { class: "empty-actions" }, run));
 }

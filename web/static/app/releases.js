@@ -5,6 +5,7 @@ import { githubURL, refreshGraph } from "./history.js";
 import { releaseDeploysTo, releaseFields, releaseWarnings } from "./releaseform.js";
 import { drafts } from "./sheetdraft.js";
 import { openPipeline } from "./releasesview.js";
+import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ releases
 // Tagging a release: pick the next version in the project's tag format,
@@ -106,7 +107,7 @@ function tagForm(els, { onPushed }) {
           p.environments?.length ? api("GET", `/api/projects/${p.id}/environments`, null, p.prefix || "").catch(() => null) : [],
         ]);
       } catch (e) {
-        if (cur?.seq === s) els.loading.replaceChildren(h("span", { class: "err-text" }, e.message));
+        if (cur?.seq === s) els.loading.replaceChildren(h("span", { class: "err-text" }, sentence(e.message)));
         return;
       }
       if (cur?.seq !== s) return;

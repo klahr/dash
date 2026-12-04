@@ -15,7 +15,7 @@ export function fmtTokens(n) {
   return `${(n / 1e6).toFixed(1)}M`;
 }
 
-const KIND = { first: "first run", notes: "with notes", interrupted: "after interruption", retry: "fresh retry" };
+const KIND = { first: "First run", notes: "With notes", interrupted: "After interruption", retry: "Fresh retry" };
 
 // runParts are "1.4M in (92% cached)", "28k out", "31 turns", "$0.84".
 function runParts(r) {

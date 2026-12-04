@@ -588,7 +588,7 @@ async function stopAllPreviews() {
   const shown = shownPreview();
   if (!shown || !failed.includes(shown.prefix)) hidePreview();
   if (!failed.length) return toast(`Stopped ${plural(n, "preview")}`);
-  const name = (prefix) => all.find((p) => p.prefix === prefix)?.machine || "this computer";
+  const name = (prefix) => all.find((p) => p.prefix === prefix)?.machine || "This computer";
   toast(failed.map((prefix) => `${name(prefix)}: ${res[list.indexOf(prefix)].reason?.message || "failed"}`).join("; "),
     { tone: "error", head: `Stopped ${plural(n, "preview")}; failed on ${plural(failed.length, "computer")}` });
 }
@@ -808,7 +808,7 @@ function renderDiff(text) {
   const progress = paneProgress(t, files, viewed);
   if (!files.length) {
     const since = state.diffSince?.todo === t?.id && !state.diffSince.full;
-    const msg = text.startsWith("error:") ? text : since ? "No changes since your last review." : t?.worktree ? "No changes compared to the default branch." : "Changes appear here once Claude has worked on this task.";
+    const msg = text.startsWith("Error:") ? text : since ? "No changes since your last review." : t?.worktree ? "No changes compared to the default branch." : "Changes appear here once Claude has worked on this task.";
     $("#d-diff").replaceChildren(...[autoNote(t), goalNote(t), sinceBar(t, sent, reload), progress, h("p", { class: "pane-empty" }, msg)].filter(Boolean));
     return;
   }
@@ -835,7 +835,7 @@ function renderDiff(text) {
       },
       ontoggle: (e) => { if (e.target.isConnected) keep(f.path, e.target.open); },
     },
-      h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]),
+      h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "Binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]),
         viewedBox(t, f.path, viewed.has(f.path)),
         editable && !f.deleted && !f.binary ? ib({
           type: "button", class: "btn small diff-edit", title: `Edit ${f.to} before approving`, "aria-label": `Edit ${f.to}`,

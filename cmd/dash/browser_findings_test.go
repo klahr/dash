@@ -46,7 +46,7 @@ func TestBrowserFindingDrafts(t *testing.T) {
 		const c = document.querySelector(%q);
 		const tags = [...c.querySelectorAll(".todo-tags .tag-chip")].map((e) => e.textContent);
 		const sev = c.querySelector(".tag-chip.sev-high");
-		return sev?.textContent === "high · 2 reports" && getComputedStyle(sev).textTransform === "none" && !tags.includes("high") &&
+		return sev?.textContent === "High · 2 reports" && getComputedStyle(sev).textTransform === "none" && !tags.includes("high") &&
 			tags.includes("security") && tags.includes("scan:security") &&
 			[...c.querySelectorAll(".tag-chip.hued")].some((e) => e.textContent === "security" && e.style.getPropertyValue("--tag-h") !== "");
 	})()`, cardSel(high)))

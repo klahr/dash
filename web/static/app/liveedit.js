@@ -305,7 +305,7 @@ let shownDiff = null;
 async function loadDiff() {
   const src = source();
   if (!src || !lv.diffOpen) return;
-  const text = await api("GET", `${src.base}/diff`).catch((e) => `error: ${e.message}`);
+  const text = await api("GET", `${src.base}/diff`).catch((e) => `Error: ${e.message}`);
   if (!lv.diffOpen) return;
   // The same diff as drawn is left as it is (files folded stay folded).
   const body = $("#pv-diff-body");
@@ -314,7 +314,7 @@ async function loadDiff() {
   const fs = parseDiff(String(text || ""));
   $("#pv-diff-title").textContent = `Live edits · ${fs.length} file${fs.length === 1 ? "" : "s"}`;
   if (!fs.length) {
-    body.replaceChildren(h("p", { class: "hint" }, String(text).startsWith("error:") ? text : "No changes."));
+    body.replaceChildren(h("p", { class: "hint" }, String(text).startsWith("Error:") ? text : "No changes."));
     return;
   }
   // Files open as before (all, the first time); each one's rows are built when it is opened.

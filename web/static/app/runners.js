@@ -1,5 +1,6 @@
 import { $, docsLink, fill, h, ib, ico, plural, rovingKey, sizeText } from "./dom.js";
 import { api } from "./api.js";
+import { cap, sentence } from "../textcase.js";
 import { art, ask, attempt, busy, fail, reduceMotion, toast } from "./dialogs.js";
 import { checked, saveField } from "./autosave.js";
 import { changed } from "./routes.js";
@@ -249,7 +250,7 @@ function signInChip(r) {
   return h("span", { class: `runner-signin${r.takes_others ? " shared" : ""}`,
     title: r.takes_others ? "Takes other members' tasks: it runs them with its API key, never a subscription"
       : `Takes only ${r.owner?.username || "its owner"}'s tasks` },
-    ico(key ? "key" : "user"), key ? "API key" : r.sign_in.replace(/^an? /, ""), r.takes_others ? " · shared" : "");
+    ico(key ? "key" : "user"), key ? "API key" : cap(r.sign_in.replace(/^an? /, "")), r.takes_others ? " · shared" : "");
 }
 
 // whoseTasks says whose tasks runner r takes, and why not others' when its
@@ -312,7 +313,7 @@ function runnerDoctor(r) {
   if (!d) return h("div", { class: "runner-doctor" }, head);
   const icon = { ok: "check", warning: "alert", error: "x" };
   const row = (c, name) => h("li", { class: `runner-doctor-check ${c.status}` },
-    h("span", { class: "runner-doctor-icon", role: "img", "aria-label": c.status }, ico(icon[c.status] || "alert")),
+    h("span", { class: "runner-doctor-icon", role: "img", "aria-label": { ok: "OK", warning: "Warning", error: "Error" }[c.status] || c.status }, ico(icon[c.status] || "alert")),
     h("div", { class: "runner-doctor-text" },
       h("strong", {}, name),
       c.message ? h("span", { class: "hint" }, c.message) : null,
@@ -329,7 +330,7 @@ function runnerDoctor(r) {
     const have = list.filter((c) => c.status === "ok").map((c) => c.name);
     return group(`Project: ${list[0].project_name || id}`, [
       ...list.filter((c) => c.status !== "ok").map((c) => row(c, c.name)),
-      have.length ? row({ status: "ok", message: "found" }, have.join(", ")) : null,
+      have.length ? row({ status: "ok", message: "Found" }, have.join(", ")) : null,
     ].filter(Boolean));
   });
   return h("div", { class: "runner-doctor" }, head,
@@ -445,20 +446,20 @@ function runnerDisk(r) {
 }
 
 // runnerTone is runner r's tone (on, busy, paused, off) for its dot, and its
-// state in a word or two: "idle", "busy 2/3", "paused", "updating",
-// "on limits" (waiting on Claude limits) or "offline". r is a runner as
+// state in a word or two: "Idle", "Busy 2/3", "Paused", "Updating",
+// "On limits" (waiting on Claude limits) or "Offline". r is a runner as
 // GET /api/runners has it, or a Run menu's candidate (api/try.go's
 // tryCandidate: limited and slots instead of reported).
 export function runnerTone(r) {
   // Updating (maintenance mode): it takes no new tasks, apart from its pause.
-  if (r.update?.phase === "updating") return { tone: "paused", label: "updating" };
-  if (!r.online) return { tone: "off", label: "offline" };
-  if (r.update) return { tone: "paused", label: "updating" };
-  if (r.paused) return { tone: "paused", label: "paused" };
+  if (r.update?.phase === "updating") return { tone: "paused", label: "Updating" };
+  if (!r.online) return { tone: "off", label: "Offline" };
+  if (r.update) return { tone: "paused", label: "Updating" };
+  if (r.paused) return { tone: "paused", label: "Paused" };
   const usage = r.reported?.usage;
-  if (r.limited || (usage?.known && usage.paused)) return { tone: "paused", label: "on limits" };
-  if (r.running) return { tone: "busy", label: `busy ${r.running}/${r.slots || runnerSlots(r)}` };
-  return { tone: "on", label: "idle" };
+  if (r.limited || (usage?.known && usage.paused)) return { tone: "paused", label: "On limits" };
+  if (r.running) return { tone: "busy", label: `Busy ${r.running}/${r.slots || runnerSlots(r)}` };
+  return { tone: "on", label: "Idle" };
 }
 
 // runnerStatus is what runner r is doing, in a few words, and its tone
@@ -510,7 +511,7 @@ export function renderRunnersStatus() {
   const row = (r) => {
     const st = runnerStatus(r), outdated = runnerOutdated(r);
     // In words, not only the dot's colour: offline, updating, paused, idle or busy, with its slots.
-    const count = !r.online ? "offline" : r.update ? "updating" : r.paused ? "paused" : `${r.running ? "busy" : "idle"} ${r.running || 0}/${runnerSlots(r)}${runnerBoost(r) ? "⇡" : ""}`;
+    const count = !r.online ? "Offline" : r.update ? "Updating" : r.paused ? "Paused" : `${r.running ? "Busy" : "Idle"} ${r.running || 0}/${runnerSlots(r)}${runnerBoost(r) ? "⇡" : ""}`;
     const update = outdated ? `Runs ${r.version}, the hub runs ${runnerInfo.version}. To update it, run on ${r.name}:\n${installCmd(runnerInfo.hub)}` : "";
     const diskWarn = diskWarning(r);
     return h("li", {}, h("button", {
@@ -881,7 +882,7 @@ function runnerManage(r) {
       icon: "users", label: r.shared ? "Turn off" : "Turn on",
       toastOn: `${r.name} takes other members' tasks too, on its API key`,
       toastOff: `${r.name} takes only ${r.owner?.username || "its owner"}'s tasks now`,
-      attrs: { "aria-pressed": String(!!r.shared), disabled: !r.shared && !!r.cant_share, title: !r.shared && r.cant_share ? r.cant_share : "" },
+      attrs: { "aria-pressed": String(!!r.shared), disabled: !r.shared && !!r.cant_share, title: !r.shared && r.cant_share ? sentence(r.cant_share) : "" },
     }),
     runnerInfo.canUpdate ? toggleSetting(r, "auto_update", {
       title: r.auto_update ? "Updates itself" : "Updated by hand",
@@ -1275,12 +1276,12 @@ function runnerLinkRows(r, res, org) {
     h("span", { class: "gh-repo-text" }, label, desc ? h("span", { class: "gh-repo-desc" }, desc) : null,
       h("span", { class: "gh-repo-meta" }, ...meta.filter(Boolean).map((t) => h("span", {}, t)))),
     action || null);
-  const linkMeta = (l) => [l.runs_on.length ? `runs on ${l.runs_on.join(", ")}` : "runs on no labels",
+  const linkMeta = (l) => [l.runs_on.length ? `Runs on ${l.runs_on.join(", ")}` : "Runs on no labels",
     l.linked ? `${r.name} builds it` : l.runs_on.length ? `${r.name} lacks ${l.missing.join(", ")}` : null,
     l.running ? `${l.running} running there` : null, l.worktrees ? `${l.worktrees} with a worktree there` : null];
   const projectRow = (l, extra = {}) => row({ key: l.id,
     label: extra.label || h("span", { class: "gh-repo-title" }, h("strong", {}, l.name)),
-    desc: extra.desc ?? l.remote_url, meta: [...(extra.meta || []), `shared project: ${l.name}`, ...linkMeta(l)],
+    desc: extra.desc ?? l.remote_url, meta: [...(extra.meta || []), `Shared project: ${l.name}`, ...linkMeta(l)],
     action: can && !l.linked && l.missing?.length ? h("button", { class: "btn small", type: "button", disabled: links.busy.has(l.id),
       title: `Give ${r.name} ${l.missing.join(", ")}`, onclick: attempt(() => giveLabels(r, l)) }, "Add labels") : null });
 
@@ -1291,7 +1292,7 @@ function runnerLinkRows(r, res, org) {
     const gh = ghRepoRows(repos, { q, user: links.gh.user, also: (x) => [projectOf(x)?.name], row: (x) => {
       const l = projectOf(x), label = ghRepoLabel(x), hints = ghRepoHints(x);
       return l ? projectRow(l, { label, desc: x.description || "", meta: hints })
-        : row({ key: x.nameWithOwner, label, desc: x.description || "", meta: [...hints, "not a project yet"],
+        : row({ key: x.nameWithOwner, label, desc: x.description || "", meta: [...hints, "Not a project yet"],
           action: can ? h("button", { class: "btn small", type: "button", disabled: links.busy.has(x.nameWithOwner),
             onclick: attempt(() => createFromRepo(r, x.nameWithOwner, x.name)) }, "Create project") : null });
     } });

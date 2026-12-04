@@ -756,7 +756,7 @@ function renderOwners() {
   sel.disabled = !list;
   const off = !r?.mine || !!err;
   $(".np-owner").hidden = $(".np-slash").hidden = off;
-  f.github.placeholder = err ? "name, or owner/name for an organization" : "e.g. my-project";
+  f.github.placeholder = err ? "Name, or owner/name for an organization" : "e.g. my-project";
   if (loading) {
     note.className = "np-owner-note";
     note.setAttribute("role", "status");
@@ -835,7 +835,7 @@ function renderGitHubRepos() {
     h("span", { class: "gh-repo-text" },
       ghRepoLabel(x),
       x.description ? h("span", { class: "gh-repo-desc" }, x.description) : null,
-      h("span", { class: "gh-repo-meta" }, ...ghRepoHints(x).map((t) => h("span", {}, t)), x.linked ? h("span", { class: "gh-linked" }, `project: ${x.linked}`) : null)));
+      h("span", { class: "gh-repo-meta" }, ...ghRepoHints(x).map((t) => h("span", {}, t)), x.linked ? h("span", { class: "gh-linked" }, `Project: ${x.linked}`) : null)));
   } });
   ghListbox(rows.some((r) => r.getAttribute("role") === "option"));
   $("#gh-list").replaceChildren(...(rows.length ? rows : [h("div", { class: "gh-empty" }, all.length ? "No repository matches." : "No repositories on GitHub yet: create one instead.")]));
@@ -1269,7 +1269,7 @@ export function sharedMark(p) {
   if (!isHub() || !isShared(p)) return null;
   const names = projectRunnerNames(p, state.runners);
   const title = names.length ? `Shared project, cloned on ${names.join(", ")}` : "Shared project";
-  return h("span", { class: "shared-mark", title, "aria-label": "shared" }, ico("users"));
+  return h("span", { class: "shared-mark", title, "aria-label": "Shared" }, ico("users"));
 }
 // Where p is worked on, for labels: its runner, or a shared project's runners.
 export function projectWhere(p) {

@@ -1,4 +1,5 @@
 import { mdEditor } from "../editor.js";
+import { sentence } from "../textcase.js";
 import { drafts } from "./sheetdraft.js";
 import { $, $$, h, ib, plural, setModelField } from "./dom.js";
 import { api, here } from "./api.js";
@@ -120,7 +121,7 @@ export function runOnOptions(p, id = "", t = null) {
   const users = taskUsers(t);
   const opt = (x) => {
     const why = runner(x) ? refuses(runner(x), users) : "";
-    return h("option", { value: x, disabled: !!why && x !== id, title: why }, why ? `${name(x)} (${why})` : name(x));
+    return h("option", { value: x, disabled: !!why && x !== id, title: sentence(why) }, why ? `${name(x)} (${why})` : name(x));
   };
   return [
     h("option", { value: "" }, "Any: the least busy"),

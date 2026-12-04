@@ -33,6 +33,7 @@ import { changed, linkTo } from "./routes.js";
 import { projectKey } from "./events.js";
 import { selectProject } from "./projects.js";
 import { deleteBody, renderDetailTags, renderFinding } from "./tags.js";
+import { cap, sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ detail
 // On a desktop's Board the panel lies beside the board, as a list's detail
@@ -164,7 +165,7 @@ export async function loadDiff() {
   const id = state.detail;
   const t = state.todos.get(id);
   if (!t?.worktree) { state.diff = ""; state.diffSince = null; renderPane(); return; }
-  const { text, since } = await fetchChanges(t).catch((e) => ({ text: `error: ${e.message}`, since: null }));
+  const { text, since } = await fetchChanges(t).catch((e) => ({ text: `Error: ${e.message}`, since: null }));
   if (seq !== diffSeq || state.detail !== id) return;
   state.diff = text;
   state.diffSince = since && { ...since, todo: id };
@@ -222,7 +223,7 @@ function agentMeta(t) {
   const fellBack = t.agent !== projectAgent(p);
   return h("span", {
     class: fellBack ? "agent-tag fallback" : "agent-tag",
-    title: fellBack ? `${agentTitle(projectAgent(p))}, this project's agent, wasn't ready on any runner, so this run used the next agent in the project's agent order` : "This project's own agent",
+    title: fellBack ? `${agentTitle(projectAgent(p))}, this project's agent, wasn't ready on any runner, so this run used the next agent in the project's agent order.` : "This project's own agent",
   }, `${verb} with ${agentTitle(t.agent)}`);
 }
 
@@ -282,9 +283,9 @@ export function renderDetail() {
   $("#d-prompt-first").textContent = firstLine(t.prompt);
   // Folded to its first line each time a task opens; Show unfolds it.
   if (promptFold !== t.id) { promptFold = t.id; $("#d-prompt-wrap").open = false; }
-  const why = t.error ? t.error + (t.resumable && t.runner && agentCan(state.project, "resume") ? ` — retry to continue on ${runnerName(t.runner)}, where its session is kept.` : "")
+  const why = t.error ? cap(t.error) + (t.resumable && t.runner && agentCan(state.project, "resume") ? ` — retry to continue on ${runnerName(t.runner)}, where its session is kept.` : "")
     : prefersWait(t) ? `${preferWaitText(t)}. It runs on any runner after ${preferWaitMinutes(t)} min, or now with Start now.`
-    : t.status === "queued" && t.waiting ? t.waiting : "";
+    : t.status === "queued" && t.waiting ? sentence(t.waiting) : "";
   $("#d-error").hidden = !why;
   $("#d-error").textContent = why;
   // Dash set its runner back to Any when its owners changed: say so until a runner is picked again.
@@ -464,10 +465,10 @@ function startNowButton(t, post) {
     return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");
   }
   if (goesAfter(t)) {
-    const why = `${t.waiting}. Start now runs it beside that task anyway; they may then conflict when they merge, which Dash sends back to Claude to fix.`;
+    const why = `${cap(t.waiting)}. Start now runs it beside that task anyway; they may then conflict when they merge, which Dash sends back to Claude to fix.`;
     return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");
   }
-  const why = `${state.usage?.pacing && state.usage.reason ? state.usage.reason : t.waiting || "The queue waits for the weekly pace"}. ${startNowHelp}`;
+  const why = `${cap(state.usage?.pacing && state.usage.reason ? state.usage.reason : t.waiting || "The queue waits for the weekly pace")}. ${startNowHelp}`;
   return ib({ class: "btn primary grow", title: why, onclick: attempt(() => whileBusy(t, VERB_BUSY["start-now"], () => startNow(t))) }, "play", "Start now");
 }
 

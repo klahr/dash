@@ -46,7 +46,7 @@ test("progress compares elapsed time with the median of comparable runs", () => 
 test("an activity that doesn't change for a while reads as stuck", () => {
   const at = new Date(0).toISOString();
   assert.equal(stuckText("go test ./...", at, 2 * MIN), "");
-  assert.equal(stuckText("go test ./...", at, 6 * MIN), "stuck on go test ./... for 6m");
+  assert.equal(stuckText("go test ./...", at, 6 * MIN), "Stuck on go test ./... for 6m");
   assert.equal(stuckText("", at, 6 * MIN), "");
   assert.equal(stuckText("Edit a.go", undefined, 6 * MIN), "");
 });
@@ -95,10 +95,10 @@ test("the board is quiet with nothing running or waiting", () => {
 });
 
 test("today's figures against the average day", () => {
-  assert.equal(deltaText(12, 9, oneDecimal), "▲ above avg 9");
-  assert.equal(deltaText(3, 9.43, oneDecimal), "▼ below avg 9.4");
-  assert.equal(deltaText(9, 9.2, oneDecimal), "= avg 9.2");
-  assert.equal(deltaText(0, 0, oneDecimal), "= avg 0");
+  assert.equal(deltaText(12, 9, oneDecimal), "▲ Above avg 9");
+  assert.equal(deltaText(3, 9.43, oneDecimal), "▼ Below avg 9.4");
+  assert.equal(deltaText(9, 9.2, oneDecimal), "= Avg 9.2");
+  assert.equal(deltaText(0, 0, oneDecimal), "= Avg 0");
   assert.equal(deltaText(5, null), "");
 });
 

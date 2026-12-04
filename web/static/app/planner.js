@@ -189,7 +189,7 @@ KINDS.feature.sheet().addEventListener("close", () => {
   if (KINDS.project.slot()) mount("project");
 });
 
-const projectName = (id) => (pl.projects || []).find((p) => p.id === id)?.name || "a project";
+const projectName = (id, none = "a project") => (pl.projects || []).find((p) => p.id === id)?.name || none;
 
 // ---- drafts
 
@@ -745,8 +745,8 @@ async function launch() {
 function renderStart() {
   const p = pl.cur;
   $("#plan-start-summary").replaceChildren(
-    ...factRow("Project", projectName(p.project_id)),
-    ...factRow("Card", p.card_id ? (pl.feature?.card?.title || p.name || "its card") : "a new card, in Ideas"));
+    ...factRow("Project", projectName(p.project_id, "A project")),
+    ...factRow("Card", p.card_id ? (pl.feature?.card?.title || p.name || "Its card") : "A new card, in Ideas"));
   for (const r of $$("input[name=plan-start]")) r.checked = r.value === pl.start;
 }
 for (const r of $$("input[name=plan-start]")) {

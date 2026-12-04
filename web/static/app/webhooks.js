@@ -91,7 +91,7 @@ $("#account-sheet").addEventListener("close", dropSecret(hookScopes.personal));
 const changedHooks = (sc) => { if (sc.personal) document.dispatchEvent(new Event("dash:mywebhooks")); };
 
 export function webhookStatus(w) {
-  if (!w.last_at) return h("span", { class: "item-sub hint" }, "nothing sent yet");
+  if (!w.last_at) return h("span", { class: "item-sub hint" }, "Nothing sent yet");
   const what = WEBHOOK_EVENTS[w.last_event] || w.last_event;
   if (w.last_error) return h("span", { class: "item-sub hint err-text", title: w.last_error }, `${what} failed ${agoText(w.last_at)}: ${w.last_error}`);
   return h("span", { class: "item-sub hint" }, `${what} delivered ${agoText(w.last_at)}`);
@@ -105,7 +105,7 @@ function webhookHistory(w, sc) {
   return h("li", { class: "webhook-history", "aria-label": `Deliveries to ${w.name || webhookHost(w.url)}` },
     h("ol", {}, ...ds.map((d) => {
       const about = [sc.personal || !d.project_id || d.project_id !== state.project?.id ? d.project : "", d.subject].filter(Boolean).join(" · ");
-      const result = [d.error ? "failed" : "delivered", d.status ? `HTTP ${d.status}` : "", d.attempts > 1 ? `${d.attempts} tries` : "", `${d.duration_ms} ms`].filter(Boolean).join(" · ");
+      const result = [d.error ? "Failed" : "Delivered", d.status ? `HTTP ${d.status}` : "", d.attempts > 1 ? `${d.attempts} tries` : "", `${d.duration_ms} ms`].filter(Boolean).join(" · ");
       return h("li", {},
         h("time", { class: "wh-when", datetime: d.at, title: dateTimeText(d.at) }, agoText(d.at)),
         h("span", { class: "wh-what" }, WEBHOOK_EVENTS[d.event] || d.event, about ? h("span", { class: "hint" }, ` · ${about}`) : null),

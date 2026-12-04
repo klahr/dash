@@ -57,8 +57,8 @@ func TestBrowserRunButton(t *testing.T) {
 		b.until(size.name+": open the list", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("run-pick")))
 		b.waitJS(size.name+": laptop idle, then Pick a commit…, then Configure…", `(() => {
 			const rows = [...document.querySelectorAll(".pop-menu button")];
-			return rows.length === 3 && rows[0].textContent.includes("laptop") && rows[0].querySelector(".menu-note")?.textContent === "idle" && !rows[0].disabled
-				&& rows[0].classList.contains("tone-on") && rows[0].querySelector(".runner-dot") && rows[0].title.includes("laptop: idle")
+			return rows.length === 3 && rows[0].textContent.includes("laptop") && rows[0].querySelector(".menu-note")?.textContent === "Idle" && !rows[0].disabled
+				&& rows[0].classList.contains("tone-on") && rows[0].querySelector(".runner-dot") && rows[0].title.includes("laptop: Idle")
 				&& rows[1].textContent.includes("Pick a commit") && rows[2].textContent.includes("Configure…")
 				&& rows[2].previousElementSibling?.matches("hr.menu-sep") && document.activeElement === rows[0];
 		})()`)
@@ -117,6 +117,6 @@ func TestBrowserRunButton(t *testing.T) {
 	b.run("Run tests", `[...document.querySelectorAll(".pop-menu button")].find((e) => e.textContent.includes("Run tests")).click(); true`)
 	b.waitJS("a red dot on ▾", `document.querySelector("#run-pick").dataset.state === "bad" && document.querySelector("#run-pick").title.includes("Tests failed")`)
 	b.until("open ▾ again", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("run-pick")))
-	b.waitJS("Run tests says failed", `document.querySelector(".pop-menu .tone-bad .menu-note")?.textContent === "failed"`)
+	b.waitJS("Run tests says failed", `document.querySelector(".pop-menu .tone-bad .menu-note")?.textContent === "Failed"`)
 	b.until("close ▾", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
 }

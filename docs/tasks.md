@@ -467,7 +467,7 @@ was), so Claude doesn't explore the code again. The list shows the project's rec
 failed tasks.
 
 A task that builds on an unfinished one waits in *Queued* until it is merged or failed.
-A task with dependencies waits the same way, and its card says "waits for" and the task's name.
+A task with dependencies waits the same way, and its card says **Waits for** and the task's name.
 When that task is still a draft, click **Queue both** on the card. When it failed, the line is red. The
 task's detail shows **Builds on #id title**. On a wide screen, change it there under **Build on**
 while the task is a draft, queued or failed.

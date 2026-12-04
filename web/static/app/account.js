@@ -107,7 +107,7 @@ async function renderOrg() {
     const n = runners.filter((r) => r.owner?.user_id === m.id).length;
     return h("span", { class: `member-runners${n ? "" : " none"}`,
       title: n ? `${m.username} has ${plural(n, "runner")}` : `${m.username} has no runner: their tasks run only on a shared runner, and wait without one` },
-    n ? plural(n, "runner") : "no runner");
+    n ? plural(n, "runner") : "No runner");
   };
   const rows = org.members.map((m) => {
     const self = m.id === me.user.id;
@@ -115,7 +115,7 @@ async function renderOrg() {
     return h("li", { class: "item-row" },
       avatar(m, "member-avatar"),
       h("span", { class: "runner-name" }, m.username, self ? h("span", { class: "hint" }, " (you)") : null),
-      h("span", { class: "item-sub hint" }, m.email || "", manage || org.org.require_2fa ? h("span", { class: `tfa-tag${m.totp_enabled ? " on" : ""}`, title: m.totp_enabled ? "Signs in with two factors" : "No two-factor sign-in yet" }, m.totp_enabled ? "2FA" : "no 2FA") : null, runnerTag(m)),
+      h("span", { class: "item-sub hint" }, m.email || "", manage || org.org.require_2fa ? h("span", { class: `tfa-tag${m.totp_enabled ? " on" : ""}`, title: m.totp_enabled ? "Signs in with two factors" : "No two-factor sign-in yet" }, m.totp_enabled ? "2FA" : "No 2FA") : null, runnerTag(m)),
       canEdit ? memberRole(m) : h("span", { class: "org-role-tag" }, ROLE_LABEL[m.role]),
       (canEdit && !self) ? memberAccountActions(org, m) : null,
       (canEdit || self) ? h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {

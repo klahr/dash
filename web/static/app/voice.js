@@ -11,6 +11,7 @@ import { toggleChatPane } from "./chatpane.js";
 import { hasReadAll, readAll, speakable, speechOn } from "./speech.js";
 import { describePerm, isQuestion } from "./chatparts.js";
 import { matchAlternatives, micErrorText, newRecognition, normalize, phrases } from "../voiceloop.js";
+import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ voice commands (docs/dictation.md)
 // Spoken commands that run what Dash's buttons and keys run, with the
@@ -179,7 +180,7 @@ async function runCmd({ cmd, said }) {
     const done = await cmd.run();
     if (cmd.changes && done !== null) toast(done || cmd.does, { tone: "ok", head, icon: "mic" });
   } catch (e) {
-    toast(e.message || String(e), { tone: "error", head });
+    toast(sentence(e.message || String(e)), { tone: "error", head });
   }
 }
 

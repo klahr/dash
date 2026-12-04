@@ -36,13 +36,13 @@ test("the unreleased cell", () => {
 });
 
 test("an environment's state", () => {
-  assert.equal(envStateText({ state: "up_to_date", live_since: "2026-12-02T10:00:00Z" }, now), "live 2h");
-  assert.equal(envStateText({ state: "up_to_date", from: "staging" }, now), "up to date");
+  assert.equal(envStateText({ state: "up_to_date", live_since: "2026-12-02T10:00:00Z" }, now), "Live 2h");
+  assert.equal(envStateText({ state: "up_to_date", from: "staging" }, now), "Up to date");
   assert.equal(envStateText({ state: "behind", from: "staging", behind: 1 }, now), "1 behind staging");
   assert.equal(envStateText({ state: "behind", from: "staging" }, now), "Behind staging");
   assert.equal(envStateText({ state: "awaiting_approval" }, now), "Awaiting approval");
   assert.equal(envStateText({ state: "deploying", deploy_version: "1.4.0" }, now), "Deploying 1.4.0");
-  assert.equal(envStateText({ state: "none" }, now), "nothing deployed");
+  assert.equal(envStateText({ state: "none" }, now), "Nothing deployed");
 });
 
 test("a phone's env summary", () => {
@@ -76,7 +76,7 @@ test("the pipeline strip", () => {
   assert.deepEqual(pipelineSteps(row).map((s) => s.key), ["build", "release", "env:staging", "env:production"]);
   assert.equal(pipelineSteps(row, { tag: "1.3.0", state: "failed" })[1].text, "1.4.0");
   assert.equal(pipelineSteps(row, { tag: "1.4.0", state: "failed" })[1].tone, "bad");
-  assert.equal(text(pipelineSteps({ branch: "main", build: { state: "failed" }, unreleased: { commits: 0 }, environments: [] })), "main → no release yet");
+  assert.equal(text(pipelineSteps({ branch: "main", build: { state: "failed" }, unreleased: { commits: 0 }, environments: [] })), "main → No release yet");
   assert.equal(pipelineSteps({ branch: "main", build: { state: "failed" }, environments: [] })[0].tone, "bad");
   assert.equal(text(pipelineSteps({ environments: [{ name: "prod", state: "awaiting_approval" }] })), "prod awaiting approval");
 });

@@ -77,16 +77,16 @@ test("runner badge: none when every linked runner is online", () => {
 test("runner badge: needs a runner when none is linked", () => {
   const b = runnerBadge(orphan, { machines, runners });
   assert.equal(b.kind, "none");
-  assert.equal(b.label, "needs a runner");
+  assert.equal(b.label, "Needs a runner");
 });
 
 test("runner badge: offline when no linked runner is online", () => {
   assert.deepEqual(runnerBadge(shared("p9", "docs", ["r-gone"]), { machines, runners }),
-    { kind: "offline", label: "runner offline", title: "gone: offline" });
+    { kind: "offline", label: "Runner offline", title: "gone: offline" });
   const off = machines.map((m) => m.name === "alpha" ? { ...m, ok: false } : m.name === "beta" ? { ...m, ok: false } : m);
   const b = runnerBadge(site, { machines: off, runners });
   assert.equal(b.kind, "offline");
-  assert.equal(b.label, "all runners offline");
+  assert.equal(b.label, "All runners offline");
   assert.equal(b.title, "alpha: offline\nbeta: offline");
 });
 

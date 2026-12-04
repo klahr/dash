@@ -7,6 +7,7 @@ import { orgSection } from "./accountsheet.js";
 import { copyBlock } from "./prefs.js";
 import { agoText } from "../time.js";
 import { setStatus } from "./status.js";
+import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ Claude's status
 // Claude's status page (status.claude.com) posts its incidents to this Dash's
@@ -195,7 +196,7 @@ function renderAdmin(a) {
   }));
   const deliveries = (a.deliveries || []).map((d) => h("li", { class: "item-row" },
     h("span", { class: "runner-name" }, d.source === "sync" ? "Checked" : "Webhook"),
-    h("span", { class: `item-sub ${d.error ? "err-text" : "hint"}` }, d.error || d.summary || ""),
+    h("span", { class: `item-sub ${d.error ? "err-text" : "hint"}` }, d.error ? sentence(d.error) : d.summary || ""),
     h("time", { class: "hint", datetime: d.at, title: dateTimeText(d.at) }, agoText(d.at))));
   fill(el,
     h("h3", { class: "section-head" }, "Subscribe to its webhooks"),

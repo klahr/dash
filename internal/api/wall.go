@@ -260,7 +260,7 @@ func (s *Server) wallCaller(r *http.Request) (c Caller, public bool, err error) 
 // wallPage serves GET /wall.
 func (s *Server) wallPage(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := s.wallCaller(r); err != nil {
-		http.Error(w, "this wall link is invalid or was revoked", http.StatusUnauthorized)
+		http.Error(w, "This wall link is invalid or was revoked.", http.StatusUnauthorized)
 		return
 	}
 	b, err := fs.ReadFile(s.Static, "wall.html")

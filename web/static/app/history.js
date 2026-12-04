@@ -301,7 +301,7 @@ const INCOMING = "On origin, not in the local checkout yet";
 function graphRef(r, incoming) {
   if (r === hist.remote && incoming) return h("span", { class: "graph-ref remote", title: "Origin's newest commit, not in the local checkout yet" }, r);
   return r === hist.remote
-    ? h("span", { class: "graph-ref remote", title: "Last pushed commit" }, `pushed · ${r}`)
+    ? h("span", { class: "graph-ref remote", title: "Last pushed commit" }, `Pushed · ${r}`)
     : h("span", { class: `graph-ref${r.startsWith("tag: ") ? " tag" : ""}` }, r.replace(/^HEAD -> /, ""));
 }
 
@@ -445,7 +445,7 @@ function commitFile(f) {
   h("summary", {},
     h("span", { class: `file-status st-${f.status}`, title: FILE_STATUS[f.status] || f.status }, f.status),
     h("span", { class: "path" }, f.old_path ? `${f.old_path} → ${f.path}` : f.path),
-    h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
+    h("span", { class: "counts" }, f.binary ? "Binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
   body);
 }
 
@@ -484,7 +484,7 @@ async function loadCommitFile(f, el) {
 
 // ------------------------------------------------------------------ desktop: file list beside the diff
 const fileId = (i) => `cd-file-${i}`;
-const fileCounts = (f) => h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]);
+const fileCounts = (f) => h("span", { class: "counts" }, f.binary ? "Binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]);
 const fileStatus = (f) => h("span", { class: `file-status st-${f.status}`, title: FILE_STATUS[f.status] || f.status }, f.status);
 
 // A path as its directory (dimmed) and its name, which is what tells files apart.

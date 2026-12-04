@@ -83,7 +83,7 @@ func TestBrowserPrefersRunners(t *testing.T) {
 			const c = document.querySelector(%q);
 			const chip = c.querySelector(".start-now-chip");
 			return /^Waiting for big-gpu since /.test(c.querySelector(".todo-sub")?.textContent || "") &&
-				/prefers big-gpu/.test(c.querySelector(".prefer-chip")?.textContent || "") &&
+				/Prefers big-gpu/.test(c.querySelector(".prefer-chip")?.textContent || "") &&
 				!!chip && chip.getBoundingClientRect().right <= innerWidth;
 		})()`, card))
 		shot("prefers-card-" + size.name)

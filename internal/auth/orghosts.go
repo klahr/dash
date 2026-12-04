@@ -367,7 +367,7 @@ func (a *Auth) picker(w http.ResponseWriter, r *http.Request, id *Identity) {
 	ms, err := a.acc.Memberships(id.User.ID)
 	if err != nil {
 		slog.Error("org picker", "err", err)
-		http.Error(w, "something went wrong", http.StatusInternalServerError)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 		return
 	}
 	var orgs []pageOrg
@@ -408,7 +408,7 @@ func (a *Auth) goOrg(w http.ResponseWriter, r *http.Request) {
 	family, err := a.acc.EnsureSessionFamily(id.key, newFamily())
 	if err != nil {
 		slog.Error("handoff", "err", err)
-		http.Error(w, "something went wrong", http.StatusInternalServerError)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 		return
 	}
 	tok := a.newHandoff(handoff{User: id.User.ID, Org: o.ID, Slug: o.Slug, Family: family})
@@ -442,7 +442,7 @@ func (a *Auth) handoff(w http.ResponseWriter, r *http.Request, slug string) {
 	}
 	if err := a.startSessionIn(w, r, h.User, h.Org, h.Family); err != nil {
 		slog.Error("handoff session", "err", err)
-		http.Error(w, "sign-in failed", http.StatusInternalServerError)
+		http.Error(w, "Sign-in failed.", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)

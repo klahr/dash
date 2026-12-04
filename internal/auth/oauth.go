@@ -514,14 +514,26 @@ func (o *OAuth) redirect(w http.ResponseWriter, r *http.Request, q authRequest, 
 	http.Redirect(w, r, u.String(), http.StatusFound)
 }
 
+// sentence is msg with a capital first letter and a full stop at the end.
+func sentence(msg string) string {
+	if msg == "" {
+		return msg
+	}
+	if !strings.HasSuffix(msg, ".") && !strings.HasSuffix(msg, "?") && !strings.HasSuffix(msg, "!") {
+		msg += "."
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:]
+}
+
 // redirectError answers q with an OAuth error at its redirect URI.
 func (o *OAuth) redirectError(w http.ResponseWriter, r *http.Request, q authRequest, kind, desc string) {
 	o.redirect(w, r, q, url.Values{"error": {kind}, "error_description": {desc}})
 }
 
-// refuse shows the consent page for q again with msg.
+// refuse shows the consent page for q again with msg, as a sentence: some
+// are errors, which start in lower case.
 func (o *OAuth) refuse(w http.ResponseWriter, q authRequest, status int, msg string) {
-	q.Error = msg
+	q.Error = sentence(msg)
 	o.consent(w, status, q)
 }
 

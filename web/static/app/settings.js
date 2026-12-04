@@ -9,6 +9,7 @@ import { projectIcon, renderProjectHeader, renderProjectList } from "./projects.
 import { renderBoard } from "./branches.js";
 import { agoText } from "../time.js";
 import { DEFAULT_REVIEW_PROMPT } from "./drawmode.js";
+import { cap } from "../textcase.js";
 import { loadClaudeFiles } from "./claudefiles.js";
 import { changed } from "./routes.js";
 import { loadWebhooks } from "./webhooks.js";
@@ -302,7 +303,7 @@ async function loadEnvHistory() {
   const short = (v) => (v.length > 120 ? `${v.slice(0, 120)}…` : v);
   el.replaceChildren(...(list || []).map((c) => h("li", { class: "env-change" },
     h("div", { class: "env-change-head" },
-      h("strong", {}, c.by_name || "someone"), ` ${ENV_ACTION[c.action] || c.action} `, h("code", {}, c.environment), " ",
+      h("strong", {}, c.by_name || "Someone"), ` ${ENV_ACTION[c.action] || c.action} `, h("code", {}, c.environment), " ",
       h("time", { class: "hint", datetime: c.at, title: dateText(c.at) }, agoText(c.at))),
     c.diff?.length ? h("ul", { class: "env-diff" }, ...c.diff.map((d) => h("li", {},
       h("span", { class: "env-diff-field" }, ENV_FIELD[d.field] || d.field), " ",
@@ -377,7 +378,7 @@ function envPolicy(e, i, field) {
     h("input", { value: f.from || "", placeholder: "fri 15:00", "aria-label": "Frozen from", spellcheck: false, oninput: (ev) => { f.from = ev.target.value; } }),
     h("span", { "aria-hidden": "true" }, "→"),
     h("input", { value: f.to || "", placeholder: "mon 07:00", "aria-label": "Frozen until", spellcheck: false, oninput: (ev) => { f.to = ev.target.value; } }),
-    h("input", { value: f.note || "", placeholder: "why, e.g. weekend", "aria-label": "Why", class: "env-freeze-note", oninput: (ev) => { f.note = ev.target.value; } }),
+    h("input", { value: f.note || "", placeholder: "Why, e.g. weekend", "aria-label": "Why", class: "env-freeze-note", oninput: (ev) => { f.note = ev.target.value; } }),
     ib({ type: "button", class: "btn small ghost", title: "Remove this freeze window", "aria-label": "Remove this freeze window", onclick: () => { e.freezes.splice(i, 1); drawFreezes(); saveEnvs(); } }, "x", ""))));
   drawFreezes();
   const zone = h("input", { value: e.time_zone || "", placeholder: browserZone(), spellcheck: false, autocomplete: "off", oninput: (ev) => { e.time_zone = ev.target.value; } });
@@ -491,7 +492,7 @@ function renderRunsOnPreview() {
       h("span", { class: `runner-dot ${r.online ? "on" : ""}`, "aria-hidden": "true" }),
       h("span", { class: "runner-name" }, r.name),
       // The dot's colour alone doesn't say it: the hint names the state in words.
-      h("span", { class: "hint" }, `${r.online ? "online" : "offline"} · `
+      h("span", { class: "hint" }, `${r.online ? "Online" : "Offline"} · `
         + (ok ? `works on it · ${r.mine ? "yours" : r.owner?.username || ""}`
           : want.runs_on.length ? `lacks ${missing.join(", ")}` : "no labels: runs nothing")));
   }));
@@ -854,10 +855,10 @@ function renderRepoInfo(p, res) {
     ];
   }
   const tags = [
-    h("span", { class: `scope-tag ${g.visibility === "PUBLIC" ? "repo" : "dash"}` }, (g.visibility || "").toLowerCase() || "private"),
-    g.is_archived && h("span", { class: "scope-tag local" }, "archived"),
-    g.is_fork && h("span", { class: "scope-tag" }, "fork"),
-    g.is_template && h("span", { class: "scope-tag" }, "template"),
+    h("span", { class: `scope-tag ${g.visibility === "PUBLIC" ? "repo" : "dash"}` }, cap((g.visibility || "").toLowerCase() || "private")),
+    g.is_archived && h("span", { class: "scope-tag local" }, "Archived"),
+    g.is_fork && h("span", { class: "scope-tag" }, "Fork"),
+    g.is_template && h("span", { class: "scope-tag" }, "Template"),
   ];
   const on = (x) => (x ? "on" : "off");
   const rel = g.latest_release;
@@ -875,12 +876,12 @@ function renderRepoInfo(p, res) {
     isSet(g.pushed_at) ? factRow("Last push", agoText(g.pushed_at)) : null,
     isSet(g.created_at) ? factRow("Created", dateText(g.created_at)) : null,
     g.disk_kb ? factRow("Size", sizeText(g.disk_kb * 1024)) : null,
-    g.viewer_permission ? factRow("Your access", g.viewer_permission.toLowerCase()) : null,
+    g.viewer_permission ? factRow("Your access", cap(g.viewer_permission.toLowerCase())) : null,
   ];
   const methods = [g.squash_merge && "squash", g.merge_commit && "merge commit", g.rebase_merge && "rebase"].filter(Boolean);
   const settings = [
-    factRow("Pull request merges", methods.length ? methods.join(", ") : "none allowed"),
-    factRow("Delete branch on merge", on(g.delete_branch_on_merge)),
+    factRow("Pull request merges", methods.length ? cap(methods.join(", ")) : "None allowed"),
+    factRow("Delete branch on merge", cap(on(g.delete_branch_on_merge))),
     factRow("Features", Object.entries({ Issues: g.has_issues, Wiki: g.has_wiki, Discussions: g.has_discussions, Projects: g.has_projects })
       .map(([k, v]) => `${k} ${on(v)}`).join(" · ")),
   ];

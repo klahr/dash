@@ -286,7 +286,7 @@ function diffOf(t) {
   let failed = false;
   api("GET", `/api/todos/${t.id}/diff`, null, "").catch((e) => {
     failed = true;
-    return `error: ${e.message}`;
+    return `Error: ${e.message}`;
   }).then((text) => {
     if (diff !== mine) return;
     mine.text = text;
@@ -394,7 +394,7 @@ function renderDeployNeed(n) {
 function diffView(t, text) {
   if (text == null) return h("p", { class: "pane-empty" }, "Loading…");
   const files = parseDiff(text);
-  if (!files.length) return h("p", { class: "pane-empty" }, text.startsWith("error:") ? text : "No changes compared to the default branch.");
+  if (!files.length) return h("p", { class: "pane-empty" }, text.startsWith("Error:") ? text : "No changes compared to the default branch.");
   const add = files.reduce((s, f) => s + f.add, 0), del = files.reduce((s, f) => s + f.del, 0);
   $("#nd-diffstat").replaceChildren(h("span", { class: "plus" }, `+${add}`), " ", h("span", { class: "minus" }, `−${del}`));
   return files.map((f) => {

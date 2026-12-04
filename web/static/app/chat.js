@@ -17,6 +17,7 @@ import { commentsFor } from "./review.js";
 import { keepTodoDraft, loadTodoChat, renderChatBadge, renderChatDots, renderChatHead, renderChatPane, todoChatOwner, viewingChat } from "./chatpane.js";
 import { timeline } from "./timeline.js";
 import { fmtTokens } from "./runstats.js";
+import { cap, sentence } from "../textcase.js";
 import { confirmRunAs } from "./people.js";
 import { dictation } from "./dictation.js";
 import { speakApproval, speakButton, speakReply, stopSpeaking } from "./speech.js";
@@ -1045,9 +1046,9 @@ function shellRunner(c) {
     const failed = !!sh.error || sh.exit_code !== 0;
     b.el.classList.toggle("failed", failed);
     const time = sh.duration_ms >= 1000 ? ` · ${duration(sh.duration_ms)}` : "";
-    const how = sh.error ? sh.error : `exit ${sh.exit_code}`;
-    b.status.replaceChildren(h("span", { class: `shell-exit ${failed ? "bad" : "ok"}`, title: sh.error || `Exit code ${sh.exit_code}` }, how + time));
-    if (sh.dir || sh.runner) { b.where.hidden = false; b.where.textContent = `in ${sh.dir || "?"}${sh.runner ? ` on ${sh.runner}` : ""}`; }
+    const how = sh.error ? cap(sh.error) : `Exit ${sh.exit_code}`;
+    b.status.replaceChildren(h("span", { class: `shell-exit ${failed ? "bad" : "ok"}`, title: sh.error ? sentence(sh.error) : `Exit code ${sh.exit_code}` }, how + time));
+    if (sh.dir || sh.runner) { b.where.hidden = false; b.where.textContent = `In ${sh.dir || "?"}${sh.runner ? ` on ${sh.runner}` : ""}`; }
     else b.where.hidden = true;
     b.out.textContent = sh.output || (sh.error ? "" : "(no output)");
     b.out.hidden = !b.out.textContent;
@@ -1104,9 +1105,9 @@ function shellRunner(c) {
     } else {
       cur.b.el.classList.remove("running");
       cur.b.el.classList.add("failed", "error");
-      cur.b.status.replaceChildren(h("span", { class: "shell-exit bad" }, "didn't run"));
+      cur.b.status.replaceChildren(h("span", { class: "shell-exit bad" }, "Didn't run"));
       cur.b.note.hidden = false;
-      cur.b.note.replaceChildren(h("p", {}, sh.error));
+      cur.b.note.replaceChildren(h("p", {}, sentence(sh.error)));
       if (c.history.at(-1) === cur.m) c.history.pop();
     }
     c.finish(ran);

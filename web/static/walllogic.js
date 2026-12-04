@@ -58,13 +58,13 @@ export function progress(elapsedMs, took) {
 // wall says it's stuck.
 export const STUCK_MS = 3 * MIN;
 
-// stuckText is "stuck on go test for 6 min" when the activity hasn't changed
+// stuckText is "Stuck on go test for 6 min" when the activity hasn't changed
 // for STUCK_MS, else "".
 export function stuckText(activity, at, now) {
   if (!activity || !at) return "";
   const ms = now - new Date(at);
   if (ms < STUCK_MS) return "";
-  return "stuck on " + activity + " for " + durationText(ms);
+  return "Stuck on " + activity + " for " + durationText(ms);
 }
 
 // nextCompact says whether the running list should be compact rows: when
@@ -133,13 +133,13 @@ export function weekText(w) {
 // ---- figures ----
 
 // deltaText compares today's figure with the average day's at the same
-// time, with an arrow and a word: "▲ above avg 9", "▼ below avg 9",
-// "= avg 9". fmt words a value. "" without an average.
+// time, with an arrow and a word: "▲ Above avg 9", "▼ Below avg 9",
+// "= Avg 9". fmt words a value. "" without an average.
 export function deltaText(now, avg, fmt = String) {
   if (avg == null || now == null) return "";
   const close = Math.abs(now - avg) <= Math.max(Math.abs(avg) * 0.05, 1e-9);
-  if (close || fmt(now) === fmt(avg)) return "= avg " + fmt(avg);
-  return (now > avg ? "▲ above" : "▼ below") + " avg " + fmt(avg);
+  if (close || fmt(now) === fmt(avg)) return "= Avg " + fmt(avg);
+  return (now > avg ? "▲ Above" : "▼ Below") + " avg " + fmt(avg);
 }
 
 // oneDecimal is 9, 2.4, 0.3.

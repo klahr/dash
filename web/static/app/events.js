@@ -17,12 +17,14 @@ import { syncSettingsRunners } from "./settings.js";
 import { notify, notifyGoal } from "./notifications.js";
 import { renderPerms } from "./review.js";
 import { describePerm, isQuestion, permHead } from "./chatparts.js";
+import { cap } from "../textcase.js";
 import { speakApproval, speakStatus } from "./speech.js";
 
 // permNote is the title of a desktop notification about request p.
 const permNote = (p) => isQuestion(p) ? permHead(p) : `Claude wants to ${describePerm(p).title}`;
 // permLine is what a toast says request p asks: its first question, or what it would do.
-const permLine = (p) => isQuestion(p) ? describePerm(p).detail.split("\n")[0] || "Claude has a question" : describePerm(p).title;
+// The title is worded to follow "Claude wants to": at the start of a toast, a capital.
+const permLine = (p) => isQuestion(p) ? describePerm(p).detail.split("\n")[0] || "Claude has a question" : cap(describePerm(p).title);
 import { loadUsage, renderUsage } from "./usage.js";
 import { loadCI, releaseNews, renderCI } from "./actions.js";
 import { onReleasesEvent } from "./releasesview.js";

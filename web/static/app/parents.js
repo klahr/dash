@@ -8,6 +8,7 @@ import { countLane, foldKey, foldOpen, headCount, statusBar } from "../grouplogi
 import { popMenu } from "./popmenu.js";
 import { groupAndCombine } from "./groupcombine.js";
 import { SEVERITIES } from "./tags.js";
+import { cap } from "../textcase.js";
 
 // ------------------------------------------------------------------ parent tasks
 // A parent task (kind "parent") groups related tasks on the Board. It never
@@ -177,7 +178,7 @@ export function parentCard(t, lane, cls = "", edit = false) {
     h("span", { class: "parent-of" }, headCount(n, kids.length))),
     groupBar(t, kids)),
   h("span", { class: "todo-side" },
-    sev ? h("span", { class: `tag-chip sev sev-${sev}` }, sev) : null,
+    sev ? h("span", { class: `tag-chip sev sev-${sev}` }, cap(sev)) : null,
     ib({ type: "button", class: "icon-btn parent-menu", "aria-label": `Actions for ${title(t)}`, title: "Group actions", "aria-haspopup": "menu",
       onpointerdown: (e) => e.stopPropagation(),
       onclick: (e) => { e.stopPropagation(); parentMenu(t, e.currentTarget, lane); } }, "more")));

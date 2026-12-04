@@ -335,7 +335,7 @@ problem keeps its fingerprint when code above it moves.
 
 - **A task has it already** (a draft, or a task that is queued, running, in Review, merging or
   failed): no new draft. The task counts the report and its card shows it with the severity,
-  e.g. "high · 2 reports". The same source twice in a row counts once, so a daily scan doesn't
+  e.g. "High · 2 reports". The same source twice in a row counts once, so a daily scan doesn't
   inflate it. The line and details are updated. A draft's prompt is written again, unless someone edited it.
 - **A merged task had it:** the problem came back. Dash adds a new draft that names the earlier
   task.

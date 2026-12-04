@@ -7,6 +7,7 @@ import { laneItems, renderBoard, title } from "./branches.js";
 import { openDetail } from "./detail.js";
 import { goalHue } from "./goals.js";
 import { MAX_TAG_LEN, addTag, cleanTag } from "../tagtext.js";
+import { cap } from "../textcase.js";
 import { popMenu } from "./drawmode.js";
 import { groupAndCombine } from "./groupcombine.js";
 
@@ -144,8 +145,8 @@ function projectTags() {
 }
 
 // sevText is a severity chip's words: the severity, and how many times
-// the issues were reported when more than once ("low · 4 reports").
-const sevText = (sev, n) => (n > 1 ? `${sev} · ${n} reports` : sev);
+// the issues were reported when more than once ("Low · 4 reports").
+const sevText = (sev, n) => (n > 1 ? `${cap(sev)} · ${n} reports` : cap(sev));
 
 // tagRow is a card's chips: lead first (the card's priority, model, runner),
 // then the severity of its issues with how many times they were reported,
@@ -417,8 +418,8 @@ export function renderFinding(t) {
       earlier ? h("button", { type: "button", class: "link", onclick: () => openDetail(earlier.id) }, title(earlier)) : `task ${t.finding.earlier}`,
       " fixed it and was merged.") : null,
     h("ul", { class: "finding-list" }, ...issues.map((i) => h("li", {},
-      h("span", { class: `tag-chip sev sev-${i.severity}` }, i.severity),
-      h("span", { class: "finding-type" }, { vuln: "security", bug: "bug" }[i.type] || "issue"),
+      h("span", { class: `tag-chip sev sev-${i.severity}` }, cap(i.severity)),
+      h("span", { class: "finding-type" }, { vuln: "Security", bug: "Bug" }[i.type] || "Issue"),
       i.file ? h("code", { class: "finding-loc" }, i.line ? `${i.file}:${i.line}` : i.file) : null,
       issues.length > 1 ? h("span", { class: "finding-title" }, i.title) : null,
       h("span", { class: "finding-src", title: (i.sources || [i.source]).filter(Boolean).map(who).join(", ") },

@@ -16,6 +16,7 @@ import { investigateBuild, retryBuild } from "./actions.js";
 import { decide, deployIn, deploysPane, dp, loadDeploys } from "./deploys.js";
 import { hidePipeline, onPipelineEvent, pipelineCI, reloadPipelineCI, showPipeline } from "./pipeline.js";
 import { projectKey } from "./events.js";
+import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ releases
 // The Releases page: a row per project with its default branch's build, the
@@ -205,7 +206,7 @@ export function renderReleases() {
 
 function emptyText(one) {
   const s = rl();
-  if (s.error) return [h("p", { class: "empty-title" }, "Couldn't read the releases"), h("p", {}, s.error)];
+  if (s.error) return [h("p", { class: "empty-title" }, "Couldn't read the releases"), h("p", {}, sentence(s.error))];
   if (one) return [h("p", { class: "empty-title" }, "Nothing to release here yet"), h("p", {}, "A project shows here once it has a GitHub repository whose builds Dash follows, or environments (Project settings → Deploy).")];
   if (s.list.length && !shownRows().length) {
     return [h("p", { class: "empty-title" }, "Every project is hidden"), h("p", {}, "Tick a project under Projects above to show it."),

@@ -10,6 +10,7 @@ import { openDetail, renderActions } from "./detail.js";
 import { renderPane, renderViewed, reworkTodo } from "./drawmode.js";
 import { myID } from "./people.js";
 import { allShows } from "./allboard.js";
+import { cap, sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ diff comments
 // Comments on lines of a task's diff (Changes), stored with the task until
@@ -141,7 +142,7 @@ export function commentRow(c) {
   const edit = () => editComment(c.id, c.text);
   return h("div", { class: "comment", "data-id": c.id },
     h("div", { class: "comment-body" },
-      c.end_line > c.line || c.side === "old" ? h("span", { class: "comment-where" }, linesLabel(c)) : null,
+      c.end_line > c.line || c.side === "old" ? h("span", { class: "comment-where" }, cap(linesLabel(c))) : null,
       h("span", { class: "comment-text" }, c.text),
       githubNote(c, t)),
     h("span", { class: "comment-tools" },
@@ -181,7 +182,7 @@ function githubNote(c, t) {
     return h("span", { class: "comment-gh" }, "Posting to GitHub…");
   }
   const what = g.id ? "Edit not on GitHub" : "Not posted to GitHub";
-  return h("span", { class: "comment-gh failed", title: g.error || "Posting didn't finish" },
+  return h("span", { class: "comment-gh failed", title: sentence(g.error) || "Posting didn't finish" },
     ico("alert"), what, " · ",
     ib({ class: "link", type: "button", "aria-label": `${what}: retry, for the comment on ${c.file} ${linesLabel(c)}`, onclick: attempt((ev) => busy(ev.currentTarget, async () => {
       applyTodo(await api("POST", `/api/todos/${t.id}/comments/${c.id}/github`));
@@ -569,7 +570,7 @@ function fillChecks(t) {
   st.className = `checks-state ${c.passed ? "pass" : "fail"}`;
   st.textContent = c.passed ? "Tests pass" : `Tests fail (exit ${c.exit_code})`;
   const when = { merge: `before merging into ${baseBranch(state.project) || "main"}`, manual: "run by hand", session: "run by Claude through Dash" }[c.stage] || "before review";
-  $("#d-checks-meta").textContent = `${when} · ${Math.round(c.duration_s)}s`;
+  $("#d-checks-meta").textContent = `${cap(when)} · ${Math.round(c.duration_s)}s`;
   $("#d-checks-output").textContent = `$ ${c.command}\n\n${c.output || "No output."}`;
   if (!c.passed && box.dataset.todo !== t.id) box.open = true;
   box.dataset.todo = t.id;

@@ -178,7 +178,7 @@ function userTags(u) {
     u.is_platform_admin ? tag("Platform admin", "accent") : null,
     u.disabled ? tag("Disabled", "bad") : null,
     u.unverified ? tag("Email not confirmed", "wait") : null,
-    tag(u.totp_enabled ? "2FA" : "no 2FA", u.totp_enabled ? "ok" : "", u.totp_enabled ? "Signs in with two factors" : "No two-factor sign-in"),
+    tag(u.totp_enabled ? "2FA" : "No 2FA", u.totp_enabled ? "ok" : "", u.totp_enabled ? "Signs in with two factors" : "No two-factor sign-in"),
     !u.has_password ? tag("Google only", "", "Signs in only with Google: no password") : u.sso ? tag("Google", "", "Has a password and a linked Google account") : null,
   ];
 }
@@ -401,7 +401,7 @@ function renderOrg({ org: o, members }) {
     return h("li", { class: "item-row" },
       avatar(m, "member-avatar"),
       h("span", { class: "runner-name" }, m.username),
-      h("span", { class: "item-sub hint" }, m.email || "", h("span", { class: `tfa-tag${m.totp_enabled ? " on" : ""}` }, m.totp_enabled ? "2FA" : "no 2FA")),
+      h("span", { class: "item-sub hint" }, m.email || "", h("span", { class: `tfa-tag${m.totp_enabled ? " on" : ""}` }, m.totp_enabled ? "2FA" : "No 2FA")),
       sel,
       h("button", { class: "btn small", type: "button", title: `Reset password, two-factor, sign out, disable and more for ${m.username}`, onclick: attempt(async () => {
         await openAdmin("users");

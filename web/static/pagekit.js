@@ -22,6 +22,10 @@
     return e;
   }
 
+  // sentence is a server error as a sentence: Go words its errors in lower
+  // case, without a full stop. (textcase.js has the same, for modules.)
+  const sentence = (s) => (s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?)]$/.test(s) ? "" : "."}` : s);
+
   // ServerError is a request the server answered with an error: its
   // message is the server's, fit to show.
   class ServerError extends Error {}
@@ -41,7 +45,7 @@
   // when the server says no.
   async function post(path, body) {
     const { res, data } = await postJSON(path, body);
-    if (!res.ok) throw new ServerError(data.error || `Request failed (${res.status})`);
+    if (!res.ok) throw new ServerError(sentence(data.error) || `Request failed (${res.status})`);
     return data;
   }
 
@@ -105,5 +109,5 @@
     }
   }
 
-  window.DashPage = { el, postJSON, post, ServerError, busy, busyForm, formParts, leave, optionalImages, CANT_REACH };
+  window.DashPage = { el, postJSON, post, ServerError, busy, busyForm, formParts, leave, optionalImages, sentence, CANT_REACH };
 })();

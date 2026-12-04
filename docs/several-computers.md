@@ -135,9 +135,9 @@ the list doesn't change when its runners come online, go offline, or gain or los
 The dot on a project's icon says Claude is working on it (yellow) or work waits for review (green).
 A project gets a badge only when its runners need attention:
 
-- **needs a runner**: no runner has the labels it runs on (give one those labels, or change them in
+- **Needs a runner**: no runner has the labels it runs on (give one those labels, or change them in
   Project settings → Agent & runners);
-- **runner offline** / **all runners offline**: none of its runners is online;
+- **Runner offline** / **All runners offline**: none of its runners is online;
 - **1/2 online** (and so on): some of its runners are offline.
 
 Hovering the badge lists its runners and whether each is online. No badge means every runner that
@@ -584,7 +584,7 @@ project's work can go; whose tasks a runner then runs is the next section's rule
 - A project runs on the labels in its **Project settings → Agent & runners → Runs on**. A runner works on
   it when it has every one of them, whatever their case: `any` is any runner of the org,
   `macOS` and `ARM64` is Apple silicon Macs, `gpu` is the runners you labelled so. A project with
-  no labels runs on no runner, and says it **needs a runner**.
+  no labels runs on no runner, and says it **Needs a runner**.
 - A project also needs its agent's label. Pick the agent in **Project settings → Agent & runners**; it is
   Claude Code unless you change it. Its tasks then go only to runners where that agent is
   installed and logged in. If no online runner has it, the setting says so, and the tasks wait,
@@ -951,7 +951,7 @@ connection, to the clone of one of the project's runners that is online:
 
 When none of the project's runners is online these fail at once with "No runner is online for this
 project. Start one with `dash runner`." (the dashboard also says so above the board); nothing falls
-back to the hub. A project no runner has the labels of says it **needs a runner**, with a **Change
+back to the hub. A project no runner has the labels of says it **Needs a runner**, with a **Change
 its labels** button.
 
 The hub never runs tasks itself: a task of a project no runner has the labels of waits, saying
@@ -963,7 +963,7 @@ warning and ignores it.)
 A hub from before this kept projects of its own, in its own `-projects` directory. They are kept,
 with their tasks and history on the board, and the hub deletes nothing on disk; at
 startup it logs a warning for each project that runs on no runner labels (`project needs a runner`), and
-the dashboard marks them **needs a runner**. Their work waits until you do one of these, per
+the dashboard marks them **Needs a runner**. Their work waits until you do one of these, per
 project:
 
 1. **Run it on runner labels** (Project settings → Agent & runners → Runs on, e.g. `any`), if it

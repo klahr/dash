@@ -247,7 +247,7 @@
           </nav>
           <div class="shell-at" role="group" aria-label="Where the shell runs">
             <button type="button" id="shell-at-main" aria-pressed="true" title="A shell in the project's checkout"><code id="shell-at-branch">main</code></button>
-            <button type="button" id="shell-at-commit" aria-pressed="false" aria-haspopup="dialog" title="Try the project at a commit, in a throwaway worktree">commit…</button>
+            <button type="button" id="shell-at-commit" aria-pressed="false" aria-haspopup="dialog" title="Try the project at a commit, in a throwaway worktree">Commit…</button>
           </div>
           <!-- main: where the shell runs; on a hub with several runners of yours, the menu picks where a new shell opens -->
           <div class="try-where at-main" id="shell-head" hidden>
@@ -1388,7 +1388,7 @@
             <label class="field"><span>Test command <em>runs before review; failures go back to Claude</em></span><input name="test_command" placeholder="go test ./..." spellcheck="false"></label>
             <label class="field inline"><span>Test time limit <em>minutes; a run that takes longer fails</em></span><input type="number" name="test_timeout_minutes" min="1" max="1440" inputmode="numeric" placeholder="20"></label>
             <label class="field inline"><span>Automatic fix attempts <em>before Dash asks you</em></span><input type="number" name="max_auto_fixes" min="0" max="10" inputmode="numeric"></label>
-            <label class="field inline"><span>Tasks at once <em>most of this project's tasks running in parallel</em></span><input type="number" name="max_parallel" min="1" max="64" inputmode="numeric" placeholder="no limit"></label>
+            <label class="field inline"><span>Tasks at once <em>most of this project's tasks running in parallel</em></span><input type="number" name="max_parallel" min="1" max="64" inputmode="numeric" placeholder="No limit"></label>
             <label class="field"><span>Setup command <em>runs once in each new worktree</em></span><input name="setup_command" placeholder="npm ci" spellcheck="false"></label>
             <label class="field"><span>Files to copy into worktrees <em>one per line</em></span><textarea name="copy_files" rows="2" placeholder=".env" spellcheck="false"></textarea></label>
             <label class="field"><span>Start server command <em>gets $PORT</em></span><input name="run_command" spellcheck="false"></label>
@@ -1439,7 +1439,7 @@
             <!-- Shown with Runs on (app/settings.js) -->
             <label class="field inline prefer-wait-field" id="settings-prefer-wait" hidden title="A task that prefers runner labels (such as gpu) waits this long for a free runner with them, then runs on any runner. A task can set its own wait."><span>Wait for a preferred runner <em>minutes, then any runner</em></span><input type="number" name="prefer_wait" min="1" max="10080" inputmode="numeric" placeholder="15"></label>
             <div class="claude-scope">
-              <h3 class="claude-scope-head">In the repository <span class="scope-tag repo">repo files</span> <span class="claude-scope-branch" id="claude-files-branch"></span></h3>
+              <h3 class="claude-scope-head">In the repository <span class="scope-tag repo">Repo files</span> <span class="claude-scope-branch" id="claude-files-branch"></span></h3>
               <div id="claude-files" class="claude-files" aria-live="polite"></div>
             </div>
             <div class="claude-scope">
@@ -1501,9 +1501,9 @@
             <fieldset class="field choice" id="settings-spending">
               <legend>Spending caps <em>in US dollars; empty is no cap. Each warns at 80%</em></legend>
               <div class="spend-caps">
-                <label class="field"><span>Per task <em>its run stops</em></span><input type="number" name="spend_task" min="0" step="0.01" inputmode="decimal" placeholder="no cap"></label>
-                <label class="field"><span>Per day <em>no new tasks start</em></span><input type="number" name="spend_day" min="0" step="0.01" inputmode="decimal" placeholder="no cap"></label>
-                <label class="field"><span>Per month <em>no new tasks start</em></span><input type="number" name="spend_month" min="0" step="0.01" inputmode="decimal" placeholder="no cap"></label>
+                <label class="field"><span>Per task <em>its run stops</em></span><input type="number" name="spend_task" min="0" step="0.01" inputmode="decimal" placeholder="No cap"></label>
+                <label class="field"><span>Per day <em>no new tasks start</em></span><input type="number" name="spend_day" min="0" step="0.01" inputmode="decimal" placeholder="No cap"></label>
+                <label class="field"><span>Per month <em>no new tasks start</em></span><input type="number" name="spend_month" min="0" step="0.01" inputmode="decimal" placeholder="No cap"></label>
               </div>
               <p class="hint" id="settings-spending-hint"></p>
             </fieldset>

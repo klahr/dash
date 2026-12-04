@@ -1,4 +1,5 @@
 import { setStatus } from "./status.js";
+import { cap, sentence } from "../textcase.js";
 import { $, $$, avatar, dateTimeText, focusName, h, ib, ico, keepFocus, plural, rovingKey, searchBox } from "./dom.js";
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
@@ -88,7 +89,7 @@ function renderBranches() {
   box.hidden = !off;
   if (off) {
     const parts = [];
-    if (res) parts.push(res.ahead ? `${plural(res.ahead, "commit")} ahead of ${def}` : `nothing ${def} doesn't have yet`);
+    if (res) parts.push(res.ahead ? `${plural(res.ahead, "commit")} ahead of ${def}` : `Nothing ${def} doesn't have yet`);
     if (res?.behind) parts.push(`${res.behind} behind`);
     let action;
     if (res?.pr) {
@@ -114,7 +115,7 @@ function renderBranches() {
       type: "button", class: "branch-item", "aria-current": b.name === cur ? "true" : "false",
       onclick: attempt(() => b.name !== cur && switchBranch(b.name)),
     }, ico(b.name === cur ? "check" : "branch"), h("span", { class: "branch-item-name" }, b.name),
-    ...tags.map((t) => h("span", { class: `branch-tag ${t.replace(/ /g, "-")}` }, t))));
+    ...tags.map((t) => h("span", { class: `branch-tag ${t.replace(/ /g, "-")}` }, cap(t)))));
   });
   if (q && res && !list.some((b) => b.name === q)) {
     items.push(h("li", {}, ib({ type: "button", class: "branch-item branch-create", onclick: attempt(() => switchBranch(q, true)) },
@@ -847,8 +848,8 @@ function depLine({ deps, failed }, max = 2, drafts = false) {
     ...xs.slice(0, max).flatMap((d, i) => [i ? ", " : "", depLink(d), drafts && d.status === "draft" ? " (draft)" : ""]),
     xs.length > max ? ` +${xs.length - max}` : "",
   ];
-  if (failed.length) return ["waits for ", ...list(failed), ", which failed"];
-  return ["waits for ", ...list(deps)];
+  if (failed.length) return ["Waits for ", ...list(failed), ", which failed"];
+  return ["Waits for ", ...list(deps)];
 }
 
 // queueDepsChip queues the drafts a queued task waits for.
@@ -977,7 +978,7 @@ function needsOwnRunnerTag(t) {
   if (!needsOwnRunner(t)) return null;
   const me = myID();
   const mine = me > 0 && (t.created_by === me || t.run_by === me);
-  return h("span", { class: "needs-runner-tag", title: t.waiting }, mine ? "Needs your runner" : "Needs their runner");
+  return h("span", { class: "needs-runner-tag", title: sentence(t.waiting) }, mine ? "Needs your runner" : "Needs their runner");
 }
 
 // ------------------------------------------------------------------ the merge queue
@@ -1081,7 +1082,7 @@ export function todoRow(t, li = -1, ri = -1) {
   const step = !act ? mergeStepLine(t) : null;
   if (step) { sub = step.parts; subClass = `todo-sub ${step.cls}`; }
   if (t.paused) sub = t.status === "in_progress" ? "Pausing…" : "Paused";
-  if (t.waiting && t.status === "queued" && !t.paused) { sub = t.waiting; subClass = "todo-sub waiting-runner"; }
+  if (t.waiting && t.status === "queued" && !t.paused) { sub = cap(t.waiting); subClass = "todo-sub waiting-runner"; }
   if (waitsOnGitHub(t)) { sub = prStatus(t.pr); subClass = `todo-sub pr-status ${prTone(sub)}`; }
   if (t.error) { sub = t.error; subClass += " err"; }
   if (t.reviewing) { sub = "Claude is reviewing…"; subClass = "todo-sub progress"; }
@@ -1167,7 +1168,7 @@ function prioChip(t) {
 
 // preferChip shows the runner labels a task prefers (soft: it runs on any runner after a wait).
 function preferChip(labels) {
-  return h("span", { class: "meta-chip prefer-chip", title: `Prefers a runner with ${labels.join(", ")}` }, ico("computer"), `prefers ${labels.join(", ")}`);
+  return h("span", { class: "meta-chip prefer-chip", title: `Prefers a runner with ${labels.join(", ")}` }, ico("computer"), `Prefers ${labels.join(", ")}`);
 }
 
 function runOnChip(id) {

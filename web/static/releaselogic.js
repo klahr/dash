@@ -62,7 +62,7 @@ export const ENV_TONE = {
 };
 
 // envStateText is what an environment's cell says under its version:
-// "live 2h" (the first in its chain), "up to date" (a later one), "1 behind
+// "Live 2h" (the first in its chain), "Up to date" (a later one), "1 behind
 // staging", "Awaiting approval", "Deploying 1.4.0" and so on.
 export function envStateText(e, now = Date.now()) {
   switch (e.state) {
@@ -75,9 +75,9 @@ export function envStateText(e, now = Date.now()) {
       return e.behind != null ? `${e.behind} behind ${from}` : `Behind ${from}`;
     }
     case "up_to_date":
-      if (e.from) return "up to date";
-      return e.live_since ? `live ${ago(e.live_since, now)}` : "live";
-    default: return e.from ? "nothing live yet" : "nothing deployed";
+      if (e.from) return "Up to date";
+      return e.live_since ? `Live ${ago(e.live_since, now)}` : "Live";
+    default: return e.from ? "Nothing live yet" : "Nothing deployed";
   }
 }
 
@@ -125,7 +125,7 @@ export function pipelineSteps(row, rel = null) {
   if (tag) {
     const [word, tone] = rel?.tag === tag ? RELEASE_STEP[rel.state] || ["", ""] : ["", ""];
     steps.push({ key: "release", text: word ? `${tag} ${word}` : tag, tone });
-  } else if (u) steps.push({ key: "release", text: "no release yet", tone: "" });
+  } else if (u) steps.push({ key: "release", text: "No release yet", tone: "" });
   for (const e of row.environments || []) steps.push({ key: `env:${e.name}`, text: `${e.name} ${envStep(e)}`, tone: ENV_TONE[e.state] || "" });
   return steps;
 }

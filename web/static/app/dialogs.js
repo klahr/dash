@@ -1,6 +1,7 @@
 import { $, h, ib, ico, rovingKey, setLabel } from "./dom.js";
 import { attachBox } from "./attachments.js";
 import { draftHash, sheetDraft } from "./sheetdraft.js";
+import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ toasts & dialogs
 export const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -89,7 +90,7 @@ if (toastBox.showPopover) {
   // Hide the empty popover once its last toast is gone.
   new MutationObserver(() => { if (!toastBox.children.length) raiseToasts(); }).observe(toastBox, { childList: true });
 }
-export const fail = (e) => toast(e.message || String(e), true);
+export const fail = (e) => toast(sentence(e.message || String(e)), true);
 export const attempt = (fn) => async (...a) => { try { await fn(...a); } catch (e) { fail(e); } };
 
 // ------------------------------------------------------------------ requests that wait on Undo

@@ -183,7 +183,7 @@ function renderRun() {
   if (stop) {
     at.href = web ? s?.url || "#" : href({ view: "try" }, p); // a web preview's page, for a new tab
     at.title = web ? "Open its preview" : "Open its terminal";
-    at.replaceChildren(what ? h("code", {}, what) : "starting", where ? h("span", { class: "run-at-on" }, ` on ${where}`) : "");
+    at.replaceChildren(what ? h("code", {}, what) : "Starting", where ? h("span", { class: "run-at-on" }, ` on ${where}`) : "");
   }
 }
 
@@ -236,7 +236,7 @@ const candidate = (r) => tryState.candidates.find((c) => c.id === r.id) || { ...
 // off in its tooltip, but keeps its state (a preview that can't run anywhere).
 function runnerRow(r, last, fn, { cant = "", off = "" } = {}) {
   const st = runnerTone(r);
-  const shown = cant && r.online ? { tone: "off", label: "can't run it" } : st;
+  const shown = cant && r.online ? { tone: "off", label: "Can't run it" } : st;
   return [h("span", { class: "runner-dot", "aria-hidden": "true" }), r.id === last ? `${r.name} (last used)` : r.name, fn,
     { disabled: !!(cant || off), note: shown.label, tone: shown.tone, title: [`${r.name}: ${st.label}`, cant || off].filter(Boolean).join("\n") }];
 }
@@ -470,7 +470,7 @@ function renderTry() {
   sel.disabled = runs.length <= 1 || !!tryState.starting;
   $("#try-runner-wrap").hidden = !runs.length;
   $("#try-sha").textContent = s ? shortSHA(s.commit) : p?.default_branch || "main";
-  $("#try-subject").textContent = s ? s.subject : "latest";
+  $("#try-subject").textContent = s ? s.subject : "Latest";
   $("#try-commit").title = s ? `${s.commit.slice(0, 12)} · ${s.subject}${s.ref ? "" : ` (tip of ${s.branch})`} on ${s.runner}. Pick another commit` : "Pick the commit to try";
   $("#try-commit").disabled = !tryState.runner || !!tryState.starting;
   $("#try-restart").disabled = !tryState.runner || !!tryState.starting;
@@ -532,8 +532,8 @@ async function openTryCommits() {
     shownQ = q;
     const typed = q && !commits.some((c) => c.sha.startsWith(q.toLowerCase()) && commits.length === 1) && /^[\w./~^-]+$/.test(q) && !q.startsWith("-");
     list.replaceChildren(...[
-      q ? null : row(`Latest ${branch}`, "fetched from origin when it starts", "", cur && !cur.ref, h("code", {}, branch)),
-      typed ? row(`Check out “${q}”`, "a hash, tag or branch", q, false, h("code", {}, "ref")) : null,
+      q ? null : row(`Latest ${branch}`, "Fetched from origin when it starts", "", cur && !cur.ref, h("code", {}, branch)),
+      typed ? row(`Check out “${q}”`, "A hash, tag or branch", q, false, h("code", {}, "ref")) : null,
       ...commits.map((c) => row(c.subject, `${c.author} · ${agoText(c.date)}`, c.sha, cur?.ref && cur.commit === c.sha, h("code", {}, c.short))),
     ].filter(Boolean));
     note.textContent = commits.length >= 100 ? "Showing the latest 100 matches; search to narrow them." : !commits.length && q ? "No commit on the branch matches; you can still check out what you typed." : "";

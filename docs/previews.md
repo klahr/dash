@@ -56,13 +56,13 @@ what you selected in the terminal if you selected something.
 
 ### Code → Shell at a commit (Try): the project itself, at any commit
 
-**Code → Shell** has a picker: **main** is a shell in the project's checkout, and **commit…**
+**Code → Shell** has a picker: **main** is a shell in the project's checkout, and **Commit…**
 (of a CLI project on a hub; `:try`) opens the same kind of terminal as above on the project
 rather than a task, to test it without one in review. Its address is `/p/<project>/try`, so older
 links to Try still open it. It always
 runs on a runner, never on the hub: one that is connected, has the labels the project runs on and opens
 terminals for you (only for the runner's owner). With one such runner it is
-picked by itself; with several, pick one in the Shell's header; with none, **commit…** is greyed out and
+picked by itself; with several, pick one in the Shell's header; with none, **Commit…** is greyed out and
 says why.
 
 On that runner Dash fetches the default branch from origin and makes a **detached worktree** of its
@@ -70,7 +70,7 @@ clone (under `<data>/try/`), never touching the clone's own checkout, and runs `
 there with `$DASH_BIN` as above. The header shows the runner and the commit (short hash and
 subject); tap the commit to pick another from the branch's history (searchable, the latest 100
 matches, or type any hash, tag or branch). Picking one, or another runner, replaces the session and
-its worktree. A project has one try session; **commit…** shows it again while it runs. It stops after 30
+its worktree. A project has one try session; **Commit…** shows it again while it runs. It stops after 30
 minutes without typing (or with **Stop**), and its worktree is removed.
 
 ### Run and Terminate: the latest commit in one click
@@ -82,9 +82,9 @@ terminal.
 - **Run** runs on the runner you used last, or on the only runner that can run it. With no such
   runner yet, it opens the list.
 - **▾** lists the project's runners, connected or not. Each has a dot and a word for what it is
-  doing: green **idle**, amber **busy 2/3** (tasks running of its slots), **paused**, **updating**
-  or **on limits** (waiting on Claude limits), grey **offline**. Those that can't run it are
-  greyed out and say **can't run it**; hover one to see why. **Pick a commit…** below them opens the commit picker, and **Configure…**,
+  doing: green **Idle**, amber **Busy 2/3** (tasks running of its slots), **Paused**, **Updating**
+  or **On limits** (waiting on Claude limits), grey **Offline**. Those that can't run it are
+  greyed out and say **Can't run it**; hover one to see why. **Pick a commit…** below them opens the commit picker, and **Configure…**,
   last, opens **Project settings → Commands**, where **Preview tasks in** and the preview command are.
 - Dash remembers the runner you picked, per project, in this browser.
 - With no runner at all, **Run** is greyed out and says why.
@@ -136,7 +136,7 @@ itself with `setsid` (most daemons) isn't reached and keeps running.
 **▾** also holds the project's other actions, with their keys:
 
 - **Run tests** (`T` on **Code → Shell**) runs the project's **Test command** in its checkout. It
-  says **Testing 1:23** while it runs (click it to see the output), then **passed** or **failed**.
+  says **Testing 1:23** while it runs (click it to see the output), then **Passed** or **Failed**.
 - **Push** (`:push`) pushes the commits waiting on the default branch, for a project that pushes to
   GitHub directly. It says how many wait.
 - **Builds…** (`:ci`) opens the project's pipeline on **Releases** and says how the latest build went. See
@@ -173,7 +173,7 @@ commit preview can't run, when it can't).
 Open a commit in **History → Commits** to run the project as it was at that commit.
 
 - A CLI project (**Preview tasks in** *a terminal*) has **Try at this commit**. It opens the Try
-  terminal on **Code → Shell** at that commit, as **commit…** there does.
+  terminal on **Code → Shell** at that commit, as **Commit…** there does.
 - A web project with a start server command has **Preview**. It runs the app at that commit and
   shows it in the commit's pane, at its full width: the commit keeps only a line above it with its
   subject, SHA, tags and actions (full screen on a phone, with a button that leads back). **Hide

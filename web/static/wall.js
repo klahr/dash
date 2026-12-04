@@ -49,6 +49,11 @@ function setText(el, s) {
   return true;
 }
 
+// cap is s with a capital first letter, for words other code keeps in lower
+// case to join mid-line. (The wall can't load textcase.js: a TV signed in
+// with only a wall token gets just the scripts it needs.)
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
 // drawn holds what each panel last showed (its model as JSON), so render can
 // skip the panels that would come out the same.
 let drawn = {};
@@ -244,14 +249,14 @@ let metersKey = null;
 let level = "";
 
 function renderHeader(d) {
-  const scope = d.project ? d.project : "all projects";
+  const scope = d.project ? d.project : d.org ? "all projects" : "All projects";
   setText($("scope"), (d.org ? d.org + " · " : "") + scope + (d.privacy ? " · public view" : ""));
 
   // The overall status: a symbol and words, in its colour.
   const st = headline(d.status);
   setText($("status-sym"), st.symbol);
   setText($("status-text"), st.text);
-  setText($("status-why"), st.why);
+  setText($("status-why"), cap(st.why));
   const lvl = "lvl-" + (d.status?.level || "ok");
   if (lvl !== level) {
     if (level) document.documentElement.classList.remove(level);
@@ -322,7 +327,7 @@ function meterTo(m, s, name, short) {
   const w = (s.windows || []).find((x) => x.name === name);
   if (!s.known || !w) {
     setText(m.num, "—");
-    setText(m.sub, "no report yet");
+    setText(m.sub, "No report yet");
     if (m.fill.parentNode) m.fill.remove();
     return;
   }
@@ -331,8 +336,10 @@ function meterTo(m, s, name, short) {
   setText(m.num, pct + "%");
   // Heading for 100% before it resets (which pauses the queue): say so
   // instead of when it resets.
+  // Both are worded to be joined ("resets in 2h"): on its own line, a capital.
   const full = fullText(w, dataNow(), short);
-  setText(m.sub, full || resetText(w.resets_at, dataNow()));
+  const when = full || resetText(w.resets_at, dataNow());
+  setText(m.sub, cap(when));
   const sub = full ? "full" : "";
   if (m.sub.className !== sub) m.sub.className = sub;
   const width = Math.min(100, pct) + "%";
@@ -348,13 +355,13 @@ function renderPipeline(d, now) {
     ["Queued", "var(--queue)", s.queued, notes(
       s.blocked && s.blocked + " waiting on dependencies",
       s.waiting_runner && s.waiting_runner + " waiting for a runner",
-      s.paused && s.paused + " paused") || (s.queued ? "ready to start" : "nothing waiting")],
-    ["Running", "var(--run)", s.running, s.running ? "avg " + longAge(s.running_avg_s * 1000) + " so far" : "idle"],
+      s.paused && s.paused + " paused") || (s.queued ? "Ready to start" : "Nothing waiting")],
+    ["Running", "var(--run)", s.running, s.running ? "Avg " + longAge(s.running_avg_s * 1000) + " so far" : "Idle"],
     ["Review", "var(--rev)", s.review, [
-      s.review_oldest ? "oldest " + longAge(now - new Date(s.review_oldest)) : s.review_github ? "" : "all reviewed",
+      s.review_oldest ? "Oldest " + longAge(now - new Date(s.review_oldest)) : s.review_github ? "" : "All reviewed",
       s.review_github ? s.review_github + " on GitHub" : "",
     ].filter(Boolean).join(" · ")],
-    ["Merging", "var(--merge)", s.merging, s.merging_pr ? s.merging_pr + " waiting on PR checks" : s.merging ? "in the merge queue" : ""],
+    ["Merging", "var(--merge)", s.merging, s.merging_pr ? s.merging_pr + " waiting on PR checks" : s.merging ? "In the merge queue" : ""],
   ];
   if (!changed("pipeline", stages)) return false;
   const was = shown.stages || [];
@@ -500,7 +507,7 @@ function drawRunning(d, list, before, stuck) {
     const diff = changes
       ? h("div", { class: "diff num" }, h("span", { class: "add" }, "+" + num(r.add)), " ", h("span", { class: "del" }, "−" + num(r.del)),
         r.files ? " · " + r.files + " file" + (r.files === 1 ? "" : "s") : "")
-      : h("div", { class: "diff num", style: "color:var(--faint)" }, "no changes yet");
+      : h("div", { class: "diff num", style: "color:var(--faint)" }, "No changes yet");
     // The tool call it is making, small and without a fade; one that stays
     // the same for a while says so instead.
     const live = r.activity && h("div", { class: "live" + (stuck[i] ? " stuck" : "") }, stuck[i] || r.activity);
@@ -509,7 +516,7 @@ function drawRunning(d, list, before, stuck) {
     if (old && old.querySelector(".diff")?.textContent !== diff.textContent) diff.classList.add("fresh");
     return h("div", { class: "card", "data-key": r.id },
       h("div", {},
-        h("div", { class: "t" }, projectIcon(r, d.privacy), r.title, r.sent_back && h("span", { class: "tag" }, "sent back: " + r.sent_back)),
+        h("div", { class: "t" }, projectIcon(r, d.privacy), r.title, r.sent_back && h("span", { class: "tag" }, "Sent back: " + r.sent_back)),
         h("div", { class: "meta" }, meta.map((m) => h("span", {}, m)))),
       h("div", { class: "right" }, clock, diff),
       t?.prog, live);
@@ -548,7 +555,7 @@ function renderNeeds(d, now) {
   if (is.open) {
     // The severity goes next to the title: the right-hand column is always an age.
     const sev = ["critical", "high", "medium", "low", "info"].filter((k) => is.severity[k]).map((k) => is.severity[k] + " " + k);
-    const why = is.top.length ? is.top.join(" · ") : sev.slice(1).join(" · ") || "reported problems not merged yet";
+    const why = is.top.length ? is.top.join(" · ") : sev.slice(1).join(" · ") || "Reported problems not merged yet";
     const urgent = (is.severity.critical || 0) + (is.severity.high || 0) > 0;
     rows.push(["issues", false, urgent ? "var(--bad)" : "var(--queue)", is.open + " open issue" + (is.open === 1 ? "" : "s"), why, "", "", "", sev[0] || ""]);
   }
@@ -591,10 +598,10 @@ function renderRunners(d, now) {
   const rows = d.runners.map((r) => {
     let sub;
     if (!r.online) {
-      sub = "offline" + (r.last_seen ? " " + age(now - new Date(r.last_seen)) : "") +
+      sub = "Offline" + (r.last_seen ? " " + age(now - new Date(r.last_seen)) : "") +
         (r.waiting ? " · " + r.waiting + " task" + (r.waiting === 1 ? "" : "s") + " waiting" : "");
     } else {
-      sub = (r.paused ? "paused · " : "") + r.projects + " project" + (r.projects === 1 ? "" : "s") + " · " + r.busy + "/" + r.slots + " busy" +
+      sub = (r.paused ? "Paused · " : "") + r.projects + " project" + (r.projects === 1 ? "" : "s") + " · " + r.busy + "/" + r.slots + " busy" +
         (r.boost > 0 ? " (+" + r.boost + " catching up)" : "");
     }
     return [r.name, !!r.online, !!r.paused, r.busy, Math.min(Math.max(r.slots, r.busy), 12), sub];
@@ -618,7 +625,7 @@ function renderRunners(d, now) {
       slots.append(h("i", { class: (i < busy ? "on" : "") + (i < busy && i >= prev ? " pop" : i >= busy && i < prev ? " drop" : "") }));
     }
     // A shape as well as a colour: ● online, ◐ paused, ✕ offline.
-    const [glyph, color, word] = !online ? ["✕", "var(--bad)", "offline"] : paused ? ["◐", "var(--run)", "paused"] : ["●", "var(--ok)", "online"];
+    const [glyph, color, word] = !online ? ["✕", "var(--bad)", "Offline"] : paused ? ["◐", "var(--run)", "Paused"] : ["●", "var(--ok)", "Online"];
     return h("div", { class: "runner", "data-key": name },
       h("span", { class: "rs", style: `color:${color}`, title: word, "aria-label": word }, glyph),
       h("div", {}, h("div", { class: "n" + (online ? "" : " off") }, name), h("div", { class: "h" + (online ? "" : " off") }, sub)),
@@ -677,7 +684,7 @@ function renderToday(d, now) {
     list.replaceChildren(h("div", { class: "empty" }, "Nothing merged yet."));
   } else {
     list.replaceChildren(...lands.map(([id, title, project, when]) =>
-      h("div", { class: "land", "data-key": id }, h("span", { class: "ck", "aria-label": "merged" }, "✓"),
+      h("div", { class: "land", "data-key": id }, h("span", { class: "ck", "aria-label": "Merged" }, "✓"),
         h("span", { class: "t" }, title, project && h("span", { class: "p" }, " · " + project)), h("span", { class: "at num" }, when))));
     fit(list, list.parentElement, "merged");
   }

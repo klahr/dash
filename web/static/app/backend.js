@@ -74,7 +74,7 @@ function renderBoardForm() {
   const map = (same && cfg.status_map) || reg.default_status_map || {};
   $("#board-map").replaceChildren(...st.statuses.map((s) => h("label", { class: "board-map-row" },
     h("span", {}, BOARD_STATUS[s] || s),
-    h("input", { "data-board-status": s, value: map[s] || "", list: "board-columns", spellcheck: "false", autocomplete: "off", placeholder: "not moved" }))));
+    h("input", { "data-board-status": s, value: map[s] || "", list: "board-columns", spellcheck: "false", autocomplete: "off", placeholder: "Not moved" }))));
   // Leaving Dash's board: the person decides what happens to the open tasks.
   $("#board-export-row").hidden = native || saved !== "dash";
   $("#board-open-count").textContent = st.unlinked ? `${st.unlinked} open` : "existing";

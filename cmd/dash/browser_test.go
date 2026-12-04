@@ -43,7 +43,7 @@ func TestBrowserMainFlows(t *testing.T) {
 
 	// The status popover lists the runner with its tasks running of its
 	// slots, and opens its page in the Runners sheet.
-	b.openStatus(`/^(idle|busy) \d+\/\d+$/.test(document.querySelector("#status-list .status-runner .status-runner-count")?.textContent || "")`)
+	b.openStatus(`/^(Idle|Busy) \d+\/\d+$/.test(document.querySelector("#status-list .status-runner .status-runner-count")?.textContent || "")`)
 	b.until("open the runner's page", `document.querySelector("#runners-sheet").open && !!document.querySelector("#runners-main .current .runner-title")`,
 		chromedp.Click(chromedp.CSS(`#status-list .status-runner:not(.status-runner-more)`)))
 	b.until("close the Runners sheet", `!document.querySelector("#runners-sheet").open`, chromedp.KeyEvent(kb.Escape))

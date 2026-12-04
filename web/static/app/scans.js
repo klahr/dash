@@ -14,6 +14,7 @@ import { pickDrafts, worstSeverity } from "./tags.js";
 import { groupAndCombine } from "./groupcombine.js";
 import { sheetDraft } from "./sheetdraft.js";
 import { renderMarkdown } from "../markdown.js";
+import { cap } from "../textcase.js";
 
 // ------------------------------------------------------------------ scans
 // Preconfigured, read-only reviews of the project (security, code review,
@@ -343,9 +344,9 @@ function scanCard(s) {
           h("span", {}, "Scheduled")),
         h("button", { type: "button", class: "link scan-cron", title: sch.cron ? `${sch.cron} — change` : "Set a schedule", onclick: editCron },
           sch.cron ? describeCron(sch.cron) : "No schedule"),
-        sch.enabled && s.next_run ? h("span", { class: "scan-next", title: dateTimeText(s.next_run) }, `next ${untilText(s.next_run)}`) : null,
+        sch.enabled && s.next_run ? h("span", { class: "scan-next", title: dateTimeText(s.next_run) }, `Next ${untilText(s.next_run)}`) : null,
         sch.custom ? h("button", { type: "button", class: "link scan-reset", title: `Back to the template's schedule${sch.default ? ` (${sch.default})` : ""}, off` , onclick: attempt(() => patch({ reset: true })) }, "Reset") : null,
-        !sch.enabled && sch.cron && s.builtin && !sch.custom ? h("span", { class: "scan-hint" }, "suggested; off until turned on") : null),
+        !sch.enabled && sch.cron && s.builtin && !sch.custom ? h("span", { class: "scan-hint" }, "Suggested; off until turned on") : null),
       scanEarly(s, patch),
       s.last_run ? scanReport(s.last_run, false, true) : null,
       s.last_report && s.last_report.id !== s.last_run?.id ? scanReport(s.last_report, true) : null,
@@ -375,7 +376,7 @@ function scanEarly(s, patch) {
         h("input", { type: "checkbox", role: "switch", checked: on, disabled: !sch.cron,
           onchange: attempt((ev) => revertOnFail(ev.target, patch({ early: { on: ev.target.checked } }))) }),
         h("span", {}, "Run early if there's spare usage")),
-      !sch.cron ? h("span", { class: "scan-hint" }, "needs a schedule") : null,
+      !sch.cron ? h("span", { class: "scan-hint" }, "Needs a schedule") : null,
       on ? h("label", { class: "scan-early-when" }, h("span", {}, "When"),
         h("select", { onchange: attempt((ev) => patch({ early: { when: ev.target.value } })) },
           h("option", { value: "any", selected: e.when !== "night" }, "Any time"),
@@ -392,7 +393,7 @@ function shadowedScanCard(s) {
       h("div", { class: "scan-line" }, `Not used: the scan written in Dash called “${s.name}” runs instead`),
       h("div", { class: "scan-btns" }, scanToggle(s))),
     !scans.open.has(s.name) ? null : h("div", { class: "scan-details", id: `scan-details-${s.name}` },
-      h("div", { class: "scan-meta" }, scanSource(s)),
+      h("div", { class: "scan-meta" }, s.builtin ? cap(scanSource(s)) : scanSource(s)),
       scanActions(s),
       h("p", { class: "scan-note" }, `Delete the scan written in Dash called “${s.name}” to use this file again.`)));
 }

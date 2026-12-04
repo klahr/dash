@@ -38,7 +38,7 @@ function installSteps(hub, code, { name = "", projects = "" } = {}) {
 // runnerNameInput is the field for a new runner's name. Enter in it keeps
 // the name rather than submitting the sheet's form (which would close it).
 function runnerNameInput() {
-  const input = h("input", { type: "text", placeholder: "its host name", autocomplete: "off", spellcheck: false, pattern: "[a-z0-9][a-z0-9-]{0,31}" });
+  const input = h("input", { type: "text", placeholder: "Its host name", autocomplete: "off", spellcheck: false, pattern: "[a-z0-9][a-z0-9-]{0,31}" });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); input.blur(); } });
   return input;
 }

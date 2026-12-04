@@ -7,6 +7,7 @@ import { showView } from "./nav.js";
 import { isHub } from "./projects.js";
 import { servesProject } from "../groups.js";
 import { byTime, clockText } from "../time.js";
+import { sentence } from "../textcase.js";
 import { closeDetail } from "./detail.js";
 import { loadProcs, renderProcs } from "./try.js";
 import { setMode } from "./vim.js";
@@ -133,7 +134,7 @@ async function launch(req, show) {
   const p = await api("POST", `/api/projects/${pid}/processes`, { ...req, cols: term.cols, rows: term.rows });
   if (req.preset && !req.todo_id) quickStarted.set(`${req.kind}:${req.preset}`, p.id);
   // A runner's checkout of a hub project with uncommitted changes runs them.
-  if (p.warning) toast(p.warning, { tone: "paused", head: "Uncommitted changes", ms: 9000 });
+  if (p.warning) toast(sentence(p.warning), { tone: "paused", head: "Uncommitted changes", ms: 9000 });
   if (!show) return loadProcs();
   // Another project was opened meanwhile: its terminal isn't this process's.
   if (state.project?.id !== pid) {
@@ -281,7 +282,7 @@ function renderShellNote(msg, title = "No terminal here") {
   $("#shell-note").hidden = !msg;
   $("#term-wrap").hidden = !!msg;
   $("#shell-note-title").textContent = title;
-  $("#shell-note-text").textContent = msg || "";
+  $("#shell-note-text").textContent = sentence(msg || "");
 }
 export function ensureShell() {
   // No project (once the list is in): say so instead of a blank terminal.
@@ -395,7 +396,7 @@ export function testStatus() {
   return {
     state: running ? "running" : ok ? "ok" : bad ? "bad" : "",
     label: running ? `Testing ${elapsed}` : "Run tests",
-    note: running ? "" : ok ? "passed" : bad ? "failed" : cut ? "interrupted" : "",
+    note: running ? "" : ok ? "Passed" : bad ? "Failed" : cut ? "Interrupted" : "",
     title: running ? `Testing… ${elapsed}: click to view output`
       : ok ? "Last test run passed: click to run again"
       : bad ? `Last test run failed (exit ${proc.exit_code}): click to run again`

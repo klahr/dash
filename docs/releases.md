@@ -30,7 +30,7 @@ A row shows:
   to open the run on GitHub.
 - **Unreleased**: the commits on the default branch since the last release tag.
 - A column for each environment, in promote order. Each shows the version live there and its
-  state: **live 2h**, **up to date**, **1 behind staging**, **Awaiting approval**,
+  state: **Live 2h**, **Up to date**, **1 behind staging**, **Awaiting approval**,
   **Waiting for build**, **Deploying 1.4.1** or **Deploy failed**.
 
 A project with neither a GitHub repository nor environments isn't listed.
