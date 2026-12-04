@@ -199,8 +199,12 @@ func startRunnerHubWith(t *testing.T, hubEnv []string, runnerFlags ...string) *r
 	var code struct{ Code string }
 	api.must("POST", "/api/runners/codes", map[string]any{}, http.StatusOK, &code)
 	h.runnerEnv = append(gitEnv, "FAKECLAUDE_LOG="+calls, "PATH="+filepath.Dir(fake)+string(os.PathListSeparator)+hubPath)
+	// Its PATH is this computer's, less the folders with a claude in them,
+	// and may still have a Codex or Gemini CLI (in /usr/bin, next to git):
+	// the other agents are files that don't exist, so it finds none of them.
 	h.runnerArgs = []string{"runner", "-data", filepath.Join(dir, "runner"), "-projects", filepath.Join(dir, "runner-projects"),
-		"-name", "laptop", "-env", filepath.Join(dir, "none.env")}
+		"-name", "laptop", "-env", filepath.Join(dir, "none.env"),
+		"-codex", filepath.Join(dir, "no-codex"), "-gemini", filepath.Join(dir, "no-gemini"), "-claude-acp", filepath.Join(dir, "no-claude-acp")}
 	h.runnerArgs = append(h.runnerArgs, runnerFlags...)
 	h.runner = startDash(t, dash, h.runnerEnv, append(h.runnerArgs, "--server", h.base, "--code", code.Code)...)
 	waitFor(t, h.runner, "the runner to come online", func() bool {
