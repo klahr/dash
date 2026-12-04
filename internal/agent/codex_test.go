@@ -170,17 +170,27 @@ func TestCodexCreatedTask(t *testing.T) {
 
 // TestCodexShownImage: a dash_board show_image call that worked carries the
 // image; a failed, errored or declined call and another server's show_image
-// carry none, though each names a file that is there.
+// carry none, though each names a file that is there. show_file carries a
+// Markdown file; show_image on a PDF carries nothing.
 func TestCodexShownImage(t *testing.T) {
 	img := filepath.Join(t.TempDir(), "chart.png")
 	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 	if err := os.WriteFile(img, []byte(png), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args, _ := json.Marshal(map[string]string{"path": img})
-	call := func(id, server, rest string) string {
-		return `{"type":"item.completed","item":{"id":"` + id + `","type":"mcp_tool_call","server":"` + server + `","tool":"show_image","arguments":` + string(args) + `,` + rest + `}}`
+	notes := filepath.Join(filepath.Dir(img), "notes.md")
+	pdf := filepath.Join(filepath.Dir(img), "report.pdf")
+	if err := os.WriteFile(notes, []byte("# Notes\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(pdf, []byte("%PDF-1.7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	callOf := func(id, server, tool, path, rest string) string {
+		args, _ := json.Marshal(map[string]string{"path": path})
+		return `{"type":"item.completed","item":{"id":"` + id + `","type":"mcp_tool_call","server":"` + server + `","tool":"` + tool + `","arguments":` + string(args) + `,` + rest + `}}`
+	}
+	call := func(id, server, rest string) string { return callOf(id, server, "show_image", img, rest) }
 	ok := `"result":{"content":[{"type":"text","text":"The user sees chart.png in your reply."}]},"error":null,"status":"completed"`
 	lines := []string{
 		call("item_1", "dash_board", ok),
@@ -188,6 +198,9 @@ func TestCodexShownImage(t *testing.T) {
 		call("item_3", "dash_board", `"result":null,"error":{"message":"there is no file"},"status":"completed"`),
 		call("item_4", "dash_board", `"result":null,"error":null,"status":"declined"`),
 		call("item_5", "other", ok),
+		// show_file shows any file it takes; show_image shows no PDF.
+		callOf("item_6", "dash_board", "show_file", notes, ok),
+		callOf("item_7", "dash_board", "show_image", pdf, ok),
 	}
 	tr := &codexTranslator{}
 	images := map[string]*mcptools.File{}
@@ -205,10 +218,13 @@ func TestCodexShownImage(t *testing.T) {
 	if got := images["item_1"]; got == nil || got.Name != "chart.png" || got.Type != "image/png" || string(got.Data) != png {
 		t.Errorf("show_image's image: %+v", got)
 	}
+	if got := images["item_6"]; got == nil || got.Name != "notes.md" || got.Type != "text/markdown" || string(got.Data) != "# Notes\n" {
+		t.Errorf("show_file's file: %+v", got)
+	}
 	if len(images) != len(lines) {
 		t.Errorf("results %v", images)
 	}
-	for _, id := range []string{"item_2", "item_3", "item_4", "item_5"} {
+	for _, id := range []string{"item_2", "item_3", "item_4", "item_5", "item_7"} {
 		if images[id] != nil {
 			t.Errorf("%s carries an image", id)
 		}

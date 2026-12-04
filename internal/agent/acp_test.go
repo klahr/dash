@@ -634,6 +634,49 @@ func TestACPTranslate(t *testing.T) {
 	}
 }
 
+// TestACPShownFile: a dash_board show_file or show_image call that
+// completed carries the file it showed; a failed one, another server's
+// and show_image on a PDF carry none, though each names a file that is there.
+func TestACPShownFile(t *testing.T) {
+	str := func(s string) *string { return &s }
+	pdf := filepath.Join(t.TempDir(), "report.pdf")
+	if err := os.WriteFile(pdf, []byte("%PDF-1.7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	input, _ := json.Marshal(map[string]string{"path": pdf})
+	meta := func(server, tool string) json.RawMessage {
+		b, _ := json.Marshal(map[string]any{"gemini-cli": map[string]any{"mcp": map[string]string{"server_name": server, "tool_name": tool}}})
+		return b
+	}
+	tr := acpTranslator{Profile: Gemini}
+	files := map[string]*mcptools.File{}
+	for _, c := range []struct{ id, server, tool, status string }{
+		{"c1", "dash_board", mcptools.ShowFileTool, "completed"},
+		{"c2", "dash_board", mcptools.ShowFileTool, "failed"},
+		{"c3", "other", mcptools.ShowFileTool, "completed"},
+		{"c4", "dash_board", mcptools.ShowImageTool, "completed"},
+	} {
+		u := acpUpdate{SessionUpdate: "tool_call_update", ToolCallID: c.id, Kind: str("other"), Status: str(c.status),
+			RawInput: input, Meta: meta(c.server, c.tool)}
+		for _, d := range tr.Translate(u) {
+			if d.Kind == "tool_result" {
+				files[d.ID] = d.File
+			}
+		}
+	}
+	if got := files["c1"]; got == nil || got.Name != "report.pdf" || got.Type != "application/pdf" || string(got.Data) != "%PDF-1.7\n" {
+		t.Errorf("show_file's file: %+v", got)
+	}
+	if len(files) != 4 {
+		t.Errorf("results %v", files)
+	}
+	for _, id := range []string{"c2", "c3", "c4"} {
+		if files[id] != nil {
+			t.Errorf("%s carries a file", id)
+		}
+	}
+}
+
 // A finished call is forgotten (its input with it), only its id is kept,
 // and of those the last maxFinished: a long run doesn't hold every call.
 func TestACPTranslateForgetsFinishedCalls(t *testing.T) {
