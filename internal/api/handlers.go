@@ -223,12 +223,8 @@ func newProjectFromRequest(req projectRequest, base model.Project, gh bool) (mod
 	np.PreviewKind, np.PreviewCommand = req.PreviewKind, req.PreviewCommand
 	np.Environments = model.CloneEnvironments(req.Environments)
 	np.CopyFiles = cleanList(req.CopyFiles)
-	if req.MaxAutoFixes != nil {
-		np.MaxAutoFixes = max(0, *req.MaxAutoFixes)
-	}
-	if req.MaxParallel != nil {
-		np.MaxParallel = max(0, min(*req.MaxParallel, model.MaxProjectParallel))
-	}
+	setClamped(&np.MaxAutoFixes, req.MaxAutoFixes, 0)
+	setClamped(&np.MaxParallel, req.MaxParallel, model.MaxProjectParallel)
 	np.MaxRunMinutes, np.MaxTurns = max(0, req.MaxRunMinutes), max(0, req.MaxTurns)
 	np.MergeMode = np.DefaultMergeMode(gh)
 	if req.MergeMode != "" && req.MergeMode != np.MergeMode {
@@ -746,6 +742,16 @@ func (sv *service) normalizeProjectUpdate(ctx context.Context, req *projectUpdat
 		}
 		req.CloneURL = &u
 	}
+	if req.LiveEditModel != nil {
+		m, err := model.CleanModel(*req.LiveEditModel)
+		if err != nil {
+			return fmt.Errorf("%w: live edit model: %v", errBadRequest, err)
+		}
+		*req.LiveEditModel = m
+	}
+	if m := req.MergeMethod; m != nil && *m != "" && !gitops.ValidMergeMethod(*m) {
+		return fmt.Errorf("%w: merge_method must be \"squash\", \"merge\", \"rebase\" or \"\" (the repository's default)", errBadRequest)
+	}
 	return nil
 }
 
@@ -805,52 +811,21 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	if req.AllowedTools != nil {
 		p.AllowedTools = cleanList(*req.AllowedTools)
 	}
-	if req.MaxAutoFixes != nil {
-		p.MaxAutoFixes = max(0, *req.MaxAutoFixes)
-	}
-	if req.MaxRunMinutes != nil {
-		p.MaxRunMinutes = max(0, *req.MaxRunMinutes)
-	}
-	if req.TestTimeout != nil {
-		p.TestTimeoutMinutes = max(0, min(*req.TestTimeout, model.MaxTestTimeoutMinutes))
-	}
-	if req.MergeBatch != nil {
-		p.MergeBatch = max(0, min(*req.MergeBatch, model.MaxMergeBatch))
-	}
+	setClamped(&p.MaxAutoFixes, req.MaxAutoFixes, 0)
+	setClamped(&p.MaxRunMinutes, req.MaxRunMinutes, 0)
+	setClamped(&p.TestTimeoutMinutes, req.TestTimeout, model.MaxTestTimeoutMinutes)
+	setClamped(&p.MergeBatch, req.MergeBatch, model.MaxMergeBatch)
 	if req.MergeTests != nil {
 		p.MergeTests = model.CleanMergeTests(*req.MergeTests)
 	}
-	if req.MaxTurns != nil {
-		p.MaxTurns = max(0, *req.MaxTurns)
-	}
-	if req.MaxParallel != nil {
-		p.MaxParallel = max(0, min(*req.MaxParallel, model.MaxProjectParallel))
-	}
-	if req.PreferWait != nil {
-		p.PreferWait = max(0, min(*req.PreferWait, model.MaxPreferWaitMinutes))
-	}
-	if req.InvestigateCI != nil {
-		v := *req.InvestigateCI
-		p.InvestigateCI = &v
-	}
-	if req.ColorButtons != nil {
-		v := *req.ColorButtons
-		p.ColorButtons = &v
-	}
-	if req.CommitPreviews != nil {
-		v := *req.CommitPreviews
-		p.CommitPreviews = &v
-	}
-	if req.LiveEditModel != nil {
-		m, err := model.CleanModel(*req.LiveEditModel)
-		if err != nil {
-			return fmt.Errorf("%w: live edit model: %v", errBadRequest, err)
-		}
-		p.LiveEditModel = m
-	}
-	if req.LiveEditRestart != nil {
-		p.LiveEditRestart = *req.LiveEditRestart
-	}
+	setClamped(&p.MaxTurns, req.MaxTurns, 0)
+	setClamped(&p.MaxParallel, req.MaxParallel, model.MaxProjectParallel)
+	setClamped(&p.PreferWait, req.PreferWait, model.MaxPreferWaitMinutes)
+	setPtr(&p.InvestigateCI, req.InvestigateCI)
+	setPtr(&p.ColorButtons, req.ColorButtons)
+	setPtr(&p.CommitPreviews, req.CommitPreviews)
+	set(&p.LiveEditModel, req.LiveEditModel)
+	set(&p.LiveEditRestart, req.LiveEditRestart)
 	if req.Screenshots != nil {
 		p.Screenshots = cleanScreenshotSettings(req.Screenshots)
 	}
@@ -862,12 +837,7 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 			return err
 		}
 	}
-	if req.MergeMethod != nil {
-		if m := *req.MergeMethod; m != "" && !gitops.ValidMergeMethod(m) {
-			return fmt.Errorf("%w: merge_method must be \"squash\", \"merge\", \"rebase\" or \"\" (the repository's default)", errBadRequest)
-		}
-		p.MergeMethod = *req.MergeMethod
-	}
+	set(&p.MergeMethod, req.MergeMethod)
 	p.RunsOn = runsOn
 	if !p.MergeModeSet && p.HubProjectID == "" {
 		// The default follows the remote and the runners; a runner's
@@ -2218,6 +2188,28 @@ func cleanList(xs []string) []string {
 func set[T any](dst *T, src *T) {
 	if src != nil {
 		*dst = *src
+	}
+}
+
+// setClamped sets *dst to *src kept between 0 and hi (no upper bound when
+// hi <= 0), when src is set.
+func setClamped(dst *int, src *int, hi int) {
+	if src == nil {
+		return
+	}
+	v := max(0, *src)
+	if hi > 0 {
+		v = min(v, hi)
+	}
+	*dst = v
+}
+
+// setPtr sets *dst to a copy of *src, when src is set, so dst doesn't share
+// src's value.
+func setPtr[T any](dst **T, src *T) {
+	if src != nil {
+		v := *src
+		*dst = &v
 	}
 }
 

@@ -390,15 +390,9 @@ func hubSettings(req dispatch.Link, mode string) func(*model.Project) {
 		}
 		x.SetAutoApprove(req.AutoApprove, rules, time.Now())
 		set(&x.CloseNoChanges, req.CloseNoChanges)
-		if req.MaxAutoFixes != nil {
-			x.MaxAutoFixes = max(0, *req.MaxAutoFixes)
-		}
-		if req.TestTimeoutMinutes != nil {
-			x.TestTimeoutMinutes = max(0, min(*req.TestTimeoutMinutes, model.MaxTestTimeoutMinutes))
-		}
-		if req.MergeBatch != nil {
-			x.MergeBatch = max(0, min(*req.MergeBatch, model.MaxMergeBatch))
-		}
+		setClamped(&x.MaxAutoFixes, req.MaxAutoFixes, 0)
+		setClamped(&x.TestTimeoutMinutes, req.TestTimeoutMinutes, model.MaxTestTimeoutMinutes)
+		setClamped(&x.MergeBatch, req.MergeBatch, model.MaxMergeBatch)
 		if req.MergeTests != nil {
 			x.MergeTests = model.CleanMergeTests(*req.MergeTests)
 		}
@@ -827,9 +821,9 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 	}
 	// The agent it runs with: the project's, or the one the hub fell back
 	// to (model.Project.AgentFallback).
-	runWith, ok := model.CleanAgent(req.Agent)
-	if !ok || runWith != "" && !agentKnown(runWith) {
-		writeErr(w, fmt.Errorf("%w: this runner can't run agent %q", errBadRequest, req.Agent))
+	runWith, err := checkAgent(req.Agent)
+	if err != nil {
+		writeErr(w, fmt.Errorf("this runner can't run agent %q: %w", req.Agent, err))
 		return
 	}
 	runWith = cmp.Or(runWith, p.AgentName())
@@ -838,14 +832,8 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 	if forbid(w, err) {
 		return
 	}
-	// Too full to build: the task waits on the hub, its log saying why,
-	// rather than failing halfway with a write error.
-	if s.DiskRoom != nil {
-		if err := s.DiskRoom(req.Disk); err != nil {
-			slog.Warn("runner: not starting a task: disk nearly full", "task", req.HubTodoID, "err", err)
-			writeError(w, http.StatusInsufficientStorage, err.Error())
-			return
-		}
+	if !s.checkDiskRoom(w, req) {
+		return
 	}
 	// Its files came first (hubUpload): the notes name this runner's copies.
 	atts, fix, err := sv.hubAttachments(req.Attachments)
@@ -858,70 +846,107 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 		notes[i] = fix(f)
 	}
 	req.Feedback = notes
-	if cur, ok := sv.hubTodo(req.HubTodoID); ok && (req.Fresh || cur.ProjectID != p.ID) {
+
+	existing, found := sv.hubTodo(req.HubTodoID)
+	if found && (req.Fresh || existing.ProjectID != p.ID) {
 		// Start over: the old copy goes, with its worktree.
-		if err := sv.removeTodo(r.Context(), cur.ID); err != nil {
+		if err := sv.removeTodo(r.Context(), existing.ID); err != nil {
 			writeErr(w, err)
 			return
 		}
+		found = false
 	}
-	if cur, ok := sv.hubTodo(req.HubTodoID); ok {
-		var done *dispatch.TaskState // finished here: not started again
-		t, err := sv.data.UpdateTodo(cur.ID, func(x *model.Todo) error {
-			done = nil
-			if x.Status == model.StatusMerged && !req.TakesDone {
-				return fmt.Errorf("%w: %s", errBadRequest, dispatch.AlreadyMerged)
-			}
-			if finished(x.Status, req.Rejoin) {
-				s := dispatch.StateOf(*x)
-				done = &s
-				return errSkipUpdate
-			}
-			x.RunWith(runWith)                    // another agent starts a fresh session
-			x.Model = req.Model                   // the hub's task may have changed model since
-			x.SharedWork = x.SharedWork || shared // its session is in the shared config folder once it ran there
-			if n := len(req.Feedback); n > x.HubNotes {
-				x.Feedback = append(x.Feedback, req.Feedback[x.HubNotes:]...)
-				x.HubNotes = n
-			}
-			for _, a := range atts {
-				if !slices.ContainsFunc(x.Attachments, func(b model.Attachment) bool { return b.ID == a.ID }) {
-					x.Attachments = append(x.Attachments, a)
-				}
-			}
-			switch x.Status {
-			case model.StatusReview, model.StatusFailed, model.StatusDraft:
-				x.Status, x.Error, x.Paused = model.StatusQueued, "", false
-				x.AutoFixes, x.AutoMerge, x.SentBack = 0, false, ""
-			}
-			if x.Status == model.StatusQueued {
-				x.StartNow = req.StartNow
-			}
-			x.CapUSD, x.CapHit = hubTaskCap(req, x.CostUSD), 0
-			return nil
-		})
-		if done != nil {
-			slog.Info("runner: the hub sent a task finished here; told it where it stands", "task", req.HubTodoID, "status", done.Status)
-			writeJSON(w, http.StatusOK, dispatch.Accepted{ID: cur.ID, Resumed: true, Done: done})
-			return
-		}
+	if !found {
+		t, err := sv.createHubTodo(p, req, runWith, shared, atts)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 		s.Todos.Kick()
-		writeJSON(w, http.StatusOK, dispatch.Accepted{ID: t.ID, Resumed: true})
+		writeJSON(w, http.StatusCreated, dispatch.Accepted{ID: t.ID})
 		return
 	}
+	var done *dispatch.TaskState // finished here: not started again
+	t, err := sv.data.UpdateTodo(existing.ID, func(x *model.Todo) error {
+		done = nil
+		if x.Status == model.StatusMerged && !req.TakesDone {
+			return fmt.Errorf("%w: %s", errBadRequest, dispatch.AlreadyMerged)
+		}
+		if finished(x.Status, req.Rejoin) {
+			st := dispatch.StateOf(*x)
+			done = &st
+			return errSkipUpdate
+		}
+		applyHubResend(x, req, runWith, shared, atts)
+		return nil
+	})
+	if done != nil {
+		slog.Info("runner: the hub sent a task finished here; told it where it stands", "task", req.HubTodoID, "status", done.Status)
+		writeJSON(w, http.StatusOK, dispatch.Accepted{ID: existing.ID, Resumed: true, Done: done})
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	s.Todos.Kick()
+	writeJSON(w, http.StatusOK, dispatch.Accepted{ID: t.ID, Resumed: true})
+}
+
+// checkDiskRoom reports whether this runner has the disk space to start the
+// hub's task req; else it answers w with 507. Too full to build, the task
+// waits on the hub, its log saying why, rather than failing halfway with a
+// write error.
+func (s *Server) checkDiskRoom(w http.ResponseWriter, req dispatch.Task) bool {
+	if s.DiskRoom == nil {
+		return true
+	}
+	if err := s.DiskRoom(req.Disk); err != nil {
+		slog.Warn("runner: not starting a task: disk nearly full", "task", req.HubTodoID, "err", err)
+		writeError(w, http.StatusInsufficientStorage, err.Error())
+		return false
+	}
+	return true
+}
+
+// applyHubResend updates x, this runner's copy of the hub's task, for the
+// hub sending it again (req): its agent, model, new notes and files, and
+// back in the queue when it was in review, failed or a draft.
+func applyHubResend(x *model.Todo, req dispatch.Task, runWith string, shared bool, atts []model.Attachment) {
+	x.RunWith(runWith)                    // another agent starts a fresh session
+	x.Model = req.Model                   // the hub's task may have changed model since
+	x.SharedWork = x.SharedWork || shared // its session is in the shared config folder once it ran there
+	if n := len(req.Feedback); n > x.HubNotes {
+		x.Feedback = append(x.Feedback, req.Feedback[x.HubNotes:]...)
+		x.HubNotes = n
+	}
+	for _, a := range atts {
+		if !slices.ContainsFunc(x.Attachments, func(b model.Attachment) bool { return b.ID == a.ID }) {
+			x.Attachments = append(x.Attachments, a)
+		}
+	}
+	switch x.Status {
+	case model.StatusReview, model.StatusFailed, model.StatusDraft:
+		x.Status, x.Error, x.Paused = model.StatusQueued, "", false
+		x.AutoFixes, x.AutoMerge, x.SentBack = 0, false, ""
+	}
+	if x.Status == model.StatusQueued {
+		x.StartNow = req.StartNow
+	}
+	x.CapUSD, x.CapHit = hubTaskCap(req, x.CostUSD), 0
+}
+
+// createHubTodo creates this runner's copy of the hub's task req in p,
+// queued from the start: a report caught between creating a draft and
+// queueing it would tell the hub the task was canceled here.
+func (sv *service) createHubTodo(p model.Project, req dispatch.Task, runWith string, shared bool, atts []model.Attachment) (model.Todo, error) {
 	// The task it builds on is this runner's copy of the hub's, if it ran
 	// here; otherwise it starts fresh.
 	var buildsOn string
 	if parent, ok := sv.hubTodo(req.BuildsOn); ok && parent.ProjectID == p.ID {
 		buildsOn = parent.ID
 	}
-	// Queued from the start: a report caught between creating a draft and
-	// queueing it would tell the hub the task was canceled here.
-	t, err := sv.data.CreateQueuedTodo(model.Todo{
+	return sv.data.CreateQueuedTodo(model.Todo{
 		ProjectID: p.ID, Title: req.Title, Prompt: req.Prompt, Model: req.Model, Feedback: req.Feedback,
 		HubTodoID: req.HubTodoID, HubNotes: len(req.Feedback), StartNow: req.StartNow, BuildsOn: buildsOn, Agent: runWith,
 		SharedWork:  shared,
@@ -929,12 +954,6 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 		CapUSD:      hubTaskCap(req, 0),
 		LiveCommit:  liveCommitSHA(req.LiveCommit), LiveConflicts: req.LiveConflicts,
 	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	s.Todos.Kick()
-	writeJSON(w, http.StatusCreated, dispatch.Accepted{ID: t.ID})
 }
 
 // errSkipUpdate leaves a todo as it is (see hubTask).
