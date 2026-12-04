@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   BAG, BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
+  ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
   pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf,
 } from "./static/wallviews/divelogic.js";
 
@@ -211,4 +212,64 @@ test("the catch bag: none for an empty diff, log-sized and capped, split green a
   assert.deepEqual([one.items, one.green], [2, 1], "a needs[] entry counts too, and both kinds show");
   assert.equal(catchWords(run), "+90 −10 · 4 files");
   assert.equal(catchWords(catchOf(task("a", "review", { add: 1200 }), null, null)), "+1,200 −0");
+});
+
+test("a task's buddy team is its goal's, else its parent's", () => {
+  assert.equal(teamOf(task("a", "running")), "");
+  assert.equal(teamOf(task("a", "running", { parent: "P" })), "parent:P");
+  assert.equal(teamOf(task("a", "running", { parent: "P", goal: "G" })), "goal:G", "goal wins");
+});
+
+test("buddies take neighbouring spots, and others keep theirs", () => {
+  const pois = layoutPOIs(projects(1));
+  const at = (min) => `2026-12-04T10:0${min}:00Z`;
+  const solo = [task("a", "running", { since: at(0) }), task("b", "running", { since: at(1) }), task("c", "running", { since: at(2) })];
+  const before = targets(solo, pois);
+  // d, the newest, is a's buddy: it slots in right after a.
+  const ts = targets([...solo, task("d", "running", { since: at(3), goal: "G" })].map((t) => (t.id === "a" ? { ...t, goal: "G" } : t)), pois);
+  assert.equal(ts.get("a").slot, 0);
+  assert.equal(ts.get("d").slot, 1, "next to its buddy");
+  assert.equal(ts.get("b").slot, 2);
+  assert.deepEqual([before.get("a").x, before.get("a").z].map(Math.round), [ts.get("a").x, ts.get("a").z].map(Math.round), "the team's first keeps its place");
+  // Without teams, the same tasks order by age alone.
+  const plain = targets([...solo, task("d", "running", { since: at(3) })], pois);
+  assert.deepEqual(["a", "b", "c", "d"].map((id) => plain.get(id).slot), [0, 1, 2, 3]);
+});
+
+test("buddy lines join each to the next in the water, not on the boat", () => {
+  const pois = layoutPOIs(projects(1));
+  const list = [
+    task("a", "running", { parent: "P", since: "2026-12-04T10:00:00Z" }), task("b", "running", { parent: "P", since: "2026-12-04T10:01:00Z" }),
+    task("c", "review", { parent: "P" }), task("d", "draft", { parent: "P" }), task("e", "queued", { parent: "Q" }), task("f", "queued"),
+  ];
+  const links = buddyLinks(list, targets(list, pois));
+  assert.deepEqual(links, [["a", "b"], ["b", "c"]], "a chain, not every pair; the draft and lone ones have none");
+  assert.equal(teamSizes(list).get("parent:P"), 4);
+});
+
+test("buddy lines part into stubs as buddies draw apart, without a jump", () => {
+  assert.deepEqual(ropeSpans(1), [[0, 1]]);
+  assert.deepEqual(ropeSpans(ROPE.max), [[0, 1]]);
+  const just = ropeSpans(ROPE.max + 0.01);
+  assert.equal(just.length, 2);
+  assert.ok(just[0][1] > 0.49, "it parts in the middle");
+  const far = ropeSpans(40);
+  assert.ok(Math.abs(far[0][1] * 40 - ROPE.stub) < 1e-9 && Math.abs((1 - far[1][0]) * 40 - ROPE.stub) < 1e-9, "only stubs across the scene");
+  assert.ok(ropeSag(0.5) > ropeSag(ROPE.max), "slack when close");
+  const p = ropePoint({ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, 0.5, 0.3);
+  assert.deepEqual(p, { x: 1, y: -0.3, z: 0 });
+});
+
+test("a failed team floats together", () => {
+  const list = [task("a", "failed", { goal: "G" }), task("b", "failed", { goal: "G", since: "2026-12-04T10:05:00Z" }), task("c", "failed")];
+  const ts = targets(list, new Map());
+  assert.ok(Math.hypot(ts.get("a").x - ts.get("b").x, ts.get("a").z - ts.get("b").z) < 2);
+  assert.deepEqual(ts.get("a"), targets([task("a", "failed"), task("c", "failed")], new Map()).get("a"), "the first keeps its own spot");
+});
+
+test("teams work on public-mode data: ids only, no names", () => {
+  const pois = layoutPOIs(projects(1));
+  const anon = (id, extra) => task(id, "queued", { title: "Task in Project A", ...extra });
+  const list = [anon("a", { goal: "01HX" }), anon("b", { goal: "01HX" })];
+  assert.deepEqual(buddyLinks(list, targets(list, pois)), [["a", "b"]]);
 });

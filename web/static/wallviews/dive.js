@@ -11,8 +11,8 @@
 // things go (Node tests check it), divescene.js and divemodels.js draw.
 import { createScene } from "./divescene.js";
 import {
-  BAR, BOAT, POSE, STATE_WORDS, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
-  entersFromBoat, onBoat, pathDuration, planPath, samplePath, sayOffset, speechOf, targets,
+  BAR, BOAT, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
+  entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
 
@@ -31,8 +31,12 @@ let hud = null, tags = null, card = null;
 // bob), yaw, pitch, look, color, leaving, tag (its label), bubbleAt, run
 // (its running[] entry), say (its speech bubble), sayKind, sayOff, files
 // (its latest file count), catch (its catch bag, catchOf), bagSize (the
-// bag's size as drawn, easing to the catch's) }.
+// bag's size as drawn, easing to the catch's), drawn (where it was drawn
+// this frame, and how faded, or null) }.
 const divers = new Map();
+// The buddy lines (divelogic buddyLinks), and each team's size.
+let links = [];
+let teams = new Map();
 let pois = new Map();
 let poiKey = "";
 let drawn = false; // the view has had data: later tasks arrive, not appear
@@ -98,6 +102,8 @@ function syncDivers(data) {
     d.target = tgt;
     d.color = color;
   }
+  links = buddyLinks(list, tgts);
+  teams = teamSizes(list);
   // A task gone from the list swims away out of view.
   for (const d of divers.values()) {
     if (seen.has(d.id) || d.leaving) continue;
@@ -126,6 +132,7 @@ function frame() {
   scene.divers.begin();
   for (const d of divers.values()) {
     let p = null;
+    d.drawn = null;
     if (d.legs.length) {
       p = samplePath(d.legs, t - d.start);
       if (p.done) {
@@ -189,6 +196,7 @@ function frame() {
 
     const kick = still ? 0 : Math.sin(t * P.rate + d.look.phase) * P.kick;
     const working = !moving && d.state === "running";
+    if (!d.leaving) d.drawn = { x: d.pos.x, y: y + 0.25, z: d.pos.z, fade };
     scene.divers.draw({
       id: d.id, x: d.pos.x, y, z: d.pos.z, yaw: d.yaw, pitch: d.pitch, scale: d.look.scale,
       legs: [P.leg + kick, P.leg - kick], fade, look: d.look, color: d.color, t,
@@ -206,6 +214,7 @@ function frame() {
     else hush(d);
   }
   scene.divers.end();
+  drawRopes(t, still);
 
   // A trickle of bubbles from the wreck.
   if (!still && t >= ambientAt) {
@@ -221,6 +230,37 @@ function frame() {
     layoutTags();
     layoutAt = t + 0.25;
   }
+}
+
+// ---- buddy lines ----
+
+// drawRopes draws a slack line between each pair of buddies drawn this
+// frame (in the water: buddyLinks leaves out the boat). It sways a little
+// in the current, or hangs still with reduced motion; as buddies draw
+// apart it parts into stubs (ropeSpans).
+function drawRopes(t, still) {
+  scene.ropes.begin();
+  for (const [ia, ib] of links) {
+    let a = divers.get(ia)?.drawn, b = divers.get(ib)?.drawn;
+    if (!a || !b) continue;
+    // Tied on at each diver's side toward the other, not inside its body.
+    const hx = b.x - a.x, hz = b.z - a.z, flat = Math.hypot(hx, hz);
+    if (flat > 0.01) {
+      const k = Math.min(0.4, flat * 0.3) / flat;
+      a = { ...a, x: a.x + hx * k, z: a.z + hz * k };
+      b = { ...b, x: b.x - hx * k, z: b.z - hz * k };
+    }
+    const dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    const sag = ropeSag(dist) * (still ? 1 : 1 + Math.sin(t * 0.8 + a.x + b.z) * 0.18);
+    const fade = Math.min(a.fade, b.fade);
+    for (const [s0, s1] of ropeSpans(dist)) {
+      const n = Math.max(2, Math.round((s1 - s0) * 8));
+      const pts = [];
+      for (let i = 0; i <= n; i++) pts.push(ropePoint(a, b, s0 + ((s1 - s0) * i) / n, sag));
+      scene.ropes.draw(pts, fade);
+    }
+  }
+  scene.ropes.end();
 }
 
 // ---- the catch bag ----
@@ -539,6 +579,8 @@ function showCard(id, x, y) {
     h("div", { class: "meta" }, h("span", { class: "dot", style: `background:#${d.color.toString(16).padStart(6, "0")}` }), t.project || "Project"),
     h("div", { class: "meta" }, (STATE_WORDS[t.state] || t.state) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")),
     ...(sp ? [h("div", { class: "meta" }, SAY_NAMES[sp.kind])] : []),
+    // Only the count: a team's goal or parent may not be named here.
+    ...(teams.get(teamOf(t)) > 1 ? [h("div", { class: "meta" }, `Buddy team of ${teams.get(teamOf(t))}`)] : []),
     ...(d.catch ? [h("div", { class: "meta" }, "Catch: " + catchWords(d.catch))] : []));
   card.hidden = false;
   const w = box.clientWidth, ht = box.clientHeight;
@@ -628,6 +670,8 @@ export default {
     scene?.dispose();
     scene = null;
     divers.clear();
+    links = [];
+    teams = new Map();
     places.length = 0;
     pois = new Map();
     poiKey = "";

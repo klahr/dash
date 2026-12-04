@@ -228,6 +228,12 @@ that share. A task with no diff has no bag. The diver takes the bag down to the 
 at the safety stop, and on board hangs it over the boat's rail. Tap a diver to see the counts.
 The public view shows the bag too.
 
+Tasks from the same goal, or else under the same parent task, dive as a buddy team. In each
+place buddies take neighbouring spots, and in the water a short, slack line joins each buddy to
+the next. When buddies are in different places (one working at the wreck, one at the safety
+stop), the line parts and only a short stub stays at each diver. A tapped diver's card says how
+big its team is. Goals and parents are ids, so the public view groups teams too, without names.
+
 When a task changes state its diver swims there: a backward roll off the boat, down the line to
 the wreck, up to the safety stop, up the ladder. A diver coming up from the wreck always stops at
 5 m, and stays there until its task is merged. A new task that is queued or already running
@@ -239,7 +245,7 @@ divers in the water, working, at the safety stop, and back on board today (today
 Tap or click a diver to see its title, its state and its diff.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
-move without kicking or bobbing, catch bags hang still and change size at once, the fish and the water stand still, no bubbles rise, and speech
+move without kicking or bobbing, catch bags and buddy lines hang still, bags change size at once, the fish and the water stand still, no bubbles rise, and speech
 bubbles fade in without popping. In privacy mode
 the tags show only what the public view shows. When the data goes stale, the scene dims and
 the notice says how old it is.

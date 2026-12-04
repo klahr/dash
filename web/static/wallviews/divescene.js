@@ -1,6 +1,6 @@
 // The Dive wall view's 3D scene (Three.js): the water, the light, the boat,
 // the wreck and the sand, the fish, bubbles and drifting specks, the
-// points of interest's markers, and the divers, drawn instanced from what
+// points of interest's markers, the divers and their buddy lines, drawn instanced from what
 // dive.js says each frame. No shadows and two lights, so a modest TV box
 // keeps 60 fps at 1080p.
 import * as THREE from "../vendor/three/three.module.js";
@@ -289,6 +289,52 @@ class Divers {
   }
 }
 
+// ---- buddy lines ----
+
+const ROPE_SEGS = 8; // straight pieces per line, for its sag
+const UP = new THREE.Vector3(0, 1, 0);
+
+// Ropes draws the buddy lines: each a chain of thin pieces through the
+// points dive.js gives, faded with its divers.
+class Ropes {
+  constructor(scene, cap = CAP * 2 * ROPE_SEGS) {
+    this.cap = cap;
+    const geo = new THREE.CylinderGeometry(0.05, 0.05, 1, 5, 1, true);
+    this.mesh = instanced(geo, fading(new THREE.MeshLambertMaterial({ color: 0xffe7a8, emissive: 0x5a4a20 })), cap, { fade: true });
+    scene.add(this.mesh);
+    this.m = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+    this.v = new THREE.Vector3();
+    this.dir = new THREE.Vector3();
+    this.s = new THREE.Vector3();
+  }
+
+  begin() {
+    this.n = 0;
+  }
+
+  // draw adds a line through pts ({ x, y, z }…), at fade.
+  draw(pts, fade) {
+    for (let i = 1; i < pts.length && this.n < this.cap; i++) {
+      const a = pts[i - 1], b = pts[i];
+      this.dir.set(b.x - a.x, b.y - a.y, b.z - a.z);
+      const len = this.dir.length();
+      if (len < 1e-4) continue;
+      this.q.setFromUnitVectors(UP, this.dir.divideScalar(len));
+      this.m.compose(this.v.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), this.q, this.s.set(1, len, 1));
+      const k = this.n++;
+      this.mesh.setMatrixAt(k, this.m);
+      this.mesh.geometry.attributes.fade.array[k] = fade;
+    }
+  }
+
+  end() {
+    this.mesh.count = this.n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.geometry.attributes.fade.needsUpdate = true;
+  }
+}
+
 // ---- bubbles, specks and fish ----
 
 class Bubbles {
@@ -514,6 +560,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
 
   const markers = new Markers(scene, glowTexture());
   const divers = new Divers(scene);
+  const ropes = new Ropes(scene);
   const bubbles = new Bubbles(scene);
   const specks = new Specks(scene);
   const fish = new Fish(scene);
@@ -580,7 +627,7 @@ export function createScene(canvas, { reducedMotion = false } = {}) {
   fish.update(0);
   specks.update(0, 0);
   return {
-    resize, render, project, pick, divers, bubbles, boatBob, camera,
+    resize, render, project, pick, divers, ropes, bubbles, boatBob, camera,
     setPOIs: (list) => markers.set(list),
     setReducedMotion(on) {
       drift = !on;

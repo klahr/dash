@@ -166,6 +166,103 @@ function order(a, b) {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+// ---- buddy teams ----
+//
+// Tasks with the same goal, or else the same parent, dive as a buddy team:
+// they keep together where they are, and a short slack line joins each to
+// the next in the water. Goal and parent are opaque ids (also in public
+// mode), so a team needs no names.
+
+// teamOf is a task's buddy team: its goal's, else its parent's, else "".
+export function teamOf(t) {
+  if (t?.goal) return "goal:" + t.goal;
+  if (t?.parent) return "parent:" + t.parent;
+  return "";
+}
+
+// teamOrder sorts a group's tasks by cmp, then pulls each team's members
+// up behind its first one, so buddies get neighbouring spots. A task with
+// no team, or alone in the group, keeps the place cmp gives it, and a buddy
+// joining or leaving moves only the divers after it, as any arrival does.
+// keyOf is a task's team within the group. Returns the sorted list and,
+// for each task id, its team's first member and its place in the team.
+function teamOrder(list, cmp, keyOf = teamOf) {
+  list.sort(cmp);
+  const first = new Map(), at = new Map();
+  list.forEach((t, i) => {
+    const k = keyOf(t) || "#" + t.id;
+    if (!first.has(k)) first.set(k, { i, id: t.id });
+    at.set(t.id, { key: k, first: first.get(k).i, i });
+  });
+  list.sort((a, b) => at.get(a.id).first - at.get(b.id).first || at.get(a.id).i - at.get(b.id).i);
+  const team = new Map(), seen = new Map();
+  for (const t of list) {
+    const k = at.get(t.id).key, n = seen.get(k) || 0;
+    seen.set(k, n + 1);
+    team.set(t.id, { lead: first.get(k).id, k: n });
+  }
+  return team;
+}
+
+// The order buddy lines run through the places, so a team spread over
+// several runs the way the dive goes.
+const GROUP_RANK = { queued: 0, blocked: 1, running: 2, stop: 3, failed: 4 };
+
+// buddyLinks are the buddy lines to draw: pairs [id, id] of neighbours in a
+// team, each member to the next by where it is (targets()'s group and slot),
+// not every pair. Divers on the boat, or hidden, have none.
+export function buddyLinks(tasks, tgts) {
+  const teams = new Map();
+  for (const t of tasks || []) {
+    const k = teamOf(t), g = t && tgts.get(t.id);
+    if (!k || !g || g.hidden || onBoat(g.state)) continue;
+    if (!teams.has(k)) teams.set(k, []);
+    teams.get(k).push({ id: t.id, g });
+  }
+  const rank = (g) => GROUP_RANK[g.group.split(":")[0]] ?? 9;
+  const out = [];
+  for (const list of teams.values()) {
+    list.sort((a, b) => rank(a.g) - rank(b.g) || (a.g.group < b.g.group ? -1 : a.g.group > b.g.group ? 1 : 0) || a.g.slot - b.g.slot);
+    for (let i = 1; i < list.length; i++) out.push([list[i - 1].id, list[i].id]);
+  }
+  return out;
+}
+
+// teamSizes is how many tasks are in each team, by teamOf.
+export function teamSizes(tasks) {
+  const n = new Map();
+  for (const t of tasks || []) {
+    const k = teamOf(t);
+    if (k) n.set(k, (n.get(k) || 0) + 1);
+  }
+  return n;
+}
+
+// ROPE is a buddy line: as long as it runs whole (m), the stub each end
+// keeps when its buddies are farther apart, and how much it sags when slack.
+export const ROPE = { max: 3.6, stub: 0.6, sag: 0.45 };
+
+// ropeSpans are the parts of the line between two buddies dist apart that
+// show, as [from, to] along it (0 at one diver, 1 at the other): all of it
+// up to ROPE.max; past that it parts in the middle and each half shrinks,
+// as the buddies draw apart, to a stub, so it never stretches across the
+// scene and never jumps.
+export function ropeSpans(dist) {
+  if (!(dist > 0.01)) return [];
+  if (dist <= ROPE.max) return [[0, 1]];
+  const half = Math.max(ROPE.stub, ROPE.max / 2 - (dist - ROPE.max)) / dist;
+  return [[0, half], [1 - half, 1]];
+}
+
+// ropeSag is how far the middle of a line between buddies dist apart hangs
+// below the straight: slack when they are close, nearly taut at ROPE.max.
+export const ropeSag = (dist) => Math.max(0.06, ROPE.sag * (1 - dist / (ROPE.max * 1.15)));
+
+// ropePoint is the point s (0…1) along a line from a to b that sags by sag.
+export function ropePoint(a, b, s, sag) {
+  return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s - sag * 4 * s * (1 - s), z: a.z + (b.z - a.z) * s };
+}
+
 // Where divers on the boat sit: kitting up on its edges (drafts, the side
 // toward the camera first), and on the deck's benches (merged).
 export const EDGE_SPOTS = 24;
@@ -205,11 +302,20 @@ export function targets(tasks, pois) {
     add(key, t);
   }
   const out = new Map();
-  const put = (t, spot, pose, extra = {}) => out.set(t.id, { state: t.state, pose, x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw || 0, ...extra });
+  let group = "", slot = 0;
+  const put = (t, spot, pose, extra = {}) => out.set(t.id, { state: t.state, pose, x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw || 0, group, slot, ...extra });
   for (const [key, list] of groups) {
-    // At the stop, merging divers hang at the ladder's end of the bar.
-    list.sort(key === "stop" ? (a, b) => (a.state === b.state ? order(a, b) : a.state === "merging" ? -1 : 1) : order);
+    // At the stop, merging divers hang at the ladder's end of the bar. On
+    // the boat the seats go side to side, so teams make no difference
+    // there; in the water buddies take neighbouring spots.
+    const stop = key === "stop";
+    const cmp = stop ? (a, b) => (a.state === b.state ? order(a, b) : a.state === "merging" ? -1 : 1) : order;
+    let team = new Map();
+    if (onBoat(key)) list.sort(cmp);
+    else team = teamOrder(list, cmp, stop ? (t) => teamOf(t) && t.state + "|" + teamOf(t) : teamOf);
+    group = key;
     list.forEach((t, i) => {
+      slot = i;
       const n = list.length;
       switch (key.split(":")[0]) {
         case "draft":
@@ -247,9 +353,14 @@ export function targets(tasks, pois) {
           put(t, { x, y: BAR.y - 0.9 - row * 1.4, z: BAR.z + (k % 2 ? 0.5 : -0.5) + row * 0.6, yaw: 0 }, POSE.hold);
           break;
         }
-        case "failed":
-          put(t, failedSpot(t.id, i), POSE.limp);
+        case "failed": {
+          // A failed team floats together, in a row from its first member's
+          // spot (which is where it would float alone).
+          const m = team.get(t.id);
+          const lead = m && m.k ? failedSpot(m.lead, i - m.k) : failedSpot(t.id, i);
+          put(t, m && m.k ? { ...lead, x: lead.x + m.k * 1.8, z: lead.z + (m.k % 2 ? 0.5 : 0) } : lead, POSE.limp);
           break;
+        }
         default:
           put(t, { x: LINE.x + 2, y: -1.5, z: LINE.z + 2 }, POSE.float);
       }

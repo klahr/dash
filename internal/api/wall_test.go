@@ -985,6 +985,15 @@ func TestWallTasks(t *testing.T) {
 	if len(d.Tasks) != len(want) {
 		t.Errorf("public mode: %d tasks", len(d.Tasks))
 	}
+	// Parent and goal stay, as opaque ids, so the Dive view still groups
+	// buddy teams; the parent's title is checked gone above.
+	byID = map[string]wallTask{}
+	for _, x := range d.Tasks {
+		byID[x.ID] = x
+	}
+	if byID[dep.ID].Parent != parent.ID || byID[dep2.ID].Parent != parent.ID || byID[running.ID].Goal != "g1" {
+		t.Errorf("public mode parent/goal: %+v %+v %+v", byID[dep.ID], byID[dep2.ID], byID[running.ID])
+	}
 }
 
 // The per-task list is cut at wallMaxTasks, keeping what is going on and
