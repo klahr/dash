@@ -88,6 +88,18 @@ func readShown(path string, types map[string]string, max int64, things, notType 
 	if !ok {
 		return File{}, fmt.Errorf("%s %s", name, notType)
 	}
+	// Stat before opening: opening a named pipe for reading blocks until
+	// something writes to it.
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return File{}, fmt.Errorf("there is no file %s", path)
+	}
+	if err != nil {
+		return File{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return File{}, fmt.Errorf("%s isn't a file", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -96,7 +108,7 @@ func readShown(path string, types map[string]string, max int64, things, notType 
 		return File{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err != nil {
 		return File{}, err
 	}
