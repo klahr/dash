@@ -101,7 +101,8 @@ busyForm(totpForm, async () => {
       const left = data.recovery_codes_left;
       totpForm.replaceChildren(
         el("p", {}, `You signed in with a recovery code. ${left === 0 ? "You have none left" : `${left} left`}: make new ones under Account → Sign-in in the account menu${left < 3 ? " now" : ""}.`),
-        el("button", { class: "btn primary", type: "button", onclick: go }, "Continue"),
+        // The server can ask for a new password in the same answer.
+        el("button", { class: "btn primary", type: "button", onclick: () => (data.change_password ? passwordReset() : go()) }, "Continue"),
       );
       totpForm.querySelector("button").focus();
       return;
