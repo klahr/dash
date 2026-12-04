@@ -429,12 +429,13 @@ function onTap(e) {
 
 // ---- the view ----
 
-// Space shows or hides the HUD, for a clear view of the scene.
+// Space shows or hides the GUI (the HUD, the labels and a tapped diver's
+// card), for a clear view of the scene.
 function onKey(e) {
   if (e.key !== " " || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.("input, textarea, select, button, [contenteditable]")) return;
   e.preventDefault();
-  hud?.classList.toggle("off");
+  box?.classList.toggle("gui-off");
 }
 
 function onResize() {

@@ -3,7 +3,7 @@
    the host's --u (a pixel of a 1920×1080 screen), so they read on a TV. */
 .dive{position:fixed;inset:0;overflow:hidden;background:#0f4e78}
 .dive-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;transition:filter .8s}
-.dive-tags{position:absolute;inset:0;pointer-events:none;transition:opacity .8s}
+.dive-tags{position:absolute;inset:0;pointer-events:none;transition:opacity .8s,visibility .8s}
 
 /* Stale data: the scene dims and the host's notice says how old it is. */
 .dive.stale .dive-canvas{filter:saturate(.35) brightness(.45)}
@@ -39,7 +39,6 @@
 .dive-hud{position:absolute;left:calc(28 * var(--u));bottom:calc(24 * var(--u));padding:calc(16 * var(--u)) calc(22 * var(--u));
   border-radius:calc(18 * var(--u));background:rgba(6,24,40,.66);color:#fff;
   box-shadow:0 calc(4 * var(--u)) calc(24 * var(--u)) rgba(0,0,0,.25);transition:opacity .4s,visibility .4s}
-.dive-hud.off{opacity:0;visibility:hidden}
 .dive-hud .top{display:flex;justify-content:space-between;align-items:baseline;gap:calc(24 * var(--u))}
 .dive-hud .org{font-size:calc(22 * var(--u));color:#cde7f5;font-weight:600}
 .dive-hud .clock{font-size:calc(40 * var(--u));font-weight:700;font-variant-numeric:tabular-nums}
@@ -59,6 +58,10 @@
 .dive-card{position:absolute;max-width:calc(560 * var(--u));padding:calc(14 * var(--u)) calc(18 * var(--u));border-radius:calc(14 * var(--u));
   background:rgba(6,24,40,.9);color:#fff;font-size:calc(22 * var(--u));box-shadow:0 calc(6 * var(--u)) calc(30 * var(--u)) rgba(0,0,0,.4)}
 .dive-card[hidden]{display:none}
+
+/* Space hides the GUI: the HUD, the labels and the card. Hidden by
+   visibility, not display, so the labels keep their measured sizes. */
+.dive.gui-off .dive-hud,.dive.gui-off .dive-tags,.dive.gui-off .dive-card{opacity:0;visibility:hidden}
 .dive-card .title{font-weight:700;margin-bottom:calc(6 * var(--u))}
 .dive-card .meta{display:flex;align-items:center;gap:calc(8 * var(--u));color:#cde7f5}
 
