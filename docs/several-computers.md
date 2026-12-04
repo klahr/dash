@@ -444,7 +444,9 @@ agent.
 
 Its owner and the org's admins can:
 
-- **Pause** it: it finishes what it is running and gets no new tasks;
+- **Pause** it: it finishes what it is running and gets no new tasks. **Resume** it to give it
+  tasks again. The **Taking tasks** switch on its line in the [status popover](status.md) does the
+  same without opening **Runners**;
 - set **At once**, how many of the hub's tasks it runs at a time (0: its own `-parallel`);
 - **Revoke…** it (there, or under **Runners → Overview → Runners you registered**): it is disconnected at once, its token stops
   working (the hub keeps only a hash of it) and it works on no project any more. Tasks it was

@@ -3675,7 +3675,18 @@ a.claude-incident-name:hover { text-decoration: underline; }
 .status-runner-update { flex: none; color: var(--running); font-size: var(--fs-xs); }
 .status-runner-count { flex: none; font-family: var(--mono); font-size: var(--fs-2xs); color: var(--faint); }
 .status-runner-more { padding-left: 32px; color: var(--faint); font-size: var(--fs-xs); }
-@media (pointer: coarse) { .status-runner { min-height: 44px; } }
+/* A runner's Taking tasks switch, beside its line (not in its button): .toggle's track and knob, smaller. */
+.status-runner-item { display: flex; align-items: center; gap: 2px; }
+.status-runner-item > .status-runner { flex: 1; min-width: 0; }
+.status-runner-pause { flex: none; display: inline-flex; align-items: center; justify-content: center; position: relative; width: 40px; min-height: 30px; padding: 0; border-radius: var(--r-m); cursor: pointer; }
+.status-runner-pause::before { content: ""; width: 28px; height: 16px; border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--line); box-sizing: border-box; transition: background .15s; }
+.status-runner-pause::after { content: ""; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transform: translateX(-6px); transition: transform .15s var(--ease), background .15s; }
+.status-runner-pause[aria-checked="true"]::before { background: color-mix(in srgb, var(--accent2) 35%, var(--raised)); border-color: var(--accent2); }
+.status-runner-pause[aria-checked="true"]::after { transform: translateX(6px); background: var(--accent2); }
+.status-runner-pause:hover { background: var(--raised); }
+.status-runner-pause:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .status-runner-pause::before, .status-runner-pause::after { transition: none; } }
+@media (pointer: coarse) { .status-runner, .status-runner-pause { min-height: 44px; } .status-runner-pause { width: 48px; } }
 .ci-tag, .sentback-tag { color: var(--failed); }
 .err-text { color: var(--failed); }
 .link.inline { min-height: 0; padding: 0; font: inherit; font-weight: 600; gap: 4px; vertical-align: bottom; }

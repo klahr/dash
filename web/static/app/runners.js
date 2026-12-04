@@ -507,7 +507,8 @@ function runnerUsageMeters(r) {
 
 // The status popover's Runners row (only on a hub): a line per runner with
 // its dot, name and tasks running of its slots, online ones first; past
-// runnerRows the offline rest fold into one line. ⬆ marks a runner that
+// runnerRows the offline rest fold into one line. A runner the viewer can
+// manage has a Taking tasks switch at the end of its line. ⬆ marks a runner that
 // runs another Dash version than the hub; its tooltip has the update command.
 const runnerRows = 6;
 export function renderRunnersStatus() {
@@ -523,7 +524,8 @@ export function renderRunnersStatus() {
       : runnerTone(r).label;
     const update = outdated ? `Runs ${r.version}, the hub runs ${runnerInfo.version}. To update it, run on ${r.name}:\n${installCmd(runnerInfo.hub)}` : "";
     const diskWarn = diskWarning(r);
-    return h("li", {}, h("button", {
+    // The Taking tasks switch (pauseSwitch) is the line's sibling, not inside its button.
+    return h("li", { class: "status-runner-item" }, h("button", {
       type: "button", class: `status-runner tone-${st.tone}`, style: toneStyle(st.tone), title: [`${r.name}: ${st.text}`, runnerOS(r)?.label, diskWarn, update].filter(Boolean).join("\n"),
       "data-focus-key": `runner:${r.id}`,
       onclick: attempt(async () => { closeStatus(); await openRunners(r.id); }),
@@ -534,7 +536,8 @@ export function renderRunnersStatus() {
     diskWarn ? h("span", { class: "status-runner-disk", "aria-hidden": "true" }, ico("alert")) : null,
     outdated ? h("span", { class: "status-runner-update", "aria-hidden": "true" }, "⬆") : null,
     h("span", { class: "status-runner-count" }, count),
-    diskWarn || outdated ? h("span", { class: "sr-only" }, (diskWarn ? ", disk nearly full" : "") + (outdated ? ", update available" : "")) : null));
+    diskWarn || outdated ? h("span", { class: "sr-only" }, (diskWarn ? ", disk nearly full" : "") + (outdated ? ", update available" : "")) : null),
+    pauseSwitch(r));
   };
   // The row's summary: how many are online and how many tasks run on them.
   const online = list.filter((r) => r.online);
@@ -857,11 +860,48 @@ function runnerActions(r) {
 // toggleSetting is a setting row whose button turns runner r's key on or
 // off, says so (toastOn when it turns on, toastOff when off) and redraws.
 function toggleSetting(r, key, { title, hint, icon, label, toastOn, toastOff, attrs = {} }) {
-  return settingRow(title, hint, ib({ class: "btn small", type: "button", ...attrs, onclick: attempt(async () => {
-    await patchRunner(r, { [key]: !r[key] });
-    toast(r[key] ? toastOff : toastOn);
-    await renderRunners();
-  }) }, icon, label));
+  return settingRow(title, hint, ib({ class: "btn small", type: "button", ...attrs,
+    onclick: attempt(() => flipRunner(r, key, { toastOn, toastOff })) }, icon, label));
+}
+
+// flipRunner turns runner r's key on or off, says so (toastOn when it turns
+// on, toastOff when off) and loads the runners again, which redraws the
+// Runners sheet and the status popover.
+async function flipRunner(r, key, { toastOn, toastOff }) {
+  await patchRunner(r, { [key]: !r[key] });
+  toast(r[key] ? toastOff : toastOn);
+  await renderRunners();
+}
+
+// pauseToasts is what pausing (toastOn) and resuming (toastOff) runner r
+// says, from the Runners sheet or the status popover.
+const pauseToasts = (r) => ({
+  toastOn: `${r.name} paused: it finishes what it runs and takes no new tasks`,
+  toastOff: `${r.name} takes tasks again`,
+});
+
+// pauseSwitch is the status popover's Taking tasks switch for runner r, at
+// the end of its line: on, it takes tasks; off, it is paused. Only for a
+// runner the viewer can manage and that takes tasks (not a planner's). An
+// offline runner can be paused too: the hub keeps the setting.
+let pausing = false; // a switch's change is on its way: a second click waits for it
+function pauseSwitch(r) {
+  if (!r.can_manage || r.claude_only) return null;
+  return h("button", {
+    type: "button", class: "status-runner-pause", role: "switch", "aria-checked": String(!r.paused),
+    "aria-label": `${r.name}: taking tasks`, title: r.paused ? `Resume ${r.name}` : `Pause ${r.name}`,
+    "data-focus-key": `runner-pause:${r.id}`,
+    onclick: attempt(async () => {
+      if (pausing) return;
+      pausing = true;
+      try {
+        await flipRunner(r, "paused", pauseToasts(r));
+      } finally {
+        pausing = false;
+      }
+      renderRunnersStatus(); // also before the projects have loaded
+    }),
+  });
 }
 
 // runnerManage is what runner r's owner and the org's admins can change;
@@ -880,8 +920,7 @@ function runnerManage(r) {
       title: r.paused ? "Paused" : "Taking tasks",
       hint: r.paused ? "Takes no new tasks until resumed." : "Pausing finishes what it runs, then takes no new tasks.",
       icon: r.paused ? "play" : "pause", label: r.paused ? "Resume" : "Pause",
-      toastOn: `${r.name} paused: it finishes what it runs and takes no new tasks`,
-      toastOff: `${r.name} takes tasks again`,
+      ...pauseToasts(r),
     }),
     toggleSetting(r, "shared", {
       title: "Take other members' tasks",

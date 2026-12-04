@@ -32,6 +32,10 @@ Each row says what is going on, and its button goes to where you fix it:
 A row shows only while it has something to say, except **Live updates**, and **Claude usage**
 and **Runners** where Dash has them.
 
+On the **Runners** row, a runner you can manage has a **Taking tasks** switch at the end of its line.
+Turn it off to pause the runner: it finishes what it is running and takes no new tasks. Turn it on
+to resume it. The popover stays open. This works for an offline runner too.
+
 ## Banners on the board
 
 Only what stops work is a banner above the board:
