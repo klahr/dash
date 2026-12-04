@@ -1396,7 +1396,7 @@ export async function openRunners(id) {
 // Enter in a field (tasks at once, the new runner's name) commits it rather
 // than submitting the sheet's form, which would close it.
 $("#runners-form").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); e.target.blur(); }
+  if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) { e.preventDefault(); e.target.blur(); }
 });
 
 // openAddRunner opens the runners sheet straight on a new runner code.

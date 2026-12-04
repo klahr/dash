@@ -501,10 +501,18 @@ function scanSlug(title) {
 }
 
 $("#scan-new").addEventListener("click", () => openScanEditor());
-$("#scan-form").addEventListener("submit", attempt(async (e) => {
+// Save is busy until the answer comes: a second click (or Enter) meanwhile
+// would send the scan again and fail as a name already taken.
+let scanSaving = false;
+$("#scan-form").addEventListener("submit", (e) => {
   if (e.submitter?.value !== "save") return;
   e.preventDefault(); // stays open if saving fails
-  const f = e.target;
+  if (scanSaving) return;
+  scanSaving = true;
+  attempt(() => busy(e.submitter, () => saveScan(e.target), { label: "Saving…" }))()
+    .finally(() => { scanSaving = false; });
+});
+async function saveScan(f) {
   const body = {
     name: f.name.value.trim() || scanSlug(f.title.value.trim()), title: f.title.value.trim(), kind: f.kind.value, scope: f.scope.value,
     path: f.path.value.trim(), model: f.model.value, effort: f.effort.value, schedule: f.schedule.value.trim(),
@@ -528,7 +536,7 @@ $("#scan-form").addEventListener("submit", attempt(async (e) => {
   $("#scan-sheet").close();
   await loadScans();
   toast(`${what} ${body.title || body.name}`, { tone: "ok" });
-}));
+}
 
 // scanApprovals shows what a repository template asks for that the user
 // hasn't approved: tools beyond read-only (it runs read-only until then) and

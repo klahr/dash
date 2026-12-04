@@ -95,7 +95,7 @@ async function createWallToken() {
 }
 
 $("#wall-token-create").addEventListener("click", attempt((e) => busy(e.currentTarget, createWallToken)));
-$("#wall-token-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#wall-token-create").click(); } });
+$("#wall-token-name").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("#wall-token-create").click(); } });
 $("#wall-form").addEventListener("change", () => {
   store.setJSON("dash.wall", wallOpts());
   renderWallLink();

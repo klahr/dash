@@ -480,7 +480,7 @@ function saveEnvs() {
 $("#settings-env-add").addEventListener("click", addEnv);
 $("#settings-envs").addEventListener("change", (e) => { if (e.target.matches("input:not([type=hidden]), textarea, select")) saveEnvs(); });
 // Enter in one of its one-line fields saves the list (the form's own handler keeps it from submitting).
-$("#settings-envs").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input:not(.label-picker-input)")) saveEnvs(); });
+$("#settings-envs").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.target.matches("input:not(.label-picker-input)")) saveEnvs(); });
 $("#settings-sheet").addEventListener("close", () => { if (JSON.stringify(cleanEnvs(envDraft)) !== shownEnvs) saveEnvs(); });
 
 // renderRunsOnPreview lists the org's runners as the typed labels would

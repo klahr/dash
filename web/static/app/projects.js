@@ -845,7 +845,7 @@ function renderGitHubRepos() {
 }
 $("#gh-filter").addEventListener("input", renderGitHubRepos);
 $("#gh-filter").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); $(".gh-repo:not(.linked)", $("#gh-list"))?.click(); }
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $(".gh-repo:not(.linked)", $("#gh-list"))?.click(); }
 });
 
 // ---- Adding it: the pane shows the steps, each ticking off as it is done:
@@ -1483,9 +1483,9 @@ $("#org-invite-send").addEventListener("click", attempt((e) => busy(e.currentTar
 $("#org-new").addEventListener("click", attempt(newOrg));
 $("#org-require-2fa").addEventListener("change", attempt(setRequire2FA));
 $("#org-name-save").addEventListener("click", attempt(setOrgName));
-$("#org-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); attempt(setOrgName)(); } });
+$("#org-name").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); attempt(setOrgName)(); } });
 $("#org-slug-save").addEventListener("click", attempt(renameOrg));
-$("#org-slug").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); attempt(renameOrg)(); } });
+$("#org-slug").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); attempt(renameOrg)(); } });
 for (const menu of $$(".foot-menu")) {
   menu.querySelector(".foot-menu-list").addEventListener("click", () => { menu.open = false; });
   document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open = false; });
