@@ -135,9 +135,10 @@ func newHarness(t *testing.T, exe agent.Executor, p model.Project) *harness {
 	go func() { defer wg.Done(); mq.Run(ctx) }()
 	stop := sync.OnceFunc(func() {
 		cancel()
-		wg.Wait()
-		if !e.Wait(waitTimeout) || !mq.Wait(waitTimeout) {
-			t.Error("the task engine or merge queue didn't stop")
+		// Bounded: a loop stuck after its context ended fails this test,
+		// by name, instead of hanging the package until go test's timeout.
+		if !waitGroup(&wg, waitTimeout) || !e.Wait(waitTimeout) || !mq.Wait(waitTimeout) {
+			t.Errorf("the task engine or merge queue didn't stop within %s; goroutines:\n%s", waitTimeout, allStacks())
 		}
 	})
 	t.Cleanup(stop)

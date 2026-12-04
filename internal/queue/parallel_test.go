@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,13 @@ import (
 // can take well over a minute. The bound is generous: a
 // passing test never waits for it.
 const waitTimeout = 3 * time.Minute
+
+// allStacks is every goroutine's stack, for a test that reports something
+// stuck.
+func allStacks() string {
+	buf := make([]byte, 1<<20)
+	return string(buf[:runtime.Stack(buf, true)])
+}
 
 // parallelTests holds the tests that already called t.Parallel, which
 // panics when called twice.

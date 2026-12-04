@@ -86,7 +86,12 @@ func TestMergeCutOffByShutdownResumesAtTheNextStart(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { defer wg.Done(); mq.Run(ctx) }()
-	t.Cleanup(func() { cancel(); wg.Wait() })
+	t.Cleanup(func() {
+		cancel()
+		if !waitGroup(&wg, waitTimeout) {
+			t.Errorf("the restarted merge queue didn't stop within %s; goroutines:\n%s", waitTimeout, allStacks())
+		}
+	})
 	mq.Resume()
 	deadline := time.Now().Add(waitTimeout)
 	for got, _ = h.st.GetTodo(td.ID); got.Status == model.StatusMerging && time.Now().Before(deadline); got, _ = h.st.GetTodo(td.ID) {
