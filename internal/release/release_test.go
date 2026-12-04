@@ -1,6 +1,7 @@
 package release
 
 import (
+	"cmp"
 	"strings"
 	"testing"
 )
@@ -203,7 +204,7 @@ func TestCompareSemver(t *testing.T) {
 	}
 	for i := range vs {
 		for j := range vs {
-			want := cmpInt(i, j)
+			want := cmp.Compare(i, j)
 			if got := vs[i].Compare(vs[j]); got != want {
 				t.Errorf("%s vs %s: %d, want %d", order[i], order[j], got, want)
 			}

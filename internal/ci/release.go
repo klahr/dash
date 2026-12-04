@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -363,7 +364,7 @@ func mergeRuns(have, fresh []gitops.Run) []gitops.Run {
 			out[i] = r
 		}
 	}
-	slices.SortStableFunc(out, func(a, b gitops.Run) int { return cmpInt(b.ID, a.ID) })
+	slices.SortStableFunc(out, func(a, b gitops.Run) int { return cmp.Compare(b.ID, a.ID) })
 	return out
 }
 
@@ -388,16 +389,6 @@ func older(a, b gitops.Run) bool {
 		return b.Done()
 	}
 	return !a.UpdatedAt.IsZero() && a.UpdatedAt.Before(b.UpdatedAt)
-}
-
-func cmpInt(a, b int64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // pushRunsLimit is how many of the newest push runs Refresh reads to find

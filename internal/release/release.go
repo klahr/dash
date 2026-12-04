@@ -7,6 +7,7 @@
 package release
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -47,7 +48,7 @@ func (v Version) Final() Version { return Version{Major: v.Major, Minor: v.Minor
 func (v Version) Compare(o Version) int {
 	for _, d := range [][2]int{{v.Major, o.Major}, {v.Minor, o.Minor}, {v.Patch, o.Patch}} {
 		if d[0] != d[1] {
-			return cmpInt(d[0], d[1])
+			return cmp.Compare(d[0], d[1])
 		}
 	}
 	switch {
@@ -64,7 +65,7 @@ func (v Version) Compare(o Version) int {
 			return c
 		}
 	}
-	return cmpInt(len(a), len(b))
+	return cmp.Compare(len(a), len(b))
 }
 
 // comparePreID compares two pre-release identifiers: numbers numerically
@@ -74,7 +75,7 @@ func comparePreID(a, b string) int {
 	nb, bNum := numeric(b)
 	switch {
 	case aNum && bNum:
-		return cmpInt(na, nb)
+		return cmp.Compare(na, nb)
 	case aNum:
 		return -1
 	case bNum:
@@ -88,16 +89,6 @@ func numeric(s string) (int, bool) {
 		return 0, false
 	}
 	return atoi(s), true
-}
-
-func cmpInt(a, b int) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // Less orders versions by semver precedence (see Compare).
