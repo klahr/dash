@@ -34,6 +34,25 @@
 .dive-tag[hidden]{display:none}
 .dive .dot{display:inline-block;flex:none;width:calc(14 * var(--u));height:calc(14 * var(--u));border-radius:calc(3 * var(--u))}
 
+/* A working diver's speech bubble (dive.js placeSay): only an icon, dark on
+   white so it reads from across the room. It fades out when its agent goes
+   quiet (.on off) and when it would overlap a label (.off). Its tail points
+   at the diver when the bubble moves aside (--tail). */
+.dive-say{position:absolute;left:0;top:0;will-change:transform;transform-origin:50% 100%;opacity:0;
+  transition:opacity 1.2s;padding-bottom:calc(11 * var(--u))}
+.dive-say.on{opacity:1;transition-duration:.25s}
+.dive-say.on.off{opacity:0}
+.dive-say .b{position:relative;display:grid;place-items:center;width:calc(58 * var(--u));height:calc(50 * var(--u));
+  border-radius:calc(18 * var(--u));background:#f4fbff;color:#0b3550;transform-origin:50% 120%;
+  box-shadow:0 calc(3 * var(--u)) calc(12 * var(--u)) rgba(0,0,0,.35)}
+.dive-say .b::after{content:"";position:absolute;top:calc(100% - 1px);left:calc(50% + clamp(calc(-14 * var(--u)), var(--tail,0px), calc(14 * var(--u))));
+  transform:translateX(-50%);border:calc(9 * var(--u)) solid transparent;border-bottom:0;border-top:calc(12 * var(--u)) solid #f4fbff}
+.dive-say svg{width:calc(34 * var(--u));height:calc(34 * var(--u));fill:none;stroke:currentColor;stroke-width:2.2;
+  stroke-linecap:round;stroke-linejoin:round}
+.dive-say .b[data-kind="test"]{color:#0d6b3a}
+.dive-say .b[data-kind="build"]{color:#6b4a0d}
+.dive-say .b[data-kind="git"]{color:#8a2d12}
+
 /* The HUD, bottom left (the boat is top left): org, clock, the overall
    status, the counts, and what each place means. */
 .dive-hud{position:absolute;left:calc(28 * var(--u));bottom:calc(24 * var(--u));padding:calc(16 * var(--u)) calc(22 * var(--u));

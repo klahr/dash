@@ -214,6 +214,13 @@ place on every reload. Each task is a diver with a stripe in its project's colou
 | Sitting on deck, then fading out | Merged (in the last hour) |
 | Floating at the surface with an orange buoy | Failed |
 
+A working diver shows a speech bubble with an icon for what its agent is doing: a pencil
+(editing), an eye (reading), a magnifier (searching), a flask (running tests or checks), a gear
+(building), a prompt (another shell command), a branch (git), a globe (the web), a thought cloud
+(planning) or two people (a helper agent). The bubble pops up when this changes and fades after
+15 seconds without a tool call. Bubbles move aside, or hide, rather than cover a label or each
+other. They show only an icon, so the public view shows them too.
+
 When a task changes state its diver swims there: a backward roll off the boat, down the line to
 the wreck, up to the safety stop, up the ladder. A diver coming up from the wreck always stops at
 5 m, and stays there until its task is merged. A new task that is queued or already running
@@ -225,7 +232,8 @@ divers in the water, working, at the safety stop, and back on board today (today
 Tap or click a diver to see its title and state.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
-move without kicking or bobbing, the fish and the water stand still, and no bubbles rise. In privacy mode
+move without kicking or bobbing, the fish and the water stand still, no bubbles rise, and speech
+bubbles fade in without popping. In privacy mode
 the tags show only what the public view shows. When the data goes stale, the scene dims and
 the notice says how old it is.
 

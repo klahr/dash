@@ -214,8 +214,12 @@ type wallRun struct {
 	Add       int        `json:"add"`
 	Del       int        `json:"del"`
 	Files     int        `json:"files"`
-	Activity  string     `json:"activity,omitempty"`
-	// ActivityAt is when the activity line last changed.
+	Activity  string     `json:"activity,omitempty"` // empty in privacy mode
+	// ActivityKind is what kind of thing the agent's latest tool call does
+	// (agent.ActivityKind: edit, read, search, test, build, shell, git,
+	// web, think, task), also in privacy mode: it says nothing about the code.
+	ActivityKind string `json:"activity_kind,omitempty"`
+	// ActivityAt is when the agent's latest tool call came.
 	ActivityAt *time.Time `json:"activity_at,omitempty"`
 	SentBack   string     `json:"sent_back,omitempty"`
 	// Took is how long comparable runs took, in seconds, newest first: the
@@ -728,13 +732,16 @@ func (v *wallTally) running(t model.Todo) wallRun {
 			cost := t.CostUSD
 			run.CostUSD = &cost
 		}
-		if v.s.Hub != nil {
-			if ev, ok := v.s.Hub.Activity(t.ID); ok && (t.StartedAt == nil || !ev.At.Before(*t.StartedAt)) {
+	}
+	if v.s.Hub != nil {
+		if ev, ok := v.s.Hub.Activity(t.ID); ok && (t.StartedAt == nil || !ev.At.Before(*t.StartedAt)) {
+			run.ActivityKind = agent.ActivityKind(ev)
+			if !v.privacy {
 				run.Activity = textutil.OneLine(textutil.FirstLine(strings.TrimPrefix(agent.Summary(ev), "🔧 ")), 200)
-				if !ev.At.IsZero() {
-					at := ev.At
-					run.ActivityAt = &at
-				}
+			}
+			if !ev.At.IsZero() {
+				at := ev.At
+				run.ActivityAt = &at
 			}
 		}
 	}

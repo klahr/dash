@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   BOAT, LADDER, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
-  pathDuration, planPath, samplePath, targets,
+  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf,
 } from "./static/wallviews/divelogic.js";
 
 const projects = (n) => Array.from({ length: n }, (_, i) => ({ id: "p" + String(i).padStart(3, "0"), name: "Project " + i, color: "" }));
@@ -163,4 +163,30 @@ test("the HUD's counts", () => {
   const c = counts({ stages: { merged_today: 7 }, tasks: [task("1", "draft"), task("2", "running"), task("3", "review"), task("4", "merging"), task("5", "queued"), task("6", "failed"), task("7", "merged")] });
   assert.deepEqual({ water: c.water, working: c.working, stop: c.stop, board: c.board, drafts: c.drafts }, { water: 5, working: 1, stop: 2, board: 7, drafts: 1 });
   assert.equal(counts({}).water, 0);
+});
+
+test("a working diver says what its agent does, for a while", () => {
+  const at = "2026-12-04T10:00:00Z", t0 = Date.parse(at);
+  const run = { id: "a", activity_kind: "edit", activity_at: at };
+  assert.deepEqual(speechOf(task("a", "running"), run, t0 + 1000), { kind: "edit", at: t0 });
+  assert.equal(speechOf(task("a", "running"), run, t0 + SAY_MS + 1), null, "quiet too long");
+  assert.equal(speechOf(task("a", "review"), run, t0), null, "not running");
+  assert.equal(speechOf(task("a", "running"), null, t0), null, "no running entry");
+  assert.equal(speechOf(task("a", "running"), { ...run, activity_kind: "" }, t0), null, "no kind");
+  assert.equal(speechOf(task("a", "running"), { ...run, activity_kind: "dance" }, t0), null, "a kind it has no icon for");
+  assert.equal(speechOf(task("a", "running"), { ...run, activity_at: undefined }, t0), null, "no time");
+  for (const k of SAY_KINDS) assert.equal(speechOf(task("a", "running"), { ...run, activity_kind: k }, t0)?.kind, k);
+});
+
+test("a speech bubble moves aside to keep clear, else hides", () => {
+  assert.deepEqual(sayOffset(100, 100, 40, 30, []), { dx: 0, dy: 0, r: { x0: 80, x1: 120, y0: 70, y1: 100 } });
+  // A label right over the diver: the bubble moves past it.
+  const label = { x0: 70, x1: 130, y0: 60, y1: 100 };
+  const o = sayOffset(100, 100, 40, 30, [label]);
+  assert.ok(o && (o.dx !== 0 || o.dy < 0), "moved");
+  assert.ok(o.r.x1 <= label.x0 || o.r.x0 >= label.x1 || o.r.y1 <= label.y0 || o.r.y0 >= label.y1, "clear of the label");
+  // Two divers side by side: the second bubble doesn't sit on the first's.
+  const a = sayOffset(100, 100, 40, 30, []), b = sayOffset(110, 100, 40, 30, [a.r]);
+  assert.ok(b.r.x1 <= a.r.x0 || b.r.x0 >= a.r.x1 || b.r.y1 <= a.r.y0 || b.r.y0 >= a.r.y1);
+  assert.equal(sayOffset(100, 100, 40, 30, [{ x0: 0, x1: 300, y0: 0, y1: 300 }]), null, "nowhere free");
 });

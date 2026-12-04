@@ -12,7 +12,7 @@
 import { createScene } from "./divescene.js";
 import {
   BAR, BOAT, POSE, STATE_WORDS, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade,
-  entersFromBoat, onBoat, pathDuration, planPath, samplePath, targets,
+  entersFromBoat, onBoat, pathDuration, planPath, samplePath, sayOffset, speechOf, targets,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age } from "../walllogic.js";
 
@@ -28,7 +28,8 @@ let hud = null, tags = null, card = null;
 //
 // A diver record: { id, task, state, target, legs (its path, planPath),
 // start (s, when the path began), born (s), pos (where it is, without its
-// bob), yaw, pitch, look, color, leaving, tag (its label), bubbleAt }.
+// bob), yaw, pitch, look, color, leaving, tag (its label), bubbleAt, run
+// (its running[] entry), say (its speech bubble), sayKind, sayOff }.
 const divers = new Map();
 let pois = new Map();
 let poiKey = "";
@@ -55,6 +56,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function syncDivers(data) {
   const now = clock();
   const list = data.tasks || [];
+  const runs = new Map((data.running || []).map((r) => [r.id, r]));
   const tgts = targets(list, pois);
   const seen = new Set();
   for (const t of list) {
@@ -85,6 +87,7 @@ function syncDivers(data) {
       }
     }
     d.task = t;
+    d.run = runs.get(t.id) || null;
     d.state = t.state;
     d.target = tgt;
     d.color = color;
@@ -122,6 +125,7 @@ function frame() {
       if (p.done) {
         if (d.leaving) {
           d.tag?.remove();
+          d.say?.remove();
           divers.delete(d.id);
           continue;
         }
@@ -134,6 +138,7 @@ function frame() {
     d.pos = moving ? { x: p.x, y: p.y, z: p.z } : { x: d.target.x, y: d.target.y, z: d.target.z };
     if (!moving && d.target.hidden) {
       if (d.tag) d.tag.hidden = true;
+      hush(d);
       continue;
     }
     const P = POSES[pose] || POSES.float;
@@ -172,6 +177,7 @@ function frame() {
     fade = Math.max(0, fade);
     if (fade <= 0) {
       if (d.tag) d.tag.hidden = true;
+      hush(d);
       continue;
     }
 
@@ -189,6 +195,8 @@ function frame() {
       d.bubbleAt = t + (working ? 0.5 + Math.random() * 0.5 : 1.4 + Math.random() * 1.6);
     }
     placeTag(d, y, fade);
+    if (working && !d.leaving) placeSay(d, y, nowMs);
+    else hush(d);
   }
   scene.divers.end();
 
@@ -272,6 +280,76 @@ function placeTag(d, y, fade) {
   d.at = { x: p.x, y: ty, s, dist: p.dist, below };
 }
 
+// ---- speech bubbles ----
+//
+// A working diver says what its agent is doing with an icon in a speech
+// bubble (speechOf): it pops in when the kind changes and fades out after
+// SAY_MS without a tool call. Only an icon: public mode shows it too.
+
+// circle is an SVG path of a circle, for the icons.
+const circle = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+// SAY_ICONS are each kind's icon: 24×24 strokes.
+const SAY_ICONS = {
+  edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4", // a pencil
+  read: "M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z " + circle(12, 12, 3), // an eye
+  search: circle(10.5, 10.5, 6.5) + " M15.5 15.5L21 21", // a magnifier
+  test: "M9 3h6 M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.2 21h11.6a1.8 1.8 0 0 0 1.6-2.6L14 9.5V3 M7 15h10", // a flask
+  build: circle(12, 12, 3) + " " + circle(12, 12, 6.5) + " M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1", // a gear
+  shell: "M4 6l6 6-6 6 M12 19h8", // a prompt
+  git: circle(6, 5, 2) + " " + circle(6, 19, 2) + " " + circle(18, 6, 2) + " M6 7v10 M18 8c0 6-12 3-12 9", // a branch
+  web: circle(12, 12, 9) + " M3 12h18 M12 3c-3.5 3.5-3.5 14.5 0 18 M12 3c3.5 3.5 3.5 14.5 0 18", // a globe
+  think: "M7.5 16a4 4 0 0 1-.6-7.9 5 5 0 0 1 9.6-1.2A4 4 0 0 1 17 16z " + circle(7, 19.5, 1.3) + " " + circle(4, 22, 0.8), // a thought cloud
+  task: circle(9, 8, 3) + " M3 20c0-3.5 2.6-6 6-6s6 2.5 6 6 " + circle(17, 8.5, 2.3) + " M16.5 13.5c2.8 0 4.5 2 4.5 5", // people: a subagent
+};
+// SAY_NAMES say it in a tapped diver's card.
+const SAY_NAMES = { edit: "Editing", read: "Reading", search: "Searching", test: "Running tests", build: "Building", shell: "Running a command",
+  git: "Using git", web: "On the web", think: "Planning", task: "Working with a helper" };
+
+// hush fades diver d's bubble out (or keeps it out).
+function hush(d) {
+  if (d.say?.classList.contains("on")) d.say.classList.remove("on");
+  d.sayKind = "";
+}
+
+function placeSay(d, y, nowMs) {
+  const sp = speechOf(d.task, d.run, nowMs);
+  if (!sp) {
+    hush(d);
+    return;
+  }
+  if (!d.say) {
+    d.say = h("div", { class: "dive-say" }, h("div", { class: "b" }));
+    tags.append(d.say);
+    d.sayOff = { dx: 0, dy: 0 };
+  }
+  const b = d.say.firstChild;
+  if (d.sayKind !== sp.kind) {
+    if (b.dataset.kind !== sp.kind) {
+      b.dataset.kind = sp.kind;
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SAY_ICONS[sp.kind]}"/></svg>`;
+    }
+    d.sayKind = sp.kind;
+    d.say.classList.add("on");
+    // It pops in: grows from the diver with a little overshoot.
+    if (!calm() && b.animate) {
+      b.animate([{ transform: "scale(.2)", opacity: 0 }, { transform: "scale(1.15)", opacity: 1, offset: 0.6 }, { transform: "scale(1)", opacity: 1 }],
+        { duration: 420, easing: "ease-out" });
+    }
+  }
+  const p = scene.project(d.pos.x, y + 1.9, d.pos.z);
+  if (!p) {
+    d.say.style.visibility = "hidden";
+    d.sayAt = null;
+    return;
+  }
+  const s = Math.max(0.8, Math.min(1.25, 42 / p.dist));
+  const off = d.sayOff;
+  d.say.style.visibility = "";
+  d.say.style.setProperty("--tail", (-off.dx / s).toFixed(1) + "px");
+  d.say.style.transform = `translate(${(p.x + off.dx).toFixed(1)}px, ${(p.y + off.dy).toFixed(1)}px) translate(-50%, -100%) scale(${s.toFixed(3)})`;
+  d.sayAt = { x: p.x, y: p.y, s, dist: p.dist };
+}
+
 // layoutTags hides the labels that would overlap a more important one.
 function layoutTags() {
   const taken = [];
@@ -296,6 +374,19 @@ function layoutTags() {
     if (ok) {
       taken.push(r);
       shown++;
+    }
+  }
+  // Speech bubbles keep clear of the labels and of each other: each moves
+  // aside, or up, or hides; the nearest divers' first.
+  const says = [...divers.values()].filter((d) => d.say?.classList.contains("on") && d.sayAt);
+  says.sort((a, b) => a.sayAt.dist - b.sayAt.dist);
+  for (const d of says) {
+    const w = (d.sayW ||= d.say.offsetWidth) * d.sayAt.s, ht = (d.sayH ||= d.say.offsetHeight) * d.sayAt.s;
+    const o = sayOffset(d.sayAt.x, d.sayAt.y, w, ht, taken);
+    d.say.classList.toggle("off", !o);
+    if (o) {
+      d.sayOff = { dx: o.dx, dy: o.dy };
+      taken.push(o.r);
     }
   }
 }
@@ -411,10 +502,12 @@ function showCard(id, x, y) {
     return;
   }
   const t = d.task;
+  const sp = speechOf(t, d.run, ctx.now());
   card.replaceChildren(
     h("div", { class: "title" }, String(t.title || "").trim() || "Task"),
     h("div", { class: "meta" }, h("span", { class: "dot", style: `background:#${d.color.toString(16).padStart(6, "0")}` }), t.project || "Project"),
-    h("div", { class: "meta" }, (STATE_WORDS[t.state] || t.state) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")));
+    h("div", { class: "meta" }, (STATE_WORDS[t.state] || t.state) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")),
+    ...(sp ? [h("div", { class: "meta" }, SAY_NAMES[sp.kind])] : []));
   card.hidden = false;
   const w = box.clientWidth, ht = box.clientHeight;
   card.style.left = Math.min(Math.max(8, x + 16), w - card.offsetWidth - 8) + "px";
@@ -440,7 +533,7 @@ function onKey(e) {
 
 function onResize() {
   scene.resize(box.clientWidth, box.clientHeight);
-  for (const d of divers.values()) d.tagW = d.tagH = 0;
+  for (const d of divers.values()) d.tagW = d.tagH = d.sayW = d.sayH = 0;
 }
 
 function stylesheet(href) {

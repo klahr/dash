@@ -388,6 +388,58 @@ export function mergedFade(since, now) {
   return Math.max(0, 1 - (age - MERGED_STAY_MS) / MERGED_FADE_MS);
 }
 
+// ---- what a working diver says ----
+//
+// A working diver's speech bubble holds an icon for what its agent is
+// doing: /api/wall running[]'s activity_kind (agent.ActivityKind), which
+// public mode keeps too.
+
+export const SAY_KINDS = ["edit", "read", "search", "test", "build", "shell", "git", "web", "think", "task"];
+// How long a bubble stays up after the agent's latest tool call.
+export const SAY_MS = 15 * 1000;
+
+// speechOf is what a running task's diver says: { kind, at (ms) }, or null
+// when it isn't running, its agent's kind is unknown, or nothing happened
+// for SAY_MS. run is the task's running[] entry.
+export function speechOf(task, run, now) {
+  if (task?.state !== "running" || !run || !SAY_KINDS.includes(run.activity_kind)) return null;
+  const at = Date.parse(run.activity_at);
+  if (!at || now - at > SAY_MS) return null;
+  return { kind: run.activity_kind, at };
+}
+
+// SAY_REACH is how far a bubble may move from over its diver's head to
+// keep clear, in bubble widths sideways and heights up.
+const SAY_REACH = 2.5;
+
+// sayOffset is where a w×h bubble anchored at (x, y) (its bottom middle)
+// goes so it overlaps none of the rects taken ({ x0, x1, y0, y1 }): its
+// offset { dx, dy, r } (r its rect), the nearest free spot just beside or
+// above what is in the way, or null when there is none within SAY_REACH.
+export function sayOffset(x, y, w, h, taken) {
+  const gap = 4;
+  const rect = (dx, dy) => ({ x0: x + dx - w / 2, x1: x + dx + w / 2, y0: y + dy - h, y1: y + dy });
+  const hit = (r) => taken.find((o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0);
+  const tried = [[0, 0]], seen = new Set(["0,0"]);
+  let best = null;
+  for (let i = 0; i < tried.length && i < 48; i++) {
+    const [dx, dy] = tried[i];
+    const r = rect(dx, dy), o = hit(r);
+    if (!o) {
+      if (!best || Math.hypot(dx, dy) < Math.hypot(best.dx, best.dy)) best = { dx, dy, r };
+      continue;
+    }
+    // Step past what is in the way: to its left, its right, or above it.
+    for (const [nx, ny] of [[o.x0 - gap - w / 2 - x, dy], [o.x1 + gap + w / 2 - x, dy], [dx, o.y0 - gap - y]]) {
+      const key = Math.round(nx) + "," + Math.round(ny);
+      if (seen.has(key) || Math.abs(nx) > SAY_REACH * w || ny > 0 || -ny > SAY_REACH * h) continue;
+      seen.add(key);
+      tried.push([nx, ny]);
+    }
+  }
+  return best;
+}
+
 // ---- words ----
 
 // labelText is a diver's tag: its title, shortened, or "Task" when the data

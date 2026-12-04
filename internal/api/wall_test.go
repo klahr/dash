@@ -327,11 +327,20 @@ func TestWallActivity(t *testing.T) {
 	s.Hub.Publish(model.Event{Type: model.EvTodoEvent, ProjectID: web.ID, TodoID: td.ID,
 		Data: model.RunEvent{Kind: "tool_use", Tool: "Edit", Input: json.RawMessage(`{"file_path":"web/app.js"}`), At: time.Now()}})
 	d, _ := getWallJSON(t, h, "/api/wall")
-	if len(d.Running) != 1 || d.Running[0].Activity != "Edit web/app.js" {
+	if len(d.Running) != 1 || d.Running[0].Activity != "Edit web/app.js" || d.Running[0].ActivityKind != "edit" || d.Running[0].ActivityAt == nil {
 		t.Errorf("activity %+v", d.Running)
 	}
+	// Public mode hides the line but keeps its kind and time (the Dive
+	// view's bubbles): they say nothing about the code.
 	if d, _ := getWallJSON(t, h, "/api/wall?privacy=1"); d.Running[0].Activity != "" {
 		t.Errorf("privacy mode shows activity %q", d.Running[0].Activity)
+	} else if d.Running[0].ActivityKind != "edit" || d.Running[0].ActivityAt == nil {
+		t.Errorf("privacy mode: kind %q at %v", d.Running[0].ActivityKind, d.Running[0].ActivityAt)
+	}
+	s.Hub.Publish(model.Event{Type: model.EvTodoEvent, ProjectID: web.ID, TodoID: td.ID,
+		Data: model.RunEvent{Kind: "tool_use", Tool: "Bash", Input: json.RawMessage(`{"command":"go test ./..."}`), At: time.Now()}})
+	if d, _ := getWallJSON(t, h, "/api/wall?privacy=1"); d.Running[0].ActivityKind != "test" || d.Running[0].Activity != "" {
+		t.Errorf("privacy mode, a test run: kind %q activity %q", d.Running[0].ActivityKind, d.Running[0].Activity)
 	}
 }
 
