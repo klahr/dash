@@ -823,7 +823,7 @@ function hardwareChip(r) {
   const text = hardwareText(r);
   if (!text) return null;
   const gpu = r.hardware.gpus?.length;
-  return h("span", { class: "runner-version runner-hardware", title: `Its hardware, as it reported it when it connected${gpu ? "" : "; no GPU found"}. Its labels gpu, gpu:<vendor> and cpu:N+ come from this.` }, ico("computer"), text);
+  return h("span", { class: "runner-version runner-hardware", title: `${text}. Its hardware, as it reported it when it connected${gpu ? "" : "; no GPU found"}. Its labels gpu, gpu:<vendor> and cpu:N+ come from this.` }, ico("computer"), text);
 }
 
 // runnerClaudeWarn says what looks off about runner r's Claude Code, if anything.

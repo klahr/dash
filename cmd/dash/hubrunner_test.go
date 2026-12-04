@@ -286,12 +286,22 @@ func gitHTTPBackend(t *testing.T, gitBin string) string {
 	return backend
 }
 
-// pathWithout is $PATH without the directories that have bin in them.
+// pathWithout is $PATH without bin. A directory that has bin in it is
+// replaced by a temporary one that links to everything else in it, so a
+// claude installed next to git (/usr/bin/claude) still leaves git, bash, sh
+// and the rest on the PATH. Where links can't be made (Windows without the
+// symlink privilege) the directory is dropped, and the test is skipped if
+// that loses git or bash.
 func pathWithout(t *testing.T, bin string) string {
+	t.Helper()
 	var keep []string
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		if _, err := os.Stat(filepath.Join(d, testbin.Exe(bin))); err != nil {
 			keep = append(keep, d)
+			continue
+		}
+		if shadow, ok := shadowDirWithout(t, d, testbin.Exe(bin)); ok {
+			keep = append(keep, shadow)
 		}
 	}
 	p := strings.Join(keep, string(os.PathListSeparator))
@@ -301,6 +311,33 @@ func pathWithout(t *testing.T, bin string) string {
 		}
 	}
 	return p
+}
+
+// shadowDirWithout makes a temporary directory with a link to every entry of
+// dir except skip (or, where symlinks fail, a hard link). It reports false if
+// dir can't be read or nothing in it could be linked.
+func shadowDirWithout(t *testing.T, dir, skip string) (string, bool) {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false
+	}
+	entries, err := os.ReadDir(real)
+	if err != nil {
+		return "", false
+	}
+	shadow := t.TempDir()
+	linked := false
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), skip) {
+			continue
+		}
+		src, dst := filepath.Join(real, e.Name()), filepath.Join(shadow, e.Name())
+		if os.Symlink(src, dst) == nil || (!e.IsDir() && os.Link(src, dst) == nil) {
+			linked = true
+		}
+	}
+	return shadow, linked
 }
 
 func inPath(path, bin string) bool {

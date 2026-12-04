@@ -25,10 +25,10 @@ func TestBrowserLabelChips(t *testing.T) {
 	b.openStatus(`!!document.querySelector("#status-list .status-runner:not(.status-runner-more)")`)
 	b.until("open the runner's page", `!!document.querySelector("#runner-detail .runner-own-labels .label-picker-input")`,
 		chromedp.Click(chromedp.CSS(`#status-list .status-runner:not(.status-runner-more)`)))
-	b.do("type a label", chromedp.SendKeys(`#runner-detail .runner-own-labels .label-picker-input`, "gpu"+kb.Enter))
-	b.waitJS("its chip", `[...document.querySelectorAll("#runner-detail .runner-own-labels .label-chip")].map((c) => c.textContent).join() === "gpu"`)
+	b.do("type a label", chromedp.SendKeys(`#runner-detail .runner-own-labels .label-picker-input`, "fast"+kb.Enter))
+	b.waitJS("its chip", `[...document.querySelectorAll("#runner-detail .runner-own-labels .label-chip")].map((c) => c.textContent).join() === "fast"`)
 	// The chip shows as soon as it's picked; the save follows it.
-	waitFor(t, nil, "the runner to have gpu", func() bool {
+	waitFor(t, nil, "the runner to have fast", func() bool {
 		var list struct {
 			Runners []struct {
 				Labels []string `json:"labels"`
@@ -36,9 +36,9 @@ func TestBrowserLabelChips(t *testing.T) {
 		}
 		h.api.must("GET", "/api/runners", nil, http.StatusOK, &list)
 		if len(list.Runners) != 1 {
-			t.Fatalf("runners after picking gpu: %+v", list.Runners)
+			t.Fatalf("runners after picking fast: %+v", list.Runners)
 		}
-		return slices.Equal(list.Runners[0].Labels, []string{"gpu"})
+		return slices.Equal(list.Runners[0].Labels, []string{"fast"})
 	})
 	b.until("close the Runners sheet", `!document.querySelector("#runners-sheet").open`, chromedp.KeyEvent(kb.Escape))
 
@@ -53,12 +53,12 @@ func TestBrowserLabelChips(t *testing.T) {
 	b.until("remove any", `document.querySelector("#settings-runs-on").value === ""`,
 		chromedp.Click(chromedp.CSS(field+` .label-chip-x[aria-label="Remove any"]`)))
 	b.waitJS("no runner matches no labels", `!document.querySelector("#settings-runners .runner-pick.on")`)
-	b.clickTextUntil(field+` .label-option`, "gpu", `document.querySelector("#settings-runs-on").value === "gpu"`)
+	b.clickTextUntil(field+` .label-option`, "fast", `document.querySelector("#settings-runs-on").value === "fast"`)
 	b.waitJS("the runner matches", `!!document.querySelector("#settings-runners .runner-pick.on")`)
 	b.do("type a new label", chromedp.SendKeys(field+` .label-picker-input`, "nope"+kb.Enter))
-	b.waitJS("no runner has both", `document.querySelector("#settings-runs-on").value === "gpu, nope" && !document.querySelector("#settings-runners .runner-pick.on")`)
+	b.waitJS("no runner has both", `document.querySelector("#settings-runs-on").value === "fast, nope" && !document.querySelector("#settings-runners .runner-pick.on")`)
 	b.do("take it off again", chromedp.SendKeys(field+` .label-picker-input`, kb.Backspace))
-	b.waitJS("the runner matches again", `document.querySelector("#settings-runs-on").value === "gpu" && !!document.querySelector("#settings-runners .runner-pick.on")`)
+	b.waitJS("the runner matches again", `document.querySelector("#settings-runs-on").value === "fast" && !!document.querySelector("#settings-runners .runner-pick.on")`)
 
 	// On a phone's screen the chips wrap: nothing scrolls sideways.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
@@ -66,11 +66,11 @@ func TestBrowserLabelChips(t *testing.T) {
 
 	// Each change saved itself: the sheet has no Save button.
 	b.until("close the settings", `!document.querySelector("#settings-sheet").open`, chromedp.KeyEvent(kb.Escape))
-	waitFor(t, nil, "the project to run on gpu", func() bool {
+	waitFor(t, nil, "the project to run on fast", func() bool {
 		var p struct {
 			RunsOn []string `json:"runs_on"`
 		}
 		h.api.must("GET", "/api/projects/"+h.project.ID, nil, http.StatusOK, &p)
-		return slices.Equal(p.RunsOn, []string{"gpu"})
+		return slices.Equal(p.RunsOn, []string{"fast"})
 	})
 }

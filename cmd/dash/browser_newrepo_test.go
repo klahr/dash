@@ -86,9 +86,9 @@ func TestBrowserNewGitHubRepoOwner(t *testing.T) {
 		b.until("open Add project", `document.querySelector("#new-project-sheet").open`, chromedp.Click(chromedp.ID("side-new-project")))
 		b.until("choose New GitHub repository", `document.querySelector("#new-project-nav [data-rail=create]").getAttribute("aria-current") === "true"`,
 			chromedp.Click(chromedp.CSS(`#new-project-nav [data-rail=create]`)))
-		// It runs on runners labelled gpu, which laptop isn't: nothing
+		// It runs on runners labelled elsewhere, which laptop isn't: nothing
 		// clones the new repository (which isn't on GitHub at all).
-		js("runs on gpu", `(() => { const i = document.querySelector("#new-project").runs_on; i.value = "gpu"; return i.dispatchEvent(new Event("input")); })()`)
+		js("runs on elsewhere", `(() => { const i = document.querySelector("#new-project").runs_on; i.value = "elsewhere"; return i.dispatchEvent(new Event("input")); })()`)
 	}
 	const owners = `[...document.querySelector("#new-project-owner").options].map((o) => o.textContent + (o.disabled ? "!" : "")).join()`
 	const hint = `document.querySelector("#new-project-github-hint").textContent`
