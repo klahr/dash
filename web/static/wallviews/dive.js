@@ -404,11 +404,14 @@ function placePlaces() {
     const p = (pl.at = scene.project(pl.x, pl.y, pl.z));
     pl.el.style.visibility = p ? "" : "hidden";
     if (!p) continue;
-    // Kept inside the screen: the boat's label is near its left edge.
+    // Kept inside the screen: the boat's label is near its left edge, and
+    // near the top edge when the camera doesn't drift (reduced motion).
     const half = (pl.w || 0) / 2;
     const x = Math.min(Math.max(p.x, half + 4), box.clientWidth - half - 4);
-    pl.el.style.transform = `translate(${x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+    const y = Math.max(p.y, (pl.h || 0) + 4);
+    pl.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
     p.x = x;
+    p.y = y;
   }
 }
 
@@ -526,7 +529,7 @@ function layoutTags() {
   const free = (r) => !taken.some((o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0);
   for (const pl of [...places].sort((a, b) => b.rank - a.rank)) {
     if (!pl.at) continue;
-    const w = (pl.w = pl.el.offsetWidth), ht = pl.el.offsetHeight;
+    const w = (pl.w = pl.el.offsetWidth), ht = (pl.h = pl.el.offsetHeight);
     const r = { x0: pl.at.x - w / 2, x1: pl.at.x + w / 2, y0: pl.at.y - ht, y1: pl.at.y };
     const ok = pl.rank >= ALWAYS || free(r);
     pl.el.classList.toggle("off", !ok);
