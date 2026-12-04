@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/klahr/dash/internal/ci"
 	"github.com/klahr/dash/internal/deploy"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
@@ -241,6 +243,64 @@ func TestDeployToolsMemberRole(t *testing.T) {
 	defer release()
 	if out, isErr := toolCall(h, token, "deploy", `{"environment":"staging"}`); !isErr || !strings.Contains(out, "only an admin") {
 		t.Errorf("deploy where admins deploy: %v %s", isErr, out)
+	}
+}
+
+// Claude's deploy is one by hand: it waits for a release build that still
+// runs, and is refused when the build failed. Claude is never an admin for
+// "anyway", though its user is the owner.
+func TestDeployToolReleaseBuild(t *testing.T) {
+	s, _, p := boardServer(t)
+	holdDeploys(s)
+	s.CI = &ci.Watcher{Store: raw(s)}
+	h := s.Routes()
+	p = withEnvs(t, s, p, model.Environment{Name: "staging", DeployCommand: "true"})
+	token, release := s.Board.Register(chatCaller(t, s), p.ID, nil)
+	defer release()
+	sha := func(c string) string { return strings.Repeat(c, 40) }
+	build := func(tag, commit, state string) {
+		t.Helper()
+		if err := raw(s).PutReleaseBuild(model.ReleaseBuild{ProjectID: p.ID, Tag: tag, SHA: commit, State: state, Pushed: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int { return len(raw(s).ListDeploys(p.ID, "")) }
+
+	// Failed: refused, nothing recorded.
+	build("1.0.0", sha("a"), ci.ReleaseFailed)
+	if out, isErr := toolCall(h, token, "deploy", `{"environment":"staging","commit":"`+sha("a")+`"}`); !isErr || !strings.Contains(out, "release build of 1.0.0 failed") {
+		t.Errorf("failed build: %v %s", isErr, out)
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("a refused deploy was recorded: %d", n)
+	}
+	// The tool takes no "anyway": still refused.
+	if out, isErr := toolCall(h, token, "deploy", `{"environment":"staging","commit":"`+sha("a")+`","anyway":true}`); !isErr {
+		t.Errorf("failed build, anyway: %s", out)
+	}
+	// Nor does an agent's ask with Anyway get past it, failed or running.
+	owner := testOwner(t, s)
+	agent := s.as(Caller{Org: owner.Org, User: owner.User, Agent: true})
+	if _, err := agent.requestDeploy(p, deployAsk{Environment: "staging", Commit: sha("a"), Trigger: model.DeployByAgent, Anyway: true}); !errors.Is(err, errForbidden) {
+		t.Errorf("an agent's anyway, failed: %v", err)
+	}
+	build("1.1.0", sha("b"), ci.ReleaseBuilding)
+	if _, err := agent.requestDeploy(p, deployAsk{Environment: "staging", Commit: sha("b"), Trigger: model.DeployByAgent, Anyway: true}); !errors.Is(err, errForbidden) {
+		t.Errorf("an agent's anyway, running: %v", err)
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("an agent's refused anyway was recorded: %d", n)
+	}
+
+	// Running: it waits for the build.
+	out, isErr := toolCall(h, token, "deploy", `{"environment":"staging","commit":"`+sha("b")+`"}`)
+	if isErr {
+		t.Fatalf("running build: %s", out)
+	}
+	var row mcptools.DeployRow
+	_ = json.Unmarshal([]byte(out), &row)
+	if row.Status != string(model.DeployWaitingBuild) || row.Trigger != model.DeployByAgent {
+		t.Errorf("running build: %+v", row)
 	}
 }
 

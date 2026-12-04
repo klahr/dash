@@ -105,16 +105,45 @@ func TestManualDeployReleaseBuild(t *testing.T) {
 		t.Fatalf("passed build: %d %v", code, out)
 	}
 
-	// Running, anyway: queued at once.
+	// Running, anyway: an admin's override, so a member is refused (though
+	// a member may deploy to qa), and the owner's is queued at once.
 	build("1.1.0", sha("b"), ci.ReleaseBuilding)
+	member := joinAs(t, s, s.Routes(), "mia", store.RoleMember)
+	n := count()
+	if w := do(t, member, "POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"qa","commit":"`+sha("b")+`","anyway":true}`); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), "may deploy it anyway") {
+		t.Fatalf("a member's anyway while it runs: %d %s", w.Code, w.Body)
+	}
+	if count() != n {
+		t.Fatal("a member's refused deploy was recorded")
+	}
 	if code, out := deploy("qa", sha("b"), true); code != http.StatusCreated || out["status"] != string(model.DeployQueued) {
 		t.Fatalf("running, anyway: %d %v", code, out)
+	}
+	// The Deploys page offers "Deploy anyway" to the owner, not the member.
+	anywayOffered := func(h http.Handler) map[string]bool {
+		t.Helper()
+		var envs []envStatus
+		if err := json.Unmarshal(do(t, h, "GET", "/api/projects/"+p.ID+"/environments", "").Body.Bytes(), &envs); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, e := range envs {
+			out[e.Name] = e.Policy.CanDeployAnyway
+		}
+		return out
+	}
+	if got := anywayOffered(asOwnerHandler(t, s)); !got["staging"] || !got["qa"] {
+		t.Errorf("the owner's can_deploy_anyway: %v", got)
+	}
+	if got := anywayOffered(member); got["staging"] || got["qa"] {
+		t.Errorf("the member's can_deploy_anyway: %v", got)
 	}
 
 	// Failed: refused, with which workflow failed and the link to its run.
 	// Anyway deploys it.
 	build("1.2.0", sha("c"), ci.ReleaseFailed)
-	n := count()
+	n = count()
 	code, out = deploy("staging", sha("c"), false)
 	refused("failed", code, out, "1.2.0", TagFailed)
 	if !strings.Contains(out["error"].(string), "release build of 1.2.0 failed (Release)") {
@@ -125,7 +154,6 @@ func TestManualDeployReleaseBuild(t *testing.T) {
 	}
 	// Deploy anyway is an admin's override: a member may deploy to staging,
 	// but not a release whose build failed.
-	member := joinAs(t, s, s.Routes(), "mia", store.RoleMember)
 	if w := do(t, member, "POST", "/api/projects/"+p.ID+"/deploys", `{"environment":"staging","commit":"`+sha("c")+`","anyway":true}`); w.Code != http.StatusForbidden ||
 		!strings.Contains(w.Body.String(), "only an admin (or owner) of the org may deploy it anyway") {
 		t.Fatalf("a member's anyway: %d %s", w.Code, w.Body)
