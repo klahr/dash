@@ -223,26 +223,48 @@ func pickRunner(runs []tryRunner, id, why string) (tryRunner, error) {
 // trySessions remembers, on the hub, which runner each project's try
 // session runs on (one at a time).
 type trySessions struct {
-	mu sync.Mutex
-	m  map[string]string // hub project id → runner id
+	mu  sync.Mutex
+	m   map[string]string // hub project id → runner id
+	gen uint64            // counts sets, so forget can tell a record set since
+	at  map[string]uint64 // hub project id → gen of its record's last set
 }
 
 func (t *trySessions) get(pid string) string {
+	id, _ := t.lookup(pid)
+	return id
+}
+
+// lookup is pid's runner and the generation of that record, for forget.
+func (t *trySessions) lookup(pid string) (string, uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.m[pid]
+	return t.m[pid], t.at[pid]
 }
 
 func (t *trySessions) set(pid, runner string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.m == nil {
-		t.m = map[string]string{}
+		t.m, t.at = map[string]string{}, map[string]uint64{}
 	}
+	t.gen++
+	t.at[pid] = t.gen
 	if runner == "" {
 		delete(t.m, pid)
 	} else {
 		t.m[pid] = runner
+	}
+}
+
+// forget drops pid's record if nothing set it since lookup returned gen: a
+// runner's "no session" that a call read before a new session started (a
+// restart, as Update does, on the same runner) mustn't lose the new one,
+// which the hub could then no longer stop.
+func (t *trySessions) forget(pid string, gen uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.at[pid] == gen {
+		delete(t.m, pid)
 	}
 }
 
@@ -256,20 +278,20 @@ func (s *Server) tryCall(ctx context.Context, c Caller, runnerID, method, rest s
 // session is p's try session as the runner it runs on has it (nil when
 // there is none any more); the hub forgets a session its runner doesn't have.
 func (s *Server) trySession(ctx context.Context, c Caller, p model.Project) (*model.TrySession, error) {
-	id := s.tries.get(p.ID)
+	id, gen := s.tries.lookup(p.ID)
 	if id == "" || s.fleet() == nil {
 		return nil, nil
 	}
 	run, ok := s.fleet().Get(id)
 	if !ok || !run.Online || !run.Serves(p) {
-		s.tries.set(p.ID, "")
+		s.tries.forget(p.ID, gen)
 		return nil, nil
 	}
 	var sess model.TrySession
 	err := s.tryCall(ctx, c, id, "GET", "/api/hub/projects/"+url.PathEscape(p.ID)+"/try", nil, &sess)
 	var ce *tunnel.CallError
 	if errors.As(err, &ce) && ce.Status == http.StatusNotFound {
-		s.tries.set(p.ID, "")
+		s.tries.forget(p.ID, gen)
 		return nil, nil
 	}
 	if err != nil {
@@ -442,9 +464,14 @@ func (s *Server) startTry(w http.ResponseWriter, r *http.Request) {
 
 // stopTry handles DELETE /api/projects/{pid}/try.
 func (s *Server) stopTry(w http.ResponseWriter, r *http.Request) {
-	sv, p, _, _, ok := s.tryProject(w, r)
+	sv, p, runs, _, ok := s.tryProject(w, r)
 	if !ok {
 		return
+	}
+	if s.hub() && s.tries.get(p.ID) == "" {
+		// No record (the hub restarted, or lost it): stop the one a runner
+		// still runs, as GET finds it, rather than nothing.
+		s.findTry(r.Context(), sv.c, p, runs)
 	}
 	if id := s.tries.get(p.ID); id != "" && s.hub() {
 		err := s.tryCall(r.Context(), sv.c, id, "DELETE", "/api/hub/projects/"+url.PathEscape(p.ID)+"/try", nil, nil)
@@ -500,7 +527,7 @@ type tryOutput struct {
 // readTry is the end of p's try terminal (lines of it), with the session.
 func (s *Server) readTry(ctx context.Context, c Caller, p model.Project, lines int) (tryOutput, error) {
 	var out tryOutput
-	id := s.tries.get(p.ID)
+	id, gen := s.tries.lookup(p.ID)
 	if !s.hub() || id == "" {
 		return out, preview.ErrNoTry
 	}
@@ -514,7 +541,7 @@ func (s *Server) readTry(ctx context.Context, c Caller, p model.Project, lines i
 	err := s.tryCall(ctx, c, id, "GET", fmt.Sprintf("/api/hub/projects/%s/try/log?lines=%d", url.PathEscape(p.ID), min(lines, maxPreviewLogLines)), nil, &out)
 	var ce *tunnel.CallError
 	if errors.As(err, &ce) && ce.Status == http.StatusNotFound {
-		s.tries.set(p.ID, "")
+		s.tries.forget(p.ID, gen)
 		return out, preview.ErrNoTry
 	}
 	if err != nil {

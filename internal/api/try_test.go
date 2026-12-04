@@ -656,3 +656,22 @@ func TestTryWebScript(t *testing.T) {
 		t.Errorf("no run command: %v", err)
 	}
 }
+
+// A runner's "no session" read before the session was started again (Update
+// restarts it on the same runner) doesn't make the hub forget the new one:
+// it could no longer stop it.
+func TestTrySessionsForgetOnlyTheRecordItRead(t *testing.T) {
+	var ts trySessions
+	ts.set("p", "r1")
+	_, stale := ts.lookup("p")
+	ts.set("p", "r1") // started again meanwhile
+	ts.forget("p", stale)
+	if got := ts.get("p"); got != "r1" {
+		t.Fatalf("after a stale forget: %q, want r1", got)
+	}
+	_, gen := ts.lookup("p")
+	ts.forget("p", gen)
+	if got := ts.get("p"); got != "" {
+		t.Fatalf("after forget: %q, want none", got)
+	}
+}
