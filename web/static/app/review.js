@@ -138,7 +138,7 @@ const editing = new Map();
 export function commentRow(c) {
   const t = state.todos.get(state.detail);
   if (editing.has(c.id)) return editRow(c, t);
-  const edit = () => { editing.set(c.id, c.text); renderPane(); $(`#d-diff .comment-box[data-key="edit:${c.id}"] textarea`)?.focus(); };
+  const edit = () => editComment(c.id, c.text);
   return h("div", { class: "comment", "data-id": c.id },
     h("div", { class: "comment-body" },
       c.end_line > c.line || c.side === "old" ? h("span", { class: "comment-where" }, linesLabel(c)) : null,
@@ -147,8 +147,21 @@ export function commentRow(c) {
     h("span", { class: "comment-tools" },
       ib({ class: "link", type: "button", "aria-label": `Edit comment on ${c.file} ${linesLabel(c)}`, onclick: edit }, "edit", "Edit"),
       ib({ class: "link", type: "button", "aria-label": `Delete comment on ${c.file} ${linesLabel(c)}`, onclick: attempt(async () => {
-        applyTodo(await api("DELETE", `/api/todos/${t.id}/comments/${c.id}`));
+        const id = t.id;
+        applyTodo(await api("DELETE", `/api/todos/${id}/comments/${c.id}`));
+        // Undo adds it again, as a new comment on the same lines.
+        toast("Comment deleted", { action: { label: "Undo", run: async () => {
+          const { file, side, line, end_line, code, text } = c;
+          applyTodo(await api("POST", `/api/todos/${id}/comments`, { file, side, line, end_line, code, text }));
+        } } });
       }) }, "trash", "Delete")));
+}
+
+// editComment opens comment id's edit box with text, and focuses it.
+function editComment(id, text) {
+  editing.set(id, text);
+  renderPane();
+  $(`#d-diff .comment-box[data-key="edit:${id}"] textarea`)?.focus();
 }
 
 // A comment being posted on GitHub this long without an answer was cut
@@ -181,12 +194,28 @@ function editRow(c, t) {
   ta.value = editing.get(c.id);
   ta.addEventListener("input", () => editing.set(c.id, ta.value));
   const close = () => { editing.delete(c.id); renderPane(); };
+  // Cancel (and Esc) keeps a changed text for a few seconds: Undo opens the
+  // edit again with it, as Cancel on a new comment does.
+  const cancel = () => {
+    const text = ta.value, id = t.id;
+    close();
+    if (text.trim() === c.text.trim()) return;
+    toast("Your edit was discarded", { action: { label: "Undo", run: async () => {
+      if (editing.has(c.id)) return; // being edited again
+      if (!commentsFor(id).some((x) => x.id === c.id)) return; // deleted or sent since
+      if (state.detail !== id) {
+        editing.set(c.id, text); // drawn with the diff
+        return openDetail(id);
+      }
+      editComment(c.id, text);
+    } } });
+  };
   const save = ib({ class: "btn primary" }, "check", "Save");
   const box = h("form", { class: "comment-box", "data-key": key },
     h("p", { class: "comment-where" }, `${c.file}, ${linesLabel(c)}`),
     ta,
     h("div", { class: "comment-actions" },
-      ib({ type: "button", class: "btn", onclick: close }, "x", "Cancel"),
+      ib({ type: "button", class: "btn", onclick: cancel }, "x", "Cancel"),
       save));
   box.addEventListener("submit", attempt(async (ev) => {
     ev.preventDefault();
@@ -198,7 +227,7 @@ function editRow(c, t) {
   }));
   ta.addEventListener("keydown", (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { ev.preventDefault(); box.requestSubmit(); }
-    if (ev.key === "Escape") { ev.stopPropagation(); close(); }
+    if (ev.key === "Escape") { ev.stopPropagation(); cancel(); }
   });
   return box;
 }

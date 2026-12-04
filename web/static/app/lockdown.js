@@ -139,6 +139,7 @@ function currentNotice(st) {
     h("p", {}, h("strong", {}, "Shown after sign-in now"), ` (since ${dateTimeText(n.created)}${n.by ? `, by ${n.by}` : ""}):`),
     h("blockquote", {}, n.body),
     h("button", { class: "btn small", type: "button", onclick: attempt(async () => {
+      if (!await ask({ title: "Clear the message?", body: "It stops showing after sign-in, for everyone. To show it again you would run incident response again.", ok: "Clear it", danger: true })) return;
       await api("DELETE", "/api/admin/notice", undefined, "");
       toast("The message no longer shows", { tone: "ok" });
       await loadLockdown();
