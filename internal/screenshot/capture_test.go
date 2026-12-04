@@ -119,17 +119,12 @@ func TestServerThatDoesntStart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("bash scripts")
 	}
-	port, err := freePort()
-	if err != nil {
-		t.Fatal(err)
-	}
+	port := heldPort(t)
 	srv, err := startServer(t.TempDir(), "echo starting; echo 'Error: missing module'; exit 3", nil, port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The port is free only when freePort returns: another test may take it
-	// before the script exits. Let the script exit first, so wait sees that
-	// and not whatever answers on the port.
+	// Let the script exit first, so wait sees that.
 	select {
 	case <-srv.exited:
 	case <-time.After(10 * time.Second):

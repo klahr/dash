@@ -35,7 +35,7 @@ func TestBrowserAdminSheet(t *testing.T) {
 		document.querySelector("#admin-users-count").textContent.startsWith("2 accounts")`)
 
 	// Search.
-	b.do("search for bea", chromedp.SendKeys(chromedp.ID("admin-users-q"), "bea"))
+	b.typeInto("search for bea", "#admin-users-q", "bea")
 	b.waitJS("one match", `document.querySelectorAll("#admin-users-list .admin-row").length === 1 &&
 		document.querySelector("#admin-users-count").textContent.includes("1 matching")`)
 
@@ -49,9 +49,8 @@ func TestBrowserAdminSheet(t *testing.T) {
 	// A reset link, shown once with a Copy button.
 	b.until("reset her password", `[...document.querySelectorAll("dialog[open] h2")].some((x) => x.textContent === "Reset bea's password?")`,
 		chromedp.Click(chromedp.CSS(`#admin-user-detail .admin-actions button:first-child`)))
-	b.do("confirm with the password",
-		chromedp.SendKeys(chromedp.CSS(`dialog[open] input[name=password]`), h.password),
-		chromedp.Click(chromedp.CSS(`dialog[open] .sheet-actions .btn.primary`)))
+	b.typeInto("type the password", `dialog[open] input[name=password]`, h.password)
+	b.do("confirm with the password", chromedp.Click(chromedp.CSS(`dialog[open] .sheet-actions .btn.primary`)))
 	b.waitJS("the link", `[...document.querySelectorAll("dialog[open] .copy-text")].some((x) => x.textContent.includes("/login.html#reset="))`)
 	b.until("done", `![...document.querySelectorAll("dialog[open] h2")].some((x) => x.textContent.startsWith("Reset link"))`,
 		chromedp.Click(chromedp.CSS(`dialog[open] .sheet-actions .btn.primary`)))

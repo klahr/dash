@@ -56,8 +56,7 @@ func TestBrowserMainFlows(t *testing.T) {
 	b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
 	b.do("wait for the sheet", chromedp.WaitVisible(chromedp.CSS(`#quick-sheet[open] #quick-rows .quick-row`)))
 	b.waitJS("the task's row focused", `document.activeElement?.matches("#quick-rows .quick-row")`)
-	b.do("write the task", chromedp.SendKeys(chromedp.CSS(`#quick-rows .quick-row`), "Add a done file"))
-	b.waitJS("the task written", `document.querySelector("#quick-rows .quick-row").value === "Add a done file"`)
+	b.typeInto("write the task", `#quick-rows .quick-row`, "Add a done file")
 	// It ends as the full form does: Queue, or Save draft as the primary button.
 	b.waitJS("Queue and Save draft", `[...document.querySelectorAll("#quick-form .sheet-actions .btn")].map((e) => e.textContent.trim()).join() === "Queue,Save draft" &&
 		document.querySelector("#quick-form .sheet-actions .btn.primary").value === "draft"`)
@@ -215,8 +214,7 @@ func TestBrowserSplitTask(t *testing.T) {
 	b.signIn(h)
 
 	b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
-	b.do("write the task", chromedp.SendKeys(chromedp.CSS(`#quick-sheet[open] #quick-rows .quick-row`), "Add accounts"))
-	b.waitJS("the task written", `document.querySelector("#quick-rows .quick-row").value === "Add accounts"`)
+	b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Add accounts")
 	b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
 	b.waitJS("the instructions carried over", `document.querySelector("#todo-form").prompt.value === "Add accounts"`)
 	b.until("split it", `document.querySelector("#split-sheet").open`, chromedp.Click(chromedp.CSS(`#todo-split:not(:disabled)`)))
@@ -276,11 +274,9 @@ func TestBrowserPersonalWebhook(t *testing.T) {
 	b.waitJS("the empty list", `document.querySelector("#me-webhooks").textContent.includes("No webhooks yet")`)
 	b.until("add one", `document.querySelector("#webhook-sheet").open`, chromedp.Click(chromedp.ID("me-webhook-add")))
 	b.waitJS("the personal form", `document.querySelector("#webhook-title").textContent === "Add personal webhook"`)
-	b.do("fill it in",
-		chromedp.Click(chromedp.CSS(`#webhook-form input[name=format][value=json]`)),
-		chromedp.SendKeys(chromedp.CSS(`#webhook-form input[name=url]`), recv.URL+"/mine"),
-		chromedp.SendKeys(chromedp.CSS(`#webhook-form input[name=name]`), "My receiver"),
-	)
+	b.do("pick JSON", chromedp.Click(chromedp.CSS(`#webhook-form input[name=format][value=json]`)))
+	b.typeInto("type the URL", `#webhook-form input[name=url]`, recv.URL+"/mine")
+	b.typeInto("type the name", `#webhook-form input[name=name]`, "My receiver")
 	b.until("save it", `!document.querySelector("#webhook-sheet").open`, chromedp.Click(chromedp.CSS(`#webhook-form button[value=save]`)))
 	b.waitJS("the webhook and its secret", `document.querySelector("#me-webhooks").textContent.includes("My receiver") && !document.querySelector("#me-webhook-secret").hidden`)
 	b.waitJS("the summary can go to it", `document.querySelector("#notify-dests").textContent.includes("My receiver")`)
@@ -953,12 +949,10 @@ func needChrome(t *testing.T) string {
 func (b *browser) signIn(h *runnerHub) {
 	b.t.Helper()
 	b.do("open the hub", chromedp.Navigate(h.base+"/"))
-	b.do("sign in",
-		chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=username]`), h.username),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=password]`), h.password),
-		chromedp.Click(chromedp.CSS(`#login button.btn.primary`)),
-	)
+	b.do("wait for the sign-in form", chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)))
+	b.typeInto("type the username", `#login input[name=username]`, h.username)
+	b.typeInto("type the password", `#login input[name=password]`, h.password)
+	b.do("sign in", chromedp.Click(chromedp.CSS(`#login button.btn.primary`)))
 	// The board: its columns, or, with no tasks yet, the first-task screen.
 	b.waitJS("the board with the project", `document.querySelector("#project-name")?.textContent === "app" && !!document.querySelector('#board .col[data-lane="review"], #board-empty:not([hidden]) .first-task')`)
 }
@@ -1083,6 +1077,25 @@ func (b *browser) until(what, expr string, step chromedp.Action[chromedp.Void]) 
 		err = fmt.Errorf("%w (the last failed try: %v)", err, last)
 	}
 	b.fail(what, err)
+}
+
+// typeInto types text into an empty input or textarea until the field holds
+// it. Under load the keys of a SendKeys can go elsewhere: a sheet or dialog
+// that moves the focus once it opens (to its first field or its primary
+// button) takes them, and the field stays empty, so a click that submits it
+// then sends nothing. Each try empties the field first, so a slow try and
+// the next one don't add up. For text that ends in Enter, or adds to what a
+// field holds, use SendKeys.
+func (b *browser) typeInto(what, sel, text string) {
+	b.t.Helper()
+	b.until(what, fmt.Sprintf(`document.querySelector(%q)?.value === %q`, sel, text), chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		empty := fmt.Sprintf(`((e) => { if (e) e.value = ""; return true; })(document.querySelector(%q))`, sel)
+		if _, err := chromedp.Evaluate[bool](empty)(ctx, t); err != nil {
+			return err
+		}
+		_, err := chromedp.SendKeys(chromedp.CSS(sel), text)(ctx, t)
+		return err
+	}))
 }
 
 // waitJS waits for a JavaScript expression to be true, across page loads.
@@ -1766,9 +1779,8 @@ func TestBrowserCustomScan(t *testing.T) {
 	b.until("open the editor", `document.querySelector("#scan-sheet").open`, chromedp.Click(chromedp.ID("scan-new")))
 	b.waitJS("only the essentials", `!document.querySelector("#scan-advanced").open && document.activeElement === document.querySelector("#scan-form [name=title]")`)
 	shot("editor")
-	b.do("write the scan",
-		chromedp.SendKeys(chromedp.CSS(`#scan-form [name=title]`), "API error handling"),
-		chromedp.SendKeys(chromedp.CSS(`#scan-form [name=prompt]`), "Find handlers that leak internal errors."))
+	b.typeInto("write the scan's title", `#scan-form [name=title]`, "API error handling")
+	b.typeInto("write the scan's prompt", `#scan-form [name=prompt]`, "Find handlers that leak internal errors.")
 	b.until("save it", `!document.querySelector("#scan-sheet").open`, chromedp.Click(chromedp.CSS(`#scan-form button[value=save]`)))
 	b.waitJS("the new scan listed", `!!document.querySelector('.scan-card[data-scan="api-error-handling"]')`)
 	var res struct {
@@ -2010,7 +2022,7 @@ func TestBrowserBuildOn(t *testing.T) {
 	} {
 		b.do("a "+size.name+" screen", size.vp)
 		b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
-		b.do("write the task", chromedp.SendKeys(chromedp.CSS(`#quick-sheet[open] #quick-rows .quick-row`), "Follow up "+size.name))
+		b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Follow up "+size.name)
 		b.waitJS("the task written", `document.querySelector("#quick-rows .quick-row").value === "Follow up `+size.name+`"`)
 		b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
 		b.waitJS("Build on lists the merged task", fmt.Sprintf(`(() => {

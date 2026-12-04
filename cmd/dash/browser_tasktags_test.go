@@ -39,8 +39,7 @@ func TestBrowserTaskTags(t *testing.T) {
 	}
 	quickAdd := func(text string) {
 		b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
-		b.do("write the task", chromedp.SendKeys(chromedp.CSS(`#quick-sheet[open] #quick-rows .quick-row`), text))
-		b.waitJS("the task written", fmt.Sprintf(`document.querySelector("#quick-rows .quick-row").value === %q`, text))
+		b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, text)
 	}
 
 	for _, size := range []struct {

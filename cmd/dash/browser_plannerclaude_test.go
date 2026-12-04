@@ -31,13 +31,10 @@ func TestBrowserPlannerClaude(t *testing.T) {
 	newClient(t, h.base).must("POST", "/api/invitations/register", map[string]any{"token": inv.Token, "username": "pia", "password": "another-long-password"}, http.StatusCreated, nil)
 
 	b := newBrowser(t, chrome)
-	b.do("sign in as the planner",
-		chromedp.Navigate(h.base+"/"),
-		chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=username]`), "pia"),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=password]`), "another-long-password"),
-		chromedp.Click(chromedp.CSS(`#login button.btn.primary`)),
-	)
+	b.do("open the sign-in form", chromedp.Navigate(h.base+"/"), chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)))
+	b.typeInto("type the username", `#login input[name=username]`, "pia")
+	b.typeInto("type the password", `#login input[name=password]`, "another-long-password")
+	b.do("sign in as the planner", chromedp.Click(chromedp.CSS(`#login button.btn.primary`)))
 	card := fmt.Sprintf(`.pl-card[data-id=%q]`, c.ID)
 	b.waitJS("Planning with the card", `location.pathname === "/planning.html" && !!document.querySelector(`+jsq(card)+`)`)
 
@@ -83,7 +80,7 @@ func TestBrowserPlannerClaude(t *testing.T) {
 	b.waitJS("the composer, on the runner", `!document.querySelector("#pl-chat-form").hidden && document.querySelector("#pl-chat-runner-text").textContent === "On your runner pias-mac"`)
 	// Send shows the question in the log at once; a click that missed (or a
 	// failed send, which puts the question back) is tried again.
-	b.do("ask", chromedp.SendKeys(chromedp.CSS(`#pl-chat-form textarea`), "What's planned?"))
+	b.typeInto("ask", `#pl-chat-form textarea`, "What's planned?")
 	b.until("send", `[...document.querySelectorAll("#pl-chat-log .msg.user")].some((m) => m.textContent.includes("What's planned?"))`,
 		chromedp.Click(chromedp.CSS(`#pl-chat-send`)))
 	b.waitJS("the runner's answer", `[...document.querySelectorAll("#pl-chat-log .msg.assistant .reply")].some((r) => r.textContent.includes("Hello from the runner")) &&

@@ -31,12 +31,10 @@ func TestBrowserLinks(t *testing.T) {
 	// Signed out, a card's link goes through the sign-in and comes back to it.
 	b := newBrowser(t, chrome)
 	b.do("open a card's link", chromedp.Navigate(h.base+"/planning/cards/"+card.ID))
-	b.do("sign in",
-		chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=username]`), h.username),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=password]`), h.password),
-		chromedp.Click(chromedp.CSS(`#login button.btn.primary`)),
-	)
+	b.do("wait for the sign-in form", chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)))
+	b.typeInto("type the username", `#login input[name=username]`, h.username)
+	b.typeInto("type the password", `#login input[name=password]`, h.password)
+	b.do("sign in", chromedp.Click(chromedp.CSS(`#login button.btn.primary`)))
 	b.waitJS("the card open on Planning", `document.querySelector("#view-planning.active") && !document.querySelector("#card-detail").hidden && document.querySelector("#pd-title")?.textContent === "Linked card"`)
 	b.waitJS("its URL", path("/planning/cards/"+card.ID))
 	b.waitJS("the Copy link button, in the head", `document.querySelector("#card-detail .detail-head #pd-copy")?.getAttribute("aria-label") === "Copy link"`)

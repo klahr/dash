@@ -45,7 +45,7 @@ func TestBrowserNewTaskDialogs(t *testing.T) {
 		shot(b, "newtask-quick-"+size.name)
 		b.until("Esc closes the menu, not the sheet", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
 		b.waitJS("the sheet still open", `document.querySelector("#quick-sheet").open`)
-		b.do("write the task", chromedp.SendKeys(chromedp.CSS(`#quick-sheet[open] #quick-rows .quick-row`), "Tidy the header #ui"))
+		b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Tidy the header #ui")
 		b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
 
 		// The full form: Instructions first and focused, then Title; the same buttons.

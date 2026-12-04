@@ -225,7 +225,7 @@ func TestBrowserGoalPaneAndChat(t *testing.T) {
 		chromedp.Click(chromedp.CSS("#gd-reply .goal-reply-chat")))
 	b.until("back to the goal", `document.querySelector("#chat-pane").hidden && document.querySelector("#goal-detail").getBoundingClientRect().width > 0`,
 		chromedp.Click(chromedp.CSS("#chat-goal-back")))
-	b.do("type an answer", chromedp.SendKeys("#gd-reply .goal-reply-text", "Yes, include them."))
+	b.typeInto("type an answer", "#gd-reply .goal-reply-text", "Yes, include them.")
 	b.until("send the answer", `document.querySelector("#gd-log").textContent.includes("Yes, include them.")`,
 		chromedp.Click(chromedp.CSS("#gd-reply button[type=submit]")))
 }
@@ -298,7 +298,7 @@ func TestBrowserGoalsList(t *testing.T) {
 	b.until("New goal", `document.querySelector("#goal-sheet").open`, chromedp.Click(chromedp.CSS("#goal-new")))
 	b.waitJS("only what to get done and how tasks start, no help texts", noHelp+` && document.querySelector("#goal-title-field").hidden && document.querySelector("#goal-max-field").hidden &&
 		document.querySelector("#goal-form select[name=mode]").value === "ask" && !document.querySelector("#goal-form [name=weekly_share]")`)
-	b.do("say what to get done", chromedp.SendKeys(`#goal-form textarea[name=description]`, "Ship the new checkout"))
+	b.typeInto("say what to get done", `#goal-form textarea[name=description]`, "Ship the new checkout")
 	// What is typed is kept in this browser: a reload doesn't lose it, and saving forgets it.
 	const kept = `Object.keys(localStorage).some((k) => k.startsWith("dash.draft.sheet/goal-sheet/new/"))`
 	b.waitJS("the text kept in this browser", kept)

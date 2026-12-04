@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
@@ -105,7 +106,9 @@ func (s *Server) saveTodoFile(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		err = sv.onRunner(r.Context(), t, func(ctx context.Context) error {
+		// The runner commits the edit (several git commands), which on a
+		// large repo or a busy machine takes longer than onRunner's 30s.
+		err = sv.onRunnerFor(r.Context(), t, 2*time.Minute, func(ctx context.Context) error {
 			return sv.s.Dispatch.SaveTaskFile(ctx, t, req, &res)
 		})
 		if err == nil {

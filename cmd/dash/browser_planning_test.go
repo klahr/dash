@@ -170,13 +170,10 @@ func TestBrowserPlannerShell(t *testing.T) {
 	newClient(t, h.base).must("POST", "/api/invitations/register", map[string]any{"token": inv.Token, "username": "pia", "password": "another-long-password"}, http.StatusCreated, nil)
 
 	b := newBrowser(t, chrome)
-	b.do("sign in as the planner",
-		chromedp.Navigate(h.base+"/"),
-		chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=username]`), "pia"),
-		chromedp.SendKeys(chromedp.CSS(`#login input[name=password]`), "another-long-password"),
-		chromedp.Click(chromedp.CSS(`#login button.btn.primary`)),
-	)
+	b.do("open the sign-in form", chromedp.Navigate(h.base+"/"), chromedp.WaitVisible(chromedp.CSS(`#login input[name=username]`)))
+	b.typeInto("type the username", `#login input[name=username]`, "pia")
+	b.typeInto("type the password", `#login input[name=password]`, "another-long-password")
+	b.do("sign in as the planner", chromedp.Click(chromedp.CSS(`#login button.btn.primary`)))
 	b.waitJS("Planning with its card", `location.pathname === "/planning.html" && [...document.querySelectorAll(".pl-card .todo-title")].some((t) => t.textContent === "Dark mode")`)
 	b.waitJS("the sidebar: Planning, and the account at its foot", `document.querySelector(".sidebar").offsetWidth > 100 &&
 		document.querySelector('.nav > button[data-view=planning][aria-current=page]')?.offsetWidth > 0 &&

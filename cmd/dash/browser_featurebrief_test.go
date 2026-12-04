@@ -69,7 +69,7 @@ func TestBrowserFeatureBrief(t *testing.T) {
 	b.run("to the board", `document.querySelector(".nav > button[data-view=board]").click(); true`)
 	b.waitJS("the board", `document.querySelector("#view-board.active") && !document.querySelector("#new-todo").hidden`)
 	b.until("open New task", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
-	b.do("type a task", chromedp.SendKeys(chromedp.CSS(".quick-row"), "Let people export the board as CSV"))
+	b.typeInto("type a task", ".quick-row", "Let people export the board as CSV")
 	b.until("open Something bigger?", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("quick-bigger")))
 	b.clickTextUntil(".pop-menu button", "Write a feature brief", `document.querySelector("#feature-sheet").open && !document.querySelector("#quick-sheet").open`)
 	b.waitJS("the text as the idea, for a new card, the compact steps", `document.querySelector("#plan-idea").value === "Let people export the board as CSV" &&
