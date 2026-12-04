@@ -66,6 +66,10 @@ to the task.
 ./scripts/check.sh
 ```
 
+When the test setup itself fails in a task (a timeout, a flaky or slow test), the task reports it
+rather than changing `scripts/check.sh`; see
+[CLAUDE.md](CLAUDE.md#when-the-test-setup-fails).
+
 For a quick loop while you work, `go test -short ./...` skips the end-to-end tests in
 [`cmd/dash`](cmd/dash) (the `TestHub…` and `TestBrowser…` tests, which build dash and run a
 real hub and runner). Run the full suite, without `-short`, before you open a pull request; CI

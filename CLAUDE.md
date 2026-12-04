@@ -23,6 +23,13 @@ When you change JavaScript in `web/static`, also run
 Say in your summary which checks you ran and what they printed. If one can't run here (no
 network for staticcheck, no Chrome for the browser tests), say so.
 
+## When the test setup fails
+
+If the test setup itself fails during a task (go test's timeout, a flaky or hanging test, a
+package that is slow on one OS), don't work around it: leave `scripts/check.sh`, the CI workflows
+and the test timeouts as they are. Report it with the `dash_board` `report_issue` tool, and say in
+your summary which check failed and why it is unrelated to your change.
+
 ## Docs style
 
 Docs in [`docs`](docs) and the README are short and plain:
