@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -62,13 +63,21 @@ func TestBrowserRunButton(t *testing.T) {
 				&& rows[1].textContent.includes("Pick a commit") && rows[2].textContent.includes("Configure…")
 				&& rows[2].previousElementSibling?.matches("hr.menu-sep") && document.activeElement === rows[0];
 		})()`)
-		b.until(size.name+": ArrowDown", `document.activeElement?.textContent.includes("Pick a commit")`, chromedp.KeyEvent(kb.ArrowDown))
+		b.until(size.name+": ArrowDown", `document.activeElement?.textContent.includes("Pick a commit")`,
+			onlyIf(`document.activeElement === document.querySelector(".pop-menu button")`, chromedp.KeyEvent(kb.ArrowDown)))
 		b.until(size.name+": Esc", `!document.querySelector(".pop-menu") && document.activeElement?.id === "run-pick"`, chromedp.KeyEvent(kb.Escape))
 
 		// Configure…: the arrows reach it, Enter opens Project settings → Commands; then back.
-		b.until(size.name+": open the list again", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("run-pick")))
-		b.until(size.name+": ArrowUp to Configure…", `document.activeElement?.textContent.includes("Configure…")`, chromedp.KeyEvent(kb.ArrowUp))
-		b.until(size.name+": Enter", `document.querySelector("#settings-sheet").open`, chromedp.KeyEvent(kb.Enter))
+		b.until(size.name+": open the list again", `!!document.querySelector(".pop-menu")`,
+			onlyIf(`!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("run-pick"))))
+		// Each key only where it is meant to land: until may send it again when the
+		// page is slow to show the last one, and a second ArrowUp moves past
+		// Configure…, a second Enter (the menu closed, focus back on ▾) opens ▾
+		// again over the sheet.
+		onFirst := `document.activeElement === document.querySelector(".pop-menu button")`
+		onConfigure := `!!document.querySelector(".pop-menu") && document.activeElement?.closest(".pop-menu") && document.activeElement.textContent.includes("Configure…")`
+		b.until(size.name+": ArrowUp to Configure…", onConfigure, onlyIf(onFirst, chromedp.KeyEvent(kb.ArrowUp)))
+		b.until(size.name+": Enter", `document.querySelector("#settings-sheet").open`, onlyIf(onConfigure, chromedp.KeyEvent(kb.Enter)))
 		b.waitJS(size.name+": at Commands", `document.querySelector('#settings-sheet .rail-section[data-section="commands"]').classList.contains("current")
 			&& new URLSearchParams(location.search).get("section") === "commands" && !document.querySelector(".pop-menu")`)
 		b.until(size.name+": close the settings", `!document.querySelector("#settings-sheet").open`, chromedp.KeyEvent(kb.Escape))
@@ -119,4 +128,18 @@ func TestBrowserRunButton(t *testing.T) {
 	b.until("open ▾ again", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("run-pick")))
 	b.waitJS("Run tests says failed", `document.querySelector(".pop-menu .tone-bad .menu-note")?.textContent === "Failed"`)
 	b.until("close ▾", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
+}
+
+// onlyIf runs step only while guard, a JavaScript expression, is true: for
+// b.until with a key or a toggling click that mustn't land twice, or
+// anywhere but where it is meant to.
+func onlyIf(guard string, step chromedp.Action[chromedp.Void]) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		ok, err := chromedp.Evaluate[bool](`!!(`+guard+`)`)(ctx, t)
+		if err != nil || !ok {
+			return err
+		}
+		_, err = step(ctx, t)
+		return err
+	})
 }

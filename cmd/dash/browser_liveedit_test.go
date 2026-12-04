@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,9 +40,7 @@ tick();
 func TestBrowserLiveEdit(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("needs python3 for the app's server")
-	}
+	needPython3(t)
 	h := startRunnerHubWith(t, []string{"DASH_PREVIEW_DOMAIN=preview.dash.test"})
 	api, pid := h.api, h.project.ID
 

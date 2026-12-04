@@ -24,9 +24,7 @@ import (
 func TestBrowserPreviewPane(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("needs python3 for the app's server")
-	}
+	needPython3(t)
 	h := startRunnerHubWith(t, []string{"DASH_PREVIEW_DOMAIN=preview.dash.test"})
 	api, pid := h.api, h.project.ID
 	api.must("PATCH", "/api/projects/"+pid, map[string]any{"run_command": `printf '<h1>home</h1>' > index.html; ` +
@@ -98,6 +96,17 @@ func TestBrowserPreviewPane(t *testing.T) {
 	b.waitJS("full screen, not maximized", `!document.querySelector(".app").classList.contains("pv-max") && (() => { const r = document.querySelector("#d-preview").getBoundingClientRect(); return Math.abs(r.width - innerWidth) < 2 && r.height > innerHeight * .9; })() && !document.querySelector("#pv-log-resize").getClientRects().length && !document.querySelector("#pv-max").getClientRects().length`)
 	b.do("a wide screen", chromedp.EmulateViewport(1920, 1080))
 	b.waitJS("maximized again, as chosen", maxed)
+}
+
+// needPython3 skips a test whose app is served by python3 -m http.server
+// when python3 doesn't run here. It runs it rather than looking it up:
+// Windows has a python3.exe on its PATH, the Microsoft Store's stub, that
+// only says Python isn't installed, so the preview never goes live.
+func needPython3(t *testing.T) {
+	t.Helper()
+	if err := exec.Command("python3", "--version").Run(); err != nil {
+		t.Skipf("needs python3 for the app's server: python3 --version: %v", err)
+	}
 }
 
 // evalNum is the number expr gives in the page.
