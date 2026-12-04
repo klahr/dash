@@ -44,8 +44,9 @@ func (fx *fixture) picked(t *testing.T, p model.Project, parent *model.Todo, fn 
 	return r.ID
 }
 
-// A runner on an account with spare usage takes the task, though a runner
-// on a busier account has less to do.
+// Of runners equally busy, the one on an account with spare usage takes
+// the task; a runner with more free capacity wins over usage, so tasks
+// spread across the runners rather than fill one.
 func TestPickPrefersTheAccountWithLowUsage(t *testing.T) {
 	t.Parallel()
 	fx := newFixture(t)
@@ -53,9 +54,12 @@ func TestPickPrefersTheAccountWithLowUsage(t *testing.T) {
 	fx.fleet.set(usedRunner("fresh", fx.orgA, "alice@example.com", 0.10, 0.20, now))
 	fx.fleet.set(usedRunner("spent", fx.orgA, "bob@example.com", 0.80, 0.30, now))
 	p := fx.project(t, fx.orgA, "fresh", "spent")
-	fx.busy(t, p, "fresh", 1)
 	if got := fx.picked(t, p, nil, nil); got != "fresh" {
-		t.Errorf("picked %s, want fresh (10%% used) over spent (80%%), though it is busier", got)
+		t.Errorf("picked %s, want fresh (10%% used) over spent (80%%), both idle", got)
+	}
+	fx.busy(t, p, "fresh", 1)
+	if got := fx.picked(t, p, nil, nil); got != "spent" {
+		t.Errorf("picked %s, want spent: idle, while fresh is busy", got)
 	}
 }
 
@@ -107,8 +111,8 @@ func TestPickSameAccountTiesOnUsage(t *testing.T) {
 	}
 }
 
-// A runner whose account hasn't reported its usage comes after every one
-// that has, however busy those are; among themselves, by load.
+// A runner whose account hasn't reported its usage comes after every
+// equally busy one that has; a less busy one still wins over usage.
 func TestPickRunnersWithoutUsageGoLast(t *testing.T) {
 	t.Parallel()
 	fx := newFixture(t)
@@ -117,14 +121,13 @@ func TestPickRunnersWithoutUsageGoLast(t *testing.T) {
 	fx.fleet.set(usedRunner("quiet2", fx.orgA, "dave@example.com", -1, 0, now))
 	fx.fleet.set(usedRunner("spent", fx.orgA, "bob@example.com", 0.85, 0.85, now))
 	p := fx.project(t, fx.orgA, "quiet1", "quiet2", "spent")
-	fx.busy(t, p, "spent", 1)
-	fx.busy(t, p, "quiet1", 1)
 	if got := fx.picked(t, p, nil, nil); got != "spent" {
 		t.Errorf("picked %s, want spent, the only one that reported its usage", got)
 	}
-	fx.busy(t, p, "spent", 1) // full now
+	fx.busy(t, p, "spent", 1)
+	fx.busy(t, p, "quiet1", 1)
 	if got := fx.picked(t, p, nil, nil); got != "quiet2" {
-		t.Errorf("picked %s, want quiet2, the less busy of those without a report", got)
+		t.Errorf("picked %s, want quiet2, the only idle one", got)
 	}
 }
 
@@ -137,7 +140,6 @@ func TestPickWeeklyUsageCounts(t *testing.T) {
 	fx.fleet.set(usedRunner("weekly", fx.orgA, "alice@example.com", 0.05, 0.90, now))
 	fx.fleet.set(usedRunner("even", fx.orgA, "bob@example.com", 0.50, 0.50, now))
 	p := fx.project(t, fx.orgA, "weekly", "even")
-	fx.busy(t, p, "even", 1)
 	if got := fx.picked(t, p, nil, nil); got != "even" {
 		t.Errorf("picked %s, want even (50%%) over weekly (90%% of the week)", got)
 	}

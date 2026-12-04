@@ -1438,6 +1438,7 @@
             <p class="hint" id="settings-runners-hint" hidden></p>
             <!-- Shown with Runs on (app/settings.js) -->
             <label class="field inline prefer-wait-field" id="settings-prefer-wait" hidden title="A task that prefers runner labels (such as gpu) waits this long for a free runner with them, then runs on any runner. A task can set its own wait."><span>Wait for a preferred runner <em>minutes, then any runner</em></span><input type="number" name="prefer_wait" min="1" max="10080" inputmode="numeric" placeholder="15"></label>
+            <label class="field inline prefer-wait-field" id="settings-max-per-runner" hidden title="The most of this project's tasks one runner runs at once, so a slow runner can't take every place while another one is idle. Empty: each runner's own limit."><span>Tasks per runner <em>most of this project's tasks on one runner at once</em></span><input type="number" name="max_per_runner" min="1" max="64" inputmode="numeric" placeholder="No limit"></label>
             <div class="claude-scope">
               <h3 class="claude-scope-head">In the repository <span class="scope-tag repo">Repo files</span> <span class="claude-scope-branch" id="claude-files-branch"></span></h3>
               <div id="claude-files" class="claude-files" aria-live="polite"></div>

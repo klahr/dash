@@ -194,9 +194,16 @@ func (d *Dispatcher) unclaim(todoID string) {
 }
 
 // claimedLoads is loads with, for each runner, the tasks it was picked for
-// that aren't marked in progress yet.
-func (d *Dispatcher) claimedLoads() map[string]int {
-	load := d.Loads()
+// that aren't marked in progress yet; mine counts those of project
+// projectID alone, the same way.
+func (d *Dispatcher) claimedLoads(projectID string) (load, mine map[string]int) {
+	load = d.Loads()
+	mine = map[string]int{}
+	for _, t := range d.Store.ListTodos(projectID, model.StatusInProgress) {
+		if t.Runner != "" {
+			mine[t.Runner]++
+		}
+	}
 	d.claimMu.Lock()
 	defer d.claimMu.Unlock()
 	for tid, c := range d.claims {
@@ -206,8 +213,11 @@ func (d *Dispatcher) claimedLoads() map[string]int {
 			continue
 		}
 		load[c.runner]++
+		if t.ProjectID == projectID {
+			mine[c.runner]++
+		}
 	}
-	return load
+	return load, mine
 }
 
 // sendFiles sends t's attachments to runner r (UploadPath), to go with
@@ -387,7 +397,9 @@ func (d *Dispatcher) pick(p model.Project, t model.Todo, parent *model.Todo) (*t
 		}
 		return r.Limit()
 	}
-	load := d.claimedLoads() // runner id → tasks in progress or being sent to it, counted once for this pick
+	// runner id → tasks in progress or being sent to it (of every project,
+	// and of p's alone), counted once for this pick
+	load, mine := d.claimedLoads(p.ID)
 	var cands []tunnel.Runner
 	var why, full []string
 	for _, r := range runners {
@@ -399,6 +411,9 @@ func (d *Dispatcher) pick(p model.Project, t model.Todo, parent *model.Todo) (*t
 			}
 		}
 		msg, isFull := unavailable(r, pace, load[r.ID], limit(r), t)
+		if msg == "" && p.MaxPerRunner > 0 && mine[r.ID] >= p.MaxPerRunner {
+			msg = fmt.Sprintf("%s runs %d of this project's tasks (the most for one runner)", r.Name, mine[r.ID])
+		}
 		switch {
 		case msg == "":
 			cands = append(cands, r)
@@ -571,9 +586,12 @@ func runnerDown(r tunnel.Runner, startNow bool) (why string, full bool) {
 
 // prefer chooses among cands, the runners free to start t: the one that
 // has t's worktree and session, else (for a task starting out) the one
-// that has parent's, whatever its account's usage; else the one on the
-// Claude account with the lowest usage level (usageLevels: runners with no
-// report last), and of those the least loaded relative to its limit.
+// that has parent's, whatever its account's usage; else the one with the
+// most free capacity (the smallest share of its limit in use), so tasks
+// started together spread across the runners rather than fill one while
+// another sits idle; of those, the one on the Claude account with the
+// lowest usage level (usageLevels: runners with no report last), then the
+// one with the most free slots.
 func prefer(cands []tunnel.Runner, t model.Todo, parent *model.Todo, load map[string]int, limit func(tunnel.Runner) int, level map[string]int) *tunnel.Runner {
 	// The runner that has the task's worktree and session continues it.
 	if i := slices.IndexFunc(cands, func(r tunnel.Runner) bool { return r.ID == t.Runner }); i >= 0 {
@@ -594,10 +612,13 @@ func prefer(cands []tunnel.Runner, t model.Todo, parent *model.Todo, load map[st
 			}
 			return -1
 		}
+		if c := cmp.Compare(load[a.ID]*limit(b), load[b.ID]*limit(a)); c != 0 {
+			return c // the least loaded, relative to its limit
+		}
 		if c := cmp.Compare(level[a.ID], level[b.ID]); c != 0 {
 			return c // the account with spare usage
 		}
-		return load[a.ID]*limit(b) - load[b.ID]*limit(a) // the least loaded, relative to its limit
+		return cmp.Compare(limit(b)-load[b.ID], limit(a)-load[a.ID]) // the most free slots
 	})
 	return &best
 }

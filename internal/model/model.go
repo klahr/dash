@@ -188,6 +188,11 @@ type Project struct {
 	// wherever they run (here or on its runners); 0 means no limit of its
 	// own. The others stay queued until one finishes.
 	MaxParallel int `json:"max_parallel,omitempty"`
+	// MaxPerRunner is the most of the project's tasks one runner has in
+	// progress at once; 0 means no cap of its own (each runner's own
+	// limit). It keeps one slow runner from taking every place MaxParallel
+	// leaves while another runner sits idle.
+	MaxPerRunner int `json:"max_per_runner,omitempty"`
 	// PreferWait is how many minutes a task with Prefers labels waits for
 	// a free runner that has them, unless it says otherwise (0:
 	// DefaultPreferWait). See Todo.Prefers.
@@ -341,7 +346,7 @@ const (
 	MaxTestTimeoutMinutes     = 24 * 60
 	// DefaultMaxParallel is a new project's Project.MaxParallel.
 	DefaultMaxParallel = 5
-	// MaxProjectParallel bounds Project.MaxParallel.
+	// MaxProjectParallel bounds Project.MaxParallel and Project.MaxPerRunner.
 	MaxProjectParallel = 64
 	DefaultMaxTurns    = 200
 

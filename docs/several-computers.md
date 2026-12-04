@@ -481,11 +481,23 @@ key ([Whose work a runner does](#whose-work-a-runner-does)). From then on:
   has its worktree and Claude session. A task that builds on an earlier one (**Build on**) goes to
   the runner that ran the earlier one, when it can take it; on another runner it starts a fresh
   Claude session with the full task. These two rules win over usage.
-- Otherwise the task goes to a runner on the Claude account with the most usage left, then to
-  the least busy of those. An account's usage is the higher of its 5-hour and 7-day windows, from
-  the newest report of any runner on it. It counts in steps of 10 points, so 41% and 43% are the
-  same and the less busy runner wins. Runners on the same account share its usage. A runner whose
-  account hasn't reported usage yet (it just started, or it uses an API key) comes last.
+- Otherwise the task goes to the runner with the most free capacity: the smallest share of its
+  **Tasks at once** in use. Tasks that start together spread across the runners, so one runner
+  doesn't fill up while another sits idle. A runner that runs 5 at once with 2 busy (40%) takes
+  the next task before one that runs 2 with 1 busy (50%).
+- Of runners equally busy, the one on the Claude account with the most usage left wins. An
+  account's usage is the higher of its 5-hour and 7-day windows, from the newest report of any
+  runner on it. It counts in steps of 10 points, so 41% and 43% are the same. Runners on the same
+  account share its usage. A runner whose account hasn't reported usage yet (it just started, or
+  it uses an API key) comes after those that have.
+- To keep one runner (a slow one, say) from taking every place of the project's
+  [Tasks at once](tasks.md#limit-a-projects-tasks-at-once), set **Project settings → Agent &
+  runners → Tasks per runner**: at most that many of the project's tasks run on one runner at the
+  same time. The others go to another runner, or stay queued ("windows runs 2 of this project's
+  tasks (the most for one runner)"). Empty is no limit of the project's own: each runner takes up
+  to its own **Tasks at once**. It counts this project's tasks only, and applies to a task set to
+  run on one runner too. The API field is `max_per_runner` on `PATCH /api/projects/{id}` (`0` for
+  no limit).
 - To run a task on one runner only, pick it under **Runner** in the task form (or in the task's
   pane on a wide screen). The field shows when the project has more than one runner. The task
   then waits queued while that runner is offline or busy, and never goes to another one. Pick

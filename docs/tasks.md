@@ -492,6 +492,9 @@ tasks run at the same time, on this computer and on its runners together. The ot
 and say why, until one finishes. A new project starts at 5. Clear it for no limit of the
 project's own. The API field is `max_parallel` (`0` for no limit).
 
+On runners, the tasks spread across them. To cap how many of them one runner takes, set **Tasks
+per runner** (see [Shared projects: tasks on runners](several-computers.md#shared-projects-tasks-on-runners)).
+
 To cap what a task, or the project in a day or month, may cost, see [Spending caps](spending.md).
 
 ## Weekly pace

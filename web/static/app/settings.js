@@ -72,6 +72,7 @@ export function openSettings() {
   f.max_turns.value = p.max_turns || "";
   f.max_parallel.value = p.max_parallel || "";
   f.prefer_wait.value = p.prefer_wait || "";
+  f.max_per_runner.value = p.max_per_runner || "";
   showColor(f, p.color || "");
   f.color_buttons.checked = p.color_buttons !== false;
   f.color_buttons.disabled = !p.color;
@@ -106,6 +107,7 @@ function renderRunnerPicker(p) {
   const hub = !p.prefix && Array.isArray(state.runners);
   $("#settings-runners-field").hidden = !hub && !p.runs_on?.length;
   $("#settings-prefer-wait").hidden = $("#settings-runners-field").hidden;
+  $("#settings-max-per-runner").hidden = $("#settings-runners-field").hidden;
   shownRunsOn = labelKey(p.runs_on);
   setLabels($("#settings-runs-on"), p.runs_on || []);
   renderRunsOnPreview();
@@ -667,6 +669,7 @@ const FIELDS = {
   max_turns: { read: (f) => Number(f.max_turns.value) || 0 },
   max_parallel: { read: (f) => Number(f.max_parallel.value) || 0 },
   prefer_wait: { read: (f) => Math.max(0, Math.round(Number(f.prefer_wait.value) || 0)), skip: () => $("#settings-runners-field").hidden },
+  max_per_runner: { read: (f) => Math.max(0, Math.round(Number(f.max_per_runner.value) || 0)), skip: () => $("#settings-runners-field").hidden },
   color: { read: (f) => (f.color_pick.value === "custom" ? f.color.value : f.color_pick.value), el: () => $("#settings-color") },
   color_buttons: { read: (f) => f.color_buttons.checked },
   icon: { read: (f) => f.icon.value, el: () => $("#settings-icon-pick") },

@@ -63,7 +63,8 @@ func settingValues(p model.Project) map[string]any {
 		"auto_push": p.AutoPush, "auto_approve": p.AutoApprove, "auto_approve_rules": p.Rules(), "merge_mode": p.MergeMode, "investigate_ci": p.InvestigatesCI(),
 		"commit_previews": p.CommitPreviewsOn(),
 		"tag_format":      p.TagFormat, "max_run_minutes": p.MaxRunMinutes, "max_turns": p.MaxTurns, "max_parallel": p.MaxParallel,
-		"color": p.Color, "color_buttons": p.UsesColorForButtons(), "spending": spendingValue(p.Spending),
+		"max_per_runner": p.MaxPerRunner,
+		"color":          p.Color, "color_buttons": p.UsesColorForButtons(), "spending": spendingValue(p.Spending),
 	}
 }
 

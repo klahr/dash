@@ -478,6 +478,8 @@ type projectUpdate struct {
 	TestTimeout *int `json:"test_timeout_minutes"`
 	MaxTurns    *int `json:"max_turns"`
 	MaxParallel *int `json:"max_parallel"`
+	// MaxPerRunner is model.Project.MaxPerRunner (0: no cap).
+	MaxPerRunner *int `json:"max_per_runner"`
 	// PreferWait is model.Project.PreferWait, in minutes (0: the default).
 	PreferWait *int    `json:"prefer_wait"`
 	Color      *string `json:"color"`
@@ -820,6 +822,7 @@ func applyProjectUpdate(p *model.Project, req projectUpdate, remote string, runs
 	}
 	setClamped(&p.MaxTurns, req.MaxTurns, 0)
 	setClamped(&p.MaxParallel, req.MaxParallel, model.MaxProjectParallel)
+	setClamped(&p.MaxPerRunner, req.MaxPerRunner, model.MaxProjectParallel)
 	setClamped(&p.PreferWait, req.PreferWait, model.MaxPreferWaitMinutes)
 	setPtr(&p.InvestigateCI, req.InvestigateCI)
 	setPtr(&p.ColorButtons, req.ColorButtons)
