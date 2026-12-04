@@ -66,6 +66,7 @@ import "./app/stars.js";
 import "./app/status.js";
 import "./app/billing.js";
 import "./app/tokens.js";
+import "./app/mcpservers.js";
 import "./app/teamsetup.js";
 import "./app/wallview.js";
 import "./app/teamusage.js";

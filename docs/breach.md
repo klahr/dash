@@ -22,8 +22,9 @@ Each step can be turned on or off. All are on by default.
   their recovery codes. They set it up again, with a new secret, at their next sign-in.
 - **Rotate secrets.** Makes new secrets for notification webhooks, board backends' webhooks and
   GitHub webhooks, and a new Web Push (VAPID) key. Clears what Dash can't make anew: webhook
-  access tokens and board backend credentials. Clears push subscriptions: people turn
-  notifications on again. The new secrets are encrypted with the secret key, like the old ones.
+  access tokens, board backend credentials and the sign-ins of
+  [connected MCP servers](mcp-servers.md) (people reconnect them). Clears push subscriptions:
+  people turn notifications on again. The new secrets are encrypted with the secret key, like the old ones.
 - **Tell everyone.** You write a message. Dash emails it to every active account, a few a second,
   and shows how many were sent and failed. It also shows it as a banner after sign-in, until each
   person dismisses it or you clear it. Without email set up, Dash says so: download the names and

@@ -1054,6 +1054,11 @@ func (e *TodoEngine) claudeArgs(req *agent.ExecRequest, stat *model.TodoRun, t m
 		token, release := e.Board.RegisterTask(owner, t.ProjectID, t.ID)
 		releases = append(releases, release)
 		servers[mcptools.ServerName] = mcptools.ServerConfig(e.BoardURL, token)
+		// The task owner's remote MCP servers (Account → MCP servers),
+		// through Dash with the same token; their tools ask like any other.
+		for name, cfg := range e.Board.ExtServers(context.Background(), token, e.BoardURL) {
+			servers[name] = cfg
+		}
 		req.AllowMCPTools = map[string][]string{mcptools.ServerName: mcptools.TaskToolNames}
 		system = append(system, issuesHint, activeWorkHint)
 		// run_tests runs here, also for a hub's task (api's toHubBoard).

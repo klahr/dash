@@ -1222,6 +1222,9 @@ var PTodo = Param{"todo", "string", "Task id.", true}
 // Tokens holds the bearer tokens of running chat turns.
 type Tokens struct {
 	m runtoken.Map[Scope]
+	// Ext, if set, lists the user's remote MCP servers (internal/mcpext) a
+	// run with a scope may use besides Dash's own (see ExtServers).
+	Ext func(ctx context.Context, sc Scope) []ExtServer
 }
 
 // Scope is what a token's tools serve and for whom.

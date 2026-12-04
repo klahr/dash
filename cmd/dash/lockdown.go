@@ -35,7 +35,7 @@ func lockdownCmd(args []string, in io.Reader, out, errOut io.Writer) int {
 	fs.BoolVar(&steps.Sessions, "sessions", false, "sign out everyone: end every session, delete every API, OAuth and runner token, invitation, email link and wall link")
 	fs.BoolVar(&steps.Passwords, "passwords", false, "ask everyone with a password for a new one, chosen with a reset link: the old one stops signing in")
 	fs.BoolVar(&steps.TOTP, "2fa", false, "reset two-factor sign-in: everyone who had it sets it up again at their next sign-in")
-	fs.BoolVar(&steps.Secrets, "rotate-secrets", false, "new webhook, board and GitHub webhook secrets and VAPID key; clear webhook tokens, board credentials and push subscriptions")
+	fs.BoolVar(&steps.Secrets, "rotate-secrets", false, "new webhook, board and GitHub webhook secrets and VAPID key; clear webhook tokens, board credentials, MCP server sign-ins and push subscriptions")
 	all := fs.Bool("all", false, "all four steps above")
 	noticeFile := fs.String("notice-file", "", "a notice to everyone, from this file: emailed (with SMTP set up) and shown after sign-in")
 	noEmail := fs.Bool("no-email", false, "don't email the notice")

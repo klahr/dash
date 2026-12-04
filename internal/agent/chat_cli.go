@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -198,6 +200,16 @@ func (c ClaudeCodeChat) args(dir string, servers map[string]any, coordinator boo
 		}
 		args = append(args, mcptools.AllowedToolArgs(mcptools.ServerName, allow...)...)
 	}
+	if !c.shell() {
+		// The user's own remote MCP servers (Account → MCP servers): nobody
+		// can be asked in this mode, and the user connected them for their
+		// chats. Shell mode asks for them like for any other tool.
+		for _, name := range slices.Sorted(maps.Keys(servers)) {
+			if strings.HasPrefix(name, mcptools.ExtPrefix) {
+				args = append(args, "--allowedTools", "mcp__"+name)
+			}
+		}
+	}
 	if c.shell() {
 		if servers[perm.ServerName] != nil {
 			args = append(args, "--permission-prompt-tool", perm.PromptTool)
@@ -283,9 +295,10 @@ func (c ClaudeCodeChat) Stream(ctx context.Context, dir string, history []ChatMe
 func (c ClaudeCodeChat) chatServers(ctx context.Context) (map[string]any, func()) {
 	servers := map[string]any{}
 	var releases []func()
-	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
+	if cfg, ext, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
 		releases = append(releases, release)
 		servers[mcptools.ServerName] = cfg
+		maps.Copy(servers, ext)
 	}
 	caller, hasCaller := mcptools.CallerFrom(ctx)
 	if ask := approverFrom(ctx); c.shell() && ask != nil && c.Perms != nil && c.PermURL != "" && hasCaller {
@@ -408,16 +421,16 @@ func (s *chatStreamState) finishUsage() model.ChatUsage {
 }
 
 // chatBoard is the config of the Dash task tools' server for a chat turn
-// run with ctx, acting as its caller (in its project, goal or hub), and
-// the release of its token; nil without a board or a caller.
-func chatBoard(ctx context.Context, board *mcptools.Tokens, url string) (map[string]any, func()) {
+// run with ctx, acting as its caller (in its project, goal or hub), the
+// configs of the caller's remote MCP servers (mcptools.Tokens.ExtServers,
+// by name), and the release of its token; nil without a board or a caller.
+func chatBoard(ctx context.Context, board *mcptools.Tokens, url string) (cfg, ext map[string]any, release func()) {
 	caller, ok := mcptools.CallerFrom(ctx)
 	if board == nil || url == "" || !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	pid, _ := ctx.Value(projectKey{}).(string)
 	var token string
-	var release func()
 	goal := mcptools.GoalFrom(ctx)
 	hp, hub := mcptools.HubFrom(ctx)
 	switch {
@@ -430,7 +443,7 @@ func chatBoard(ctx context.Context, board *mcptools.Tokens, url string) (map[str
 	default:
 		token, release = board.Register(caller, pid, boardApprover(ctx))
 	}
-	return mcptools.ServerConfig(url, token), release
+	return mcptools.ServerConfig(url, token), board.ExtServers(ctx, token, url), release
 }
 
 // boardApprover asks the user of the chat turn run with ctx to approve a

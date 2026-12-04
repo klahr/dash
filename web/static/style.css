@@ -1945,6 +1945,13 @@ button.shot-img { cursor: crosshair; }
 .runner-version.runner-hardware { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .runner-update { flex-basis: 100%; min-width: 0; }
 .webhook-row .item-sub { flex-basis: 100%; overflow-wrap: anywhere; }
+/* Account → MCP servers (app/mcpservers.js): a status beside each name; the URL and an error on lines of their own. */
+.mcp-row .mcp-status { margin-right: auto; font-size: var(--fs-s); color: var(--merged); }
+.mcp-row .mcp-status.tone-warn { color: var(--running); }
+.mcp-row .mcp-status.tone-err { color: var(--failed); }
+.mcp-row .item-sub { flex-basis: 100%; order: 1; overflow-wrap: anywhere; }
+.mcp-row .mcp-error { flex-basis: 100%; order: 2; margin: 0; overflow-wrap: anywhere; }
+#mcp-client-hint code { overflow-wrap: anywhere; }
 .webhook-actions { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
 #settings-webhooks-field #webhook-add { margin-top: 10px; }
 #me-webhook-add { margin-top: 10px; }

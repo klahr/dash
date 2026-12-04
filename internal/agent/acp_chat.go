@@ -50,7 +50,7 @@ func (c ACPChat) Stream(ctx context.Context, dir string, history []ChatMessage, 
 	coordinator := coordinatorFrom(ctx)
 	servers := map[string]any{}
 	var allow []string
-	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
+	if cfg, _, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
 		defer release()
 		servers[mcptools.ServerName] = cfg
 		allow = readOnlyBoardAllow(coordinator)

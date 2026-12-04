@@ -876,7 +876,7 @@ const notifyUnsubscribePrefix = "/api/notify/unsubscribe/"
 // publicPath reports whether path is served without signing in.
 func publicPath(path string) bool {
 	return public[path] || strings.HasPrefix(path, notifyActionPrefix) || strings.HasPrefix(path, notifyUnsubscribePrefix) || TrackerWebhookPath(path) ||
-		strings.HasPrefix(path, claudeStatusPrefix)
+		strings.HasPrefix(path, claudeStatusPrefix) || runnerExt(path)
 }
 
 // claudeStatusPrefix is claudestatus.WebhookPrefix: Claude's status page

@@ -1,0 +1,180 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/klahr/dash/internal/auth"
+	"github.com/klahr/dash/internal/mcpext"
+	"github.com/klahr/dash/internal/mcptools"
+	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/tunnel"
+)
+
+// echoMCP is an MCP server that answers every call with the Authorization
+// header it got.
+func echoMCP(t *testing.T) (*httptest.Server, func() []string) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), seen...) }
+}
+
+// withMCP gives s a connection for each of users (their ids in the
+// result), connected to url with the token tokFor(user).
+func withMCP(t *testing.T, s *Server, url string, users ...int64) map[int64]string {
+	t.Helper()
+	sl, err := auth.NewSealer(make([]byte, auth.SecretKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw(s).SetSealer(sl)
+	s.MCPExt = &mcpext.Manager{Store: raw(s), AllowPrivate: true}
+	ids := map[int64]string{}
+	for _, u := range users {
+		c, err := raw(s).SaveMCPConnection(store.MCPConnection{UserID: u, Name: "Tracker", URL: url, Status: store.MCPConnected,
+			AccessToken: tokFor(u)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[u] = c.ID
+	}
+	return ids
+}
+
+func tokFor(user int64) string { return fmt.Sprintf("tok-%d", user) }
+
+func extPost(h http.Handler, token, id string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, mcptools.ExtPath+id, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+// A run reaches its own user's MCP servers through Dash, and another
+// member's run is refused them.
+func TestExtMCPOwnerCheck(t *testing.T) {
+	s, _, p := boardServer(t)
+	owner := testOwner(t, s)
+	other := member(t, s, owner.Org, "bea", store.RoleMember)
+	up, seen := echoMCP(t)
+	ids := withMCP(t, s, up.URL, owner.User, other)
+	h := s.ExtMCP()
+
+	mine, release := s.Board.RegisterTask(mcptools.Caller(owner), p.ID, "t1")
+	defer release()
+	theirs, release2 := s.Board.RegisterTask(mcptools.Caller{Org: owner.Org, User: other}, p.ID, "t2")
+	defer release2()
+
+	if w := extPost(h, mine, ids[owner.User]); w.Code != http.StatusOK {
+		t.Fatalf("own server: %d %s", w.Code, w.Body)
+	}
+	if got := seen(); len(got) != 1 || got[0] != "Bearer "+tokFor(owner.User) {
+		t.Fatalf("upstream got %v", got)
+	}
+	if w := extPost(h, theirs, ids[owner.User]); w.Code != http.StatusNotFound {
+		t.Fatalf("another member's run: %d %s", w.Code, w.Body)
+	}
+	if w := extPost(h, "made-up", ids[owner.User]); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown token: %d", w.Code)
+	}
+	if len(seen()) != 1 {
+		t.Fatalf("refused calls reached the server: %v", seen())
+	}
+
+	// The run's MCP config names its user's servers only, at Dash, with the run's token.
+	s.Board.Ext = s.ExtServers
+	cfg := s.Board.ExtServers(context.Background(), theirs, "http://127.0.0.1:9")
+	if len(cfg) != 1 {
+		t.Fatalf("ExtServers = %v", cfg)
+	}
+	for name, c := range cfg {
+		m := c.(map[string]any)
+		if !strings.HasPrefix(name, mcptools.ExtPrefix) || m["url"] != "http://127.0.0.1:9"+mcptools.ExtPath+ids[other] ||
+			m["headers"].(map[string]string)["Authorization"] != "Bearer "+theirs {
+			t.Fatalf("ExtServers = %v", cfg)
+		}
+	}
+}
+
+// A runner's run of the hub's work reaches the hub user's MCP servers
+// through the hub, which decides whose run it is from its own records: a
+// task another member created gets theirs, not the runner owner's.
+func TestRunnerExtThroughHub(t *testing.T) {
+	hub, runner, creds, linked, _ := hubWithRunner(t)
+	owner := testOwner(t, hub)
+	other := member(t, hub, owner.Org, "bea", store.RoleMember)
+	up, seen := echoMCP(t)
+	ids := withMCP(t, hub, up.URL, owner.User, other)
+	runner.HubExt = func(ctx context.Context, method, sub, hubTodo, hubProject string, hdr http.Header, body io.Reader) (*http.Response, error) {
+		return tunnel.Ext(ctx, creds, method, sub, hubTodo, hubProject, hdr, body)
+	}
+	runner.Board.Ext = runner.ExtServers
+	rp, err := raw(runner).CreateProject(model.Project{Name: "clone", HubProjectID: linked.ID, HubCheckout: model.HubCloned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A hub task by bea, sent to the owner's (shared) runner.
+	hubTodo, err := raw(hub).CreateTodo(model.Todo{ProjectID: linked.ID, Title: "t", Prompt: "p", CreatedBy: other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw(hub).UpdateTodo(hubTodo.ID, func(x *model.Todo) error { x.Runner = creds.ID; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	local, err := raw(runner).CreateTodo(model.Todo{ProjectID: rp.ID, Title: "t", Prompt: "p", HubTodoID: hubTodo.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, release := runner.Board.RegisterTask(chatCaller(t, runner), rp.ID, local.ID)
+	defer release()
+	h := runner.ExtMCP()
+
+	cfg := runner.Board.ExtServers(context.Background(), token, "http://127.0.0.1:9")
+	if len(cfg) != 1 {
+		t.Fatalf("bea's task gets %v", cfg)
+	}
+	for _, c := range cfg {
+		if u := c.(map[string]any)["url"]; u != "http://127.0.0.1:9"+mcptools.ExtPath+ids[other] {
+			t.Fatalf("bea's task gets %v", u)
+		}
+	}
+	if w := extPost(h, token, ids[other]); w.Code != http.StatusOK {
+		t.Fatalf("bea's server from her task: %d %s", w.Code, w.Body)
+	}
+	if got := seen(); len(got) != 1 || got[0] != "Bearer "+tokFor(other) {
+		t.Fatalf("upstream got %v", got)
+	}
+	if w := extPost(h, token, ids[owner.User]); w.Code != http.StatusNotFound {
+		t.Fatalf("the runner owner's server from bea's task: %d %s", w.Code, w.Body)
+	}
+
+	// The owner's chat on their runner gets the owner's.
+	chat, release2 := runner.Board.RegisterHub(chatCaller(t, runner), linked.ID, nil)
+	defer release2()
+	if w := extPost(h, chat, ids[owner.User]); w.Code != http.StatusOK {
+		t.Fatalf("the owner's chat: %d %s", w.Code, w.Body)
+	}
+	if w := extPost(h, chat, ids[other]); w.Code != http.StatusNotFound {
+		t.Fatalf("bea's server from the owner's chat: %d %s", w.Code, w.Body)
+	}
+	if len(seen()) != 2 {
+		t.Fatalf("calls that reached the server: %v", seen())
+	}
+}

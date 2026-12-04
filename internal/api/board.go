@@ -92,20 +92,8 @@ const maxBoardRequest = 4 << 20
 // toHubBoard passes on to the hub the board calls of a run of the hub's
 // work on this runner, and reports whether sc is such a run.
 func (s *Server) toHubBoard(w http.ResponseWriter, r *http.Request, sc mcptools.Scope) bool {
-	hubTodo, hubProject := "", sc.HubProject
-	switch {
-	case sc.Hub:
-	case sc.Todo != "":
-		org, ok := s.Store.TodoOrg(sc.Todo)
-		if !ok {
-			return false
-		}
-		t, err := s.Store.ForOrg(org).GetTodo(sc.Todo)
-		if err != nil || t.HubTodoID == "" {
-			return false // this runner's own task
-		}
-		hubTodo = t.HubTodoID
-	default:
+	hubTodo, hubProject, ok := s.hubWork(sc)
+	if !ok {
 		return false
 	}
 	if s.HubBoard == nil {
@@ -149,6 +137,27 @@ func (s *Server) toHubBoard(w http.ResponseWriter, r *http.Request, sc mcptools.
 	w.WriteHeader(res.StatusCode)
 	_, _ = io.Copy(w, res.Body)
 	return true
+}
+
+// hubWork reports whether sc is a run of the hub's work on this runner
+// (a hub task, or a chat the hub asked for), and the hub's ids of its task
+// or, for a chat, its project.
+func (s *Server) hubWork(sc mcptools.Scope) (hubTodo, hubProject string, ok bool) {
+	switch {
+	case sc.Hub:
+		return "", sc.HubProject, true
+	case sc.Todo != "":
+		org, ok := s.Store.TodoOrg(sc.Todo)
+		if !ok {
+			return "", "", false
+		}
+		t, err := s.Store.ForOrg(org).GetTodo(sc.Todo)
+		if err != nil || t.HubTodoID == "" {
+			return "", "", false // this runner's own task
+		}
+		return t.HubTodoID, "", true
+	}
+	return "", "", false
 }
 
 // runnerBoard handles POST /runner/mcp/dash on a hub: the board tool calls

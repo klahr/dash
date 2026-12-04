@@ -128,6 +128,9 @@ export async function start({ moved = false } = {}) {
   }
   try {
     if (named) await apply(initial, { startup: true });
+    // A plain / with a sheet (an MCP server's sign-in comes back to
+    // /?sheet=account&section=mcp): the saved place, with the sheet over it.
+    else if (initial.sheet && !moved) await openSheet(initial.sheet, initial.section);
   } catch (e) {
     fail(e);
   } finally {

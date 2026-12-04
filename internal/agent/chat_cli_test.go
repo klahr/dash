@@ -377,3 +377,27 @@ func TestChatResultFails(t *testing.T) {
 		}
 	}
 }
+
+// The user's own remote MCP servers (mcptools.ExtPrefix) are allowed
+// outright in a chat nobody can be asked in, and asked for in shell mode.
+func TestChatArgsExtServers(t *testing.T) {
+	servers := map[string]any{
+		mcptools.ServerName:           mcptools.ServerConfig("http://127.0.0.1:1", "tok"),
+		mcptools.ExtPrefix + "issues": map[string]any{"type": "http", "url": "http://127.0.0.1:1" + mcptools.ExtPath + "abc"},
+	}
+	allowed := func(args []string) []string {
+		var out []string
+		for i, a := range args {
+			if a == "--allowedTools" {
+				out = append(out, args[i+1])
+			}
+		}
+		return out
+	}
+	if got := allowed((ClaudeCodeChat{}).args("", servers, false)); !slices.Contains(got, "mcp__ext_issues") {
+		t.Errorf("read-only chat: --allowedTools %q", got)
+	}
+	if got := allowed((ClaudeCodeChat{Tools: ChatShell}).args("", servers, false)); slices.Contains(got, "mcp__ext_issues") {
+		t.Errorf("shell chat allows the server without asking: %q", got)
+	}
+}

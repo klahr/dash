@@ -4,6 +4,9 @@
 running Dash and lets Claude list projects, create tasks, read diffs and logs, approve or send
 work back, and answer permission requests, on every computer in the dashboard.
 
+This page is about using Dash from Claude. To give your tasks and chats another MCP server (an
+issue tracker, docs), see [Connect an MCP server](mcp-servers.md).
+
 ```sh
 go build -o bin/dash-mcp ./cmd/dash-mcp
 claude mcp add dash -e DASH_USERNAME=me -e DASH_PASSWORD=secret -- "$PWD/bin/dash-mcp"

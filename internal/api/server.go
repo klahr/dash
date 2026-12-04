@@ -33,6 +33,7 @@ import (
 	"github.com/klahr/dash/internal/hub"
 	"github.com/klahr/dash/internal/liveedit"
 	"github.com/klahr/dash/internal/localrun"
+	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/metrics"
 	"github.com/klahr/dash/internal/model"
@@ -141,6 +142,13 @@ type Server struct {
 	// tunnel.Board) to the hub's board: the board tools of the hub's tasks
 	// and of the chats the hub asks for act there, never on this Dash.
 	HubBoard func(ctx context.Context, hubTodo, hubProject string, body []byte) (*http.Response, error)
+	// HubExt, on a runner, sends a request of a run of the hub's work to
+	// the hub user's remote MCP servers (tunnel.Ext): method on
+	// tunnel.ExtPath + sub, for the hub's task or chat project.
+	HubExt func(ctx context.Context, method, sub, hubTodo, hubProject string, hdr http.Header, body io.Reader) (*http.Response, error)
+	// MCPExt keeps users' remote MCP server connections (Account → MCP
+	// servers; nil: none).
+	MCPExt *mcpext.Manager
 	// GitHubProtocol is how this runner clones the hub's GitHub projects:
 	// gitops.ProtocolAuto, gitops.ProtocolSSH ("" too, without the
 	// fallback) or gitops.ProtocolHTTPS (-github-protocol).
@@ -281,6 +289,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	s.Auth.Routes(mux)
 	// Billing (answers "off" unless Stripe is configured)
 	s.Billing.Routes(mux)
+	// Remote MCP servers the user connects (mcpext.go)
+	s.mcpRoutes(mux)
 
 	// Computers: this one plus runners, whose API is forwarded under /peer/{name}/
 	// The other computers belong to the whole Dash: only platform admins

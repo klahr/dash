@@ -368,3 +368,31 @@ func Board(ctx context.Context, creds Credentials, hubTodo, hubProject string, b
 	}
 	return res, err
 }
+
+// ExtPath is where a runner sends the calls of the hub's work it runs to
+// the hub user's remote MCP servers (internal/mcpext): GET ExtPath lists
+// the servers of the run's user, ExtPath/{id} is one, as Streamable HTTP.
+// The hub checks from its own records that the run is the server's user's.
+const ExtPath = "/runner/mcp/ext"
+
+// Ext sends a run's request to the hub in creds: method on ExtPath + sub
+// ("" or "/{id}"), for the hub's task hubTodo or else a chat in the hub's
+// project hubProject, with hdr and body. The answer may be a stream: the
+// caller closes its body.
+func Ext(ctx context.Context, creds Credentials, method, sub, hubTodo, hubProject string, hdr http.Header, body io.Reader) (*http.Response, error) {
+	h := hdr.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	if hubTodo != "" {
+		h.Set(BoardTodoHeader, hubTodo)
+	} else if hubProject != "" {
+		h.Set(BoardProjectHeader, hubProject)
+	}
+	// No timeout: a server's event stream lasts; ctx ends it.
+	res, err := hubDo(ctx, &http.Client{}, creds.Server, creds.Token, method, ExtPath+sub, body, h)
+	if err != nil && !errors.Is(err, ErrRevoked) {
+		return nil, fmt.Errorf("the hub: %w", err)
+	}
+	return res, err
+}

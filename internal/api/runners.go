@@ -196,6 +196,11 @@ func (s *Server) runnerRoutes(mux routeMux, rh *tunnel.Hub) {
 	mux.HandleFunc("GET /runner/connect", rh.ServeConnect)
 	mux.HandleFunc("POST /runner/report", rh.ServeReport)
 	mux.HandleFunc("POST "+tunnel.BoardPath, s.runnerBoard(rh))
+	// Runs' calls to their user's remote MCP servers (mcpext.go).
+	mux.HandleFunc("GET "+tunnel.ExtPath, s.runnerExtList(rh))
+	for _, m := range []string{"POST", "GET", "DELETE"} { // Streamable HTTP's methods
+		mux.HandleFunc(m+" "+tunnel.ExtPath+"/{id}", s.runnerExt(rh))
+	}
 	// The one-line installers (Linux and macOS; Windows), and the version it installs (no sign-in:
 	// neither holds a secret).
 	mux.HandleFunc("GET /runner/install.sh", runnerctl.ScriptHandlerFor(s.hubURL, buildinfo.Version))

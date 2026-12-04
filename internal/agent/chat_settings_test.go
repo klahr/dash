@@ -46,7 +46,7 @@ func TestChatUpdateProjectAsksInEveryMode(t *testing.T) {
 			asked = append(asked, tool+" "+string(input))
 			return perm.Answer{Message: "no"}
 		})
-		cfg, release := chatBoard(ctx, tokens, srv.URL)
+		cfg, _, release := chatBoard(ctx, tokens, srv.URL)
 		c := ClaudeCodeChat{Tools: ChatShell, PermissionMode: mode,
 			AllowedTools: []string{"mcp__dash_board__update_project", "mcp__dash_board"}}
 		args := c.args("", map[string]any{mcptools.ServerName: cfg}, false)

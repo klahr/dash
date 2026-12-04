@@ -49,7 +49,7 @@ function renderForm(st) {
     totp: step("totp", "Reset two-factor sign-in",
       `${plural(p.totp, "account")} set up two-factor sign-in again at their next sign-in.`),
     secrets: step("secrets", "Rotate secrets",
-      `New secrets for ${plural(p.webhooks, "webhook")}, ${plural(p.github_hooks, "GitHub webhook")} and ${plural(p.trackers, "board backend")}, and a new push key (${plural(p.push_subscriptions, "browser")} turn notifications on again). Webhook tokens and board credentials are cleared. You get a checklist of what to update outside Dash.`),
+      `New secrets for ${plural(p.webhooks, "webhook")}, ${plural(p.github_hooks, "GitHub webhook")} and ${plural(p.trackers, "board backend")}, and a new push key (${plural(p.push_subscriptions, "browser")} turn notifications on again). Webhook tokens, board credentials and MCP server sign-ins are cleared. You get a checklist of what to update outside Dash.`),
     notice: step("notice", "Tell everyone", "A message, by email and after sign-in."),
   };
   const text = h("textarea", { name: "text", rows: 5, maxlength: 10000, placeholder: "What happened, and what people need to do: choose a new password with “Forgot password?”, set up two-factor sign-in again…" });

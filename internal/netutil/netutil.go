@@ -4,6 +4,7 @@ package netutil
 
 import (
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -30,4 +31,29 @@ func IsWebURL(raw string, allowUserinfo bool) (*url.URL, bool) {
 		return nil, false
 	}
 	return u, true
+}
+
+var blockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT (and tailnets)
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("64:ff9b::/96"), // NAT64 can embed any IPv4 address
+}
+
+// BlockedIP reports whether ip is in the network Dash runs in rather than
+// on the internet (loopback, private, link-local and similar addresses):
+// what a hosted Dash must not call on a user's say-so (SSRF).
+func BlockedIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	for _, p := range blockedPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

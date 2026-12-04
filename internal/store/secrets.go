@@ -123,6 +123,9 @@ var sealColumns = []sealColumn{
 	{"tracker_projects", "webhook_secret", "project_id", func(k []string) string { return trackerSecretContext(k[0]) }},
 	{"push_vapid", "private_key", "CAST(id AS TEXT)", func([]string) string { return singletonContext("push_vapid", "private_key") }},
 	{"notify_key", "key", "CAST(id AS TEXT)", func([]string) string { return singletonContext("notify_key", "key") }},
+	{"mcp_connections", "client_secret", "id", func(k []string) string { return mcpContext("client_secret", k[0]) }},
+	{"mcp_connections", "access_token", "id", func(k []string) string { return mcpContext("access_token", k[0]) }},
+	{"mcp_connections", "refresh_token", "id", func(k []string) string { return mcpContext("refresh_token", k[0]) }},
 }
 
 // noCreds is how a board backend without credentials is stored: plaintext,

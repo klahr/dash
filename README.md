@@ -118,6 +118,7 @@ Using Dash:
 - [Codex](docs/codex.md)
 - [ACP agents and Gemini CLI](docs/acp-agents.md)
 - [MCP and the claude.ai connector](docs/mcp.md)
+- [Connect an MCP server](docs/mcp-servers.md): your remote MCP servers in your tasks and chats on every runner
 - [Keyboard](docs/keyboard.md)
 - [Links](docs/links.md)
 - [Wall view](docs/wall.md)

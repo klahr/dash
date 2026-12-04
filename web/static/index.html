@@ -1620,6 +1620,7 @@
           </div>
           <div class="rail-group"><span class="rail-head">Connections</span>
             <button type="button" class="rail-item" data-rail="tokens" data-rail-also="connector">Apps &amp; tokens</button>
+            <button type="button" class="rail-item" data-rail="mcp" data-rail-also="mcpservers connectors">MCP servers</button>
           </div>
         </nav>
         <div class="rail-main">
@@ -1825,6 +1826,26 @@
               <button class="btn primary" id="token-create" type="button" data-icon="plus">Create</button>
             </div>
             <div id="token-secret" hidden></div>
+          </section>
+          <!-- MCP servers: remote MCP servers the user signs in to (OAuth), which their tasks and
+               chats on any runner use through the hub (app/mcpservers.js). -->
+          <section class="rail-section" data-section="mcp">
+            <h3 class="section-head">MCP servers</h3>
+            <p class="hint">Connect a remote MCP server once, and your tasks and chats on every runner can use it. Dash keeps the sign-in: runners never see it.</p>
+            <ul class="item-list" id="mcp-list"></ul>
+            <div class="org-invite" id="mcp-connect-form">
+              <input type="url" id="mcp-url" placeholder="https://mcp.example.com/mcp" autocomplete="off" aria-label="Server URL">
+              <input type="text" id="mcp-name" placeholder="Name (optional)" autocomplete="off" maxlength="60" aria-label="Name">
+              <button class="btn primary" id="mcp-connect" type="button" data-icon="plus">Connect</button>
+            </div>
+            <div id="mcp-client" hidden>
+              <p class="hint" id="mcp-client-hint"></p>
+              <div class="org-invite">
+                <input type="text" id="mcp-client-id" placeholder="Client ID" autocomplete="off" aria-label="Client ID">
+                <input type="password" id="mcp-client-secret" placeholder="Client secret (if it has one)" autocomplete="new-password" aria-label="Client secret">
+              </div>
+            </div>
+            <p class="hint" id="mcp-off" hidden></p>
           </section>
         </div>
       </div>

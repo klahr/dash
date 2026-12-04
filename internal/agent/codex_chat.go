@@ -47,7 +47,7 @@ func (c CodexChat) Stream(ctx context.Context, dir string, history []ChatMessage
 	}
 	coordinator := coordinatorFrom(ctx)
 	o := codexOpts{json: true, readOnly: true, ephemeral: true}
-	if cfg, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
+	if cfg, _, release := chatBoard(ctx, c.Board, c.BoardURL); cfg != nil {
 		defer release()
 		o.servers = map[string]any{mcptools.ServerName: cfg}
 		o.allow = map[string][]string{mcptools.ServerName: readOnlyBoardAllow(coordinator)}

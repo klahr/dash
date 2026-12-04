@@ -73,15 +73,16 @@ Install bubblewrap (`sudo apt install bubblewrap`, `sudo pacman -S bubblewrap`,
   (set `DASH_SANDBOX_CLAUDE` for another). Your `settings.json`, `CLAUDE.md`, rules, agents,
   commands and skills are there to read, and your login is shared. Your own `~/.claude` and
   `~/.claude.json` are out of reach, so a task can't add hooks or MCP servers that your own
-  Claude would run;
+  Claude would run. To give tasks a remote MCP server, connect it in **Account → MCP servers**
+  (see [Connect an MCP server](mcp-servers.md));
 - the task's worktree can be written. Its `.git` file and the project's `.git` can only be read,
   so Claude can't move branches, commit, or point git at a config of its own;
 - the task's attachments can be read;
 - `/run` is empty (no Docker socket, no ssh or gpg agent), and Dash's own variables and anything
   named like a token, password or secret are removed from the environment. Claude's
   (`ANTHROPIC_*`, `CLAUDE_*`) stay;
-- the network is the same as yours: Claude reaches its API, Dash's MCP servers on the runner,
-  and package registries.
+- the network is the same as yours: Claude reaches its API, Dash's MCP servers on the runner
+  (your connected MCP servers too, through them), and package registries.
 
 To give the sandbox a login of its own instead of yours, log in to its folder once:
 

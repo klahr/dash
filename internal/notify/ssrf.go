@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/klahr/dash/internal/netutil"
 )
 
 // ErrPrivateAddress is returned for webhook URLs that point into the
@@ -18,28 +20,8 @@ import (
 // become a way to reach its internal services.
 var ErrPrivateAddress = errors.New("webhook URLs may not point to private, loopback or link-local addresses on this Dash")
 
-var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT (and tailnets)
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("64:ff9b::/96"), // NAT64 can embed any IPv4 address
-}
-
 // blockedIP reports whether ip is an address a hosted Dash must not call.
-func blockedIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	for _, p := range blockedPrefixes {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
+func blockedIP(ip netip.Addr) bool { return netutil.BlockedIP(ip) }
 
 // CheckURL is the early check of a webhook URL when it's saved: literal
 // private addresses and localhost names are refused unless allowPrivate.

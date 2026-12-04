@@ -99,7 +99,10 @@ type LockdownResult struct {
 	GitHubHooks       []RotatedHook    `json:"github_hooks"`
 	Trackers          []ClearedTracker `json:"trackers"`
 	PushSubscriptions int              `json:"push_subscriptions"`
-	VAPID             bool             `json:"vapid"`
+	// MCPConnections are the MCP server connections whose tokens were
+	// cleared: their users reconnect them.
+	MCPConnections int  `json:"mcp_connections"`
+	VAPID          bool `json:"vapid"`
 	// SSO are the Google sign-in clients whose secrets are sealed with the
 	// secret key: enter them again if DASH_SECRET_KEY may have leaked.
 	SSO []SSOClient `json:"sso"`
@@ -388,6 +391,10 @@ func (s *Store) lockdownSecrets(tx *sql.Tx, vapid string, newNotifyKey func() (s
 		return err
 	}
 	res.PushSubscriptions = count(r)
+	// MCP connections (internal/mcpext): their tokens go, each signs in again.
+	if res.MCPConnections, err = clearMCPTokens(tx); err != nil {
+		return err
+	}
 	if vapid != "" {
 		ctx := singletonContext("push_vapid", "private_key")
 		sealed, err := s.seal(vapid, ctx)

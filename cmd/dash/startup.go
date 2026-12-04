@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -36,6 +37,7 @@ import (
 	"github.com/klahr/dash/internal/liveedit"
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/mail"
+	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/metrics"
@@ -103,6 +105,7 @@ type options struct {
 	publicURL, previewDomain         string
 	orgDomain, orgReserved           string
 	webhookPrivate, allowUnsafe      string
+	mcpPrivate                       string
 	previewIdle, scanTimeout         time.Duration
 	scanSchedules                    bool
 	envFile                          string
@@ -200,6 +203,7 @@ func parseFlags(args []string, runnerMode bool) *options {
 	f.StringVar(&o.orgDomain, "org-domain", "", "serve each organization at https://<slug>.<this domain>, e.g. dash.example.com; needs a wildcard DNS record and certificate (see docs/deploy.md; or $DASH_ORG_DOMAIN). Empty = off")
 	f.StringVar(&o.orgReserved, "org-reserved", "", "comma-separated subdomains no organization may take, replacing the defaults ("+strings.Join(store.DefaultReservedSlugs, ",")+"); the preview domain's label is always reserved (or $DASH_ORG_RESERVED)")
 	f.StringVar(&o.webhookPrivate, "webhook-private", "", "let outgoing notification webhooks reach private, loopback and link-local addresses: on, off, or empty = on unless Stripe billing is configured, signup is open or Dash is internet-facing (-public-url or -trust-proxy), i.e. on an invite-only private Dash (or $DASH_WEBHOOK_PRIVATE)")
+	f.StringVar(&o.mcpPrivate, "mcp-private", "", "let users' remote MCP servers (Account → MCP servers) and their sign-in be on private, loopback and link-local addresses, and http on localhost: on or off (default off; or $DASH_MCP_PRIVATE)")
 	f.StringVar(&o.allowUnsafe, "allow-unsafe", "", "start an internet-facing Dash (-public-url or -trust-proxy) despite these failed safety checks, with a warning: comma-separated "+strings.Join(exposureChecks, ",")+", or all (see docs/deploy.md; or $DASH_ALLOW_UNSAFE)")
 	f.DurationVar(&o.previewIdle, "preview-idle", preview.DefaultIdle, "stop a live preview after this long without traffic")
 	f.DurationVar(&o.scanTimeout, "scan-timeout", scan.DefaultRunTimeout, "stop a scan's Claude run after this long and mark it failed")
@@ -945,6 +949,14 @@ func (a *app) setupHub() {
 	events.Observe = notifier.Observe
 	notifier.Start(ctx)
 	apiSrv.Notify = notifier
+	// Users' remote MCP servers: the hub signs in to them and proxies its
+	// runners' calls, so their tokens stay here.
+	mcpPrivate, err := webhookPrivateAllowed(envOr(o.mcpPrivate, "DASH_MCP_PRIVATE"), true)
+	if err != nil {
+		fatal("-mcp-private", "err", err)
+	}
+	apiSrv.MCPExt = &mcpext.Manager{Store: st, AllowPrivate: mcpPrivate, Audit: authn.Audit}
+	go apiSrv.MCPExt.Run(ctx)
 	// Users' daily or weekly summaries, by email (when SMTP is set up)
 	// and to their personal webhooks: sent from here, never by runners.
 	if key, err := st.NotifyKey(notify.NewSummaryKey); err != nil {
@@ -1123,6 +1135,11 @@ func (a *app) setupRunner() {
 	// The board tools of the hub's tasks and chats act on the hub's board.
 	apiSrv.HubBoard = func(ctx context.Context, hubTodo, hubProject string, body []byte) (*http.Response, error) {
 		return tunnel.Board(ctx, creds, hubTodo, hubProject, body)
+	}
+	// So do their calls to the hub user's remote MCP servers (the hub
+	// keeps the tokens).
+	apiSrv.HubExt = func(ctx context.Context, method, sub, hubTodo, hubProject string, hdr http.Header, body io.Reader) (*http.Response, error) {
+		return tunnel.Ext(ctx, creds, method, sub, hubTodo, hubProject, hdr, body)
 	}
 	disks := a.newDiskMonitor(creds.Name)
 	apiSrv.DiskRoom = disks.CanStart
@@ -1344,6 +1361,9 @@ func (a *app) startMCPListener() {
 		mcp.HandleFunc("/mcp/permissions", a.perms.ServeMCP)
 	}
 	mcp.Handle("/mcp/dash", a.apiSrv.BoardMCP())
+	// Runs' calls to their user's remote MCP servers, with the same tokens.
+	mcp.Handle(mcptools.ExtPath, a.apiSrv.ExtMCP())
+	a.apiSrv.Board.Ext = a.apiSrv.ExtServers
 	mcp.Handle("/mcp/scan-git", a.scans.GitTools)
 	var err error
 	if a.mcpURL, err = serveLoopback(a.ctx, mcp); err != nil {

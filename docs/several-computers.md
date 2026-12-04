@@ -413,7 +413,8 @@ other agent this Dash supports), with its version, its sign-in state, its warnin
 features it reports:
 
 - **Resume**: it continues a task's earlier session (needed for **Pause** and **Build on**);
-- **MCP**: it uses Dash's MCP servers (the task tools);
+- **MCP**: it uses Dash's MCP servers (the task tools) and your
+  [connected MCP servers](mcp-servers.md);
 - **Permission prompts**: it asks you in Dash before a tool call it isn't allowed;
 - **Scans**: it keeps a scan's file reads inside its checkout;
 - **Usage**: it reports its account's usage limits.
