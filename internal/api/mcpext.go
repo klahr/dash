@@ -303,18 +303,9 @@ func (s *Server) extToHub(w http.ResponseWriter, r *http.Request, id, hubTodo, h
 // owner), never from what the runner says of it. Its scope says whose run
 // it is.
 func (s *Server) runnerExtUser(w http.ResponseWriter, r *http.Request, rh *tunnel.Hub) (int64, extRun, bool) {
-	x, ok := rh.Authenticate(r)
+	// No goal: a run's MCP servers are its user's, whatever its goal.
+	x, sc, ok := s.runnerRunScope(w, r, rh, false)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unknown or revoked runner token")
-		return 0, extRun{}, false
-	}
-	if x.Owner == nil || x.OrgID() == 0 {
-		writeError(w, http.StatusForbidden, "this runner works for nobody")
-		return 0, extRun{}, false
-	}
-	sc, err := s.runnerScope(x, r.Header.Get(tunnel.BoardTodoHeader), r.Header.Get(tunnel.BoardProjectHeader), "")
-	if err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
 		return 0, extRun{}, false
 	}
 	// A task's owner's servers only while the task runs on this runner:

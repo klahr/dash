@@ -168,18 +168,9 @@ func (s *Server) hubWork(sc mcptools.Scope) (hubTodo, hubProject string, ok bool
 // in a project only if it is linked to that runner.
 func (s *Server) runnerBoard(rh *tunnel.Hub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x, ok := rh.Authenticate(r)
+		// A goal's run gets only that goal's board tools, so its goal counts here.
+		_, sc, ok := s.runnerRunScope(w, r, rh, true)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "unknown or revoked runner token")
-			return
-		}
-		if x.Owner == nil || x.OrgID() == 0 {
-			writeError(w, http.StatusForbidden, "this runner works for nobody")
-			return
-		}
-		sc, err := s.runnerScope(x, r.Header.Get(tunnel.BoardTodoHeader), r.Header.Get(tunnel.BoardProjectHeader), r.Header.Get(tunnel.BoardGoalHeader))
-		if err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
 			return
 		}
 		if r.Header.Get(tunnel.BoardApprovedHeader) == mcptools.UpdateProjectTool && sc.Todo == "" && sc.Goal == "" {
@@ -267,6 +258,35 @@ func (h hubProjectSettings) UpdateProject(id string, changes map[string]any) (mo
 	var p model.Project
 	err := h.call(tunnel.WithBoardApproved(h.ctx, mcptools.UpdateProjectTool), mcptools.UpdateProjectTool, args, &p)
 	return p, err
+}
+
+// runnerRunScope authenticates a call from a runner's run with the runner's
+// token and works out, from the hub's records (runnerScope), the scope of the
+// run it names in its headers. It writes the error (401 or 403) and returns
+// false when the call may go no further. withGoal takes the run's goal from
+// tunnel.BoardGoalHeader: only board calls want it, as a goal narrows the
+// board tools a coordinator's chat gets; the MCP servers a run may use are its
+// user's, whatever the goal, so those calls pass false.
+func (s *Server) runnerRunScope(w http.ResponseWriter, r *http.Request, rh *tunnel.Hub, withGoal bool) (tunnel.Runner, mcptools.Scope, bool) {
+	x, ok := rh.Authenticate(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unknown or revoked runner token")
+		return x, mcptools.Scope{}, false
+	}
+	if x.Owner == nil || x.OrgID() == 0 {
+		writeError(w, http.StatusForbidden, "this runner works for nobody")
+		return x, mcptools.Scope{}, false
+	}
+	goal := ""
+	if withGoal {
+		goal = r.Header.Get(tunnel.BoardGoalHeader)
+	}
+	sc, err := s.runnerScope(x, r.Header.Get(tunnel.BoardTodoHeader), r.Header.Get(tunnel.BoardProjectHeader), goal)
+	if err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return x, mcptools.Scope{}, false
+	}
+	return x, sc, true
 }
 
 // runnerScope is what a board call from runner x for the hub's task
