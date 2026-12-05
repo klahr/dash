@@ -52,6 +52,7 @@ func (s *Server) deployRoutes(mux routeMux) {
 	// The UI's.
 	mux.HandleFunc("GET /api/projects/{pid}/environments", s.listEnvironments)
 	mux.HandleFunc("GET /api/projects/{pid}/environments/history", s.envHistory)
+	mux.HandleFunc("GET /api/projects/{pid}/environments/upgrade-notes", s.envUpgradeNotes)
 	mux.HandleFunc("GET /api/projects/{pid}/environments/{env}/candidates", s.envCandidatesRoute)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys", s.listDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/live", s.liveDeploys)

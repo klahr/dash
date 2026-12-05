@@ -1409,6 +1409,11 @@
             </div>
           </section>
           <section class="rail-section" data-section="deploy">
+            <!-- What the move to sources changed in these environments, while it still applies (settings.js: loadEnvUpgradeNotes). -->
+            <div class="env-upgrade-notes" id="settings-env-notes" role="note" aria-labelledby="settings-env-notes-head" hidden>
+              <h3 id="settings-env-notes-head">Since environments got a source</h3>
+              <ul id="settings-env-notes-list"></ul>
+            </div>
             <ul class="env-edit-list" id="settings-envs"></ul>
             <button class="btn small" type="button" id="settings-env-add" data-icon="plus">Add environment</button>
             <!-- The tag format names the release tags that environments deploying "on each release tag" deploy. -->

@@ -245,9 +245,14 @@ func TestDeployPolicy(t *testing.T) {
 		t.Errorf("the first change: %+v", c)
 	}
 
+	// The project was made with sources: no upgrade notes, an empty list.
+	if w := do(t, owner, "GET", "/api/projects/"+p.ID+"/environments/upgrade-notes", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Errorf("upgrade notes: %d %s", w.Code, w.Body)
+	}
+
 	// A planner looks, and does nothing else.
 	for _, path := range []string{"/api/projects/" + p.ID + "/environments", "/api/projects/" + p.ID + "/deploys",
-		"/api/projects/" + p.ID + "/environments/history", "/api/deploys/" + d1.ID} {
+		"/api/projects/" + p.ID + "/environments/history", "/api/projects/" + p.ID + "/environments/upgrade-notes", "/api/deploys/" + d1.ID} {
 		if w := do(t, planner, "GET", path, ""); w.Code != http.StatusOK {
 			t.Errorf("a planner's GET %s: %d %s", path, w.Code, w.Body)
 		}

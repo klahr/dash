@@ -4662,6 +4662,10 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .env-freezes:empty { display: none; }
 .env-freeze { display: grid; grid-template-columns: minmax(0, 8em) auto minmax(0, 8em) minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .env-freeze input { min-width: 0; }
+/* What the move to sources changed (app/settings.js: loadEnvUpgradeNotes). */
+.env-upgrade-notes { margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-s); font-size: 13px; min-width: 0; }
+.env-upgrade-notes h3 { margin: 0 0 4px; font-size: 14px; }
+.env-upgrade-notes ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .env-history-head { margin: 20px 0 6px; font-size: 14px; }
 .env-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .env-change { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-s); font-size: 13px; min-width: 0; }

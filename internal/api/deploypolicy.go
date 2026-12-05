@@ -143,6 +143,26 @@ func (s *Server) envHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// envUpgradeNotes handles GET /api/projects/{pid}/environments/upgrade-notes:
+// what moving the project's environments to sources (the 0054 migration)
+// changed that its people should know, by environment and kind
+// (model.EnvUpgradeNote). Deploy settings shows the ones that still apply.
+func (s *Server) envUpgradeNotes(w http.ResponseWriter, r *http.Request) {
+	sv, p, ok := s.project(w, r)
+	if !ok {
+		return
+	}
+	out, err := sv.data.EnvUpgradeNotes(p.ID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if out == nil {
+		out = []model.EnvUpgradeNote{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // ---- what a deploy needs ----
 
 // sameCommit reports whether full is the commit ref names (a full sha, or

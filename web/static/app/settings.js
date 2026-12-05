@@ -280,6 +280,38 @@ function renderEnvEditor(p) {
   drawEnvs();
   $("#settings-env-history").replaceChildren();
   loadEnvHistory().catch(() => {});
+  $("#settings-env-notes").hidden = true;
+  loadEnvUpgradeNotes().catch(() => {});
+}
+
+// ------------------------------------------------------------------ upgrade notes
+// What moving the environments to sources changed that their people should
+// know (model.EnvUpgradeNote), above the environments. A note goes once the
+// saved settings settle it: Deploys on its own turned on, or source main again.
+const UPGRADE_NOTE = {
+  never_deployed: {
+    text: "never deployed on its own: its old settings didn't let it. It still doesn't. Turn on Deploys on its own to start.",
+    open: (e) => !e.auto_deploy,
+  },
+  no_longer_automatic: {
+    text: "deployed release tags on its own once they were live elsewhere. It promotes by hand now. Turn on Deploys on its own to promote everything that goes live there.",
+    open: (e) => !e.auto_deploy,
+  },
+  tests_dropped: {
+    text: "needed passing tests. Its source isn't main now: its release build, or the environment it promotes from, stands for them.",
+    open: (e) => e.source !== "main",
+  },
+};
+
+async function loadEnvUpgradeNotes() {
+  const p = state.project;
+  if (!p) return;
+  const list = await api("GET", `/api/projects/${p.id}/environments/upgrade-notes`, null, p.prefix || "");
+  if (projectKey(state.project) !== projectKey(p)) return;
+  const envs = new Map((p.environments || []).map((e) => [e.name, e]));
+  const open = (list || []).filter((n) => UPGRADE_NOTE[n.kind] && envs.has(n.environment) && UPGRADE_NOTE[n.kind].open(envs.get(n.environment)));
+  $("#settings-env-notes-list").replaceChildren(...open.map((n) => h("li", {}, h("code", {}, n.environment), " ", UPGRADE_NOTE[n.kind].text)));
+  $("#settings-env-notes").hidden = !open.length;
 }
 
 // ------------------------------------------------------------------ settings history
@@ -475,6 +507,7 @@ function saveEnvs() {
       renderProjectHeader();
       renderApprove();
       loadEnvHistory().catch(() => {});
+      loadEnvUpgradeNotes().catch(() => {});
       refreshDeploys();
     });
   });

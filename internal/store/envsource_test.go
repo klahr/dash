@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -196,6 +197,23 @@ func TestEnvironmentSourceMigration(t *testing.T) {
 	}
 	if again, _ := s.EnvUpgradeNotes("shop"); len(again) != len(notes) {
 		t.Errorf("notes on a second run: %+v", again)
+	}
+}
+
+// A project's org reads its upgrade notes (what deploy settings shows);
+// another org gets not found.
+func TestOrgEnvUpgradeNotes(t *testing.T) {
+	t.Parallel()
+	s, _ := sourceMigrated(t)
+	// sourceRows name no org: put shop in one, as a real Dash's are.
+	const org = int64(7)
+	s.orgs.Store("shop", org)
+	all, _ := s.EnvUpgradeNotes("shop")
+	if notes, err := s.ForOrg(org).EnvUpgradeNotes("shop"); err != nil || len(notes) == 0 || len(notes) != len(all) {
+		t.Errorf("shop's org reads %+v, %v; want %+v", notes, err, all)
+	}
+	if notes, err := s.ForOrg(org + 1).EnvUpgradeNotes("shop"); !errors.Is(err, ErrNotFound) || notes != nil {
+		t.Errorf("another org reads shop's notes: %+v, %v", notes, err)
 	}
 }
 

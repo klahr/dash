@@ -363,12 +363,12 @@ Earlier versions had six overlapping settings. Dash maps each environment onto *
 | **Build command**                               | joined to the **Deploy script**, and skipped when `DASH_ARTIFACT` is set |
 | conflict warnings                               | gone |
 
-Some environments change in ways to check:
+Some environments change in ways to check. Dash lists them at the top of **Project settings →
+Deploy**, under **Since environments got a source**, until you save a setting that settles them:
 
 - **Never deployed on its own**: its old settings kept what it deployed on its own from ever
   deploying (a merge trigger that needed a release tag, or a commit live elsewhere first). It still
-  deploys nothing on its own. Turn on **Deploys on its own** if you want it to. Dash flags these in
-  the upgrade.
+  deploys nothing on its own. Turn on **Deploys on its own** if you want it to.
 - **Deployed release tags on its own after they were live elsewhere**: it promotes from that
   environment now, by hand. Turn on **Deploys on its own** to promote everything that goes live
   there, not only release tags.
@@ -402,6 +402,8 @@ An environment that already had a source is left as it is. The API still reads t
   `agent`, `merge`, `release`, `promote` or `auto_rollback`. `GET /api/deploys/{id}` has the log;
   `DELETE` cancels or stops it; `POST /api/deploys/{id}/approve`, `/reject` and `/rollback` act on it.
 - `GET /api/projects/{id}/ci/releases` (`?tag=1.4.0`): the saved release builds.
+- `GET /api/projects/{id}/environments/upgrade-notes`: what the [upgrade](#upgrading) changed, as
+  `{"environment", "kind"}`. `kind` is `never_deployed`, `no_longer_automatic` or `tests_dropped`.
 
 The environments are the `environments` field of `PATCH /api/projects/{id}` and of the
 `update_project` tool: a list of `{"name", "deploy_command", "runs_on", "url", "health_path",

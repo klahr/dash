@@ -123,10 +123,11 @@ var plannerRoutes = map[string]bool{
 	// Deploys, to look at: what is live where, the deploys and the
 	// environments' settings history. Deploying, approving and changing
 	// settings stay refused (and their roles rank a planner below them all).
-	"GET /api/projects/{pid}/environments":         true,
-	"GET /api/projects/{pid}/environments/history": true,
-	"GET /api/projects/{pid}/deploys":              true,
-	"GET /api/deploys/{id}":                        true,
+	"GET /api/projects/{pid}/environments":               true,
+	"GET /api/projects/{pid}/environments/history":       true,
+	"GET /api/projects/{pid}/environments/upgrade-notes": true,
+	"GET /api/projects/{pid}/deploys":                    true,
+	"GET /api/deploys/{id}":                              true,
 }
 
 // errPlanner is what a planner gets for any other route.

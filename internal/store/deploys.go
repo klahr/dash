@@ -347,3 +347,12 @@ func (o *OrgStore) EnvChanges(projectID string, limit int) ([]model.EnvChange, e
 	}
 	return o.s.EnvChanges(projectID, limit)
 }
+
+// EnvUpgradeNotes are one of the org's projects' environment upgrade notes
+// (Store.EnvUpgradeNotes).
+func (o *OrgStore) EnvUpgradeNotes(projectID string) ([]model.EnvUpgradeNote, error) {
+	if !o.ownsProject(projectID) {
+		return nil, ErrNotFound
+	}
+	return o.s.EnvUpgradeNotes(projectID)
+}
