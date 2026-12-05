@@ -9,6 +9,17 @@ import (
 	"testing"
 )
 
+func TestNameListKeepsSpaces(t *testing.T) {
+	got := nameList("a\x00 lead\x00trail \x00\x00b c")
+	want := []string{"a", " lead", "trail ", "b c"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("nameList = %q, want %q", got, want)
+	}
+	if got := nameList(""); got != nil {
+		t.Fatalf("nameList(\"\") = %q, want nil", got)
+	}
+}
+
 func writeIn(t *testing.T, dir, name, content string) {
 	t.Helper()
 	p := filepath.Join(dir, name)

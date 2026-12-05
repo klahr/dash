@@ -1405,17 +1405,17 @@ func (g *Git) WorkFiles(ctx context.Context, projectID, repo, dir, base, branch 
 		if err != nil {
 			return nil, err
 		}
-		out, err := g.gitQuiet(ctx, projectID, dir, "diff", "--name-only", "--no-renames", "-z", strings.TrimSpace(mb), "--")
+		out, err := g.gitList(ctx, nil, projectID, dir, "diff", "--name-only", "--no-renames", "-z", strings.TrimSpace(mb), "--")
 		if err != nil {
 			return nil, err
 		}
-		untracked, err := g.gitQuiet(ctx, projectID, dir, "ls-files", "--others", "--exclude-standard", "-z")
+		untracked, err := g.gitList(ctx, nil, projectID, dir, "ls-files", "--others", "--exclude-standard", "-z")
 		if err != nil {
 			return nil, err
 		}
 		outs = []string{out, untracked}
 	} else {
-		out, err := g.gitQuiet(ctx, projectID, repo, "diff", "--name-only", "--no-renames", "-z", base+"..."+branch, "--")
+		out, err := g.gitList(ctx, nil, projectID, repo, "diff", "--name-only", "--no-renames", "-z", base+"..."+branch, "--")
 		if err != nil {
 			return nil, err
 		}
@@ -1423,11 +1423,7 @@ func (g *Git) WorkFiles(ctx context.Context, projectID, repo, dir, base, branch 
 	}
 	var files []string
 	for _, out := range outs {
-		for _, f := range strings.Split(out, "\x00") {
-			if f = strings.TrimSpace(f); f != "" {
-				files = append(files, f)
-			}
-		}
+		files = append(files, nameList(out)...)
 	}
 	slices.Sort(files)
 	return slices.Compact(files), nil
@@ -1456,17 +1452,11 @@ func PatchFiles(patch string) []string {
 // ChangedFiles lists the files that differ between two commits, deleted
 // ones left out.
 func (g *Git) ChangedFiles(ctx context.Context, projectID, repo, from, to string) ([]string, error) {
-	out, err := g.gitQuiet(ctx, projectID, repo, "diff", "--name-only", "--diff-filter=d", "-z", from, to)
+	out, err := g.gitList(ctx, nil, projectID, repo, "diff", "--name-only", "--diff-filter=d", "-z", from, to)
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f = strings.TrimSpace(f); f != "" {
-			files = append(files, f)
-		}
-	}
-	return files, nil
+	return nameList(out), nil
 }
 
 // AddDetachedWorktree checks commit out at path without a branch: a

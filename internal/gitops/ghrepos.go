@@ -261,17 +261,11 @@ func (g *Git) CreateEmptyGitHubRepo(ctx context.Context, name string, private bo
 // (staged or not) in dir's checkout: what a merge moving its branch could
 // clash with. Untracked files aren't listed.
 func (g *Git) CheckoutChanges(ctx context.Context, projectID, dir string) ([]string, error) {
-	out, err := g.gitQuiet(ctx, projectID, dir, "diff", "HEAD", "--name-only", "-z", "--no-renames", "--")
+	out, err := g.gitList(ctx, nil, projectID, dir, "diff", "HEAD", "--name-only", "-z", "--no-renames", "--")
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f != "" {
-			files = append(files, f)
-		}
-	}
-	return files, nil
+	return nameList(out), nil
 }
 
 // CheckedOut is the branch checked out in dir, or "" (detached, or not a

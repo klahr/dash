@@ -89,17 +89,11 @@ func (g *Git) BranchHeads(ctx context.Context, projectID, repo string) (map[stri
 // (`git diff from...to`): added, changed, deleted, and both sides of a
 // rename.
 func (g *Git) FilesSinceFork(ctx context.Context, projectID, repo, from, to string) ([]string, error) {
-	out, err := g.gitQuiet(ctx, projectID, repo, "diff", "--name-only", "--no-renames", "-z", from+"..."+to, "--")
+	out, err := g.gitList(ctx, nil, projectID, repo, "diff", "--name-only", "--no-renames", "-z", from+"..."+to, "--")
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f != "" {
-			files = append(files, f)
-		}
-	}
-	return files, nil
+	return nameList(out), nil
 }
 
 // Landed is the commit on the default branch that already holds a
@@ -131,8 +125,8 @@ func (g *Git) LandedOn(ctx context.Context, projectID, dir, base string) (l Land
 		return l, false, err
 	}
 	var files []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f = strings.TrimSpace(f); f != "" && !slices.Contains(files, f) {
+	for _, f := range nameList(out) {
+		if !slices.Contains(files, f) {
 			files = append(files, f)
 		}
 	}

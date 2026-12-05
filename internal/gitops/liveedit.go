@@ -192,15 +192,13 @@ func (g *Git) RestoreSnapshot(ctx context.Context, projectID, dir, snapshot stri
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	in, err := g.gitQuiet(ctx, projectID, dir, append([]string{"ls-tree", "-r", "-z", "--name-only", snapshot, "--"}, literal(files)...)...)
+	in, err := g.gitList(ctx, nil, projectID, dir, append([]string{"ls-tree", "-r", "-z", "--name-only", snapshot, "--"}, literal(files)...)...)
 	if err != nil {
 		return err
 	}
 	keep := map[string]bool{}
-	for _, f := range strings.Split(in, "\x00") {
-		if f != "" {
-			keep[strings.TrimSpace(f)] = true
-		}
+	for _, f := range nameList(in) {
+		keep[f] = true
 	}
 	var restore []string
 	for _, f := range files {
@@ -283,15 +281,11 @@ func (g *Git) cherryPickOnto(ctx context.Context, projectID, repo, cur, onto, ms
 		return "", nil, err
 	}
 	if _, err := g.gitQuiet(ctx, projectID, tmp, g.committing(ctx, tmp, "cherry-pick", "--no-commit", cur)...); err != nil {
-		out, uerr := g.gitQuiet(ctx, projectID, tmp, "diff", "--name-only", "-z", "--diff-filter=U")
+		out, uerr := g.gitList(ctx, nil, projectID, tmp, "diff", "--name-only", "-z", "--diff-filter=U")
 		if uerr != nil {
 			return "", nil, err
 		}
-		for _, f := range strings.Split(out, "\x00") {
-			if f = strings.TrimSpace(f); f != "" {
-				conflicts = append(conflicts, f)
-			}
-		}
+		conflicts = nameList(out)
 		if len(conflicts) == 0 {
 			return "", nil, err
 		}
