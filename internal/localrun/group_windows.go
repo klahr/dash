@@ -1,6 +1,7 @@
 package localrun
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 	"time"
@@ -33,3 +34,7 @@ func ReapGroup(int, time.Duration) {}
 func Detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
 }
+
+// QuitOnDeadline does nothing on Windows, which has no SIGQUIT: a command
+// that reaches its time limit is killed with its tree, as Group sets up.
+func QuitOnDeadline(context.Context, *exec.Cmd) {}

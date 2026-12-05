@@ -3,6 +3,8 @@
 package localrun
 
 import (
+	"context"
+	"errors"
 	"os/exec"
 	"syscall"
 	"time"
@@ -52,3 +54,20 @@ func ReapGroup(pgid int, grace time.Duration) {
 // Detach starts cmd in a process group of its own, so it outlives the
 // request (or terminal) that started it. Call it before cmd.Start.
 func Detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+
+// QuitOnDeadline makes cmd, set up by Group, get SIGQUIT instead of Group's
+// signal when it is stopped because ctx reached its deadline (a time limit,
+// not a cancel). A Go program, a test binary under `go test` among them,
+// prints every goroutine's stack on SIGQUIT, so a hung test says where it
+// hung before it goes; `go test` itself ignores SIGQUIT and passes that
+// output on. Group's wait then bounds how long that output may take, and
+// Reap ends whatever is still running after it. Call it after Group.
+func QuitOnDeadline(ctx context.Context, cmd *exec.Cmd) {
+	stop := cmd.Cancel
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGQUIT)
+		}
+		return stop()
+	}
+}

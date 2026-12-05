@@ -40,7 +40,9 @@ if still running.
 
 A run of the Test command that takes more than 20 minutes is stopped and counts as failed. If your
 tests take longer, for example on a runner busy with many tasks at once, raise **Project settings →
-Commands → Test time limit**. On runners, the hub's setting applies.
+Commands → Test time limit**. On runners, the hub's setting applies. On macOS and Linux, a run
+that hits the limit gets `SIGQUIT` first and is killed 10 seconds later. A hung `go test` then
+prints every goroutine's stack, so the task log shows which test hung.
 
 ## Add a task
 

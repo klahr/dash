@@ -19,6 +19,11 @@ const tailLines = 200
 // is skipped, and a note at the end says how many were.
 const maxShellLine = 4 << 20
 
+// quitGrace is how long a command that reached its time limit has, after
+// SIGQUIT, to finish writing (a Go test's stack dump) before what is left
+// of it is ended (localrun.QuitOnDeadline, localrun.Reap).
+const quitGrace = 10 * time.Second
+
 // runShell runs command with bash in dir, in its own process group, streaming
 // each output line to emit. env is its environment (nil: this process's,
 // with CI=1). It returns the exit code and the last lines of output. err is
@@ -37,11 +42,15 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 	// eats the RAM is killed, not the runner (internal/memlimit).
 	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
 		What: "shell: " + command, Dir: dir, Script: command, Env: env,
-		Signal: syscall.SIGKILL, Grace: 5 * time.Second, MemGroup: "shell",
+		Signal: syscall.SIGKILL, Grace: quitGrace, MemGroup: "shell",
 	})
 	if err != nil {
 		return -1, "", err
 	}
+	// At the time limit, SIGQUIT first: a hung Go test prints its
+	// goroutines' stacks, so the log shows which test hung. A cancel (the
+	// task stopped) still kills at once.
+	localrun.QuitOnDeadline(ctx, cmd)
 
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw

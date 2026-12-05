@@ -111,7 +111,10 @@ func (u Updater) Run(ctx context.Context) error {
 		return err
 	}
 	// The new binary must run here (the right processor, not cut off).
-	vctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// macOS scans a new binary before its first run, which on a busy Mac
+	// took more than 30 seconds: the time limit is for a binary that hangs,
+	// not a slow first start.
+	vctx, cancel := context.WithTimeout(ctx, freshRunTimeout)
 	out, err := runFresh(vctx, tmp.Name(), "version")
 	cancel()
 	if err != nil {
@@ -170,6 +173,9 @@ func refreshSandboxScripts(archive []byte, dir string) {
 		}
 	}
 }
+
+// freshRunTimeout is how long a downloaded binary has to answer `version`.
+const freshRunTimeout = 3 * time.Minute
 
 // runFresh runs a binary that was just written. On Linux its exec fails
 // with ETXTBSY ("text file busy") while any process still holds the file
