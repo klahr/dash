@@ -1112,20 +1112,8 @@ const (
 // commitAndCheck commits Claude's work and runs the project's tests on it.
 func (r *todoRun) commitAndCheck() (step, error) {
 	e, ctx, p, wt := r.e, r.ctx, r.p, r.wt
-	if r.resolving {
-		markers, err := e.Git.LeftoverMarkers(ctx, p.ID, wt.Path)
-		if err != nil {
-			return 0, err
-		}
-		if markers != "" {
-			if r.t.AutoFixes >= p.MaxAutoFixes {
-				return 0, errors.New("conflict markers remain after Claude's attempt")
-			}
-			_ = r.update(func(x *model.Todo) { x.AutoFixes++ })
-			_ = r.addNote("Some conflict markers are still in the code:\n```\n" + markers + "\n```\nResolve them all.")
-			return stepAgain, nil
-		}
-		r.resolving = false
+	if next, again, err := r.checkMarkers(); err != nil || again {
+		return next, err
 	}
 	msg := taskName(r.t)
 	if _, err := e.Git.CommitAll(ctx, p.ID, wt.Path, "dash: "+msg); err != nil {
@@ -1149,40 +1137,83 @@ func (r *todoRun) commitAndCheck() (step, error) {
 		_ = r.update(func(x *model.Todo) { x.ReviewHead, x.ReviewBase = head, mb })
 	}
 	if derr == nil && files == 0 {
-		// An answer, an investigation or "it already works": nothing to
-		// test or merge, but not a failure. Review it, where it is closed,
-		// or close it now when the project says so. An approved task (a
-		// conflict fix, say) isn't reviewed again: with nothing left to
-		// merge, it closes; most often main already has its changes.
-		landed := alreadyLanded(ctx, e.Git, e.Store, r.t, p, wt.Path)
-		autoClose := (p.CloseNoChanges || r.t.AutoMerge) && e.Merges != nil
-		noteNoChanges(e.Store, r.t.ID, r.report, landed, autoClose)
-		if autoClose {
-			if landed == "" {
-				r.log("✔ finished without changing any files")
-			}
-			if _, err := e.Merges.closeNoChanges(ctx, r.t, p, func(x *model.Todo) error {
-				if x.Status != model.StatusInProgress {
-					return fmt.Errorf("task is %s", x.Status)
-				}
-				return nil
-			}); err == nil {
-				return stepDone, nil
-			} else {
-				slog.Error("close", "todo", r.t.ID, "err", err)
-			}
-		}
-		if landed != "" {
-			r.log("✔ finished without changing any files: " + landed + "; ready for review")
-		} else {
-			r.log("✔ finished without changing any files; ready for review")
-		}
-		if _, err := e.Store.SetStatus(r.t.ID, model.StatusReview, ""); err != nil {
-			slog.Error("set review", "todo", r.t.ID, "err", err)
-		}
-		return stepDone, nil
+		return r.finishNoChanges(wt.Path), nil
 	}
+	return r.runTests()
+}
 
+// checkMarkers looks for conflict markers Claude left while resolving a
+// conflict. When some remain, it adds a note and returns stepAgain with
+// again set, or an error once the task is out of fixes.
+func (r *todoRun) checkMarkers() (next step, again bool, err error) {
+	if !r.resolving {
+		return 0, false, nil
+	}
+	markers, err := r.e.Git.LeftoverMarkers(r.ctx, r.p.ID, r.wt.Path)
+	if err != nil {
+		return 0, false, err
+	}
+	if markers != "" {
+		if r.t.AutoFixes >= r.p.MaxAutoFixes {
+			return 0, false, errors.New("conflict markers remain after Claude's attempt")
+		}
+		_ = r.update(func(x *model.Todo) { x.AutoFixes++ })
+		_ = r.addNote("Some conflict markers are still in the code:\n```\n" + markers + "\n```\nResolve them all.")
+		return stepAgain, true, nil
+	}
+	r.resolving = false
+	return 0, false, nil
+}
+
+// finishNoChanges ends a task that changed no files: an answer, an
+// investigation or "it already works". There is nothing to test or merge,
+// but it isn't a failure. It goes to review, where it is closed, or closes
+// now when the project says so. An approved task (a conflict fix, say)
+// isn't reviewed again: with nothing left to merge, it closes; most often
+// main already has its changes.
+func (r *todoRun) finishNoChanges(wtPath string) step {
+	e, ctx, p := r.e, r.ctx, r.p
+	landed := alreadyLanded(ctx, e.Git, e.Store, r.t, p, wtPath)
+	autoClose := (p.CloseNoChanges || r.t.AutoMerge) && e.Merges != nil
+	noteNoChanges(e.Store, r.t.ID, r.report, landed, autoClose)
+	if autoClose && r.closeNoChanges(landed) {
+		return stepDone
+	}
+	if landed != "" {
+		r.log("✔ finished without changing any files: " + landed + "; ready for review")
+	} else {
+		r.log("✔ finished without changing any files; ready for review")
+	}
+	if _, err := e.Store.SetStatus(r.t.ID, model.StatusReview, ""); err != nil {
+		slog.Error("set review", "todo", r.t.ID, "err", err)
+	}
+	return stepDone
+}
+
+// closeNoChanges closes a task that changed no files, and reports whether
+// it did.
+func (r *todoRun) closeNoChanges(landed string) bool {
+	if landed == "" {
+		r.log("✔ finished without changing any files")
+	}
+	_, err := r.e.Merges.closeNoChanges(r.ctx, r.t, r.p, func(x *model.Todo) error {
+		if x.Status != model.StatusInProgress {
+			return fmt.Errorf("task is %s", x.Status)
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Error("close", "todo", r.t.ID, "err", err)
+		return false
+	}
+	return true
+}
+
+// runTests runs the project's tests on the committed work, unless there
+// are none or they already passed on the same files, and picks the step
+// that follows from their result.
+func (r *todoRun) runTests() (step, error) {
+	e, ctx, p, wt := r.e, r.ctx, r.p, r.wt
 	if err := heldErr(p, model.CmdTest); err != nil {
 		return 0, fmt.Errorf("tests not run: %w", err)
 	}
