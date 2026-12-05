@@ -109,7 +109,8 @@ func ActiveWork(b Board, o Options) Tool {
 			"It covers the whole project, including tasks a hub runs on its other runners. " +
 			"Call it before larger edits to shared files; pass paths to see only the tasks touching them.",
 		[]Param{pProject,
-			{"paths", "array", "Only tasks that changed these files, or files under these directories (paths relative to the repository root).", false}},
+			{"paths", "array", "Only tasks that changed these files, or files under these directories (paths relative to the repository root), " +
+				"and tasks whose files couldn't be found.", false}},
 		func(a Args) (any, error) {
 			p, err := project(b, a)
 			if err != nil {
@@ -153,7 +154,9 @@ func activeWork(b Board, ts []model.Todo, self string, paths []string) (text str
 	n := 0
 	for i, t := range active {
 		fs := files[i]
-		if len(paths) > 0 {
+		// With paths, a task whose files couldn't be found stays in: it may
+		// touch them, and saying it doesn't would be wrong.
+		if len(paths) > 0 && errs[i] == nil {
 			if fs = touching(fs, paths); len(fs) == 0 {
 				continue
 			}

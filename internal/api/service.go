@@ -905,8 +905,9 @@ func (sv *service) diff(ctx context.Context, id string) (string, error) {
 	return sv.s.todoChanges(ctx, p, t)
 }
 
-// workFilesTimeout bounds finding one task's files for active_work.
-const workFilesTimeout = 15 * time.Second
+// workFilesTimeout bounds finding one task's files for active_work. A var so
+// a serial test can raise it.
+var workFilesTimeout = 15 * time.Second
 
 // workFiles lists the files task t changes compared with the branch it
 // lands on (mcptools.WorkFiler): in its worktree here, uncommitted changes

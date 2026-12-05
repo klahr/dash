@@ -101,7 +101,9 @@ func TestActiveWorkFiltersByPaths(t *testing.T) {
 	got := runActiveWork(t, b, Args{"paths": []any{"./internal/store/", "docs/mcp.md"}})
 	want := `- v1 [review] Rename store helpers
   intent: ` + strings.Repeat("long intent ", 13) + `lon…
-  files (3 of 3 match): internal/store/sqlite.go, internal/store/store.go, docs/mcp.md`
+  files (3 of 3 match): internal/store/sqlite.go, internal/store/store.go, docs/mcp.md
+- h1 [review] On a runner
+  files: unknown (the runner rn1 is offline)`
 	if got != want {
 		t.Fatalf("active_work by path:\n%s\nwant:\n%s", got, want)
 	}
@@ -111,7 +113,13 @@ func TestActiveWorkFiltersByPaths(t *testing.T) {
 		t.Fatalf("active_work by file:\n%s", got)
 	}
 
-	// A prefix of a name isn't a directory.
+	// A prefix of a name isn't a directory. The task whose files couldn't
+	// be found may touch any path, so it is still listed.
+	if got := runActiveWork(t, b, Args{"paths": "internal/stor"}); got != "- h1 [review] On a runner\n  files: unknown (the runner rn1 is offline)" {
+		t.Fatalf("no match: %s", got)
+	}
+
+	delete(b.fail, "h1")
 	if got := runActiveWork(t, b, Args{"paths": "internal/stor"}); got != "No other active task in this project touches internal/stor." {
 		t.Fatalf("no match: %s", got)
 	}

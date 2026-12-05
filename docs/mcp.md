@@ -282,7 +282,8 @@ without asking:
   is queued, running, in review or merging, with its id, status, title, a short intent from its
   prompt, and the files it has changed so far compared with the branch it lands on (a running
   task's uncommitted changes too). With `paths`, it lists only the tasks changing those files or
-  files under those folders.
+  files under those folders, and the tasks whose files couldn't be found (shown as
+  "files: unknown"), since those may change them too.
 - `run_tests`: runs the project's **Test command** in the task's worktree, through Dash, and
   returns the exit code and the last lines of output. The run shows in the task's log. When it
   passes and Claude changes no file afterwards, Dash doesn't run the tests again when Claude

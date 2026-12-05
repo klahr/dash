@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/gitops"
@@ -26,6 +27,13 @@ func gitCmd(t *testing.T, dir string, args ...string) {
 // in-review tasks with the files their worktrees change, uncommitted ones
 // included, but not the task itself.
 func TestActiveWorkTool(t *testing.T) {
+	// A loaded test run can take longer than 15s to run git in the other
+	// task's worktree; its files would then be unknown and it would be
+	// listed for any paths. Serial: workFilesTimeout is process-wide.
+	serial(t)
+	old := workFilesTimeout
+	workFilesTimeout = 5 * time.Minute
+	t.Cleanup(func() { workFilesTimeout = old })
 	s, _, p := boardServer(t)
 	s.Git = gitops.New(nil)
 	root := t.TempDir()
