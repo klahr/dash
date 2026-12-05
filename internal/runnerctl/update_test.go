@@ -60,9 +60,7 @@ func installed(t *testing.T) string {
 	t.Helper()
 	testbin.SkipOnWindows(t, "runs a #!/bin/sh stand-in for dash")
 	bin := filepath.Join(t.TempDir(), "dash")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho dash 1.2.0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.WriteFile(t, bin, "#!/bin/sh\necho dash 1.2.0\n")
 	return bin
 }
 

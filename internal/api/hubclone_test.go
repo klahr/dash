@@ -27,9 +27,7 @@ func TestHubLinkReportsNoAccess(t *testing.T) {
 	ssh := filepath.Join(t.TempDir(), "ssh")
 	log := filepath.Join(t.TempDir(), "ssh.log")
 	script := "#!/bin/sh\necho \"$*\" >> " + log + "\necho 'git@github.com: Permission denied (publickey).' >&2\nexit 255\n"
-	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, ssh, script)
 	t.Setenv("GIT_SSH_COMMAND", ssh)
 	b, _ := json.Marshal(dispatch.Link{Name: "dash-infra", RemoteURL: "https://github.com/klahr/dash-infra.git", DefaultBranch: "main", OrgID: 7})
 	w := send(h, "PUT", "/api/hub/projects/hub-p1", string(b))

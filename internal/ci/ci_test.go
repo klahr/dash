@@ -35,9 +35,7 @@ func newWatcher(t *testing.T, investigate bool) (*Watcher, model.Project, func(s
 	gh := filepath.Join(dir, "gh")
 	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"run list\") cat " + runsFile + " ;;\n" +
 		"\"run view\") echo 'FAIL TestLogin: expected 200, got 500' ;;\n*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(gh, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, gh, script)
 	g := gitops.New(nopPub{})
 	g.GhBin = gh
 	p, err := st.CreateProject(model.Project{Name: "p", Path: dir, DefaultBranch: "main", RemoteURL: "git@github.com:o/r.git", InvestigateCI: &investigate})
@@ -195,9 +193,7 @@ func TestRetryRerunsFailedJobsOfNewestCommit(t *testing.T) {
 	logFile := filepath.Join(p.Path, "reruns.log")
 	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"run list\") cat " + filepath.Join(p.Path, "runs.json") + " ;;\n" +
 		"\"run rerun\") shift 2; echo \"$*\" >> " + logFile + " ;;\n*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(w.Git.(*gitops.Git).GhBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, w.Git.(*gitops.Git).GhBin, script)
 	reruns := func() string {
 		b, _ := os.ReadFile(logFile)
 		_ = os.Remove(logFile)

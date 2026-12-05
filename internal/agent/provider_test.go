@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -148,9 +147,7 @@ func TestClaudePromptModels(t *testing.T) {
 	testbin.SkipOnWindows(t, "runs a #!/bin/sh stand-in for claude")
 	dir := t.TempDir()
 	bin := dir + "/claude"
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
 	c := ClaudeCode{Bin: bin, Args: []string{"--task-flag"}, Sandbox: []string{"/no/such/sandbox"}}
 	for req, want := range map[PromptRequest]string{
 		{}:                        "--model\nhaiku\n",

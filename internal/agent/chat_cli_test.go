@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -254,9 +253,7 @@ func TestCreatedTaskDelta(t *testing.T) {
 	}
 	script.WriteString("EOF\n")
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(script.String()), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, script.String())
 	tasks := map[string]*model.ChatTask{}
 	err := ClaudeCodeChat{Bin: bin}.Stream(context.Background(), t.TempDir(), []ChatMessage{{Role: "user", Content: "q"}}, func(d ChatDelta) {
 		if d.Kind == "tool_result" {
@@ -335,9 +332,7 @@ echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"typ
 echo '{"type":"stream_event","event":{"type":"content_block_stop"}}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"hi","duration_ms":4200,"usage":{"input_tokens":12,"output_tokens":345,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50}}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, script)
 	var got []ChatDelta
 	err := ClaudeCodeChat{Bin: bin}.Stream(context.Background(), t.TempDir(), []ChatMessage{{Role: "user", Content: "q"}}, func(d ChatDelta) { got = append(got, d) })
 	if err != nil {

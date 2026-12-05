@@ -90,9 +90,7 @@ func fakeClaude(t *testing.T, out string) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat >/dev/null\ncat '"+dir+"/out.jsonl'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, "#!/bin/sh\ncat >/dev/null\ncat '"+dir+"/out.jsonl'\n")
 	return bin
 }
 
@@ -143,9 +141,7 @@ func TestRunForksAResumedSession(t *testing.T) {
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat >/dev/null\necho \"$@\" >'" + dir + "/args'\n" +
 		`echo '{"type":"result","subtype":"success","is_error":false,"session_id":"new","num_turns":1,"total_cost_usd":0,"result":"ok"}'` + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, script)
 	args := func(req ExecRequest) string {
 		t.Helper()
 		req.Dir, req.Prompt = t.TempDir(), "hi"
@@ -178,9 +174,7 @@ func TestRunInSandbox(t *testing.T) {
 	dir := t.TempDir()
 	wrap := filepath.Join(dir, "sandbox")
 	script := "#!/bin/sh\necho \"$PWD|$DASH_WORKTREE|$@\" >'" + dir + "/seen'\nshift\nexec \"$@\"\n"
-	if err := os.WriteFile(wrap, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, wrap, script)
 	bin := fakeClaude(t, `{"type":"result","subtype":"success","is_error":false,"session_id":"s","num_turns":1,"total_cost_usd":0,"result":"ok"}`+"\n")
 	wt, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

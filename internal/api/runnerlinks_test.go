@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -223,9 +222,7 @@ func TestRunnerScreenReportsCloneErrors(t *testing.T) {
 	testbin.SkipOnWindows(t, "runs a #!/bin/sh stand-in for ssh")
 	serial(t) // t.Setenv
 	ssh := filepath.Join(t.TempDir(), "ssh")
-	if err := os.WriteFile(ssh, []byte("#!/bin/sh\necho 'git@github.com: Permission denied (publickey).' >&2\nexit 255\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, ssh, "#!/bin/sh\necho 'git@github.com: Permission denied (publickey).' >&2\nexit 255\n")
 	t.Setenv("GIT_SSH_COMMAND", ssh)
 
 	hub, _, _ := boardServer(t)

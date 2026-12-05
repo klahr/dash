@@ -22,9 +22,7 @@ func sharedClaude(t *testing.T, out string) (bin, dir string) {
 	}
 	bin = filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat >/dev/null\nenv >'" + dir + "/env'\ncat '" + dir + "/out.jsonl'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, script)
 	return bin, dir
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/testbin"
 )
 
 func tagRun(id int, sha, status, conclusion string) string {
@@ -100,9 +101,7 @@ func pushRuns(t *testing.T, w *Watcher, p model.Project) func(string) {
 	push := filepath.Join(p.Path, "push.json")
 	script := "#!/bin/sh\ncase \"$*\" in\n\"run list --branch main \"*) cat " + filepath.Join(p.Path, "runs.json") + " ;;\n" +
 		"\"run list \"*) cat " + push + " ;;\n*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(w.Git.(*gitops.Git).GhBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, w.Git.(*gitops.Git).GhBin, script)
 	return func(js string) {
 		if err := os.WriteFile(push, []byte(js), 0o644); err != nil {
 			t.Fatal(err)

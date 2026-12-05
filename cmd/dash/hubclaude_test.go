@@ -42,9 +42,7 @@ func TestHubWithoutClaudeNeverRunsIt(t *testing.T) {
 	bin, _ := buildDash(t)
 	mark := filepath.Join(dir, "claude-ran")
 	fake := filepath.Join(dir, "claude")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho \"$@\" >> "+mark+"\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, fake, "#!/bin/sh\necho \"$@\" >> "+mark+"\nexit 1\n")
 	var apiCalls atomic.Int32
 	anthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls.Add(1)

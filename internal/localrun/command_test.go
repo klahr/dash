@@ -30,9 +30,7 @@ func TestCommandRefusesOnHub(t *testing.T) {
 	dir := t.TempDir()
 	mark := filepath.Join(dir, "ran")
 	bin := filepath.Join(dir, "tool")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch "+mark+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, "#!/bin/sh\ntouch "+mark+"\n")
 
 	Set(func() bool { return false })
 	for _, tool := range []string{Git, Gh} {

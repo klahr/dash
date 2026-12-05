@@ -45,9 +45,7 @@ func TestShownFileDelta(t *testing.T) {
 	}
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat >/dev/null\ncat <<'EOF'\n" + strings.Join(lines, "\n") + "\nEOF\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, script)
 	images := map[string]*mcptools.File{}
 	err := ClaudeCodeChat{Bin: bin}.Stream(context.Background(), dir, []ChatMessage{{Role: "user", Content: "draw"}}, func(d ChatDelta) {
 		if d.Kind == "tool_result" {

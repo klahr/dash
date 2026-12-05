@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/klahr/dash/internal/testbin"
 )
 
 // asideLeft lists what was moved aside next to bin (bin.prev-*, bin.old-*).
@@ -43,9 +45,7 @@ func TestUpdateMovesAsideABackupThatCantBeRemoved(t *testing.T) {
 		return os.Remove(p)
 	}
 	installedNow := "#!/bin/sh\necho dash 1.3.0\n# installed\n"
-	if err := os.WriteFile(bin, []byte(installedNow), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.WriteFile(t, bin, installedNow)
 	if err := u.Run(context.Background()); err != nil {
 		t.Fatalf("second update: %v", err)
 	}

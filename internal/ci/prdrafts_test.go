@@ -28,9 +28,7 @@ func newPRWatcher(t *testing.T, setting string) (*Watcher, model.Project, func(s
 	prsFile := filepath.Join(dir, "prs.json")
 	gh := filepath.Join(dir, "gh")
 	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"run list\") echo '[]' ;;\n\"pr list\") echo 'A new release of gh is available'; cat " + prsFile + " ;;\n*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(gh, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, gh, script)
 	g := gitops.New(nopPub{})
 	g.GhBin = gh
 	off := false
