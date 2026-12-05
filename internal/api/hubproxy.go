@@ -453,6 +453,26 @@ func runnerLostProject(res forwarded) bool {
 	return json.Unmarshal(res.body, &e) == nil && e.Error == store.ErrNotFound.Error()
 }
 
+// socketToRunner sends the WebSocket r through to path on runner run as it
+// is, both ways, for user (tunnel.UserHeader). The browser's query string is
+// dropped: the runner's socket endpoints take none, and nothing the browser
+// adds should reach the runner.
+func (s *Server) socketToRunner(w http.ResponseWriter, r *http.Request, run tunnel.Runner, user int64, path string) {
+	if !hub.Upgrader.CheckOrigin(r) {
+		writeError(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	px, ok := s.fleet().Proxy(run.Name)
+	if !ok {
+		writeErr(w, errNoRunnerOnline)
+		return
+	}
+	out := r.Clone(tunnel.WithUser(r.Context(), user))
+	out.URL.Path, out.URL.RawPath = "/peer/"+run.Name+path, ""
+	out.URL.RawQuery = ""
+	px.ServeHTTP(w, out)
+}
+
 // forwardTo sends r to path on runner run and returns the answer, with
 // every JSON string from equal to it replaced by to (the runner's id for a
 // project by the hub's).
@@ -789,18 +809,7 @@ func (s *Server) processViaRunner(h http.HandlerFunc) http.HandlerFunc {
 		path := strings.Replace(rest, "{procid}", url.PathEscape(pid), 1)
 		if strings.HasPrefix(path, "/ws/") {
 			// A socket streams: it goes through as it is.
-			if !hub.Upgrader.CheckOrigin(r) {
-				writeError(w, http.StatusForbidden, "origin not allowed")
-				return
-			}
-			px, ok := s.fleet().Proxy(run.Name)
-			if !ok {
-				writeErr(w, errNoRunnerOnline)
-				return
-			}
-			out := r.Clone(tunnel.WithUser(r.Context(), sv.c.User))
-			out.URL.Path, out.URL.RawPath = "/peer/"+run.Name+path, ""
-			px.ServeHTTP(w, out)
+			s.socketToRunner(w, r, run, sv.c.User, path)
 			return
 		}
 		res, err := s.forwardTo(r.WithContext(tunnel.WithUser(r.Context(), sv.c.User)), run, path, nil, "", "")

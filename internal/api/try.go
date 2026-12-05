@@ -46,7 +46,6 @@ import (
 
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/gitops"
-	"github.com/klahr/dash/internal/hub"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/preview"
 	"github.com/klahr/dash/internal/store"
@@ -582,20 +581,12 @@ func (s *Server) tryWS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "that runner doesn't open terminals for you")
 		return
 	}
-	if !hub.Upgrader.CheckOrigin(r) {
-		writeError(w, http.StatusForbidden, "origin not allowed")
-		return
-	}
-	run, _ := s.fleet().Get(id)
-	px, ok := s.fleet().Proxy(run.Name)
+	run, ok := s.fleet().Get(id)
 	if !ok {
 		writeErr(w, errNoRunnerOnline)
 		return
 	}
-	out := r.Clone(tunnel.WithUser(r.Context(), sv.c.User))
-	out.URL.Path, out.URL.RawPath = "/peer/"+run.Name+preview.TryPath(p.ID), ""
-	out.URL.RawQuery = ""
-	px.ServeHTTP(w, out)
+	s.socketToRunner(w, r, run, sv.c.User, preview.TryPath(p.ID))
 }
 
 // tryContext is what the project chat is told while p has a try session:

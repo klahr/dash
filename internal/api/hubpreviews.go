@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/dispatch"
-	"github.com/klahr/dash/internal/hub"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/preview"
 	"github.com/klahr/dash/internal/tunnel"
@@ -320,16 +319,5 @@ func (s *Server) previewTerminalOnRunner(w http.ResponseWriter, r *http.Request)
 	if forbid(w, ownsRunner(sv.c, run)) {
 		return
 	}
-	if !hub.Upgrader.CheckOrigin(r) {
-		writeError(w, http.StatusForbidden, "origin not allowed")
-		return
-	}
-	px, ok := s.fleet().Proxy(run.Name)
-	if !ok {
-		writeErr(w, errNoRunnerOnline)
-		return
-	}
-	out := r.Clone(tunnel.WithUser(r.Context(), sv.c.User))
-	out.URL.Path, out.URL.RawPath = "/peer/"+run.Name+preview.TerminalPath(t.RemoteID), ""
-	px.ServeHTTP(w, out)
+	s.socketToRunner(w, r, run, sv.c.User, preview.TerminalPath(t.RemoteID))
 }
