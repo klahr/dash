@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/klahr/dash/internal/auth"
+	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
@@ -299,21 +300,22 @@ func (s *Server) extToHub(w http.ResponseWriter, r *http.Request, id, hubTodo, h
 // runnerExtUser is the hub's user whose MCP servers a call from a runner's
 // run may use: from the hub's records of the run (runnerScope: a task's
 // owner, only for a task sent to that runner; a chat's, the runner's
-// owner), never from what the runner says of it.
-func (s *Server) runnerExtUser(w http.ResponseWriter, r *http.Request, rh *tunnel.Hub) (int64, bool) {
+// owner), never from what the runner says of it. Its scope says whose run
+// it is.
+func (s *Server) runnerExtUser(w http.ResponseWriter, r *http.Request, rh *tunnel.Hub) (int64, extRun, bool) {
 	x, ok := rh.Authenticate(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unknown or revoked runner token")
-		return 0, false
+		return 0, extRun{}, false
 	}
 	if x.Owner == nil || x.OrgID() == 0 {
 		writeError(w, http.StatusForbidden, "this runner works for nobody")
-		return 0, false
+		return 0, extRun{}, false
 	}
 	sc, err := s.runnerScope(x, r.Header.Get(tunnel.BoardTodoHeader), r.Header.Get(tunnel.BoardProjectHeader), "")
 	if err != nil {
 		writeError(w, http.StatusForbidden, err.Error())
-		return 0, false
+		return 0, extRun{}, false
 	}
 	// A task's owner's servers only while the task runs on this runner:
 	// Todo.Runner stays set once it ends, and the runner's owner mustn't keep
@@ -322,21 +324,98 @@ func (s *Server) runnerExtUser(w http.ResponseWriter, r *http.Request, rh *tunne
 		t, err := s.Store.ForOrg(x.OrgID()).GetTodo(sc.Todo)
 		if err != nil || t.Status != model.StatusInProgress || t.Runner != x.ID {
 			writeError(w, http.StatusForbidden, "this task isn't running on this runner")
-			return 0, false
+			return 0, extRun{}, false
 		}
 	}
 	user, ok := s.extUser(sc)
 	if !ok {
 		writeError(w, http.StatusForbidden, "this run's user has no MCP servers here")
-		return 0, false
+		return 0, extRun{}, false
 	}
-	return user, true
+	// Someone else's task on this runner: its owner holds the runner's
+	// token and decides what the runner allows by itself, so a tool call
+	// needs an approval the hub saw (dispatch.ExtCallAllowed).
+	run := extRun{todo: sc.Todo, project: sc.Project, approve: sc.Todo != "" && sc.User != x.Owner.UserID}
+	return user, run, true
+}
+
+// extRun is the run a runner's call to a remote MCP server is for: a task
+// (todo, of project) or a chat, and whether its tool calls need the hub's
+// record of an approval.
+type extRun struct {
+	todo, project string
+	approve       bool
+}
+
+// errExtNotApproved is the answer to a tool call nobody approved in Dash.
+const errExtNotApproved = "nobody approved this tool call in Dash: this task runs on someone else's runner, " +
+	"so each call to its user's MCP servers needs an approval in Dash (or the tool in the project's Always-allowed tools)"
+
+// extCallsApproved reports whether every tools/call in body, a JSON-RPC
+// message or batch to the run's user's connection id, is one the hub's
+// users approved for the run (using the approvals up). Other messages
+// (initialize, tools/list, notifications) need none. When not, it answers
+// w: a single call with a JSON-RPC error, so the run sees why.
+func (s *Server) extCallsApproved(w http.ResponseWriter, user int64, id string, run extRun, body []byte) bool {
+	type message struct {
+		ID     json.RawMessage `json:"id,omitempty"`
+		Method string          `json:"method"`
+		Params struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		} `json:"params"`
+	}
+	var msgs []message
+	batch := len(bytes.TrimSpace(body)) > 0 && bytes.TrimSpace(body)[0] == '['
+	if batch {
+		if json.Unmarshal(body, &msgs) != nil {
+			writeError(w, http.StatusBadRequest, "not a JSON-RPC request")
+			return false
+		}
+	} else {
+		var m message
+		if json.Unmarshal(body, &m) != nil {
+			writeError(w, http.StatusBadRequest, "not a JSON-RPC request")
+			return false
+		}
+		msgs = []message{m}
+	}
+	server := ""
+	for _, m := range msgs {
+		if m.Method != "tools/call" {
+			continue
+		}
+		if server == "" {
+			list, err := s.MCPExt.Servers(user)
+			if err != nil {
+				writeErr(w, err)
+				return false
+			}
+			for _, x := range list {
+				if x.ID == id {
+					server = x.Name
+				}
+			}
+		}
+		if server != "" && s.Dispatch != nil &&
+			s.Dispatch.ExtCallAllowed(run.todo, run.project, dispatch.ExtToolName(server, m.Params.Name), m.Params.Arguments) {
+			continue
+		}
+		if batch || len(m.ID) == 0 {
+			writeError(w, http.StatusForbidden, errExtNotApproved)
+			return false
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": m.ID,
+			"error": map[string]any{"code": -32001, "message": errExtNotApproved}})
+		return false
+	}
+	return true
 }
 
 // runnerExtList answers GET tunnel.ExtPath: the MCP servers of a runner's run.
 func (s *Server) runnerExtList(rh *tunnel.Hub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := s.runnerExtUser(w, r, rh)
+		user, _, ok := s.runnerExtUser(w, r, rh)
 		if !ok {
 			return
 		}
@@ -353,10 +432,22 @@ func (s *Server) runnerExtList(rh *tunnel.Hub) http.HandlerFunc {
 // its user's MCP servers.
 func (s *Server) runnerExt(rh *tunnel.Hub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := s.runnerExtUser(w, r, rh)
+		user, run, ok := s.runnerExtUser(w, r, rh)
 		if !ok {
 			return
 		}
-		s.MCPExt.Serve(w, r, user, r.PathValue("id"))
+		id := r.PathValue("id")
+		if run.approve && r.Method == http.MethodPost {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpext.MaxRequest))
+			if err != nil {
+				http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			if !s.extCallsApproved(w, user, id, run, body) {
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		s.MCPExt.Serve(w, r, user, id)
 	}
 }

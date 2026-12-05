@@ -85,6 +85,9 @@ type Dispatcher struct {
 	// answered are requests the hub answered lately: a report the runner
 	// built before the answer reached it doesn't bring them back.
 	answered map[string]time.Time
+	// extGrants are the remote MCP server calls the hub's users allowed
+	// each hub task on a runner (see ExtCallAllowed).
+	extGrants map[string]*extGrant
 
 	diskMu  sync.Mutex
 	diskLow map[string]bool // runner id → its disk space is low
@@ -1565,6 +1568,10 @@ func (d *Dispatcher) DecidePermission(ctx context.Context, id, decision, message
 	q, rid, ok := d.permission(id)
 	if !ok {
 		return perm.ErrNotFound
+	}
+	if ExtTool(q.Tool) && (decision == "allow" || decision == "always") {
+		// Before the runner hears: the run calls the tool as soon as it does.
+		d.grantExt(q, decision == "always")
 	}
 	path := strings.NewReplacer("{htid}", url.PathEscape(q.TodoID), "{id}", url.PathEscape(id)).Replace(PermissionPath)
 	err := d.Fleet.Call(ctx, rid, http.MethodPost, path, PermissionAnswer{Decision: decision, Message: message, Answers: answers}, nil)

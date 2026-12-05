@@ -31,6 +31,12 @@ Only your own work gets your servers: a task you created (also on someone else's
 your chats. Another member's work never does. A shared runner gets them for your task only while
 the task runs on it: once the task is in review, merged or failed, the runner can't reach them.
 
+On someone else's runner, the hub checks each tool call itself. A call goes through only when
+someone approved that call in Dash (**Allow**), approved its tool (**Always allow**), or the tool is
+in the project's **Always-allowed tools** on the hub (`mcp__ext_<name>__<tool>`, or `mcp__ext_<name>` for all of a
+server's tools). The runner's own allowed tools don't count there, so its owner can't use your
+servers without you.
+
 ## Reconnect or remove
 
 Dash refreshes the sign-in before it expires. When the server refuses that, the server shows
@@ -60,7 +66,8 @@ Dash refreshes the sign-in before it expires. When the server refuses that, the 
 Each run's MCP config points at Dash on the runner (`/mcp/ext/<id>`), with the run's own token.
 The runner passes the call on to the hub (`/runner/mcp/ext/<id>`). The hub checks from its own
 records that the run is the server's owner's (for a task, that the task is running on that runner
-now), adds the server's token and passes the call on.
+now, and for a task on someone else's runner, that a person approved the tool call in Dash), adds
+the server's token and passes the call on.
 Answers, streams included, come back the same way.
 
 Servers you add by hand to `~/.claude.json` on a runner don't load in Dash's chats, which run with

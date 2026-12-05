@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/klahr/dash/internal/auth"
+	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
@@ -183,6 +184,42 @@ func TestRunnerExtThroughHub(t *testing.T) {
 		t.Fatalf("calls that reached the server: %v", seen())
 	}
 
+	// A tool call from bea's task on the owner's runner needs an approval the
+	// hub saw: the runner (and its owner, with its hub token) can't skip it.
+	hub.Dispatch = &dispatch.Dispatcher{Store: raw(hub)}
+	if w := extCall(h, token, ids[other]); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "nobody approved") {
+		t.Fatalf("an unapproved call from bea's task: %d %s", w.Code, w.Body)
+	}
+	if res, err := tunnel.Ext(context.Background(), creds, http.MethodPost, "/"+ids[other], hubTodo.ID, "",
+		http.Header{"Content-Type": {"application/json"}}, strings.NewReader(`[`+toolsCall+`]`)); err != nil {
+		t.Fatal(err)
+	} else {
+		res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Fatalf("an unapproved batch with the runner's hub token: %d", res.StatusCode)
+		}
+	}
+	if len(seen()) != 2 {
+		t.Fatalf("unapproved calls reached the server: %v", seen())
+	}
+	// The hub's project allows the server's tools: no approval needed.
+	if _, err := raw(hub).UpdateProject(linked.ID, func(p *model.Project) error {
+		p.AllowedTools = []string{"mcp__ext_tracker"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w := extCall(h, token, ids[other]); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "nobody approved") {
+		t.Fatalf("an allowed call from bea's task: %d %s", w.Code, w.Body)
+	}
+	// The owner's own chat needs none either.
+	if w := extCall(h, chat, ids[owner.User]); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "nobody approved") {
+		t.Fatalf("a call from the owner's chat: %d %s", w.Code, w.Body)
+	}
+	if len(seen()) != 4 {
+		t.Fatalf("calls that reached the server: %v", seen())
+	}
+
 	// Once bea's task is no longer running there, the runner (or its owner,
 	// with the runner's hub token) can't reach her servers with its id.
 	if _, err := raw(hub).UpdateTodo(hubTodo.ID, func(x *model.Todo) error { x.Status = model.StatusReview; return nil }); err != nil {
@@ -199,7 +236,19 @@ func TestRunnerExtThroughHub(t *testing.T) {
 			t.Fatalf("listing bea's servers after her task ended: %d", res.StatusCode)
 		}
 	}
-	if len(seen()) != 2 {
+	if len(seen()) != 4 {
 		t.Fatalf("calls that reached the server: %v", seen())
 	}
+}
+
+const toolsCall = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_issue","arguments":{"id":7}}}`
+
+// extCall is extPost with a tools/call.
+func extCall(h http.Handler, token, id string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, mcptools.ExtPath+id, strings.NewReader(toolsCall))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
 }
