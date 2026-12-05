@@ -559,7 +559,7 @@ function cardItem(t, li, ri, next) {
   const atCursor = keys.active && keys.cur.lane === li && keys.cur.row === ri;
   if (isParent(t)) {
     const lane = LANES[li].key;
-    const cls = `${atCursor ? " cursor" : ""}${state.all ? cardClass(t).cls : ""}`;
+    const cls = atCursor ? " cursor" : "";
     // A new name is typed in one header: the group's first.
     const edit = headLanes(t.id)[0] === lane;
     return h("li", { class: "parent-item", "data-id": t.id, "data-open": groupOpen(t.id, lane) ? "true" : null }, parentCard(t, lane, cls, edit));

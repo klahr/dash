@@ -4,6 +4,7 @@ import { ask, attempt, openSheet, toast } from "./dialogs.js";
 import { LANES, state, taskProject } from "./state.js";
 import * as store from "./store.js";
 import { renderBoard, title } from "./branches.js";
+import { cardClass, projectHead, projectLabel } from "./allboard.js";
 import { countLane, foldKey, foldOpen, headCount, statusBar } from "../grouplogic.js";
 import { popMenu } from "./popmenu.js";
 import { groupAndCombine } from "./groupcombine.js";
@@ -163,19 +164,22 @@ export function parentCard(t, lane, cls = "", edit = false) {
   const n = heads[lane]?.get(t.id)?.n ?? 0;
   const editing = renaming?.id === t.id && (renaming.lane ? renaming.lane === lane : edit);
   const sev = worstSeverity(kids);
+  // On the all-projects board: its project's stripe and head line, as a task's card has.
+  const own = cardClass(t);
   return h("div", {
-    class: `todo parent-card s-${lane === "done" ? "merged" : lane}${open ? " open" : ""}${cls}`,
-    "data-id": t.id, "data-project": t.project_id, "data-flip": `${t.id}:${lane}`,
+    class: `todo parent-card s-${lane === "done" ? "merged" : lane}${open ? " open" : ""}${cls}${own.cls}`,
+    style: own.style, "data-id": t.id, "data-project": t.project_id, "data-flip": `${t.id}:${lane}`,
     onclick: (e) => { if (!e.target.closest("a, button:not(.todo-open), label, input")) toggleGroup(t.id, lane); },
   },
   h("span", { class: "node", "aria-hidden": "true" }),
   h("span", { class: "todo-main" },
+    projectHead(t),
     editing ? titleInput(t) : h("button", {
       type: "button", class: "todo-open parent-toggle", "aria-expanded": String(open),
       title: `${open ? "Collapse" : "Expand"} the group here${t.prompt ? `\n${t.prompt.split("\n")[0]}` : ""}`,
     }, h("span", { class: "parent-chevron", "aria-hidden": "true" }, ico("chevron-right")),
     h("span", { class: "todo-title" }, title(t)),
-    h("span", { class: "parent-of" }, headCount(n, kids.length))),
+    h("span", { class: "parent-of" }, headCount(n, kids.length)), projectLabel(t)),
     groupBar(t, kids)),
   h("span", { class: "todo-side" },
     sev ? h("span", { class: `tag-chip sev sev-${sev}` }, cap(sev)) : null,
