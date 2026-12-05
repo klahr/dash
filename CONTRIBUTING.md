@@ -70,6 +70,15 @@ When the test setup itself fails in a task (a timeout, a flaky or slow test), th
 rather than changing `scripts/check.sh`; see
 [CLAUDE.md](CLAUDE.md#when-the-test-setup-fails).
 
+On macOS, Gatekeeper (`syspolicyd`) checks every newly built test binary before it starts. When
+several tasks test at once, that check can hold a binary back for minutes, and its tests time
+out with no output at all. Exempt the app that runs Dash or your tests: add it under **System
+Settings → Privacy & Security → Developer Tools**. If Terminal isn't listed there, run this once:
+
+```sh
+sudo spctl developer-mode enable-terminal
+```
+
 For a quick loop while you work, `go test -short ./...` skips the end-to-end tests in
 [`cmd/dash`](cmd/dash) (the `TestHub…` and `TestBrowser…` tests, which build dash and run a
 real hub and runner), and the slowest end-to-end tests in [`internal/queue`](internal/queue) and
