@@ -20,7 +20,21 @@ const (
 	testCtxTimeout = 5 * time.Minute // all of a test's commands
 	testCmdTimeout = 2 * time.Minute // one git a test helper runs
 	testWaitDelay  = 5 * time.Second // as command() gives Dash's git
+	standInTimeout = time.Minute     // a test whose git runs one quick stand-in
 )
+
+// standInCtx is testCtx for a test whose git runs a stand-in (for ssh or
+// gh) once, which takes well under a second: a hang fails it within
+// standInTimeout instead of testCtxTimeout.
+//
+// Such a stand-in is run by sh, or is a link to sh, rather than being a new
+// executable git execs. macOS checks every new executable, scripts too,
+// with syspolicyd on its first launch (about a third of a second each),
+// and when many tests run at once that check can hold the launch back for
+// minutes.
+func standInCtx(t testing.TB) context.Context {
+	return boundedCtx(t, standInTimeout)
+}
 
 // testCtx returns a context for t's commands that ends when t ends, after
 // testCtxTimeout, or shortly before go test's own -timeout, whichever is

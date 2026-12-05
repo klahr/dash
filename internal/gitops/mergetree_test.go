@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"slices"
 	"testing"
-
-	"github.com/klahr/dash/internal/testbin"
 )
 
 func TestParseMergeTree(t *testing.T) {
@@ -126,10 +124,18 @@ func TestMergeConflictsOldGit(t *testing.T) {
 		{"clean", "echo 19f49650a2bb98e1f3cbcbd5b85f2579ae07e44e; exit 0", nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			bin := t.TempDir()
-			testbin.Write(t, filepath.Join(bin, "git"), "#!/bin/sh\n"+tc.script+"\n")
+			// The stand-in git is a link to sh, not a new executable (see
+			// standInCtx): `git merge-tree …` runs in repo, so sh runs
+			// repo/merge-tree.
+			bin, repo := t.TempDir(), t.TempDir()
+			if err := os.Symlink("/bin/sh", filepath.Join(bin, "git")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(repo, "merge-tree"), []byte(tc.script+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			files, err := New(nil).MergeConflicts(testCtx(t), "p", t.TempDir(), "x", "y")
+			files, err := New(nil).MergeConflicts(standInCtx(t), "p", repo, "x", "y")
 			if got := errors.Is(err, ErrNoMergeTree); got != tc.noMergeTree {
 				t.Fatalf("err = %v; ErrNoMergeTree %v, want %v", err, got, tc.noMergeTree)
 			}

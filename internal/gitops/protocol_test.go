@@ -55,12 +55,13 @@ func TestCheckAccessFailsClearly(t *testing.T) {
 	testbin.SkipOnWindows(t, "runs a #!/bin/sh stand-in for ssh")
 	dir := t.TempDir()
 	ssh := filepath.Join(dir, "ssh")
-	script := "#!/bin/sh\necho \"ssh $* prompt=$GIT_TERMINAL_PROMPT\" >&2\necho 'git@github.com: Permission denied (publickey).' >&2\nexit 255\n"
-	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil {
+	script := "echo \"ssh $* prompt=$GIT_TERMINAL_PROMPT\" >&2\necho 'git@github.com: Permission denied (publickey).' >&2\nexit 255\n"
+	if err := os.WriteFile(ssh, []byte(script), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_SSH_COMMAND", ssh)
-	err := New(nil).CheckAccess(testCtx(t), "p", "rg-klarre-runner", "git@github.com:klahr/dash-infra.git")
+	// Run by sh, not exec'd: see standInCtx.
+	t.Setenv("GIT_SSH_COMMAND", "sh '"+ssh+"'")
+	err := New(nil).CheckAccess(standInCtx(t), "p", "rg-klarre-runner", "git@github.com:klahr/dash-infra.git")
 	var ae *AccessError
 	if !errors.As(err, &ae) {
 		t.Fatalf("CheckAccess = %v, want an AccessError", err)
@@ -346,8 +347,15 @@ func TestGhCredentialHelperRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(dir, "calls")
+	// The stand-in gh is a link to sh, not a new executable (see
+	// standInCtx): git runs `'…/gh' auth git-credential get` in work, so sh
+	// runs work/auth with the rest as its arguments.
 	gh := filepath.Join(dir, "gh")
-	if err := os.WriteFile(gh, []byte("#!/bin/sh\necho \"gh $*\" >> \""+log+"\"\necho username=x-access-token\necho password=from-gh\n"), 0o755); err != nil {
+	if err := os.Symlink("/bin/sh", gh); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "auth"), []byte("echo \"gh auth $*\" >> \""+log+"\"\necho username=x-access-token\necho password=from-gh\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(dir, "gitconfig")
@@ -358,7 +366,7 @@ func TestGhCredentialHelperRuns(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	g := &Git{GhBin: gh}
-	out, err := g.runIn(testCtx(t), false, nil, []byte("protocol=https\nhost=github.com\n\n"), "", t.TempDir(), "git", "credential", "fill")
+	out, err := g.runIn(standInCtx(t), false, nil, []byte("protocol=https\nhost=github.com\n\n"), "", work, "git", "credential", "fill")
 	if err != nil {
 		t.Fatal(err)
 	}
