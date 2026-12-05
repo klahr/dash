@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -469,29 +468,11 @@ func (n *Notifier) sendPush(ctx context.Context, sub model.PushSubscription, pay
 	if err != nil {
 		return errPermanent{err}
 	}
-	resp, err := n.client.Do(req)
-	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err // without the URL: endpoints are capabilities
-		}
-		if errors.Is(err, ErrPrivateAddress) {
-			return errPermanent{err}
-		}
-		return err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	resp.Body.Close()
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		return nil
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+	code, err := n.post(req, "push service")
+	if code == http.StatusNotFound || code == http.StatusGone {
 		return errPermanent{ErrPushGone}
-	case resp.StatusCode >= 500 || resp.StatusCode == 429:
-		return fmt.Errorf("the push service answered %s", resp.Status)
-	default:
-		return errPermanent{fmt.Errorf("the push service answered %s", resp.Status)}
 	}
+	return err
 }
 
 // PushEnabled reports whether this notifier pushes to browsers.

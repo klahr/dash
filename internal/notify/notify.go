@@ -903,6 +903,14 @@ func (n *Notifier) send(ctx context.Context, w model.Webhook, note Notification)
 	if err != nil {
 		return 0, errPermanent{err}
 	}
+	return n.post(req, "server")
+}
+
+// post sends req and sorts its outcome: it answers the HTTP status (0: none),
+// and an error for anything but 2xx, permanent unless a retry can help (5xx,
+// 429). who names the other end in the error ("server", "push service").
+// Errors leave out the URL: webhook URLs and push endpoints are secrets.
+func (n *Notifier) post(req *http.Request, who string) (int, error) {
 	resp, err := n.client.Do(req)
 	if err != nil {
 		var ue *url.Error
@@ -921,8 +929,8 @@ func (n *Notifier) send(ctx context.Context, w model.Webhook, note Notification)
 	case code >= 200 && code < 300:
 		return code, nil
 	case code >= 500 || code == 429:
-		return code, fmt.Errorf("the server answered %s", resp.Status)
+		return code, fmt.Errorf("the %s answered %s", who, resp.Status)
 	default:
-		return code, errPermanent{fmt.Errorf("the server answered %s", resp.Status)}
+		return code, errPermanent{fmt.Errorf("the %s answered %s", who, resp.Status)}
 	}
 }
