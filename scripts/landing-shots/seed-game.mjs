@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { client } from './dashapi.mjs';
 import { brief, claudeMD } from './starcatcher.mjs';
 
 const [base, scene] = process.argv.slice(2);
@@ -25,30 +26,9 @@ if (upTo < 0) throw new Error(`unknown scene ${scene}: ${SCENES.join(', ')}`);
 const reach = (s) => SCENES.indexOf(s) <= upTo;
 const login = process.env.FAKE_GH_LOGIN || 'alex';
 
-let cookie = '';
-async function api(method, path, body) {
-  const res = await fetch(base + path, {
-    method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const set = res.headers.get('set-cookie');
-  if (set) cookie = set.split(';')[0];
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-  return text ? JSON.parse(text) : null;
-}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(what, fn, secs = 240) {
-  for (let i = 0; i < secs * 2; i++) {
-    const v = await fn();
-    if (v) return v;
-    await sleep(500);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const dash = client(base, { user: 'alex', secs: 240 });
+const { api, until, todo, status } = dash;
 const log = (s) => console.error(`seed: ${s}`);
-const todo = (id) => api('GET', `/api/todos/${id}`);
-const status = (id, ...want) => until(`${id} to be ${want.join(' or ')}`, async () => want.includes((await todo(id)).status));
 // inReview waits until task id is in review with its pull request open.
 const inReview = (id) => until(`${id} in review with a pull request`, async () => {
   const t = await todo(id);
@@ -66,7 +46,7 @@ const add = (title, prompt, opts = {}) => api('POST', `/api/projects/${pid}/todo
 const goalTasks = async (gid) => (await api('GET', `/api/goals/${gid}`)).tasks || [];
 const goalTask = (gid, title) => until(title, async () => (await goalTasks(gid)).find((t) => t.title === title));
 
-await api('POST', '/api/login', { username: process.env.DASH_USERNAME || 'alex', password: process.env.DASH_PASSWORD || 'demo-password-for-shots' });
+await dash.login();
 const out = {};
 
 if (reach('game-plan')) {

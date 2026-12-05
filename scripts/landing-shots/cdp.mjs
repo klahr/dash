@@ -1,5 +1,6 @@
 // A small Chrome DevTools protocol client, shared by shoot.mjs (the landing
-// page's screenshots) and scripts/tutorials (the tutorial videos).
+// page's screenshots) and scripts/tutorials (the tutorial videos); its
+// sleep is also dashapi.mjs's.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -7,34 +7,13 @@
 //
 //   node seed.mjs http://127.0.0.1:7791 <project id> [landing|first-task|demo-video]
 import { writeFileSync } from 'node:fs';
+import { sleep } from './cdp.mjs';
+import { client } from './dashapi.mjs';
 import { VIDEO_TASKS } from './video-tasks.mjs';
 
 const [base, pid, scene = 'landing'] = process.argv.slice(2);
 const demo = process.env.DEMO_DIR || '/tmp/landing-demo';
-let cookie = '';
-
-async function api(method, path, body) {
-  const res = await fetch(base + path, {
-    method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const set = res.headers.get('set-cookie');
-  if (set) cookie = set.split(';')[0];
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-  return text ? JSON.parse(text) : null;
-}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(what, fn, secs = 90) {
-  for (let i = 0; i < secs * 2; i++) {
-    const v = await fn();
-    if (v) return v;
-    await sleep(500);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-const todo = (id) => api('GET', `/api/todos/${id}`);
-const status = async (id, want) => until(`${id} to be ${want}`, async () => (await todo(id)).status === want);
+const { api, login, until, status } = client(base, { user: 'demo', secs: 90 });
 const add = (title, prompt, opts = {}) => api('POST', `/api/projects/${pid}/todos`, { title, prompt, ...opts });
 
 // mergeTask queues a task, approves it in review and waits for the merge.
@@ -46,7 +25,7 @@ async function mergeTask(title, prompt) {
   return t;
 }
 
-await api('POST', '/api/login', { username: process.env.DASH_USERNAME || 'demo', password: process.env.DASH_PASSWORD || 'demo-password-for-shots' });
+await login();
 writeFileSync(`${demo}/hold`, '');
 
 // The landing page's screenshots: every lane, and goals in every state.

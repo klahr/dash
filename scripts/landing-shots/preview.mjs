@@ -5,24 +5,13 @@
 // <task>-<runner>.<preview domain> (see README.md here).
 //
 //   node scripts/landing-shots/preview.mjs "Validate the webhook URL"
+import { client } from './dashapi.mjs';
+
 const [title] = process.argv.slice(2);
 if (!title) throw new Error('usage: preview.mjs "<task title>"');
-const base = process.env.DEMO_HUB || 'http://127.0.0.1:7791';
-let cookie = '';
+const { api, login } = client(process.env.DEMO_HUB || 'http://127.0.0.1:7791', { user: 'demo' });
 
-async function api(method, path, body) {
-  const res = await fetch(base + path, {
-    method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const set = res.headers.get('set-cookie');
-  if (set) cookie = set.split(';')[0];
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-  return text ? JSON.parse(text) : null;
-}
-
-await api('POST', '/api/login', { username: process.env.DASH_USERNAME || 'demo', password: process.env.DASH_PASSWORD || 'demo-password-for-shots' });
+await login();
 const runners = (await api('GET', '/api/runners')).runners;
 let task;
 for (const p of await api('GET', '/api/projects')) {

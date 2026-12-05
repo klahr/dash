@@ -13,6 +13,7 @@ at `example.com`.
 | `video-tasks.mjs` | The demo video's five tasks. |
 | `fakeclaude.mjs` | A stand-in for Claude Code, with a canned change for each demo task. |
 | `preview.mjs` | Starts a task's live preview on its runner. |
+| `dashapi.mjs` | The Dash API client the scripts here share. |
 | `gitserve` | Serves the project's remote over HTTPS. |
 | `shoot.mjs`, `make.sh` | Take the landing page's screenshots. |
 
