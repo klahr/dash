@@ -1,5 +1,5 @@
 import { graphLayout, graphTips, newestCommit, reachable } from "../graphlayout.js";
-import { latestOnly } from "../commitnav.js";
+import { latestOnly, shortSHA } from "../commitnav.js";
 import { $, $$, dateTimeText, debounce, factRow, fill, h, ib, ico, plural } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
@@ -292,7 +292,7 @@ export function moveCommit(to) {
 // The commit as a release, Tag release… and Copy SHA know it.
 function commitRef() {
   const c = hist.byHash.get(cp.sha), d = cp.detail;
-  return { sha: d?.hash || cp.sha, short: d?.short || c?.short || cp.sha.slice(0, 7), subject: d?.subject ?? c?.subject ?? "" };
+  return { sha: d?.hash || cp.sha, short: d?.short || c?.short || shortSHA(cp.sha), subject: d?.subject ?? c?.subject ?? "" };
 }
 
 const INCOMING = "On origin, not in the local checkout yet";
@@ -373,7 +373,7 @@ function renderCommit() {
   const person = (x) => h("span", { title: x.email }, x.name, " ", h("span", { class: "commit-email" }, `<${x.email}>`));
   const when = (x) => h("time", { datetime: x.date, title: agoText(x.date) }, dateTimeText(x.date));
   const parent = (sha) => h("button", { type: "button", class: "link inline commit-parent", title: `Show ${sha}`, onclick: () => selectCommit(sha).catch(fail) },
-    hist.byHash.get(sha)?.short || sha.slice(0, 7));
+    hist.byHash.get(sha)?.short || shortSHA(sha));
   const sameCommitter = d && d.committer.name === d.author.name && d.committer.email === d.author.email;
   fill($("#cd-facts"), ...(d ? [
     ...factRow("Author", person(d.author), " · ", when(d.author)),

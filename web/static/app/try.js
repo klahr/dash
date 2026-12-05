@@ -1,3 +1,4 @@
+import { isHash, shortSHA } from "../commitnav.js";
 import { $, $$, h, ib, setLabel } from "./dom.js";
 import { chatBeside, desktop, wsURL } from "./viewport.js";
 import { api } from "./api.js";
@@ -34,7 +35,6 @@ function tryProject(p = state.project) { return !!p && p.preview_kind === "termi
 const webProject = (p = state.project) => !!p && !p.prefix && p.preview_kind !== "terminal" && !!p.run_command;
 // onRunner: the project's Run runs on a runner, as its Try session.
 const onRunner = (p = state.project) => tryProject(p) || webProject(p);
-function shortSHA(sha) { return (sha || "").slice(0, 7); }
 function trySend(msg) { tryT?.send(msg); }
 
 // Only the latest look at the session counts: one asked before Run or Terminate
@@ -385,7 +385,7 @@ async function startTry({ ref = tryState.session?.ref || "", runner = tryState.r
   if (!p) return;
   if (!runner) throw new Error(tryState.runners.length ? "Pick the runner to try it on." : tryState.disabled || "No runner can try a commit of this project.");
   const name = tryState.runners.find((r) => r.id === runner)?.name || "the runner";
-  const what = !ref ? `the latest ${p.default_branch || "main"}` : /^[0-9a-f]{7,40}$/i.test(ref) ? shortSHA(ref) : ref;
+  const what = !ref ? `the latest ${p.default_branch || "main"}` : isHash(ref) ? shortSHA(ref) : ref;
   tryState.starting = `${what} on ${name}`;
   const was = tryState.runner;
   tryState.runner = runner;

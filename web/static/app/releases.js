@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { $, h, setLabel, webURL } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, fail, toast } from "./dialogs.js";
@@ -113,7 +114,7 @@ function tagForm(els, { onPushed }) {
       if (cur?.seq !== s) return;
       if (!cur.commit.sha) {
         // Asked for the branch's tip: tag the commit it is now.
-        Object.assign(cur.commit, { sha: info.sha, short: info.sha.slice(0, 7) });
+        Object.assign(cur.commit, { sha: info.sha, short: shortSHA(info.sha) });
         commitLine(p, cur.commit, cur.aside);
       }
       cur.info = info;

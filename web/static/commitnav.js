@@ -1,6 +1,8 @@
 // The History view's commit pane, the parts free of the DOM: moving the
 // selection through the commits, and loading a commit's detail so that a
 // slow answer for a commit no longer selected never replaces the current one.
+// Also how every view shows a commit hash (shortSHA) and tells one from a
+// branch or tag name (isHash).
 
 // stepCommit is the hash n commits after current in hashes (before it for
 // a negative n), kept within the list; Infinity is the last commit. With
@@ -52,3 +54,11 @@ export function latestOnly({ setTimer = setTimeout, clearTimer = clearTimeout } 
     cancel: supersede,
   };
 }
+
+// shortSHA is a commit hash as the UI shows it: its first 7 characters.
+// A missing hash gives "".
+export const shortSHA = (sha) => (sha || "").slice(0, 7);
+
+// isHash tells a commit hash (full or abbreviated, 7 to 40 hex digits)
+// from a branch or tag name.
+export const isHash = (ref) => /^[0-9a-f]{7,40}$/i.test(ref || "");

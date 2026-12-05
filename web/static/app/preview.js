@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { $, $$, fill, followTail, h, ib, ico } from "./dom.js";
 import * as store from "./store.js";
 import { desktop, wsURL } from "./viewport.js";
@@ -357,7 +358,7 @@ function renderWebBar(p, st) {
 // Run started is behind the default branch's newest commit, sha ("": none).
 // On a phone the bar is hidden: the actions button gets a dot, and the item.
 function updateButton(sha) {
-  const b = $("#pv-update"), short = sha.slice(0, 7);
+  const b = $("#pv-update"), short = shortSHA(sha);
   b.hidden = !sha;
   $("#pv-fab").classList.toggle("has-news", !!sha);
   if (!sha) return;
@@ -657,7 +658,7 @@ $("#pv-fab").addEventListener("click", attempt(async (e) => {
     if (p?.state === "live" && p.url) page.push(["edit", "Draw", startDraw]);
     if (p?.state === "live") page.push(["reload", "Reload", reloadPreview], ["link", "Go to path…", askPath]);
     const newer = commitShown()?.newer;
-    if (newer) page.push(["merge", `New commit ${newer.slice(0, 7)} · Update`, () => commitSrc?.update()]);
+    if (newer) page.push(["merge", `New commit ${shortSHA(newer)} · Update`, () => commitSrc?.update()]);
     if (p?.url) link.push(["external", "Open in a new tab", () => window.open(pageURL(p), "_blank", "noopener")], ["link", "Copy link", () => copy(pageURL(p), "Preview link copied")]);
     if (p) stop.push(["stop", "Stop the preview", () => commitSrc?.stop()]);
     return popMenu(e.currentTarget, [page, liveMenuItems(), link, stop]);

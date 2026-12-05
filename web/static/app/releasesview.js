@@ -1,5 +1,5 @@
 import { BUILD_LABEL, ENV_TONE, buildText, buildsTotal, envColumns, envStateText, envSummary, nextLabel, nextTitle, pipelineSteps, unreleasedText } from "../releaselogic.js";
-import { stepCommit } from "../commitnav.js";
+import { shortSHA, stepCommit } from "../commitnav.js";
 import { $, $$, dateTimeText, debounce, fill, h, ib, ico, webURL } from "./dom.js";
 import { api, coalesce } from "./api.js";
 import { attempt, busy, fail } from "./dialogs.js";
@@ -246,7 +246,7 @@ function buildCell(r, now) {
   const b = r.build;
   if (!b) return h("span", { class: "rel-none", title: "Dash doesn't follow this project's builds: it has no GitHub repository" }, "—");
   const kids = [h("span", { class: `rel-dot b-${b.state}`, "aria-hidden": "true" }), h("span", {}, buildText(b, now))];
-  const title = `${BUILD_LABEL[b.state] || b.state} on ${r.branch || "the default branch"}${b.sha ? ` at ${b.sha.slice(0, 7)}` : ""}${b.at ? `, ${dateTimeText(b.at)}` : ""}`;
+  const title = `${BUILD_LABEL[b.state] || b.state} on ${r.branch || "the default branch"}${b.sha ? ` at ${shortSHA(b.sha)}` : ""}${b.at ? `, ${dateTimeText(b.at)}` : ""}`;
   return webURL(b.url)
     ? h("a", { class: "rel-build-state", href: b.url, target: "_blank", rel: "noopener", title, "data-focus": `${r.project_id}:build` }, ...kids)
     : h("span", { class: "rel-build-state", title }, ...kids);
@@ -263,7 +263,7 @@ function unreleasedCell(r) {
 function envCell(e, now) {
   if (!e) return null;
   return [
-    h("strong", { class: "rel-version", title: e.commit ? `Commit ${e.commit.slice(0, 7)}` : null }, e.version || "—"),
+    h("strong", { class: "rel-version", title: e.commit ? `Commit ${shortSHA(e.commit)}` : null }, e.version || "—"),
     h("span", { class: `rel-state t-${ENV_TONE[e.state] || "none"}`, title: e.live_since ? `Live since ${dateTimeText(e.live_since)}` : null }, envStateText(e, now)),
   ];
 }

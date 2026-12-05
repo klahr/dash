@@ -2,7 +2,7 @@
 // with `node --test web/*_test.mjs`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stepCommit, latestOnly } from "./static/commitnav.js";
+import { stepCommit, latestOnly, shortSHA, isHash } from "./static/commitnav.js";
 
 const hashes = ["c3", "c2", "c1"];
 
@@ -80,4 +80,23 @@ test("cancel (the pane closed) makes the request in flight stale", async () => {
   assert.equal(signal.aborted, true);
   d.resolve("late");
   assert.deepEqual(await a, { stale: true });
+});
+
+test("shortSHA shows 7 characters and tolerates a missing hash", () => {
+  assert.equal(shortSHA("0123456789abcdef0123456789abcdef01234567"), "0123456");
+  assert.equal(shortSHA("abc"), "abc");
+  assert.equal(shortSHA(""), "");
+  assert.equal(shortSHA(null), "");
+  assert.equal(shortSHA(undefined), "");
+});
+
+test("isHash tells hashes from branch and tag names", () => {
+  assert.ok(isHash("0123456"));
+  assert.ok(isHash("0123456789ABCDEF0123456789abcdef01234567"));
+  assert.ok(!isHash("012345"));
+  assert.ok(!isHash("0123456789abcdef0123456789abcdef012345678"));
+  assert.ok(!isHash("main"));
+  assert.ok(!isHash("v1.2.3"));
+  assert.ok(!isHash(""));
+  assert.ok(!isHash(null));
 });

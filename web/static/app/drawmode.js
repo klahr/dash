@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { COLORS, drawSurface } from "../draw.js";
 import { renderMarkdown } from "../editor.js";
 import { $, $$, dateTimeText, h, ib, ico, plural } from "./dom.js";
@@ -164,7 +165,7 @@ async function snapshot(frame, origin, exact) {
 function drawSource() {
   if (pv.commit) {
     const c = commitShown();
-    return { key: `commit:${pv.commit.sha}`, todo: null, p: shownPreview(), about: c?.short || pv.commit.sha.slice(0, 7) };
+    return { key: `commit:${pv.commit.sha}`, todo: null, p: shownPreview(), about: c?.short || shortSHA(pv.commit.sha) };
   }
   const t = state.todos.get(pv.todo);
   return t ? { key: t.id, todo: t, p: previewOf(t.id), about: t.worktree?.branch } : null;

@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { renderMarkdown } from "../editor.js";
 import { isParent, showParent } from "./parents.js";
 import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural, webURL, whenText } from "./dom.js";
@@ -260,7 +261,7 @@ export function renderDetail() {
     waitsOnGitHub(t) ? prReviewTag(t.pr) : null,
     waitsOnGitHub(t) ? h("span", { class: `pr-status ${prTone(prStatus(t.pr))}`, title: prChecksTitle(t.pr) }, prStatus(t.pr)) : null,
     waitsOnGitHub(t) ? prChecksEl(t.pr) : null,
-    t.merged_commit ? h("span", { class: "branch", title: t.merged_commit }, t.merged_commit.slice(0, 8)) : null,
+    t.merged_commit ? h("span", { class: "branch", title: t.merged_commit }, shortSHA(t.merged_commit)) : null,
     autoTag(t),
     liveMeta(t),
     t.revert ? (webURL(t.revert.pr_url)

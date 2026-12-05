@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { $, $$, dateTimeText, debounce, factRow, fill, followTail, h, ib, ico, plural, setLabel } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, openSheet, toast } from "./dialogs.js";
@@ -75,12 +76,11 @@ export const dp = {
 };
 
 const prefix = () => dp.project?.prefix || "";
-const short = (sha) => (sha || "").slice(0, 7);
 
 // commitLabel is how a deploy's commit reads: "v1.4.0 (a1b2c3d)" when it
 // has a release tag, else just the short commit.
 export const commitLabel = (d) => {
-  const c = short(d.commit || d.ref);
+  const c = shortSHA(d.commit || d.ref);
   return d.tag ? (c && d.tag !== c ? `${d.tag} (${c})` : d.tag) : c;
 };
 
@@ -201,7 +201,7 @@ function renderChain() {
     h("ol", { class: "env-chain-steps", "aria-label": `Promote order: ${chain.map((e) => e.name).join(" then ")}` },
       ...chain.map((e) => h("li", { title: e.live ? `Live on ${e.name}: ${commitLabel(e.live)}` : `Nothing live on ${e.name}` },
       h("span", { class: "env-chain-name" }, e.name), " ",
-      e.live ? h("code", {}, e.live.tag || e.live.version || short(e.live.commit)) : h("span", { class: "hint" }, "none")))),
+      e.live ? h("code", {}, e.live.tag || e.live.version || shortSHA(e.live.commit)) : h("span", { class: "hint" }, "none")))),
     chainSource(chain))));
 }
 
@@ -247,16 +247,16 @@ function envCard(e) {
     live?.version ? h("p", { class: "env-line" }, "Version ", h("code", {}, live.version)) : null,
     ahead.length ? h("p", { class: "env-line" }, `${e.name} is ${ahead.join(", ")}.`) : null,
     active ? h("button", { type: "button", class: "env-line env-active", onclick: () => openDeploy(active.id).catch(fail) },
-      h("span", { class: "act-spin", "aria-hidden": "true" }), `${DEPLOY_STATUS[active.status]} ${short(active.commit)}…`) : null,
+      h("span", { class: "act-spin", "aria-hidden": "true" }), `${DEPLOY_STATUS[active.status]} ${shortSHA(active.commit)}…`) : null,
     e.queued ? h("p", { class: "env-line hint" }, `${plural(e.queued, "deploy")} queued`) : null,
     ...dp.list.filter((d) => d.environment === e.name && d.status === "waiting_build").map((d) => h("p", { class: "env-line" },
       h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
-      " ", h("span", { class: "hint" }, `${d.tag || short(d.ref)} deploys once its release build passes`),
+      " ", h("span", { class: "hint" }, `${d.tag || shortSHA(d.ref)} deploys once its release build passes`),
       pol.can_deploy_anyway ? [" ", deployAnywayButton(d)] : null)),
     envSourceLine(e) ? h("p", { class: "env-line hint" }, envSourceLine(e)) : null,
     pol.awaiting?.length ? h("ul", { class: "env-line env-awaiting", "aria-label": `Deploys to ${e.name} awaiting approval` }, ...pol.awaiting.map((d) => h("li", {},
       h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
-      h("code", {}, short(d.ref || d.commit) || "tip"),
+      h("code", {}, shortSHA(d.ref || d.commit) || "tip"),
       h("span", { class: "env-subject hint" }, startedBy(d)),
       ...approveButtons(d, pol)))) : null,
     pol.frozen ? h("p", { class: "env-line warn" }, sentence(pol.frozen)) : null,
@@ -327,17 +327,17 @@ function renderList() {
 // rollbackButton offers "Roll back to <commit>": a rollback of deploy of
 // (live, or deployed and failed) to the last good deploy before it.
 function rollbackButton(env, of, to) {
-  return ib({ type: "button", class: "btn small", "data-act": "rollback", title: `Deploy ${short(to.commit)}${to.subject ? ` (${to.subject})` : ""} to ${env} again, with DASH_ROLLBACK=1`,
-    onclick: attempt((ev) => busy(ev.currentTarget, () => rollBack(env, of, to))) }, "undo", `Roll back to ${short(to.commit)}`);
+  return ib({ type: "button", class: "btn small", "data-act": "rollback", title: `Deploy ${shortSHA(to.commit)}${to.subject ? ` (${to.subject})` : ""} to ${env} again, with DASH_ROLLBACK=1`,
+    onclick: attempt((ev) => busy(ev.currentTarget, () => rollBack(env, of, to))) }, "undo", `Roll back to ${shortSHA(to.commit)}`);
 }
 
 async function rollBack(env, of, to) {
-  if (!await ask({ title: `Roll ${env} back to ${short(to.commit)}?`,
+  if (!await ask({ title: `Roll ${env} back to ${shortSHA(to.commit)}?`,
     body: `${to.subject ? `“${to.subject}”, ` : ""}live ${agoText(liveSince(to))}, is deployed again${to.artifact ? ` (artifact ${to.artifact})` : ""}, ahead of any queued deploys. Its script gets DASH_ROLLBACK=1.`,
     ok: "Roll back" })) return;
   const d = await api("POST", `/api/deploys/${of}/rollback`, null, prefix());
   mergeDeploy(d);
-  toast(`Rollback of ${env} to ${short(to.commit)} queued`, { action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
+  toast(`Rollback of ${env} to ${shortSHA(to.commit)} queued`, { action: { label: "Open", run: () => openDeploy(d.id).catch(fail) } });
 }
 
 // postDeploy is every deploy started by hand (Deploy… on a card, Deploy
@@ -456,7 +456,7 @@ export async function pickDeploy(e, { want = "", project = dp.project } = {}) {
   }
   const anyway = !!pol.can_deploy_anyway;
   const promote = res.source === "promote";
-  const what = (c) => c.tag || short(c.commit);
+  const what = (c) => c.tag || shortSHA(c.commit);
   const rows = list.map((c, i) => candidateRow(c, i, { res, e, pol, anyway }));
   const now = anyway ? h("label", { class: "toggle tag-pick-now", hidden: true }, h("input", { type: "checkbox", name: "now" }),
     h("span", {}, "Deploy anyway ", h("em", {}, "now, without waiting for its release build (admins)"))) : null;
@@ -514,7 +514,7 @@ export async function pickDeploy(e, { want = "", project = dp.project } = {}) {
     : { environment: e.name, commit: c.commit, ...(choice.anyway || skip ? { anyway: true } : {}) };
   const d = await postDeploy(p, req, { anyway });
   if (!d) return;
-  const label = `${promote ? "Promotion" : "Deploy"} of ${c.tag ? `${c.tag} (${short(c.commit)})` : short(c.commit)} to ${e.name}`;
+  const label = `${promote ? "Promotion" : "Deploy"} of ${c.tag ? `${c.tag} (${shortSHA(c.commit)})` : shortSHA(c.commit)} to ${e.name}`;
   if (dp.project?.id === p.id) queued(d, label);
   else toast("", { tone: "ok", head: `${label} ${QUEUED_WORD[d.status] || "queued"}` });
 }
@@ -533,10 +533,10 @@ function candidateRow(c, i, { res, e, pol, anyway }) {
     blocked ? `unavailable: ${blocked}` : "",
   ].filter(Boolean).join(" · ");
   const head = res.source === "promote"
-    ? [h("strong", {}, `Promote ${c.tag || short(c.commit)} from ${res.promote_from}`), c.tag ? [" ", h("code", { class: "hint" }, short(c.commit))] : null]
+    ? [h("strong", {}, `Promote ${c.tag || shortSHA(c.commit)} from ${res.promote_from}`), c.tag ? [" ", h("code", { class: "hint" }, shortSHA(c.commit))] : null]
     : res.source === "releases"
-    ? [c.tag, " ", h("code", { class: "hint" }, short(c.commit))]
-    : [h("code", {}, short(c.commit)), c.tag ? [" ", h("strong", {}, c.tag)] : null, c.subject ? [" ", h("span", { class: "tag-pick-subject" }, c.subject)] : null];
+    ? [c.tag, " ", h("code", { class: "hint" }, shortSHA(c.commit))]
+    : [h("code", {}, shortSHA(c.commit)), c.tag ? [" ", h("strong", {}, c.tag)] : null, c.subject ? [" ", h("span", { class: "tag-pick-subject" }, c.subject)] : null];
   return h("label", { class: `radio tag-pick-row${res.source === "promote" ? " tag-pick-promote" : ""}`, "data-tag": c.tag || null, "data-commit": c.commit },
     h("input", { type: "radio", name: "pick", value: String(i), disabled: choice.disabled || blocked ? true : null }),
     h("span", {}, ...head, c.tag && res.source !== "promote" ? buildBadge(c.build) : null, sub ? h("em", {}, cap(sub)) : null));
@@ -776,7 +776,7 @@ function renderDeploy() {
   renderDeployActions(d);
   $("#dd-error").hidden = !(dp.error || d.error);
   $("#dd-error").textContent = sentence(dp.error || d.error || "");
-  const prev = d.prev_deploy ? h("button", { type: "button", class: "link", onclick: () => openDeploy(d.prev_deploy).catch(fail) }, short(d.prev_commit)) : null;
+  const prev = d.prev_deploy ? h("button", { type: "button", class: "link", onclick: () => openDeploy(d.prev_deploy).catch(fail) }, shortSHA(d.prev_commit)) : null;
   fill($("#dd-facts"), ...[
     d.commit || d.subject ? factRow("Commit", h("code", { title: d.commit || "" }, commitLabel(d)), " ", d.subject || "") : null,
     prev ? factRow("Replaces", prev, d.commits ? h("span", { class: "hint" }, ` · ${plural(d.commits, "commit")} since`) : null) : null,
@@ -836,7 +836,7 @@ function renderPhases(d) {
 // A link that opens deploy id, by its commit when the list has it.
 function openLink(id) {
   const x = dp.list.find((d) => d.id === id);
-  return h("button", { type: "button", class: "link", onclick: () => openDeploy(id).catch(fail) }, x?.commit ? short(x.commit) : "Open");
+  return h("button", { type: "button", class: "link", onclick: () => openDeploy(id).catch(fail) }, x?.commit ? shortSHA(x.commit) : "Open");
 }
 
 // How its checks went (health check, verify command, soak), once deployed.

@@ -1,5 +1,5 @@
 import { renderMarkdown } from "../editor.js";
-import { stepCommit } from "../commitnav.js";
+import { shortSHA, stepCommit } from "../commitnav.js";
 import { KIND_LABEL, applyEvent, deployToCheck, needKey, nextKey, sortNeeds, waitedText } from "../needslogic.js";
 import { $, dateTimeText, factRow, fill, h, webURL } from "./dom.js";
 import { api } from "./api.js";
@@ -382,7 +382,7 @@ function renderDeployNeed(n) {
     p ? factRow("Pipeline", h("button", { type: "button", class: "link", onclick: () => openPipeline(p, { deploy: d.id }).catch(fail) }, "Open on Releases")) : null,
     factRow(d.tag ? "Release" : "Commit", h("code", { title: d.commit || d.ref || "" }, commitLabel(d) || "the tip of the branch"), d.subject ? ` ${d.subject}` : ""),
     d.promote ? factRow("Promoted from", d.promoted_env || "another environment") : null,
-    d.prev_commit ? factRow("Replaces", h("code", {}, d.prev_commit.slice(0, 7))) : null,
+    d.prev_commit ? factRow("Replaces", h("code", {}, shortSHA(d.prev_commit))) : null,
     factRow("Requested", startedBy(d) || "by Dash", " ", h("span", { class: "hint", title: dateTimeText(d.created_at) }, agoText(d.created_at))),
     role ? factRow("Needs approval", `from one of the ${role}`) : null,
   ].filter(Boolean).flat());

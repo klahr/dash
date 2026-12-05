@@ -1,3 +1,4 @@
+import { isHash, shortSHA } from "../commitnav.js";
 import { $, fill, h, ib } from "./dom.js";
 import { api } from "./api.js";
 import * as store from "./store.js";
@@ -55,7 +56,6 @@ const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, tim
 // shows Try again). graph: the project History's graph was loaded for here,
 // for the latest commit's subject.
 const pg = { tried: null, error: "", graph: null };
-const shortSHA = (sha) => (sha || "").slice(0, 7);
 const warnKey = (pid) => `dash.commitPreview.warned.${pid}`;
 
 // The web session, if the project's Try session is one.
@@ -214,7 +214,7 @@ export async function previewOnRunner(ref, runner) {
   if (why) throw new Error(why);
   const branch = p.default_branch || "main";
   const run = !ref || ref === branch || ref === `origin/${branch}`;
-  const hash = /^[0-9a-f]{7,40}$/i.test(ref || "") ? ref.toLowerCase() : "";
+  const hash = isHash(ref) ?ref.toLowerCase() : "";
   // The latest commit is today's code: no warning. Another ref (a tag, an old
   // commit) may name an old one, so it warns.
   const tip = hist.branch === branch ? latestCommit() : "";

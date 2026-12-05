@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { $, dateTimeText, h, ib, ico, money, plural, setModelField } from "./dom.js";
 import { api, here, on } from "./api.js";
 import { ask, attempt, busy, copy, guardDiscard, toast } from "./dialogs.js";
@@ -631,7 +632,7 @@ function scanReport(r, compact = false, lead = false) {
   const bits = [
     agoText(r.started_at),
     RUN_TRIGGER[r.trigger] || "by hand",
-    r.commit ? (r.incremental && r.since ? `${r.since.slice(0, 7)}…${r.commit.slice(0, 7)}` : r.commit.slice(0, 7)) : null,
+    r.commit ? (r.incremental && r.since ? `${shortSHA(r.since)}…${shortSHA(r.commit)}` : shortSHA(r.commit)) : null,
     r.finished_at ? durationText(new Date(r.finished_at) - new Date(r.started_at), SECOND) : null,
     r.cost_usd ? `≈${money(r.cost_usd)}` : null,
     r.invalid ? `${r.invalid} dropped` : null,

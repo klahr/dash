@@ -1,3 +1,4 @@
+import { shortSHA } from "../commitnav.js";
 import { $, dateTimeText, h, ib, plural, whenText } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, busy, fail, toast } from "./dialogs.js";
@@ -141,7 +142,7 @@ function runRow(r, actions = []) {
       h("span", { class: "run-dot", "aria-hidden": "true" }),
       h("span", { class: "run-main" }, h("strong", {}, r.workflow), h("span", { class: "run-title" }, r.title), bar),
       h("span", { class: "run-side" }, h("span", { class: "run-label" }, label),
-        h("span", { class: "run-sha" }, `${r.sha.slice(0, 7)} · `,
+        h("span", { class: "run-sha" }, `${shortSHA(r.sha)} · `,
           h("time", { datetime: r.created_at, title: dateTimeText(r.created_at) }, `${whenText(r.created_at)} · ${agoText(r.created_at)}`)))),
     acts.length ? h("div", { class: "run-actions" }, ...acts) : null);
   if (bar) renderProgress(bar, r);
@@ -240,7 +241,7 @@ export function renderBuild() {
   const fixTitle = fix && state.todos.get(fix) ? title(state.todos.get(fix)) : "the task";
   $("#ci-summary").replaceChildren(
     `${CI_LABEL[st.state] || st.state} on ${st.branch || "the default branch"}`,
-    st.sha ? ` at ${st.sha.slice(0, 8)}` : "", ". ",
+    st.sha ? ` at ${shortSHA(st.sha)}` : "", ". ",
     st.error ? h("span", { class: "err-text" }, st.error) : Date.parse(st.checked) > 0 ? `Checked ${agoText(st.checked)}.` : "", // Go's zero time: never
     fix ? h("span", { class: "ci-fix" }, " Claude is fixing it: ", ib({ type: "button", class: "link inline", onclick: () => go(href({ view: "board", task: fix }, p)).catch(fail) }, "right", fixTitle)) : "");
   $("#ci-runs").replaceChildren(...(st.runs || []).slice(0, 12).map((r) => runRow(r)));
