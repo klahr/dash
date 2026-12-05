@@ -382,10 +382,8 @@ func (s *Server) createRunnerProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.LocalOnly = true
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), time.Minute)
-	defer cancel()
 	var out model.Project
-	if err := s.fleet().Call(ctx, x.ID, http.MethodPost, "/api/projects", req, &out); err != nil {
+	if err := s.callOn(r.Context(), c.User, x, time.Minute, http.MethodPost, "/api/projects", req, &out); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -399,13 +397,11 @@ func (s *Server) runnerRepos(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), 30*time.Second)
-	defer cancel()
 	var out struct {
 		Repos []LocalRepo `json:"repos"`
 		Root  string      `json:"root"`
 	}
-	if err := s.fleet().Call(ctx, x.ID, http.MethodGet, "/api/hub/repos", nil, &out); err != nil {
+	if err := s.callOn(r.Context(), c.User, x, 30*time.Second, http.MethodGet, "/api/hub/repos", nil, &out); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -443,17 +439,17 @@ func (s *Server) addRunnerRepos(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fmt.Errorf("%w: a name or test command goes with one repository at a time", errBadRequest))
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	var out AddedRepos
 	// The runner takes only the paths: older runners don't know the rest.
-	if err := s.fleet().Call(ctx, x.ID, http.MethodPost, "/api/hub/repos", addReposRequest{Paths: req.Paths}, &out); err != nil {
+	if err := s.callOn(ctx, c.User, x, 0, http.MethodPost, "/api/hub/repos", addReposRequest{Paths: req.Paths}, &out); err != nil {
 		writeErr(w, err)
 		return
 	}
 	if len(out.Added) == 1 && (settings.Name != nil || settings.TestCommand != nil) {
 		var p model.Project
-		if err := s.fleet().Call(ctx, x.ID, http.MethodPatch, "/api/projects/"+out.Added[0].ID, settings, &p); err != nil {
+		if err := s.callOn(ctx, c.User, x, 0, http.MethodPatch, "/api/projects/"+out.Added[0].ID, settings, &p); err != nil {
 			out.SettingsError = err.Error()
 		} else {
 			out.Added[0] = p
@@ -474,14 +470,14 @@ func runnerProjectPath(pid string) string {
 // runnerOwnProject asks runner x for its own project {pid} in r's path, for
 // c. A shared project's clone isn't one: its settings are the hub's. When
 // it can't be had it answers r and returns false.
-func (s *Server) runnerOwnProject(ctx context.Context, w http.ResponseWriter, r *http.Request, x tunnel.Runner) (model.Project, bool) {
+func (s *Server) runnerOwnProject(ctx context.Context, w http.ResponseWriter, r *http.Request, c Caller, x tunnel.Runner) (model.Project, bool) {
 	path := runnerProjectPath(r.PathValue("pid"))
 	if path == "" {
 		writeError(w, http.StatusNotFound, "no such project on this runner")
 		return model.Project{}, false
 	}
 	var p model.Project
-	if err := s.fleet().Call(ctx, x.ID, http.MethodGet, path, nil, &p); err != nil {
+	if err := s.callOn(ctx, c.User, x, 0, http.MethodGet, path, nil, &p); err != nil {
 		if ce := (*tunnel.CallError)(nil); errors.As(err, &ce) && ce.Status == http.StatusNotFound {
 			writeError(w, http.StatusNotFound, "no such project on this runner")
 		} else {
@@ -505,9 +501,9 @@ func (s *Server) runnerProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if p, ok := s.runnerOwnProject(ctx, w, r, x); ok {
+	if p, ok := s.runnerOwnProject(ctx, w, r, c, x); ok {
 		writeJSON(w, http.StatusOK, p)
 	}
 }
@@ -529,14 +525,14 @@ func (s *Server) updateRunnerProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	cur, ok := s.runnerOwnProject(ctx, w, r, x)
+	cur, ok := s.runnerOwnProject(ctx, w, r, c, x)
 	if !ok {
 		return
 	}
 	var p model.Project
-	if err := s.fleet().Call(ctx, x.ID, http.MethodPatch, "/api/projects/"+cur.ID, req, &p); err != nil {
+	if err := s.callOn(ctx, c.User, x, 0, http.MethodPatch, "/api/projects/"+cur.ID, req, &p); err != nil {
 		writeErr(w, err)
 		return
 	}

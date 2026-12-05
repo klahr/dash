@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
-	"github.com/klahr/dash/internal/tunnel"
 )
 
 // The hub's new-project form makes a project from a GitHub repository: one
@@ -149,10 +147,8 @@ func (s *Server) runnerGitHubRepos(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), time.Minute)
-	defer cancel()
 	var out GitHubRepoList
-	if err := s.fleet().Call(ctx, x.ID, http.MethodGet, "/api/hub/github-repos", nil, &out); err != nil {
+	if err := s.callOn(r.Context(), c.User, x, time.Minute, http.MethodGet, "/api/hub/github-repos", nil, &out); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -170,10 +166,8 @@ func (s *Server) runnerGitHubOwners(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), time.Minute)
-	defer cancel()
 	var out GitHubOwnerList
-	if err := s.fleet().Call(ctx, x.ID, http.MethodGet, "/api/hub/github-owners", nil, &out); err != nil {
+	if err := s.callOn(r.Context(), c.User, x, time.Minute, http.MethodGet, "/api/hub/github-owners", nil, &out); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -208,10 +202,8 @@ func (s *Server) createRunnerGitHubRepo(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(r.Context(), c.User), time.Minute)
-	defer cancel()
 	var out gitops.GitHubRepo
-	if err := s.fleet().Call(ctx, x.ID, http.MethodPost, "/api/hub/github-repos", req, &out); err != nil {
+	if err := s.callOn(r.Context(), c.User, x, time.Minute, http.MethodPost, "/api/hub/github-repos", req, &out); err != nil {
 		writeErr(w, err)
 		return
 	}

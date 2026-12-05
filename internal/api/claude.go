@@ -107,8 +107,7 @@ func (sv *service) smallCall(ctx context.Context, kind, text string) (string, er
 	var out struct {
 		Text string `json:"text"`
 	}
-	ctx = tunnel.WithUser(ctx, sv.c.User)
-	if err := sv.s.fleet().Call(ctx, r.ID, http.MethodPost, "/api/hub/claude/"+kind, map[string]string{"text": text}, &out); err != nil {
+	if err := sv.s.callOn(ctx, sv.c.User, r, 0, http.MethodPost, "/api/hub/claude/"+kind, map[string]string{"text": text}, &out); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(out.Text) == "" {
@@ -214,8 +213,7 @@ func (sv *service) split(ctx context.Context, prompt string) ([]agent.Part, erro
 	var out struct {
 		Parts []agent.Part `json:"parts"`
 	}
-	ctx = tunnel.WithUser(ctx, sv.c.User)
-	if err := sv.s.fleet().Call(ctx, r.ID, http.MethodPost, "/api/hub/claude/split", map[string]string{"text": prompt}, &out); err != nil {
+	if err := sv.s.callOn(ctx, sv.c.User, r, 0, http.MethodPost, "/api/hub/claude/split", map[string]string{"text": prompt}, &out); err != nil {
 		return nil, err
 	}
 	return checkParts(out.Parts, r.Name)
@@ -252,7 +250,7 @@ var errNoSplitter = errors.New("splitting a task is not available")
 // online (or one too old for it).
 func claudeUnavailable(err error) bool {
 	return errors.Is(err, errNoRefiner) || errors.Is(err, errNoSplitter) || errors.Is(err, errNoPlanner) || errors.Is(err, errNoGrouper) ||
-		errors.Is(err, errNoClaudeRunner) || errors.Is(err, tunnel.ErrOffline) || errors.Is(err, errOldRunner)
+		errors.Is(err, errNoClaudeRunner) || runnerGone(err) || errors.Is(err, errNoRunnerOnline) || errors.Is(err, errOldRunner)
 }
 
 // writeClaudeErr answers a failed call to Claude: 503 when Claude isn't

@@ -299,7 +299,7 @@ func (s *Server) comparePairs(ctx context.Context, sv *service, p model.Project,
 		return nil
 	}
 	var counts []int
-	if err := s.fleet().Call(ctx, run.ID, http.MethodPost, deployPath(p.ID, "compare"), pairs, &counts); err != nil {
+	if err := s.callAs(ctx, 0, run.ID, 0, http.MethodPost, deployPath(p.ID, "compare"), pairs, &counts); err != nil {
 		return nil
 	}
 	return counts
@@ -805,9 +805,7 @@ type deployWhere struct {
 }
 
 func (s *Server) deployCall(ctx context.Context, at deployWhere, method, path string, in, out any) error {
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(ctx, at.by), 3*time.Minute)
-	defer cancel()
-	return s.runnerCall(ctx, at.run.ID, method, path, in, out)
+	return s.callAs(ctx, at.by, at.run.ID, 3*time.Minute, method, path, in, out)
 }
 
 func deployPath(hubProject string, rest ...string) string {

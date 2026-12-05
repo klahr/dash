@@ -73,14 +73,18 @@ func (sv *service) callRunner(ctx context.Context, p model.Project, method, rest
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(ctx, sv.c.User), 2*time.Minute)
-	defer cancel()
-	err = sv.s.runnerCall(ctx, run.ID, method, "/api/projects/"+url.PathEscape(rpid)+rest, in, out)
+	err = sv.s.callAs(ctx, sv.c.User, run.ID, 2*time.Minute, method, "/api/projects/"+url.PathEscape(rpid)+rest, in, out)
 	var ce *tunnel.CallError
 	if errors.As(err, &ce) && ce.Status == http.StatusConflict {
 		return fmt.Errorf("%w: %w", errConflict, err)
 	}
 	return err
+}
+
+// runnerGone reports whether err says a runner can't be reached: it is
+// offline, or no longer registered.
+func runnerGone(err error) bool {
+	return errors.Is(err, tunnel.ErrOffline) || errors.Is(err, tunnel.ErrUnknownName)
 }
 
 // runnerCall calls path on runner runnerID for a project's work, from a
@@ -89,10 +93,42 @@ func (sv *service) callRunner(ctx context.Context, p model.Project, method, rest
 // for (tunnel.WithUser) and how long it may take.
 func (s *Server) runnerCall(ctx context.Context, runnerID, method, path string, in, out any) error {
 	err := s.fleet().Call(ctx, runnerID, method, path, in, out)
-	if errors.Is(err, tunnel.ErrOffline) || errors.Is(err, tunnel.ErrUnknownName) {
+	if runnerGone(err) {
 		return errNoRunnerOnline
 	}
 	return err
+}
+
+// callAs is runnerCall for user (0: for no one in particular), taking at
+// most timeout (0: as long as ctx allows).
+func (s *Server) callAs(ctx context.Context, user int64, runnerID string, timeout time.Duration, method, path string, in, out any) error {
+	ctx, cancel := userCtx(ctx, user, timeout)
+	defer cancel()
+	return s.runnerCall(ctx, runnerID, method, path, in, out)
+}
+
+// callOn calls path on runner x itself for user (its repositories, its gh,
+// Claude on it), not for a project's work, taking at most timeout (0: as
+// long as ctx allows). A runner that is gone is tunnel.ErrOffline, with its
+// name (503, see writeErr).
+func (s *Server) callOn(ctx context.Context, user int64, x tunnel.Runner, timeout time.Duration, method, path string, in, out any) error {
+	ctx, cancel := userCtx(ctx, user, timeout)
+	defer cancel()
+	err := s.fleet().Call(ctx, x.ID, method, path, in, out)
+	if runnerGone(err) {
+		return fmt.Errorf("%w (%s)", tunnel.ErrOffline, x.Name)
+	}
+	return err
+}
+
+// userCtx is ctx for user (tunnel.WithUser), cut off after timeout unless
+// it is 0.
+func userCtx(ctx context.Context, user int64, timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx = tunnel.WithUser(ctx, user)
+	if timeout <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 // pushRoutes are the forwarded routes (see viaRunner) that push or commit
@@ -225,7 +261,7 @@ func (sv *service) linkOn(ctx context.Context, r tunnel.Runner, p model.Project)
 	defer cancel()
 	linked, err := sv.s.Dispatch.Link(cctx, r.ID, p)
 	if err != nil {
-		if errors.Is(err, tunnel.ErrOffline) || errors.Is(err, tunnel.ErrUnknownName) {
+		if runnerGone(err) {
 			return "", errNoRunnerOnline
 		}
 		return "", err
@@ -261,7 +297,7 @@ func (sv *service) onRunnerFor(ctx context.Context, t model.Todo, timeout time.D
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	err := fn(cctx)
-	if errors.Is(err, tunnel.ErrOffline) || errors.Is(err, tunnel.ErrUnknownName) {
+	if runnerGone(err) {
 		name := "its runner"
 		if r, ok := sv.s.fleet().Get(t.Runner); ok {
 			name = r.Name

@@ -303,9 +303,7 @@ func emptyLiveStatus(why string) liveStatus {
 // liveCall calls a runner's live route for sv's caller (the runner runs it
 // only for its owner).
 func (s *Server) liveCall(ctx context.Context, sv *service, run tunnel.Runner, method, path string, in, out any) error {
-	ctx, cancel := context.WithTimeout(tunnel.WithUser(ctx, sv.c.User), 2*time.Minute)
-	defer cancel()
-	return s.runnerCall(ctx, run.ID, method, path, in, out)
+	return s.callAs(ctx, sv.c.User, run.ID, 2*time.Minute, method, path, in, out)
 }
 
 // liveAskFor reads an ask from r for p, the pictures read in for a runner.
