@@ -52,6 +52,25 @@ func TestWriteLinksToTheLauncher(t *testing.T) {
 	}
 }
 
+// WriteFile over a stand-in replaces its link and leaves the shared
+// launcher as it was.
+func TestWriteFileReplacesAStandIn(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "gh")
+	Write(t, p, "#!/bin/sh\necho stand-in\n")
+	l, err := os.Readlink(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	WriteFile(t, p, "#!/bin/sh\necho plain\n")
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("WriteFile left %s a link: %v", p, err)
+	}
+	if b, _ := os.ReadFile(l); string(b) != launcherScript {
+		t.Errorf("the launcher changed: %q", b)
+	}
+}
+
 // WriteFile, and Write with a script that isn't #!/bin/sh, write a plain
 // executable file.
 func TestWriteFileIsPlain(t *testing.T) {

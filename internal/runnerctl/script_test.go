@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // haveSh says whether there is an sh to check the shell parts against (Git
@@ -213,7 +215,14 @@ func runScript(t *testing.T, f *fakeRelease, version, home string, args ...strin
 		t.Fatal(err)
 	}
 	logf := filepath.Join(home, "calls.log")
-	cmd := exec.Command("sh", append([]string{"-s", "--"}, args...)...)
+	// The script installs the fake dash by copying it, so it is a new
+	// executable, which macOS checks (syspolicyd) on its first launch; under
+	// load that can take minutes. Fail this run then, not the package's
+	// whole go test -timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", append([]string{"-s", "--"}, args...)...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Stdin = bytes.NewReader(script)
 	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "DASH_TEST_LOG=" + logf}
 	out, err := cmd.CombinedOutput()

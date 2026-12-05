@@ -72,6 +72,13 @@ func Write(t testing.TB, path, script string) {
 func WriteFile(t testing.TB, path, content string) {
 	t.Helper()
 	SkipOnWindows(t, "runs a #!/bin/sh stand-in")
+	// Over a stand-in, replace its link: writing through it would change
+	// the shared launcher.
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(path); err != nil {
+			t.Fatalf("replace %s: %v", path, err)
+		}
+	}
 	if err := shellWrite(path, content, false); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
