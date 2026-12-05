@@ -13,6 +13,7 @@ import (
 	"github.com/klahr/dash/internal/disk"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/textutil"
+	"github.com/klahr/dash/internal/usage"
 
 	"github.com/klahr/dash/internal/localrun"
 )
@@ -99,7 +100,7 @@ func (m *MergeQueue) cleanup(ctx context.Context, p model.Project) (CleanupRepor
 		r.Worktrees++
 		r.Bytes += size
 		inUse[t.Worktree.Path] = true // handled; not an orphan below
-		m.Log.Line(t, fmt.Sprintf("🧹 worktree removed after %s unused; a retry starts from scratch", humanDuration(m.CleanupAfter)))
+		m.Log.Line(t, fmt.Sprintf("🧹 worktree removed after %s unused; a retry starts from scratch", usage.Duration(m.CleanupAfter)))
 		_, _ = m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 			x.Worktree, x.SessionID, x.FeedbackSent, x.MergeMain = nil, "", 0, false
 			x.Checks, x.DiffFiles, x.DiffAdd, x.DiffDel, x.NoChanges = nil, 0, 0, 0, false
@@ -216,13 +217,6 @@ func (m *MergeQueue) cleanupFiles() CleanupReport {
 		}
 	}
 	return r
-}
-
-func humanDuration(d time.Duration) string {
-	if days := int(d.Hours() / 24); days >= 1 {
-		return fmt.Sprintf("%d days", days)
-	}
-	return d.String()
 }
 
 // ErrProjectBusy is returned when a project to delete has Claude working or a merge underway.

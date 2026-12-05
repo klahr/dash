@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // ClientName is the name Dash registers itself with.
@@ -263,9 +264,5 @@ func oauthErrText(status string, body []byte) string {
 	return status
 }
 
-func clip(s string) string {
-	if len(s) > 300 {
-		return s[:300] + "…"
-	}
-	return s
-}
+// clip shortens an error or audit detail to 300 bytes, at a character boundary.
+func clip(s string) string { return textutil.Clip(s, 300) }
