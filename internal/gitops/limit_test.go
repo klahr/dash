@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -44,7 +43,7 @@ func TestOutputLimit(t *testing.T) {
 	gitOut(t, repo, "commit", "-q", "-m", "big")
 
 	g := New(nil)
-	ctx := context.Background()
+	ctx := testCtx(t)
 	out, err := g.runLimited(ctx, false, nil, nil, 50_000, true, "", repo, "git", "diff", "--stat", "--patch", "main...big")
 	if err != nil {
 		t.Fatal(err)

@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,7 +13,7 @@ import (
 // command (core.fsmonitor, a filter, hooks) git would run as the user.
 func TestCheckGitDirRefusesPlantedGitDir(t *testing.T) {
 	t.Parallel()
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {
@@ -78,7 +77,7 @@ func TestCheckGitDirRefusesPlantedGitDir(t *testing.T) {
 // Dash's git never runs an fsmonitor or hooks, whatever the config says.
 func TestSafeConfigDisablesHooks(t *testing.T) {
 	t.Parallel()
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	repo := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {
 		t.Fatal(err)
@@ -106,7 +105,7 @@ func TestSafeConfigDisablesHooks(t *testing.T) {
 
 func TestGitDirState(t *testing.T) {
 	t.Parallel()
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {

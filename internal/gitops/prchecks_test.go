@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -23,7 +22,7 @@ func TestCheckEvents(t *testing.T) {
 
 	g := fakeGh(t, `echo '[{"name":"test","event":"pull_request"},{"name":"CLAAssistant","event":"pull_request_target"},{"name":"lint","event":"pull_request_target"},{"name":"lint","event":"pull_request"}]'
 `)
-	ev := g.CheckEvents(context.Background(), "p", t.TempDir(), 4)
+	ev := g.CheckEvents(testCtx(t), "p", t.TempDir(), 4)
 	if ev["test"] != "pull_request" || !RunsFromBase(ev["CLAAssistant"]) || ev["lint"] != "pull_request" {
 		t.Fatalf("events = %v", ev)
 	}
@@ -36,7 +35,7 @@ func TestPRReviewsPages(t *testing.T) {
 	g := fakeGh(t, `echo '[{"id":1,"user":{"login":"a","type":"User"},"state":"APPROVED"}]'
 echo '[{"id":2,"user":{"login":"ci[bot]","type":"Bot"},"state":"COMMENTED","body":"hi"}]'
 `)
-	rs, err := g.PRReviews(context.Background(), "p", t.TempDir(), 3)
+	rs, err := g.PRReviews(testCtx(t), "p", t.TempDir(), 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +55,7 @@ func TestOpenDraftPRFallsBack(t *testing.T) {
 "pr create"*) echo https://github.com/o/r/pull/12 ;;
 esac
 `)
-	n, url, err := g.OpenDraftPR(context.Background(), "p", t.TempDir(), "main", "dash/x", "T", "B")
+	n, url, err := g.OpenDraftPR(testCtx(t), "p", t.TempDir(), "main", "dash/x", "T", "B")
 	if err != nil || n != 12 || url != "https://github.com/o/r/pull/12" {
 		t.Fatalf("got %d %q %v", n, url, err)
 	}
@@ -66,7 +65,7 @@ esac
 *) echo "boom" >&2; exit 1 ;;
 esac
 `)
-	if _, _, err := g.OpenDraftPR(context.Background(), "p", t.TempDir(), "main", "dash/x", "T", "B"); err == nil {
+	if _, _, err := g.OpenDraftPR(testCtx(t), "p", t.TempDir(), "main", "dash/x", "T", "B"); err == nil {
 		t.Fatal("want the error")
 	}
 }
@@ -83,7 +82,7 @@ esac
 echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"T1","isResolved":false,"comments":{"nodes":[{"databaseId":10}]}}]}}}}}'
 echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"T2","isResolved":true,"comments":{"nodes":[{"databaseId":20}]}},{"id":"T3","comments":{"nodes":[]}}]}}}}}'
 `)
-	ts, err := g.ReviewThreads(context.Background(), "p", t.TempDir(), 5)
+	ts, err := g.ReviewThreads(testCtx(t), "p", t.TempDir(), 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +99,7 @@ func TestReviewReplyCalls(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls")
 	g := fakeGh(t, `echo "$*" >> `+log+"\n")
-	ctx := context.Background()
+	ctx := testCtx(t)
 	if err := g.ReplyToReviewComment(ctx, "p", dir, 5, 10, "ok"); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +142,7 @@ case "$*" in
 *issues/5/comments*) echo '{"id":21,"html_url":"https://example.com/c21"}' ;;
 esac
 `)
-	ctx := context.Background()
+	ctx := testCtx(t)
 	c, err := g.PostLineComment(ctx, "p", dir, 5, LineComment{Commit: "abc", Path: "a.go", StartLine: 3, Line: 4, Body: "hi"})
 	if err != nil || c.ID != 11 || c.ReviewID != 12 || c.HTMLURL != "https://example.com/c11" {
 		t.Fatalf("line comment %+v, %v", c, err)
@@ -207,7 +206,7 @@ cat <<'JSON'
 JSON
 exit 1
 `)
-	sts := g.PRStatuses(context.Background(), "p", t.TempDir(), []int{7, 8, 9, 10})
+	sts := g.PRStatuses(testCtx(t), "p", t.TempDir(), []int{7, 8, 9, 10})
 	if len(sts) != 2 {
 		t.Fatalf("want #7 and #8 only, got %+v", sts)
 	}

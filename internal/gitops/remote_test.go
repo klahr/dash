@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +33,7 @@ func TestParseAheadBehind(t *testing.T) {
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "commit.gpgsign=false", "-c", "user.name=T", "-c", "user.email=t@t"}, args...)...)
+	cmd := testCommand(t, "git", append([]string{"-C", dir, "-c", "commit.gpgsign=false", "-c", "user.name=T", "-c", "user.email=t@t"}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -54,7 +53,7 @@ func remoteRepos(t *testing.T) (g *Git, repo, other string) {
 	g = New(nil)
 	repo, other = filepath.Join(base, "repo"), filepath.Join(base, "other")
 	origin := filepath.Join(base, "origin.git")
-	if err := g.InitRepo(context.Background(), "p", repo, "main"); err != nil {
+	if err := g.InitRepo(testCtx(t), "p", repo, "main"); err != nil {
 		t.Fatal(err)
 	}
 	gitOut(t, base, "init", "-q", "--bare", "-b", "main", origin)
@@ -77,7 +76,7 @@ func commitIn(t *testing.T, dir, file string) string {
 func TestFetchAndAheadBehind(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, repo, other := remoteRepos(t)
 	commitIn(t, other, "a.txt")
 	commitIn(t, other, "b.txt")
@@ -100,7 +99,7 @@ func TestFetchAndAheadBehind(t *testing.T) {
 func TestFastForwardToOriginOnlyWhenStrictlyBehind(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := testCtx(t)
 
 	t.Run("behind", func(t *testing.T) {
 		g, repo, other := remoteRepos(t)

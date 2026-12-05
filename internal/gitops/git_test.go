@@ -1,8 +1,6 @@
 package gitops
 
 import (
-	"context"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,7 +9,7 @@ import (
 
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+	if out, err := testCommand(t, "git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 }
@@ -19,7 +17,7 @@ func gitIn(t *testing.T, dir string, args ...string) {
 func TestMainBranch(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", dir, "master"); err != nil {
 		t.Fatal(err)
@@ -47,7 +45,7 @@ func TestMainBranch(t *testing.T) {
 func TestInitRepoInsideAnotherRepo(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	home := t.TempDir()
 	gitIn(t, home, "init", "-q", "-b", "dotfiles")
 	gitIn(t, home, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "dotfiles")
@@ -81,7 +79,7 @@ func TestInitRepoInsideAnotherRepo(t *testing.T) {
 func TestCommitMessageWithNUL(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", dir, "main"); err != nil {
 		t.Fatal(err)
@@ -100,7 +98,7 @@ func TestCommitMessageWithNUL(t *testing.T) {
 func TestGraph(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", dir, "main"); err != nil {
 		t.Fatal(err)
@@ -154,7 +152,7 @@ func TestGraph(t *testing.T) {
 func TestGraphOriginAhead(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", dir, "main"); err != nil {
 		t.Fatal(err)

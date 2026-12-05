@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,7 +37,7 @@ func TestParseMergeTree(t *testing.T) {
 // checkout and without moving anything.
 func TestMergeConflicts(t *testing.T) {
 	t.Parallel()
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", dir, "main"); err != nil {
 		t.Fatal(err)
@@ -130,7 +129,7 @@ func TestMergeConflictsOldGit(t *testing.T) {
 			bin := t.TempDir()
 			testbin.Write(t, filepath.Join(bin, "git"), "#!/bin/sh\n"+tc.script+"\n")
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			files, err := New(nil).MergeConflicts(context.Background(), "p", t.TempDir(), "x", "y")
+			files, err := New(nil).MergeConflicts(testCtx(t), "p", t.TempDir(), "x", "y")
 			if got := errors.Is(err, ErrNoMergeTree); got != tc.noMergeTree {
 				t.Fatalf("err = %v; ErrNoMergeTree %v, want %v", err, got, tc.noMergeTree)
 			}

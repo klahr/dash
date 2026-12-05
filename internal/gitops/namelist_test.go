@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"slices"
 	"testing"
 )
@@ -10,7 +9,7 @@ import (
 // trimming the whole output would remove.
 func TestChangedKeepsLeadingSpace(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, _, wt := liveRepo(t)
 
 	base, err := g.Snapshot(ctx, "p", wt, "", "base")

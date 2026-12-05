@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 )
@@ -9,7 +8,7 @@ import (
 func TestBranches(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	root := t.TempDir()
 	origin, dir := filepath.Join(root, "origin.git"), filepath.Join(root, "repo")
 	gitIn(t, root, "init", "-q", "--bare", "-b", "main", origin)

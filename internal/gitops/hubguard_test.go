@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -29,7 +28,7 @@ func TestHubRunsNoGitOrGh(t *testing.T) {
 
 	localrun.Set(func() bool { return false })
 	t.Cleanup(func() { localrun.Set(nil) })
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	g.GhBin = filepath.Join(bin, "gh")
 	dir := t.TempDir()
 

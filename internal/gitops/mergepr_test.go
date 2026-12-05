@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -35,7 +34,7 @@ func TestMergePR(t *testing.T) {
 
 	for _, method := range []string{MergeSquash, MergeCommit, MergeRebase} {
 		g, calls := mergeGh(t, `echo "✓ Merged pull request #7"`)
-		queued, err := g.MergePR(context.Background(), "p", t.TempDir(), 7, method)
+		queued, err := g.MergePR(testCtx(t), "p", t.TempDir(), 7, method)
 		if err != nil || queued {
 			t.Fatalf("%s: queued %v, err %v", method, queued, err)
 		}
@@ -45,7 +44,7 @@ func TestMergePR(t *testing.T) {
 		}
 	}
 	g, calls := mergeGh(t, ``)
-	if _, err := g.MergePR(context.Background(), "p", t.TempDir(), 7, "admin"); err == nil || readCalls(t, calls) != "" {
+	if _, err := g.MergePR(testCtx(t), "p", t.TempDir(), 7, "admin"); err == nil || readCalls(t, calls) != "" {
 		t.Fatal("an unknown method must be refused before gh runs")
 	}
 }
@@ -56,7 +55,7 @@ func TestMergePRRefused(t *testing.T) {
 	t.Parallel()
 
 	g, calls := mergeGh(t, `echo "X Pull request o/r#7 is not mergeable: the base branch policy prohibits the merge." >&2; exit 1`)
-	_, err := g.MergePR(context.Background(), "p", t.TempDir(), 7, MergeSquash)
+	_, err := g.MergePR(testCtx(t), "p", t.TempDir(), 7, MergeSquash)
 	var ce *CmdError
 	if !errors.As(err, &ce) || !strings.Contains(ce.Output, "base branch policy prohibits the merge") {
 		t.Fatalf("err = %v", err)
@@ -72,7 +71,7 @@ func TestMergePRMergeQueue(t *testing.T) {
 	t.Parallel()
 
 	g, _ := mergeGh(t, `echo "✓ Pull request o/r#7 will be added to the merge queue for main when ready"`)
-	if queued, err := g.MergePR(context.Background(), "p", t.TempDir(), 7, MergeSquash); err != nil || !queued {
+	if queued, err := g.MergePR(testCtx(t), "p", t.TempDir(), 7, MergeSquash); err != nil || !queued {
 		t.Fatalf("queued %v, err %v", queued, err)
 	}
 
@@ -80,7 +79,7 @@ func TestMergePRMergeQueue(t *testing.T) {
 *--auto*) echo "✓ Pull request o/r#7 will be added to the merge queue for main when ready" ;;
 *) echo "X the merge queue is required: use --auto" >&2; exit 1 ;;
 esac`)
-	if queued, err := g.MergePR(context.Background(), "p", t.TempDir(), 7, MergeSquash); err != nil || !queued {
+	if queued, err := g.MergePR(testCtx(t), "p", t.TempDir(), 7, MergeSquash); err != nil || !queued {
 		t.Fatalf("queued %v, err %v", queued, err)
 	}
 	if got := readCalls(t, calls); got != "pr merge 7 --squash\npr merge 7 --squash --auto\n" {
@@ -108,7 +107,7 @@ func TestDefaultMergeMethod(t *testing.T) {
 		t.Error("a repository allowing no method should be an error")
 	}
 	g, calls := mergeGh(t, `echo '{"viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true}'`)
-	if m, err := g.DefaultMergeMethod(context.Background(), "p", t.TempDir()); err != nil || m != MergeSquash {
+	if m, err := g.DefaultMergeMethod(testCtx(t), "p", t.TempDir()); err != nil || m != MergeSquash {
 		t.Fatalf("%q %v", m, err)
 	}
 	if got := readCalls(t, calls); !strings.HasPrefix(got, "repo view --json ") {

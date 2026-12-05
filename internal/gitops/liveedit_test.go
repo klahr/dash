@@ -3,7 +3,6 @@ package gitops
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,7 +33,7 @@ func readIn(t *testing.T, dir, name string) string {
 // ignored node_modules, and a detached worktree of it, as a commit preview has.
 func liveRepo(t *testing.T) (g *Git, repo, wt string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g = New(nil)
 	repo = filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {
@@ -57,7 +56,7 @@ func liveRepo(t *testing.T) (g *Git, repo, wt string) {
 
 func TestSnapshotRestore(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, _, wt := liveRepo(t)
 
 	base, err := g.Snapshot(ctx, "p", wt, "", "base")
@@ -147,7 +146,7 @@ func TestRebaseSnapshotByCherryPick(t *testing.T) {
 }
 
 func testRebaseSnapshot(t *testing.T, cherryPick bool) {
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, repo, wt := liveRepo(t)
 	rebase := g.RebaseSnapshot
 	if cherryPick {
@@ -184,7 +183,7 @@ func testRebaseSnapshot(t *testing.T, cherryPick bool) {
 		t.Errorf("commit changes %v, want only a.css (not the setup's build.out)", files)
 	}
 	show := func(rev, path string) string {
-		out, err := exec.Command("git", "-C", repo, "show", rev+":"+path).Output()
+		out, err := testCommand(t, "git", "-C", repo, "show", rev+":"+path).Output()
 		if err != nil {
 			t.Fatalf("show %s:%s: %v", rev, path, err)
 		}

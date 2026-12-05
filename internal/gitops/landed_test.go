@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +9,7 @@ import (
 func TestLandedOn(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	dir := filepath.Join(t.TempDir(), "repo")
 	if err := g.InitRepo(ctx, "p", dir, "main"); err != nil {
 		t.Fatal(err)

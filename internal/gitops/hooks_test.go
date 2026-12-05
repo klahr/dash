@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -58,7 +57,7 @@ echo '{"id":7,"config":{"url":"https://dash.example.com/api/github/hook","secret
 `)
 	g := New(nil)
 	g.GhBin = gh
-	id, err := g.CreateHook(context.Background(), "", dir, HookConfig{URL: "https://dash.example.com/api/github/hook", Secret: "topsecret", Events: []string{"workflow_run"}})
+	id, err := g.CreateHook(testCtx(t), "", dir, HookConfig{URL: "https://dash.example.com/api/github/hook", Secret: "topsecret", Events: []string{"workflow_run"}})
 	if err != nil || id != 7 {
 		t.Fatalf("id %d, %v", id, err)
 	}
@@ -87,7 +86,7 @@ echo '[{"id":3,"active":true,"events":["workflow_run"],"config":{"url":"https://
 `)
 	g := New(nil)
 	g.GhBin = gh
-	hooks, err := g.Hooks(context.Background(), "", dir)
+	hooks, err := g.Hooks(testCtx(t), "", dir)
 	if err != nil || len(hooks) != 1 {
 		t.Fatalf("%+v, %v", hooks, err)
 	}
@@ -112,7 +111,7 @@ echo '{"id":7}'
 `)
 	g := New(nil)
 	g.GhBin = gh
-	if err := g.UpdateHook(context.Background(), "", dir, 7, HookConfig{URL: "https://dash.example.com/api/github/hook", Secret: "topsecret", Events: []string{"workflow_run"}}); err != nil {
+	if err := g.UpdateHook(testCtx(t), "", dir, 7, HookConfig{URL: "https://dash.example.com/api/github/hook", Secret: "topsecret", Events: []string{"workflow_run"}}); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := os.ReadFile(args)

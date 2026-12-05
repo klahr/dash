@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,7 @@ import (
 func TestWorkFiles(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {

@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -67,14 +66,14 @@ func TestRepoInfoAsksGh(t *testing.T) {
 	t.Parallel()
 
 	g := fakeGh(t, `echo '{"nameWithOwner":"klahr/dash","url":"https://github.com/klahr/dash"}'`)
-	info, err := g.RepoInfo(context.Background(), "git@github.com:klahr/dash.git")
+	info, err := g.RepoInfo(testCtx(t), "git@github.com:klahr/dash.git")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if info.NameWithOwner != "klahr/dash" {
 		t.Errorf("got %+v", info)
 	}
-	if _, err := g.RepoInfo(context.Background(), "/srv/git/dash"); err == nil || !strings.Contains(err.Error(), "not a GitHub") {
+	if _, err := g.RepoInfo(testCtx(t), "/srv/git/dash"); err == nil || !strings.Contains(err.Error(), "not a GitHub") {
 		t.Errorf("local remote: err = %v", err)
 	}
 }

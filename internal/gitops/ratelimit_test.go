@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -114,7 +113,7 @@ func TestRateLimitBackoff(t *testing.T) {
 	limited := strings.TrimSuffix(calls, "calls") + "limited"
 	c := &clock{t: time.Date(2026, 11, 23, 13, 0, 0, 0, time.UTC)}
 	g.limits.Now, g.limits.Jitter = c.now, noJitter
-	ctx := context.Background()
+	ctx := testCtx(t)
 
 	if _, err := g.ghQuiet(ctx, "p", "", "run", "list"); err != nil || g.RateLimit() != nil {
 		t.Fatalf("want a call through and no limit, got %v %v", err, g.RateLimit())
@@ -163,7 +162,7 @@ func TestPrimaryLimitResetFromGitHub(t *testing.T) {
 	g, calls := mergeGh(t, `case "$*" in "api rate_limit"*) echo 1795957200 ;; *) echo "`+ghPrimary+`" >&2; exit 1 ;; esac`)
 	c := &clock{t: time.Unix(1795957200, 0).Add(-20 * time.Minute)}
 	g.limits.Now, g.limits.Jitter = c.now, noJitter
-	_, err := g.ghQuiet(context.Background(), "p", "", "pr", "list")
+	_, err := g.ghQuiet(testCtx(t), "p", "", "pr", "list")
 	var rl *RateLimitError
 	if !errors.As(err, &rl) || rl.Kind != RateLimitPrimary || !rl.Until.Equal(time.Unix(1795957200, 0)) {
 		t.Fatalf("want the limit until GitHub's reset, got %v", err)
@@ -174,7 +173,7 @@ func TestPrimaryLimitResetFromGitHub(t *testing.T) {
 
 	g, _ = mergeGh(t, `echo "`+ghNoLogin+`" >&2; exit 1`)
 	g.limits.Now, g.limits.Jitter = c.now, noJitter
-	_, err = g.ghQuiet(context.Background(), "p", "", "pr", "list")
+	_, err = g.ghQuiet(testCtx(t), "p", "", "pr", "list")
 	if !errors.As(err, &rl) || !rl.NoLogin || !rl.Until.Equal(c.t.Add(time.Hour)) {
 		t.Fatalf("want an hour's pause for a limit without a login, got %v", err)
 	}
@@ -213,7 +212,7 @@ func TestWritesSpacedOut(t *testing.T) {
 	WriteGap = 150 * time.Millisecond
 	start := time.Now()
 	for range 3 {
-		if _, err := g.gh(context.Background(), "p", "", "pr", "comment", "7", "--body", "x"); err != nil {
+		if _, err := g.gh(testCtx(t), "p", "", "pr", "comment", "7", "--body", "x"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -222,7 +221,7 @@ func TestWritesSpacedOut(t *testing.T) {
 	}
 	start = time.Now()
 	for range 3 {
-		_, _ = g.ghQuiet(context.Background(), "p", "", "pr", "view", "7")
+		_, _ = g.ghQuiet(testCtx(t), "p", "", "pr", "view", "7")
 	}
 	if d := time.Since(start); d >= 2*WriteGap {
 		t.Fatalf("reads waited for each other: %v", d)

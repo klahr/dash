@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,7 +60,7 @@ func TestCheckAccessFailsClearly(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_SSH_COMMAND", ssh)
-	err := New(nil).CheckAccess(context.Background(), "p", "rg-klarre-runner", "git@github.com:klahr/dash-infra.git")
+	err := New(nil).CheckAccess(testCtx(t), "p", "rg-klarre-runner", "git@github.com:klahr/dash-infra.git")
 	var ae *AccessError
 	if !errors.As(err, &ae) {
 		t.Fatalf("CheckAccess = %v, want an AccessError", err)
@@ -177,13 +176,13 @@ func localRemotes(t *testing.T) {
 func TestCheckAccessEmptyRepo(t *testing.T) {
 	localRemotes(t)
 	bare := filepath.Join(t.TempDir(), "empty.git")
-	if out, err := exec.Command("git", "-C", filepath.Dir(bare), "init", "-q", "--bare", bare).CombinedOutput(); err != nil {
+	if out, err := testCommand(t, "git", "-C", filepath.Dir(bare), "init", "-q", "--bare", bare).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	if err := New(nil).CheckAccess(context.Background(), "p", "r1", bare); err != nil {
+	if err := New(nil).CheckAccess(testCtx(t), "p", "r1", bare); err != nil {
 		t.Fatalf("CheckAccess on an empty repository: %v", err)
 	}
-	if err := New(nil).CheckAccess(context.Background(), "p", "r1", filepath.Join(t.TempDir(), "missing.git")); err == nil {
+	if err := New(nil).CheckAccess(testCtx(t), "p", "r1", filepath.Join(t.TempDir(), "missing.git")); err == nil {
 		t.Fatal("CheckAccess on a missing repository succeeded")
 	}
 }
@@ -206,9 +205,9 @@ func TestSeedEmptyCloneMakesProjectBranch(t *testing.T) {
 			t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
-			ctx, g := context.Background(), New(nil)
+			ctx, g := testCtx(t), New(nil)
 			bare := filepath.Join(t.TempDir(), "empty.git")
-			if out, err := exec.Command("git", "-C", filepath.Dir(bare), "init", "-q", "--bare", bare).CombinedOutput(); err != nil {
+			if out, err := testCommand(t, "git", "-C", filepath.Dir(bare), "init", "-q", "--bare", bare).CombinedOutput(); err != nil {
 				t.Fatalf("%v %s", err, out)
 			}
 			clone := filepath.Join(t.TempDir(), "clone")
@@ -359,7 +358,7 @@ func TestGhCredentialHelperRuns(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	g := &Git{GhBin: gh}
-	out, err := g.runIn(context.Background(), false, nil, []byte("protocol=https\nhost=github.com\n\n"), "", t.TempDir(), "git", "credential", "fill")
+	out, err := g.runIn(testCtx(t), false, nil, []byte("protocol=https\nhost=github.com\n\n"), "", t.TempDir(), "git", "credential", "fill")
 	if err != nil {
 		t.Fatal(err)
 	}

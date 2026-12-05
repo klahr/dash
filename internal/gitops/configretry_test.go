@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,7 +32,7 @@ echo ok
 `
 	testbin.Write(t, filepath.Join(bin, "git"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	ctx, g, dir := context.Background(), New(nil), t.TempDir()
+	ctx, g, dir := testCtx(t), New(nil), t.TempDir()
 	count := func() int {
 		b, _ := os.ReadFile(runs)
 		return strings.Count(string(b), "x")

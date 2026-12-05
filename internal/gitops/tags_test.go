@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +13,7 @@ import (
 func TestFetchBringsTags(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, repo, other := remoteRepos(t)
 	sha := commitIn(t, other, "a.txt")
 	gitOut(t, other, "-c", "tag.gpgsign=false", "tag", "v1.0.0")
@@ -50,7 +49,7 @@ func TestFetchBringsTags(t *testing.T) {
 func TestCreateAndPushTag(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, repo, _ := remoteRepos(t)
 	sha := commitIn(t, repo, "a.txt")
 	if g.OnRemote(ctx, "p", repo, sha) {
@@ -102,7 +101,7 @@ func TestOnlyClobbered(t *testing.T) {
 func TestUnpushedNeverPushedBranch(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, repo, _ := remoteRepos(t)
 	gitOut(t, repo, "checkout", "-q", "-b", "dev")
 	commitIn(t, repo, "a.txt")

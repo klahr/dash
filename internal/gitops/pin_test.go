@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,7 +17,7 @@ func TestPinnedWorktreeIgnoresRewrittenGitFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("hooks are shell scripts")
 	}
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	tmp := t.TempDir()
 	repo := filepath.Join(tmp, "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {
@@ -75,7 +74,7 @@ func TestPinnedWorktreeIgnoresRewrittenGitFile(t *testing.T) {
 
 func TestPinnedEnv(t *testing.T) {
 	t.Parallel()
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	tmp := t.TempDir()
 	repo := filepath.Join(tmp, "repo")
 	if err := g.InitRepo(ctx, "p", repo, "main"); err != nil {

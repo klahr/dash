@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,7 +107,7 @@ esac
 	testbin.Write(t, gh, script)
 	g := New(nil)
 	g.GhBin = gh
-	user, repos, err := g.GitHubRepos(context.Background())
+	user, repos, err := g.GitHubRepos(testCtx(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +142,7 @@ func TestCheckoutChanges(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g := New(nil)
 	dir := t.TempDir()
 	if err := g.InitRepo(ctx, "p", dir, "main"); err != nil {

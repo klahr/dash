@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +12,7 @@ import (
 func TestRepoTemplate(t *testing.T) {
 	useRepoTemplate.Store(true)
 	t.Cleanup(func() { useRepoTemplate.Store(false) })
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g := New(nil)
 	root := t.TempDir()
 

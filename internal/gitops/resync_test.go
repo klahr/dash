@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +16,7 @@ func coreBare(t *testing.T, repo string) string {
 func TestRepairBare(t *testing.T) {
 	t.Parallel()
 
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	clone := filepath.Join(t.TempDir(), "clone")
 	gitOut(t, filepath.Dir(clone), "init", "-q", "-b", "main", clone)
 	if err := os.WriteFile(filepath.Join(clone, "a.txt"), []byte("a\n"), 0o644); err != nil {
@@ -58,7 +57,7 @@ func TestRepairBare(t *testing.T) {
 func TestResetToOriginBranchNotCheckedOut(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := testCtx(t)
 	g, repo, other := remoteRepos(t)
 	commitIn(t, other, "theirs.txt")
 	gitOut(t, other, "push", "-q", "origin", "main")
@@ -97,7 +96,7 @@ func TestResetToOriginBranchNotCheckedOut(t *testing.T) {
 // a git hook would set it): there, `git init` would set core.bare = true in
 // that worktree's main clone.
 func TestGitIgnoresInheritedGitDir(t *testing.T) {
-	ctx, g := context.Background(), New(nil)
+	ctx, g := testCtx(t), New(nil)
 	root := t.TempDir()
 	clone, wt := filepath.Join(root, "clone"), filepath.Join(root, "wt")
 	gitOut(t, root, "init", "-q", "-b", "main", clone)

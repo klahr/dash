@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"os/exec"
 	"testing"
 )
@@ -20,7 +19,7 @@ func TestCheckRefNameAgreesWithGit(t *testing.T) {
 		"refs/heads/a@{b", "refs/heads/a:b", "refs/heads/a?b", "refs/heads/a*b", "refs/heads/a[b", "refs/heads/a\\b",
 		"refs/heads/a//b", "refs/heads/ünïcode", "refs/tags/release-2026.11",
 	} {
-		want := g.CheckRefFormat(context.Background(), name) == nil
+		want := g.CheckRefFormat(testCtx(t), name) == nil
 		if got := CheckRefName(name) == nil; got != want {
 			t.Errorf("%q: CheckRefName ok=%v, git ok=%v", name, got, want)
 		}
