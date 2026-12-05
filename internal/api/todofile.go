@@ -237,7 +237,7 @@ func (sv *service) commitTodoFile(ctx context.Context, t model.Todo, e todoFileE
 	if err != nil {
 		return todoFileSaved{}, err
 	}
-	if err := g.FastForward(ctx, p.ID, wt.Path, commit); err != nil {
+	if err := g.FastForwardTo(ctx, p.ID, wt.Path, commit); err != nil {
 		return todoFileSaved{}, err
 	}
 	res := todoFileSaved{Path: name, Blob: blob, Commit: commit}

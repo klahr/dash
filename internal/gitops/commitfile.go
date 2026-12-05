@@ -2,8 +2,6 @@ package gitops
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -27,23 +25,20 @@ func (g *Git) CommitFile(ctx context.Context, projectID, repo, parent, path, con
 			mode = f[0] // keep an executable bit
 		}
 	}
-	tmp, err := os.MkdirTemp("", "dash-index-")
-	if err != nil {
-		return "", "", err
-	}
-	defer os.RemoveAll(tmp)
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
-	if _, err := g.plumb(ctx, repo, env, nil, "read-tree", parent); err != nil {
-		return "", "", err
-	}
-	if _, err := g.plumb(ctx, repo, env, nil, "update-index", "--add", "--cacheinfo", mode+","+blob+","+path); err != nil {
-		return "", "", err
-	}
-	tree, err := g.plumb(ctx, repo, env, nil, "write-tree")
-	if err != nil {
-		return "", "", err
-	}
-	commit, err = g.git(ctx, projectID, repo, g.committing(ctx, repo, "commit-tree", tree, "-p", parent, "-m", msg)...)
+	err = withTempIndex(func(env []string, _ string) error {
+		if _, err := g.plumb(ctx, repo, env, nil, "read-tree", parent); err != nil {
+			return err
+		}
+		if _, err := g.plumb(ctx, repo, env, nil, "update-index", "--add", "--cacheinfo", mode+","+blob+","+path); err != nil {
+			return err
+		}
+		tree, err := g.plumb(ctx, repo, env, nil, "write-tree")
+		if err != nil {
+			return err
+		}
+		commit, err = g.commitTree(ctx, projectID, repo, tree, parent, msg)
+		return err
+	})
 	if err != nil {
 		return "", "", err
 	}
@@ -54,14 +49,5 @@ func (g *Git) CommitFile(ctx context.Context, projectID, repo, parent, path, con
 // origin moved on meanwhile, the push is rejected and nothing changes there.
 func (g *Git) PushCommit(ctx context.Context, projectID, repo, sha, branch string) error {
 	_, err := g.git(ctx, projectID, repo, "push", "origin", sha+":refs/heads/"+branch)
-	return err
-}
-
-// FastForward moves the branch checked out in dir to sha, a commit made on
-// top of it, and updates the checkout's files to match. It fails, changing
-// nothing, when sha doesn't descend from the branch or a local change in
-// dir would be overwritten.
-func (g *Git) FastForward(ctx context.Context, projectID, dir, sha string) error {
-	_, err := g.git(ctx, projectID, dir, "merge", "--ff-only", "--quiet", sha)
 	return err
 }

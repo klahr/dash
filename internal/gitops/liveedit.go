@@ -72,31 +72,36 @@ func (g *Git) ChangedSince(ctx context.Context, projectID, dir, base string) ([]
 // worktree dir as it is now (git add -A), made from the worktree's own index
 // (or from tree when it has none; empty for tree ""), which is left as it is.
 func (g *Git) staged(ctx context.Context, projectID, dir, tree string, f func(env []string) error) error {
-	tmp, err := os.CreateTemp("", "dash-live-index-*")
+	return withTempIndex(func(env []string, idx string) error {
+		// Start from the worktree's index: git add then only hashes what changed.
+		if real, err := g.gitQuiet(ctx, projectID, dir, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
+			if copyFile(strings.TrimSpace(real), idx) != nil {
+				_ = os.Remove(idx)
+			}
+		}
+		if _, err := os.Stat(idx); err != nil && tree != "" {
+			if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "read-tree", tree); err != nil {
+				return err
+			}
+		}
+		if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "add", "-A"); err != nil {
+			return err
+		}
+		return f(env)
+	})
+}
+
+// withTempIndex calls f with the environment of a throwaway index and its
+// path idx, in a new temporary directory that is removed afterwards. The
+// file idx doesn't exist yet: git starts from an empty index.
+func withTempIndex(f func(env []string, idx string) error) error {
+	tmp, err := os.MkdirTemp("", "dash-index-")
 	if err != nil {
 		return err
 	}
-	idx := tmp.Name()
-	tmp.Close()
-	defer os.Remove(idx)
-	// Start from the worktree's index: git add then only hashes what changed.
-	if real, err := g.gitQuiet(ctx, projectID, dir, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
-		if copyFile(strings.TrimSpace(real), idx) != nil {
-			_ = os.Remove(idx)
-		}
-	} else {
-		_ = os.Remove(idx)
-	}
-	env := []string{"GIT_INDEX_FILE=" + idx}
-	if _, err := os.Stat(idx); err != nil && tree != "" {
-		if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "read-tree", tree); err != nil {
-			return err
-		}
-	}
-	if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "add", "-A"); err != nil {
-		return err
-	}
-	return f(env)
+	defer os.RemoveAll(tmp)
+	idx := filepath.Join(tmp, "index")
+	return f([]string{"GIT_INDEX_FILE=" + idx}, idx)
 }
 
 // nameList splits git's -z list of paths, as gitList returns it. Paths are
@@ -301,8 +306,10 @@ func (g *Git) cherryPickOnto(ctx context.Context, projectID, repo, cur, onto, ms
 	return commit, conflicts, err
 }
 
-// FastForwardTo moves the worktree dir's branch on to commit, a descendant
-// of its HEAD, and checks it out.
+// FastForwardTo moves the branch checked out in dir on to commit, a
+// descendant of its HEAD, and updates the checkout's files to match. It
+// fails, changing nothing, when commit doesn't descend from the branch or a
+// local change in dir would be overwritten.
 func (g *Git) FastForwardTo(ctx context.Context, projectID, dir, commit string) error {
 	_, err := g.git(ctx, projectID, dir, "merge", "--ff-only", "-q", commit)
 	return err

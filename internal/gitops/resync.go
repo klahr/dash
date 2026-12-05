@@ -99,21 +99,5 @@ func (g *Git) snapshot(ctx context.Context, projectID, dir, parent, msg string) 
 	if err != nil || st == "" {
 		return "", err
 	}
-	tmp, err := os.MkdirTemp("", "dash-index-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmp)
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
-	if _, err := g.plumb(ctx, dir, env, nil, "read-tree", parent); err != nil {
-		return "", err
-	}
-	if _, err := g.plumb(ctx, dir, env, nil, "add", "-A"); err != nil {
-		return "", err
-	}
-	tree, err := g.plumb(ctx, dir, env, nil, "write-tree")
-	if err != nil {
-		return "", err
-	}
-	return g.git(ctx, projectID, dir, g.committing(ctx, dir, "commit-tree", tree, "-p", parent, "-m", msg)...)
+	return g.Snapshot(ctx, projectID, dir, parent, msg)
 }
