@@ -79,6 +79,10 @@ Settings → Privacy & Security → Developer Tools**. If Terminal isn't listed 
 sudo spctl developer-mode enable-terminal
 ```
 
+The same check runs on every new script a test executes. For a fake `gh`, `git` or `claude`, use
+`testbin.Write` from [`internal/testbin`](internal/testbin): it links the stand-in to one shared
+launcher, so macOS checks that launcher once rather than every script.
+
 For a quick loop while you work, `go test -short ./...` skips the end-to-end tests in
 [`cmd/dash`](cmd/dash) (the `TestHub…` and `TestBrowser…` tests, which build dash and run a
 real hub and runner), and the slowest end-to-end tests in [`internal/queue`](internal/queue) and

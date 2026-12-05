@@ -136,7 +136,7 @@ func TestTryRunnerEligibility(t *testing.T) {
 // commitTool commits a tool.sh that prints version to the remote's main.
 func commitTool(t *testing.T, remote, version string) string {
 	t.Helper()
-	testbin.Write(t, filepath.Join(remote, "tool.sh"), "#!/bin/sh\necho tool-"+version+"\n")
+	testbin.WriteFile(t, filepath.Join(remote, "tool.sh"), "#!/bin/sh\necho tool-"+version+"\n")
 	gitIn(t, remote, "add", "tool.sh")
 	gitIn(t, remote, "commit", "-q", "-m", "tool "+version)
 	return gitIn(t, remote, "rev-parse", "HEAD")

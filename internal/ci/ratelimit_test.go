@@ -45,7 +45,7 @@ func limitedWatcher(t *testing.T) (w *Watcher, p model.Project, c *clock, calls 
 	}
 	limit = func(on bool) {
 		if on {
-			testbin.Write(t, filepath.Join(dir, "limited"), "")
+			testbin.WriteFile(t, filepath.Join(dir, "limited"), "")
 		} else {
 			_ = os.Remove(filepath.Join(dir, "limited"))
 		}
