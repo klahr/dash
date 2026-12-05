@@ -644,17 +644,52 @@ func (s *Server) cancelDeploy(w http.ResponseWriter, r *http.Request) {
 // ---- the queue ----
 
 // deployEngine runs each environment's deploys one at a time: running
-// maps "<project id>/<environment>" to the deploy being run there.
+// maps "<project id>/<environment>" to the deploy being run there. wg
+// counts its goroutines: the deploys running and the triggers queueing
+// more (goDeploy).
 type deployEngine struct {
 	mu      sync.Mutex
 	ctx     context.Context
+	cancel  context.CancelFunc
 	running map[string]string
 	wg      sync.WaitGroup
+	stopped bool // stopDeploys was called: goDeploy runs nothing
 }
 
 func (s *Server) deployer() *deployEngine {
-	s.deploysOnce.Do(func() { s.deploys = &deployEngine{ctx: context.Background(), running: map[string]string{}} })
+	s.deploysOnce.Do(func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		s.deploys = &deployEngine{ctx: ctx, cancel: cancel, running: map[string]string{}}
+	})
 	return s.deploys
+}
+
+// goDeploy runs fn in the background as part of the deploy engine (a
+// trigger that queues deploys), unless stopDeploys stopped the engine.
+func (s *Server) goDeploy(fn func()) {
+	e := s.deployer()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.stopped {
+		return
+	}
+	e.wg.Add(1)
+	go func() {
+		defer e.wg.Done()
+		fn()
+	}()
+}
+
+// stopDeploys stops the running deploys, starts no more, and waits for
+// the engine's goroutines to end, so nothing writes to the store after.
+// For tests, before their store closes.
+func (s *Server) stopDeploys() {
+	e := s.deployer()
+	e.mu.Lock()
+	e.stopped = true
+	e.cancel()
+	e.mu.Unlock()
+	e.wg.Wait()
 }
 
 // deployPoll is how often the hub asks how a running deploy goes.
@@ -672,9 +707,7 @@ func (s *Server) deployPoll() time.Duration {
 func (s *Server) StartDeploys(ctx context.Context) {
 	s.primeMerges()
 	e := s.deployer()
-	e.mu.Lock()
-	e.ctx = ctx
-	e.mu.Unlock()
+	context.AfterFunc(ctx, e.cancel) // Dash stopping stops the engine
 	go s.watchBuildWaits(ctx)
 	seen := map[string]bool{}
 	for _, d := range s.Store.ListDeploys("", "") {
@@ -694,7 +727,7 @@ func (s *Server) kickDeploys(projectID, env string) {
 	key := projectID + "/" + env
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.running[key] != "" || e.ctx.Err() != nil {
+	if e.running[key] != "" || e.stopped || e.ctx.Err() != nil {
 		return
 	}
 	list := s.Store.ListDeploys(projectID, env) // newest first
@@ -1121,7 +1154,7 @@ func (s *Server) finishDeploy(id string, st deploy.State, log string) {
 		}
 	}
 	slog.Info("deploy: live", "project", d.ProjectID, "environment", d.Environment, "id", d.ID, "commit", d.Commit, "rollback", d.Rollback)
-	go s.promoteLive(d)
+	s.goDeploy(func() { s.promoteLive(d) })
 }
 
 // deployFailed handles deploy d failing (unless someone cancelled it; the

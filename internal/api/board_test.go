@@ -89,7 +89,21 @@ func boardServer(t *testing.T) (*Server, *events, model.Project) {
 	}
 	s := &Server{Store: st, Hub: hub.New(), Auth: a, Perms: perm.NewBroker(nil), Board: &mcptools.Tokens{},
 		Todos: queue.NewTodoEngine(&queue.TodoEngine{Log: &queue.TodoLog{Root: t.TempDir()}}), Static: fstest.MapFS{"index.html": {Data: []byte("ok")}}}
+	// Before the store closes (cleanups run last first): stop the background
+	// work that uses it, which a test that has ended no longer waits for.
+	t.Cleanup(func() { stopBackground(s) })
 	return s, evs, p
+}
+
+// stopBackground stops s's background work that reads or writes its store
+// and waits for it: the deploys running and their triggers, and the
+// dispatcher's timers for runners gone offline (the test's runners
+// disconnect as it ends).
+func stopBackground(s *Server) {
+	if s.Dispatch != nil {
+		s.Dispatch.Stop()
+	}
+	s.stopDeploys()
 }
 
 // testOwner is s's first user in the default org, who owns its records.

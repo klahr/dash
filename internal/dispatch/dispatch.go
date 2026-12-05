@@ -70,8 +70,10 @@ type Dispatcher struct {
 	// tasks, all of them (optional; see Report.Previews).
 	OnPreviews func(r tunnel.Runner, previews []PreviewState)
 
-	mu     sync.Mutex
-	timers map[string]*time.Timer // runner id → its offline grace
+	mu      sync.Mutex
+	timers  map[string]*time.Timer // runner id → its offline grace
+	graces  sync.WaitGroup         // the grace timers armed and not stopped (Stop waits)
+	stopped bool                   // Stop was called: no grace timer is armed
 
 	originMu  sync.Mutex
 	origin    map[[2]string]string                 // {hub project id, branch} → the last sha passed on
@@ -1317,27 +1319,32 @@ func (d *Dispatcher) State(id string, online bool) {
 	if d.timers == nil {
 		d.timers = map[string]*time.Timer{}
 	}
-	if t := d.timers[id]; t != nil {
-		t.Stop()
-		delete(d.timers, id)
-	}
+	d.stopTimerLocked(id)
 	if !online {
 		// Its requests can't be answered while it is gone; it reports
 		// those still waiting when it is back.
 		d.setPermissions(tunnel.Runner{ID: id}, nil)
+	}
+	if !online && !d.stopped {
 		grace := d.Grace
 		if grace <= 0 {
 			grace = DefaultGrace
 		}
-		d.timers[id] = time.AfterFunc(grace, func() {
+		d.graces.Add(1)
+		var tm *time.Timer
+		tm = time.AfterFunc(grace, func() {
+			defer d.graces.Done()
 			d.mu.Lock()
-			delete(d.timers, id)
+			if d.timers[id] == tm {
+				delete(d.timers, id)
+			}
 			d.mu.Unlock()
 			if r, ok := d.Fleet.Get(id); ok && r.Online {
 				return
 			}
 			d.interrupt(id, "went offline mid-task (asleep or disconnected)", true)
 		})
+		d.timers[id] = tm
 	}
 	d.mu.Unlock()
 	if online && d.Kick != nil {
@@ -1345,14 +1352,37 @@ func (d *Dispatcher) State(id string, online bool) {
 	}
 }
 
+// stopTimerLocked stops runner id's offline grace timer, if one is armed.
+// The caller holds d.mu.
+func (d *Dispatcher) stopTimerLocked(id string) {
+	t := d.timers[id]
+	if t == nil {
+		return
+	}
+	if t.Stop() {
+		d.graces.Done() // it won't run: its callback won't say it is done
+	}
+	delete(d.timers, id)
+}
+
+// Stop stops the offline grace timers, arms none from now on, and waits
+// for those already running. Called before the store closes (tests), so no
+// timer reads or writes it afterwards.
+func (d *Dispatcher) Stop() {
+	d.mu.Lock()
+	d.stopped = true
+	for id := range d.timers {
+		d.stopTimerLocked(id)
+	}
+	d.mu.Unlock()
+	d.graces.Wait()
+}
+
 // Revoked is told when runner id is revoked: it is gone from the fleet, so
 // it works on no project any more, and its running tasks fail.
 func (d *Dispatcher) Revoked(id string) {
 	d.mu.Lock()
-	if t := d.timers[id]; t != nil {
-		t.Stop()
-		delete(d.timers, id)
-	}
+	d.stopTimerLocked(id)
 	d.mu.Unlock()
 	d.forgetDisk(id)
 	d.links.forget(id, "")

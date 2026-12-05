@@ -70,7 +70,7 @@ func (s *Server) ObserveDeploys(ev model.Event) {
 	if seen {
 		return
 	}
-	go s.deployMerge(t)
+	s.goDeploy(func() { s.deployMerge(t) })
 }
 
 // deployMerge queues the deploys merged task t triggers.
