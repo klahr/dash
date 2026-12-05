@@ -168,17 +168,36 @@ func (g *Git) runPatch(ctx context.Context, publish bool, projectID, dir string,
 	return g.runLimited(ctx, publish, nil, nil, MaxPatch, true, projectID, dir, "git", args...)
 }
 
-// runLimited runs a command keeping at most limit bytes of its output. Past
-// that, the command is stopped and, with cut, the output so far is returned
-// with a closing note; without it, the run fails with ErrOutputTooLarge.
+// runLimited runs a command keeping at most limit bytes of its output
+// (stdout and stderr together). Past that, the command is stopped and, with
+// cut, the output so far is returned with a closing note; without it, the
+// run fails with ErrOutputTooLarge. The output is trimmed.
 func (g *Git) runLimited(ctx context.Context, publish bool, env []string, stdin []byte, limit int, cut bool, projectID, dir, bin string, args ...string) (string, error) {
+	return g.runCapture(ctx, publish, env, stdin, limit, cut, false, projectID, dir, bin, args...)
+}
+
+// gitList runs git for a -z list (of paths, for nameList): only stdout is
+// returned, as git wrote it, so a path's leading or trailing spaces stay and
+// a warning on stderr doesn't end up in the list. Its output is limited to
+// MaxOutput.
+func (g *Git) gitList(ctx context.Context, env []string, projectID, dir string, args ...string) (string, error) {
+	return g.runCapture(ctx, false, env, nil, MaxOutput, false, true, projectID, dir, "git", args...)
+}
+
+// runCapture is runLimited, and with raw it keeps stderr apart: stdout is
+// returned untrimmed, and stderr only goes into the error.
+func (g *Git) runCapture(ctx context.Context, publish bool, env []string, stdin []byte, limit int, cut, raw bool, projectID, dir, bin string, args ...string) (string, error) {
 	args = stripNUL(args)
-	var out *LimitedBuffer
+	var out, errb *LimitedBuffer
 	var err error
 	for attempt := 0; ; attempt++ {
 		out = &LimitedBuffer{Max: limit}
-		err = g.runTo(ctx, publish, env, stdin, out, out, func(err error) error {
-			if out.full {
+		errb = out
+		if raw {
+			errb = &LimitedBuffer{Max: MaxOutput}
+		}
+		err = g.runTo(ctx, publish, env, stdin, out, errb, func(err error) error {
+			if out.full || errb.full {
 				// The command was stopped because its output was cut, not because
 				// of what it did.
 				err = nil
@@ -188,7 +207,7 @@ func (g *Git) runLimited(ctx context.Context, publish bool, env []string, stdin 
 			}
 			return err
 		}, projectID, dir, bin, args...)
-		if err == nil || out.full || bin != "git" || attempt >= len(configRetryDelays) || !configReadFailed(out.buf.String()) {
+		if err == nil || out.full || errb.full || bin != "git" || attempt >= len(configRetryDelays) || !configReadFailed(errb.buf.String()) {
 			break
 		}
 		select {
@@ -199,13 +218,15 @@ func (g *Git) runLimited(ctx context.Context, publish bool, env []string, stdin 
 		break
 	}
 	switch {
-	case out.full && !cut:
+	case (out.full || errb.full) && !cut:
 		return "", err // not the output: it's cut, and an error message would carry all of it
 	case out.full:
 		return strings.TrimRight(out.buf.String(), "\n") + fmt.Sprintf("\n\n[… cut here: the rest is over %d MiB and isn't shown]", limit>>20), nil
 	case err != nil:
-		s := out.buf.String()
-		return s, &CmdError{Args: append([]string{bin}, args...), Output: s, Err: err}
+		s := errb.buf.String()
+		return out.buf.String(), &CmdError{Args: append([]string{bin}, args...), Output: s, Err: err}
+	case raw:
+		return out.buf.String(), nil
 	}
 	return strings.TrimSpace(out.buf.String()), nil
 }

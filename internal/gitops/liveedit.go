@@ -58,7 +58,7 @@ func (g *Git) WorkTree(ctx context.Context, projectID, dir string) (string, erro
 func (g *Git) ChangedSince(ctx context.Context, projectID, dir, base string) ([]string, error) {
 	var files []string
 	err := g.staged(ctx, projectID, dir, "HEAD", func(env []string) error {
-		out, err := g.runEnv(ctx, false, env, projectID, dir, "git", "diff", "--cached", "--no-renames", "--name-only", "-z", base, "--")
+		out, err := g.gitList(ctx, env, projectID, dir, "diff", "--cached", "--no-renames", "--name-only", "-z", base, "--")
 		if err != nil {
 			return err
 		}
@@ -99,11 +99,12 @@ func (g *Git) staged(ctx context.Context, projectID, dir, tree string, f func(en
 	return f(env)
 }
 
-// nameList splits git's -z list of paths.
+// nameList splits git's -z list of paths, as gitList returns it. Paths are
+// kept as they are: a file's name may start or end with a space.
 func nameList(out string) []string {
 	var files []string
 	for _, f := range strings.Split(out, "\x00") {
-		if f = strings.TrimSpace(f); f != "" {
+		if f != "" {
 			files = append(files, f)
 		}
 	}
@@ -166,7 +167,7 @@ func (g *Git) DropRefs(ctx context.Context, projectID, dir, prefix string) error
 
 // ChangedBetween lists the files that differ between commits a and b.
 func (g *Git) ChangedBetween(ctx context.Context, projectID, dir, a, b string) ([]string, error) {
-	out, err := g.gitQuiet(ctx, projectID, dir, "diff", "--no-renames", "--name-only", "-z", a, b, "--")
+	out, err := g.gitList(ctx, nil, projectID, dir, "diff", "--no-renames", "--name-only", "-z", a, b, "--")
 	if err != nil {
 		return nil, err
 	}
