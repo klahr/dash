@@ -12,9 +12,22 @@ import (
 	"github.com/klahr/dash/internal/model"
 )
 
+// gitIn runs git in dir and returns its trimmed output. The engine may still
+// be running git in the same repository (removing worktrees, deleting
+// branches), and on Windows a read of .git/config fails with "Permission
+// denied" while another git renames config.lock over it; like gitops does for
+// the engine's own git, run it again after a short wait.
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir, "-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+	var out []byte
+	var err error
+	for _, wait := range []time.Duration{0, 50 * time.Millisecond, 150 * time.Millisecond, 400 * time.Millisecond, time.Second} {
+		time.Sleep(wait)
+		out, err = exec.Command("git", append([]string{"-C", dir, "-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "unknown error occurred while reading the configuration files") {
+			break
+		}
+	}
 	if err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
