@@ -385,10 +385,70 @@ func startDash(t *testing.T, bin string, env []string, args ...string) *proc {
 	t.Cleanup(func() {
 		p.stop()
 		if t.Failed() {
-			t.Logf("log of dash %s:\n%s", p.name, p.logs.String())
+			// The log ends with the test's name and why it failed: a
+			// process polled for minutes logs thousands of requests, and
+			// output cut short to its end would otherwise name neither.
+			t.Logf("log of dash %s:\n%s\nend of the log of dash %s in %s%s", p.name, clipLog(p.logs.String()), p.name, t.Name(), failNote(t))
 		}
 	})
 	return p
+}
+
+// clipLog is a process's log for a failed test: the start and the end of
+// it, with runs of the same request line (a waitFor polling every 100ms)
+// counted instead of repeated.
+func clipLog(s string) string {
+	const head, end = 60, 200
+	var lines []string
+	last, repeats := "", 0
+	flush := func() {
+		if repeats > 0 {
+			lines = append(lines, fmt.Sprintf("… the line above %d more times", repeats))
+		}
+		repeats = 0
+	}
+	for _, l := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
+		if key := requestLine(l); key != "" && key == last {
+			repeats++
+			continue
+		} else {
+			last = key
+		}
+		flush()
+		lines = append(lines, l)
+	}
+	flush()
+	if len(lines) > head+end {
+		cut := len(lines) - head - end
+		lines = append(append(lines[:head:head], fmt.Sprintf("… %d lines left out …", cut)), lines[len(lines)-end:]...)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// requestLine is the method, path and status of l if l logs an HTTP request
+// ("msg=http method=GET path=… status=200 dur=…", which repeats while a test
+// polls), else "".
+func requestLine(l string) string {
+	i := strings.Index(l, "msg=http method=")
+	if i < 0 {
+		return ""
+	}
+	l = l[i:]
+	if j := strings.Index(l, " dur="); j >= 0 {
+		l = l[:j]
+	}
+	return l
+}
+
+// failNotes has, per test, why waitFor failed it, for the end of each
+// process's log.
+var failNotes sync.Map // test name → string
+
+func failNote(t *testing.T) string {
+	if n, ok := failNotes.Load(t.Name()); ok {
+		return ": " + n.(string)
+	}
+	return ""
 }
 
 // startHub starts a hub (`dash -addr <free address> args...`) and waits
@@ -458,7 +518,9 @@ func waitFor(t *testing.T, p *proc, what string, ok func() bool) {
 	polls := pollsOf(t)
 	for polls.reset(); !ok(); polls.reset() {
 		if time.Since(start) > waitTimeout {
-			msg := fmt.Sprintf("timed out after %s waiting for %s\nthe last poll's API responses:\n%s", time.Since(start).Round(time.Second), what, polls.get())
+			note := fmt.Sprintf("timed out after %s waiting for %s", time.Since(start).Round(time.Second), what)
+			failNotes.Store(t.Name(), note)
+			msg := fmt.Sprintf("%s: %s\nthe last poll's API responses:\n%s", t.Name(), note, polls.get())
 			if p != nil {
 				msg += fmt.Sprintf("\nend of the log of dash %s:\n%s", p.name, tail(p.logs.String(), 40))
 			}

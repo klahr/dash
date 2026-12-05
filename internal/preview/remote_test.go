@@ -147,7 +147,7 @@ func TestRunnerPreviewThroughTheTunnel(t *testing.T) {
 	}
 
 	// The runner learns where the hub serves its previews.
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	for deadline := time.Now().Add(slowWait); ; {
 		p, _ := runner.Get("abc123")
 		if p.URL == "http://"+host+"/" && p.OpenURL == "/preview/abc123" {
 			break
@@ -164,7 +164,7 @@ func TestRunnerPreviewThroughTheTunnel(t *testing.T) {
 	// Wait for the preview connection.
 	var res *http.Response
 	var body string
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	for deadline := time.Now().Add(slowWait); ; {
 		res, body = do("/", map[string]string{"Cookie": cookie, "Sec-Fetch-Dest": "iframe"})
 		if res.StatusCode != http.StatusBadGateway || time.Now().After(deadline) {
 			break
@@ -197,7 +197,7 @@ func TestRunnerPreviewThroughTheTunnel(t *testing.T) {
 	defer ws.Close()
 	read := func(want string) {
 		t.Helper()
-		_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = ws.SetReadDeadline(time.Now().Add(slowWait))
 		_, b, err := ws.ReadMessage()
 		if err != nil || string(b) != want {
 			t.Fatalf("hmr: got %q %v, want %q", b, err, want)

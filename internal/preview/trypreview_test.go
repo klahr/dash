@@ -111,7 +111,7 @@ func TestWebTrySession(t *testing.T) {
 		t.Errorf("a commit preview in the tasks' list: %+v", m.List())
 	}
 	if py {
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		for deadline := time.Now().Add(slowWait); ; time.Sleep(50 * time.Millisecond) {
 			if x, _ := m.Try("hp1"); x.State == model.PreviewLive {
 				break
 			}
@@ -177,7 +177,7 @@ func TestCommitPreviewThroughTheTunnel(t *testing.T) {
 	}
 	var code int
 	var body string
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(slowWait); ; time.Sleep(20 * time.Millisecond) {
 		code, body = get("a1b2c3--work") // once the preview connection is up
 		if code != http.StatusBadGateway || time.Now().After(deadline) {
 			break

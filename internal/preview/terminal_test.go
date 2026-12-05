@@ -43,7 +43,7 @@ func readUntil(t *testing.T, sess *runner.Session, want string) string {
 
 func waitGone(t *testing.T, m *Manager, id, what string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(slowWait)
 	for {
 		if _, ok := m.Get(id); !ok {
 			return
@@ -126,7 +126,7 @@ func TestTerminalPreview(t *testing.T) {
 	td.Status = model.StatusMerging
 	m.Observe(model.Event{Type: model.EvTodoUpdated, TodoID: td.ID, Data: td})
 	waitGone(t, m, td.ID, "terminal preview not stopped when the task was approved")
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(slowWait)
 	for {
 		if proc, _ := procs.Get(p.ProcessID); !proc.Running {
 			break

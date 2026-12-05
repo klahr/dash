@@ -51,7 +51,7 @@ func setup(t *testing.T, domain string) (*Manager, *runner.Manager, model.Todo) 
 // stopAll stops procs' processes and waits a while for them to end.
 func stopAll(procs *runner.Manager) {
 	procs.StopAll()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(slowWait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		running := false
 		for _, p := range procs.List("") {
 			running = running || p.Running
@@ -68,9 +68,17 @@ func havePython3() bool {
 	return exec.Command("python3", "--version").Run() == nil
 }
 
+// slowWait is how long these tests wait for a preview's process: to start,
+// to answer, to exit or to be stopped. It usually takes under a second, but
+// under `go test ./...` every package's tests compete for the CPU, and
+// starting a shell (or noticing it exit) can then take well over 10s, on
+// Windows most of all. Only a failing test waits this long.
+const slowWait = 2 * time.Minute
+
 func waitState(t *testing.T, m *Manager, id string, want model.PreviewState) model.Preview {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	start := time.Now()
+	deadline := start.Add(slowWait)
 	for time.Now().Before(deadline) {
 		if p, ok := m.Get(id); ok && p.State == want {
 			return p
@@ -78,7 +86,7 @@ func waitState(t *testing.T, m *Manager, id string, want model.PreviewState) mod
 		time.Sleep(50 * time.Millisecond)
 	}
 	p, _ := m.Get(id)
-	t.Fatalf("preview never got %q; now %+v", want, p)
+	t.Fatalf("preview never got %q in %s; now %+v", want, time.Since(start).Round(time.Second), p)
 	return model.Preview{}
 }
 
@@ -206,7 +214,7 @@ func TestProxyAuthAndLifecycle(t *testing.T) {
 	// Leaving review stops it.
 	td.Status = model.StatusMerging
 	m.Observe(model.Event{Type: model.EvTodoUpdated, TodoID: td.ID, Data: td})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(slowWait)
 	for {
 		if _, ok := m.Get(td.ID); !ok {
 			break

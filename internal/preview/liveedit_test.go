@@ -134,7 +134,7 @@ func TestCommitPreviewHotReload(t *testing.T) {
 	}}
 	var ws *websocket.Conn
 	var err error
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(slowWait); ; time.Sleep(20 * time.Millisecond) {
 		ws, _, err = d.Dial("ws://"+host+"/hmr", http.Header{"Origin": {"http://" + host}, "Cookie": {cookie}})
 		if err == nil || time.Now().After(deadline) {
 			break // once the preview connection is up
@@ -146,7 +146,7 @@ func TestCommitPreviewHotReload(t *testing.T) {
 	defer ws.Close()
 	read := func(want string) {
 		t.Helper()
-		_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = ws.SetReadDeadline(time.Now().Add(slowWait))
 		_, b, err := ws.ReadMessage()
 		if err != nil || string(b) != want {
 			t.Fatalf("hmr: got %q %v, want %q", b, err, want)
