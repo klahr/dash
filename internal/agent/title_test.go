@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/klahr/dash/internal/testbin"
 )
@@ -169,19 +170,22 @@ func TestSuggestTranscript(t *testing.T) {
 // Suggest runs the small model on the conversation with the prompt that
 // asks for the user's next message, and reads its reply.
 func TestSuggestAsksHaiku(t *testing.T) {
-	testbin.SkipOnWindows(t, "runs a #!/bin/sh stand-in for claude")
 	dir := t.TempDir()
 	bin := dir + "/claude"
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + dir + "/args\ncat > " + dir + "/stdin\nprintf '%s' \"$REPLY\"\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testbin.Write(t, bin, "#!/bin/sh\nprintf '%s\\n' \"$@\" > "+dir+"/args\ncat > "+dir+"/stdin\nprintf '%s' \"$REPLY\"\n")
 	transcript := SuggestTranscript([]ChatMessage{{Role: "user", Content: "Why does login fail?"}, {Role: "assistant", Content: "The cookie lacks Secure. Want me to fix it?"}})
 	for reply, want := range map[string]string{"\"Yes, fix it\"\n": "Yes, fix it", "NONE": ""} {
 		t.Setenv("REPLY", reply)
+		start := time.Now()
 		got, err := Titler{Prompter: ClaudeCode{Bin: bin}}.Suggest(context.Background(), transcript)
 		if err != nil || got != want {
-			t.Errorf("reply %q: Suggest = %q, %v; want %q", reply, got, err, want)
+			// Suggest's own 90s limit kills a stand-in the machine didn't
+			// get to run in time; say so instead of a bare "signal: killed".
+			took, why := time.Since(start), ""
+			if took >= 85*time.Second {
+				why = " (Suggest's 90s limit ran out: the machine was too busy to run the stand-in)"
+			}
+			t.Errorf("reply %q: Suggest = %q, %v after %s; want %q%s", reply, got, err, took.Round(time.Millisecond), want, why)
 		}
 	}
 	args, _ := os.ReadFile(dir + "/args")
