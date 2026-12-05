@@ -148,8 +148,11 @@ func TestLegacySettingsRead(t *testing.T) {
 // ones an environment was read with.
 func TestDiffSourceSettings(t *testing.T) {
 	before := []Environment{{Name: "production", DeployCommand: "x"}}
-	e := Environment{Name: "production", DeployCommand: "x", Source: SourcePromote, PromoteFrom: "staging", AutoDeploy: true}
-	after := []Environment{e.WithLegacy(LegacyEnvSettings{Trigger: "merge"})}
+	// Set the old settings directly: UnmarshalJSON drops them when the JSON
+	// has a source.
+	e := Environment{Name: "production", DeployCommand: "x", Source: SourcePromote, PromoteFrom: "staging", AutoDeploy: true,
+		legacy: &LegacyEnvSettings{Trigger: "merge"}}
+	after := []Environment{e}
 	ch := DiffEnvironments(before, after)
 	if len(ch) != 1 {
 		t.Fatalf("changes: %+v", ch)

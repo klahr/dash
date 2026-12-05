@@ -175,13 +175,6 @@ func (e Environment) Legacy() (LegacyEnvSettings, bool) {
 	return *e.legacy, true
 }
 
-// WithLegacy is e with old settings l, to map with UpgradeLegacy (tests,
-// and the migration's own check).
-func (e Environment) WithLegacy(l LegacyEnvSettings) Environment {
-	e.legacy = &l
-	return e
-}
-
 // UnmarshalJSON reads an environment, old settings included: a build
 // command goes into the deploy command at once (MergeBuildCommand), the
 // rest is kept for UpgradeLegacy unless the JSON has a source.
