@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -40,7 +41,15 @@ func TestRunShellQuitsAtTheTimeLimit(t *testing.T) {
 	t.Parallel()
 	cmd := "trap 'echo got SIGQUIT; exit 3' QUIT; echo started; while :; do sleep 0.1; done"
 
-	_, tail, err := runShell(context.Background(), t.TempDir(), cmd, 500*time.Millisecond, nil, func(string) {})
+	// The deadline passes once the trap is set: bash ignores a SIGQUIT that
+	// comes before it, and `bash -l` can take longer than any fixed time
+	// limit to get there on a loaded machine.
+	deadline := newExpiringCtx()
+	_, tail, err := runShell(deadline, t.TempDir(), cmd, time.Minute, nil, func(l string) {
+		if l == "started" {
+			deadline.expire()
+		}
+	})
 	if err == nil || !strings.HasPrefix(err.Error(), "timed out after ") {
 		t.Fatalf("err %v; want a time-out", err)
 	}
@@ -63,5 +72,30 @@ func TestRunShellQuitsAtTheTimeLimit(t *testing.T) {
 	})
 	if err == nil || strings.Contains(tail, "got SIGQUIT") {
 		t.Fatalf("cancelled: err %v, tail %q; want it killed without SIGQUIT", err, tail)
+	}
+}
+
+// expiringCtx is a context that reaches its deadline when expire is called,
+// as one from context.WithTimeout does when its time is up.
+type expiringCtx struct {
+	context.Context
+	done chan struct{}
+	once sync.Once
+}
+
+func newExpiringCtx() *expiringCtx {
+	return &expiringCtx{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (c *expiringCtx) expire() { c.once.Do(func() { close(c.done) }) }
+
+func (c *expiringCtx) Done() <-chan struct{} { return c.done }
+
+func (c *expiringCtx) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
 	}
 }
