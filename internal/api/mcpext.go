@@ -315,6 +315,16 @@ func (s *Server) runnerExtUser(w http.ResponseWriter, r *http.Request, rh *tunne
 		writeError(w, http.StatusForbidden, err.Error())
 		return 0, false
 	}
+	// A task's owner's servers only while the task runs on this runner:
+	// Todo.Runner stays set once it ends, and the runner's owner mustn't keep
+	// the use of someone else's accounts after their run.
+	if sc.Todo != "" {
+		t, err := s.Store.ForOrg(x.OrgID()).GetTodo(sc.Todo)
+		if err != nil || t.Status != model.StatusInProgress || t.Runner != x.ID {
+			writeError(w, http.StatusForbidden, "this task isn't running on this runner")
+			return 0, false
+		}
+	}
 	user, ok := s.extUser(sc)
 	if !ok {
 		writeError(w, http.StatusForbidden, "this run's user has no MCP servers here")

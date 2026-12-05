@@ -135,8 +135,13 @@ func TestRunnerExtThroughHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw(hub).UpdateTodo(hubTodo.ID, func(x *model.Todo) error { x.Runner = creds.ID; return nil }); err != nil {
-		t.Fatal(err)
+	for _, st := range []model.TodoStatus{model.StatusQueued, model.StatusInProgress} {
+		if _, err := raw(hub).UpdateTodo(hubTodo.ID, func(x *model.Todo) error {
+			x.Runner, x.Status = creds.ID, st
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	local, err := raw(runner).CreateTodo(model.Todo{ProjectID: rp.ID, Title: "t", Prompt: "p", HubTodoID: hubTodo.ID})
 	if err != nil {
@@ -173,6 +178,26 @@ func TestRunnerExtThroughHub(t *testing.T) {
 	}
 	if w := extPost(h, chat, ids[other]); w.Code != http.StatusNotFound {
 		t.Fatalf("bea's server from the owner's chat: %d %s", w.Code, w.Body)
+	}
+	if len(seen()) != 2 {
+		t.Fatalf("calls that reached the server: %v", seen())
+	}
+
+	// Once bea's task is no longer running there, the runner (or its owner,
+	// with the runner's hub token) can't reach her servers with its id.
+	if _, err := raw(hub).UpdateTodo(hubTodo.ID, func(x *model.Todo) error { x.Status = model.StatusReview; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if w := extPost(h, token, ids[other]); w.Code != http.StatusForbidden {
+		t.Fatalf("bea's server after her task ended: %d %s", w.Code, w.Body)
+	}
+	if res, err := tunnel.Ext(context.Background(), creds, http.MethodGet, "", hubTodo.ID, "", http.Header{}, nil); err != nil {
+		t.Fatal(err)
+	} else {
+		res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Fatalf("listing bea's servers after her task ended: %d", res.StatusCode)
+		}
 	}
 	if len(seen()) != 2 {
 		t.Fatalf("calls that reached the server: %v", seen())
