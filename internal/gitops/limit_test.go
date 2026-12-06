@@ -44,7 +44,7 @@ func TestOutputLimit(t *testing.T) {
 
 	g := New(nil)
 	ctx := testCtx(t)
-	out, err := g.runLimited(ctx, false, nil, nil, 50_000, true, "", repo, "git", "diff", "--stat", "--patch", "main...big")
+	out, err := g.exec(ctx, runOpts{limit: 50_000, cut: true}, "", repo, "git", "diff", "--stat", "--patch", "main...big")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestOutputLimit(t *testing.T) {
 		t.Fatalf("cut patch: %d bytes, starts %q, ends %q", len(out), out[:80], out[len(out)-80:])
 	}
 
-	if _, err := g.runLimited(ctx, false, nil, nil, 50_000, false, "", repo, "git", "show", "big:big.txt"); !errors.Is(err, ErrOutputTooLarge) {
+	if _, err := g.exec(ctx, runOpts{limit: 50_000}, "", repo, "git", "show", "big:big.txt"); !errors.Is(err, ErrOutputTooLarge) {
 		t.Fatalf("over the limit: %v", err)
 	}
 

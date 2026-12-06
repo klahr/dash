@@ -85,7 +85,7 @@ func (g *Git) ghWithInput(ctx context.Context, projectID, dir string, body []byt
 		defer g.spaceWrites(ctx)()
 	}
 	started := g.limits.now()
-	out, err := g.runIn(ctx, false, nil, body, projectID, dir, g.ghBin(), args...)
+	out, err := g.exec(ctx, runOpts{stdin: body}, projectID, dir, g.ghBin(), args...)
 	return out, g.noteRateLimit(ctx, started, err)
 }
 

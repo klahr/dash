@@ -25,7 +25,7 @@ func (g *Git) Snapshot(ctx context.Context, projectID, dir, parent, msg string) 
 	}
 	var commit string
 	err := g.staged(ctx, projectID, dir, parent, func(env []string) error {
-		tree, err := g.runEnv(ctx, false, env, projectID, dir, "git", "write-tree")
+		tree, err := g.exec(ctx, runOpts{env: env}, projectID, dir, "git", "write-tree")
 		if err != nil {
 			return err
 		}
@@ -44,7 +44,7 @@ func (g *Git) Snapshot(ctx context.Context, projectID, dir, parent, msg string) 
 func (g *Git) WorkTree(ctx context.Context, projectID, dir string) (string, error) {
 	var tree string
 	err := g.staged(ctx, projectID, dir, "", func(env []string) error {
-		out, err := g.runEnv(ctx, false, env, projectID, dir, "git", "write-tree")
+		out, err := g.exec(ctx, runOpts{env: env}, projectID, dir, "git", "write-tree")
 		tree = strings.TrimSpace(out)
 		return err
 	})
@@ -80,11 +80,11 @@ func (g *Git) staged(ctx context.Context, projectID, dir, tree string, f func(en
 			}
 		}
 		if _, err := os.Stat(idx); err != nil && tree != "" {
-			if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "read-tree", tree); err != nil {
+			if _, err := g.exec(ctx, runOpts{env: env}, projectID, dir, "git", "read-tree", tree); err != nil {
 				return err
 			}
 		}
-		if _, err := g.runEnv(ctx, false, env, projectID, dir, "git", "add", "-A"); err != nil {
+		if _, err := g.exec(ctx, runOpts{env: env}, projectID, dir, "git", "add", "-A"); err != nil {
 			return err
 		}
 		return f(env)
@@ -166,7 +166,7 @@ func (g *Git) DropRefs(ctx context.Context, projectID, dir, prefix string) error
 	if del.Len() == 0 {
 		return nil
 	}
-	_, err = g.runIn(ctx, false, nil, []byte(del.String()), projectID, dir, "git", "update-ref", "--stdin")
+	_, err = g.exec(ctx, runOpts{stdin: []byte(del.String())}, projectID, dir, "git", "update-ref", "--stdin")
 	return err
 }
 

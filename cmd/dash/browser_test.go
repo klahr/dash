@@ -1189,16 +1189,27 @@ func (b *browser) clickText(sel, text string) {
 // until a JavaScript expression is true: for a list a re-render may replace
 // (the sidebar's projects, reloaded as the hub links one), taking the
 // marked node, and the click, with it.
+//
+// When the click took the element away (a menu item: the menu closes), there
+// is nothing to click again, and what it started may take a while under load
+// (an await before the result shows): it then waits up to a minute for expr.
 func (b *browser) clickTextUntil(sel, text, expr string) {
 	b.t.Helper()
+	present := fmt.Sprintf(`[...document.querySelectorAll(%q)].some((e) => e.textContent.includes(%q) && !e.disabled)`, sel, text)
 	for range 20 {
 		b.waitJS(fmt.Sprintf("%q in %s", text, sel), markText(sel, text))
 		// The node was just marked: if the click can't find it, a re-render
 		// replaced it, and waiting won't bring it back; mark the new one.
 		b.try("click "+text, 3*time.Second, chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
-		for range 20 {
+		for start, i := time.Now(), 0; time.Since(start) < time.Minute; i++ {
 			if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`)); err == nil && ok {
 				return
+			}
+			if i >= 20 {
+				// Still there: the click may not have taken, so click again.
+				if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](present)); err != nil || ok {
+					break
+				}
 			}
 			time.Sleep(50 * time.Millisecond)
 		}

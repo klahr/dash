@@ -8,7 +8,7 @@ import (
 // plumb runs git in repo with extra environment and input, for plumbing
 // commands that don't touch any checkout.
 func (g *Git) plumb(ctx context.Context, repo string, env []string, stdin []byte, args ...string) (string, error) {
-	return g.runIn(ctx, false, env, stdin, "", repo, "git", args...)
+	return g.exec(ctx, runOpts{env: env, stdin: stdin}, "", repo, "git", args...)
 }
 
 // CommitFile makes a commit on top of parent that sets path to content and

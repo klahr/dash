@@ -366,7 +366,7 @@ func TestGhCredentialHelperRuns(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	g := &Git{GhBin: gh}
-	out, err := g.runIn(standInCtx(t), false, nil, []byte("protocol=https\nhost=github.com\n\n"), "", work, "git", "credential", "fill")
+	out, err := g.exec(standInCtx(t), runOpts{stdin: []byte("protocol=https\nhost=github.com\n\n")}, "", work, "git", "credential", "fill")
 	if err != nil {
 		t.Fatal(err)
 	}

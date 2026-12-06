@@ -228,7 +228,7 @@ func (g *Git) CheckAccess(ctx context.Context, projectID, runner, remote string)
 		return err
 	}
 	args := append(transportArgs(), "ls-remote", "--", remote)
-	out, err := g.runEnv(ctx, false, batchSSHEnv(), projectID, "", "git", args...)
+	out, err := g.exec(ctx, runOpts{env: batchSSHEnv()}, projectID, "", "git", args...)
 	if err == nil {
 		return nil
 	}
