@@ -21,16 +21,6 @@ var safeConfig = []string{
 	"core.hooksPath", os.DevNull,
 }
 
-// SafeConfigArgs are safeConfig as git's -c options, for git run outside
-// this package.
-func SafeConfigArgs() []string {
-	var out []string
-	for i := 0; i < len(safeConfig); i += 2 {
-		out = append(out, "-c", safeConfig[i]+"="+safeConfig[i+1])
-	}
-	return out
-}
-
 // ErrGitDir is a worktree whose .git doesn't lead to git metadata Dash can
 // trust: see CheckGitDir.
 var ErrGitDir = errors.New("the worktree's .git doesn't point to its repository's metadata")

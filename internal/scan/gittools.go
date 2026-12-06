@@ -13,7 +13,6 @@ import (
 
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/gitops"
-	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/runtoken"
 	"github.com/klahr/dash/internal/textutil"
@@ -353,24 +352,30 @@ const maxGitOutput = 256 << 10
 func gitOutput(dir string, env, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if err := gitops.CheckGitDir(dir); err != nil {
-		return "", err
-	}
-	pre := append([]string{"--no-pager", "-c", "color.ui=false"}, gitops.SafeConfigArgs()...)
-	cmd, err := localrun.Command(ctx, localrun.Git, "git", append(pre, args...)...)
+	full := append([]string{"--no-pager", "-c", "color.ui=false"}, args...)
+	genv := append(gitEnv(), "GIT_PAGER=cat", "PAGER=cat", "GIT_OPTIONAL_LOCKS=0")
+	genv = append(genv, env...)
+	var stdout, stderr *gitops.LimitedBuffer
+	err := gitops.RunRetrying(ctx, func() (string, error) {
+		cmd, err := gitops.BareCommand(ctx, dir, genv, full...)
+		if err != nil {
+			return "", err
+		}
+		// Past the cap stdout fails the copy, so the pipe closes and git stops
+		// (SIGPIPE) instead of running to the end or the timeout. Stderr does
+		// the same: a git that writes over 8 KB of errors has failed anyway.
+		stdout = &gitops.LimitedBuffer{Max: maxGitOutput + 1}
+		stderr = &gitops.LimitedBuffer{Max: 8 << 10}
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		if err := cmd.Run(); err != nil && !stdout.Full() {
+			return stderr.String(), err
+		}
+		return "", nil
+	})
 	if err != nil {
-		return "", err
-	}
-	cmd.Dir = dir
-	cmd.Env = append(append(gitEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "GIT_OPTIONAL_LOCKS=0"), env...)
-	cmd.WaitDelay = 5 * time.Second
-	// Past the cap stdout fails the copy, so the pipe closes and git stops
-	// (SIGPIPE) instead of running to the end or the timeout. Stderr does
-	// the same: a git that writes over 8 KB of errors has failed anyway.
-	stdout := &gitops.LimitedBuffer{Max: maxGitOutput + 1}
-	stderr := &gitops.LimitedBuffer{Max: 8 << 10}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Run(); err != nil && !stdout.Full() {
+		if stderr == nil { // git didn't start (CheckGitDir, no git)
+			return "", err
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
@@ -384,8 +389,9 @@ func gitOutput(dir string, env, args []string) (string, error) {
 	return s, nil
 }
 
-// gitEnv is the environment without variables that make git run another
-// program or read another repository.
+// gitEnv is the environment without any GIT_* variable: stricter than
+// localrun.Environ, so none can make git run another program, read another
+// repository or take config from outside.
 func gitEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {

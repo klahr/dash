@@ -188,14 +188,13 @@ func (g *Git) exec(ctx context.Context, o runOpts, projectID, dir, bin string, a
 		limit = MaxOutput
 	}
 	var out, errb *LimitedBuffer
-	var err error
-	for attempt := 0; ; attempt++ {
+	err := RunRetrying(ctx, func() (string, error) {
 		out = &LimitedBuffer{Max: limit}
 		errb = out
 		if o.raw {
 			errb = &LimitedBuffer{Max: MaxOutput}
 		}
-		err = g.runTo(ctx, o.publish, o.env, o.stdin, out, errb, func(err error) error {
+		err := g.runTo(ctx, o.publish, o.env, o.stdin, out, errb, func(err error) error {
 			if out.full || errb.full {
 				// The command was stopped because its output was cut, not because
 				// of what it did.
@@ -206,16 +205,11 @@ func (g *Git) exec(ctx context.Context, o runOpts, projectID, dir, bin string, a
 			}
 			return err
 		}, projectID, dir, bin, args...)
-		if err == nil || out.full || errb.full || bin != "git" || attempt >= len(configRetryDelays) || !configReadFailed(errb.buf.String()) {
-			break
+		if out.full || errb.full || bin != "git" {
+			return "", err // not a config read to retry
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(configRetryDelays[attempt]):
-			continue
-		}
-		break
-	}
+		return errb.buf.String(), err
+	})
 	switch {
 	case (out.full || errb.full) && !o.cut:
 		return "", err // not the output: it's cut, and an error message would carry all of it
@@ -233,6 +227,26 @@ func (g *Git) exec(ctx context.Context, o runOpts, projectID, dir, bin string, a
 // configRetryDelays are the waits before running git again after it failed
 // to read its configuration (see configReadFailed).
 var configRetryDelays = []time.Duration{50 * time.Millisecond, 150 * time.Millisecond, 400 * time.Millisecond, time.Second}
+
+// RunRetrying calls run, which runs git once and returns what git wrote to
+// stderr with its error. While git failed reading its configuration (see
+// configReadFailed), it waits and calls run again, up to
+// len(configRetryDelays) more times or until ctx ends. It returns run's last
+// error. Every git Dash runs goes through here, since a git that has only
+// read its config can safely run again.
+func RunRetrying(ctx context.Context, run func() (stderr string, err error)) error {
+	for attempt := 0; ; attempt++ {
+		stderr, err := run()
+		if err == nil || attempt >= len(configRetryDelays) || !configReadFailed(stderr) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(configRetryDelays[attempt]):
+		}
+	}
+}
 
 // configReadFailed reports whether git died reading its config files. On
 // Windows that is a race, not a broken repository: while another git process
@@ -271,14 +285,22 @@ func (g *Git) runTo(ctx context.Context, publish bool, env []string, stdin []byt
 	return err
 }
 
-// command prepares bin (git or gh) to run in dir with env added: no prompts,
-// NUL-free args, and a bounded wait once ctx ends. Every git and gh Dash
-// runs goes through here.
-func (g *Git) command(ctx context.Context, dir string, env []string, bin string, args ...string) (*exec.Cmd, error) {
-	tool := localrun.Git
-	if bin == g.ghBin() {
-		tool = localrun.Gh
+// BareCommand prepares git to run in dir with the hardening every git Dash
+// runs gets (see hardened), but nothing tied to a Git: no worktree pinning
+// and no gh credential helper. env is the whole environment git starts from;
+// nil means localrun.Environ().
+func BareCommand(ctx context.Context, dir string, env []string, args ...string) (*exec.Cmd, error) {
+	if env == nil {
+		env = localrun.Environ()
 	}
+	return hardened(ctx, localrun.Git, dir, env, "git", args...)
+}
+
+// hardened prepares bin (git, or gh, which runs git) to run in dir, from
+// environment env: only in a dir that passes CheckGitDir, with NUL-free args,
+// no prompts, safeConfig, and a bounded wait once ctx ends. Every git and gh
+// Dash runs goes through here.
+func hardened(ctx context.Context, tool, dir string, env []string, bin string, args ...string) (*exec.Cmd, error) {
 	if err := CheckGitDir(dir); err != nil {
 		return nil, err
 	}
@@ -287,9 +309,26 @@ func (g *Git) command(ctx context.Context, dir string, env []string, bin string,
 		return nil, err
 	}
 	cmd.Dir = dir
-	cmd.Env = append(localrun.Environ("GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1"), env...)
-	// gh runs git too (pr create, checkout): both get safeConfig.
-	cmd.Env = gitConfigEnv(cmd.Env, safeConfig...)
+	cmd.Env = gitConfigEnv(slices.Concat(env, []string{"GIT_TERMINAL_PROMPT=0"}), safeConfig...)
+	// When ctx ends, git is killed but a child it started (ssh) may keep the
+	// output pipe open; don't wait for it forever.
+	cmd.WaitDelay = 5 * time.Second
+	return cmd, nil
+}
+
+// command prepares bin (git or gh) to run in dir with env added: hardened,
+// then pinned to its worktree's repository, with gh as git's credential
+// helper for GitHub.
+func (g *Git) command(ctx context.Context, dir string, env []string, bin string, args ...string) (*exec.Cmd, error) {
+	tool := localrun.Git
+	if bin == g.ghBin() {
+		tool = localrun.Gh
+	}
+	// gh runs git too (pr create, checkout): both are hardened.
+	cmd, err := hardened(ctx, tool, dir, slices.Concat(localrun.Environ("GH_PROMPT_DISABLED=1"), env), bin, args...)
+	if err != nil {
+		return nil, err
+	}
 	if dir != "" {
 		pin, err := g.PinnedEnv(dir)
 		if err != nil {
@@ -302,9 +341,6 @@ func (g *Git) command(ctx context.Context, dir string, env []string, bin string,
 			cmd.Env = ghCredentialEnv(cmd.Env, abs)
 		}
 	}
-	// When ctx ends, git is killed but a child it started (ssh) may keep the
-	// output pipe open; don't wait for it forever.
-	cmd.WaitDelay = 5 * time.Second
 	return cmd, nil
 }
 
