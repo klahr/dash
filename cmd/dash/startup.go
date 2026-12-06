@@ -1037,7 +1037,8 @@ func (a *app) newNotifier(allowPrivate bool) *notify.Notifier {
 				// A request of a hub's task, waiting on its runner.
 				dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				defer cancel()
-				err = apiSrv.Dispatch.DecidePermission(dctx, id, decision, message, nil)
+				// Whoever holds the action's link: not the task's user for sure.
+				err = apiSrv.DecideOnRunner(dctx, id, 0, dispatch.PermissionAnswer{Decision: decision, Message: message})
 			}
 			return err
 		}),

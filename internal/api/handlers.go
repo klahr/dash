@@ -1946,7 +1946,7 @@ func (s *Server) decidePermission(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		if err := s.Dispatch.DecidePermission(ctx, id, req.Decision, req.Message, req.Answers); err != nil {
+		if err := s.DecideOnRunner(ctx, id, sv.c.User, req); err != nil {
 			if errors.Is(err, perm.ErrNotFound) {
 				err = store.ErrNotFound
 			}
@@ -1957,6 +1957,48 @@ func (s *Server) decidePermission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.decideHere(w, id, req, func(pr perm.Request) bool { return sv.data.OwnsProject(pr.ProjectID) })
+}
+
+// DecideOnRunner answers a, from user by (0: someone unknown, such as the
+// bearer of a notification's action), to the permission request id of a
+// hub's task, waiting on its runner. It is perm.ErrNotFound when no runner
+// waits on id.
+func (s *Server) DecideOnRunner(ctx context.Context, id string, by int64, a dispatch.PermissionAnswer) error {
+	pr, rn, ok := s.Dispatch.PermissionRunner(id)
+	if !ok {
+		return perm.ErrNotFound
+	}
+	err := s.Dispatch.DecidePermission(ctx, id, s.extGrantBy(pr, rn, by), a.Decision, a.Message, a.Answers)
+	if errors.Is(err, dispatch.ErrExtNotYours) {
+		err = fmt.Errorf("%w: %v", errForbidden, err)
+	}
+	return err
+}
+
+// extGrantBy is how far user by may allow request pr, of a task on runner
+// rn, to use a tool of the task's user's remote MCP servers. On the task's
+// user's own runner, the hub doesn't check the run's tool calls
+// (runnerExtUser). On someone else's, the runner's owner makes up the
+// requests the runner shows, so only the task's user may allow them, and
+// only for the task.
+func (s *Server) extGrantBy(pr perm.Request, rn tunnel.Runner, by int64) dispatch.ExtGrant {
+	if !dispatch.ExtTool(pr.Tool) {
+		return dispatch.ExtForProject
+	}
+	t, err := s.Store.ForOrg(pr.OrgID).GetTodo(pr.TodoID)
+	if err != nil {
+		return dispatch.ExtRefused
+	}
+	owner, err := s.TaskOwner(t)
+	switch {
+	case err != nil:
+		return dispatch.ExtRefused
+	case owner.User == rn.OwnerID():
+		return dispatch.ExtForProject
+	case by != 0 && by == owner.User:
+		return dispatch.ExtForTask
+	}
+	return dispatch.ExtRefused
 }
 
 // pendingHere reports whether permission request id waits on this Dash.

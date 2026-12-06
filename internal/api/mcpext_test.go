@@ -15,6 +15,7 @@ import (
 	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/perm"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tunnel"
 )
@@ -251,4 +252,43 @@ func extCall(h http.Handler, token, id string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+// On someone else's runner, only the task's user may allow a tool of their
+// MCP servers, and only for the task: the runner's owner makes up the
+// requests their runner shows, and mustn't approve them themselves.
+func TestExtGrantOnlyByTaskUser(t *testing.T) {
+	hub, _, _, linked, _ := hubWithRunner(t)
+	owner := testOwner(t, hub)
+	bea := member(t, hub, owner.Org, "bea", store.RoleMember)
+	cat := member(t, hub, owner.Org, "cat", store.RoleMember)
+	td, err := raw(hub).CreateTodo(model.Todo{ProjectID: linked.ID, Title: "t", Prompt: "p", CreatedBy: bea})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := perm.Request{ID: "p1", TodoID: td.ID, ProjectID: linked.ID, OrgID: owner.Org, Tool: "mcp__ext_tracker__delete_issue"}
+	ownersRunner := tunnel.Runner{ID: "r", Owner: &store.RunnerOwner{UserID: owner.User}}
+	beasRunner := tunnel.Runner{ID: "r2", Owner: &store.RunnerOwner{UserID: bea}}
+
+	for _, c := range []struct {
+		name string
+		rn   tunnel.Runner
+		by   int64
+		want dispatch.ExtGrant
+	}{
+		{"the runner's owner", ownersRunner, owner.User, dispatch.ExtRefused},
+		{"another member", ownersRunner, cat, dispatch.ExtRefused},
+		{"someone unknown (a notification's action)", ownersRunner, 0, dispatch.ExtRefused},
+		{"the task's user, on someone else's runner", ownersRunner, bea, dispatch.ExtForTask},
+		{"anyone, on the task's user's own runner", beasRunner, cat, dispatch.ExtForProject},
+	} {
+		if got := hub.extGrantBy(pr, c.rn, c.by); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	other := pr
+	other.Tool = "Bash"
+	if got := hub.extGrantBy(other, ownersRunner, cat); got != dispatch.ExtForProject {
+		t.Errorf("a tool not of an MCP server: %v", got)
+	}
 }

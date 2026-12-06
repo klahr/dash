@@ -1561,17 +1561,33 @@ func (d *Dispatcher) permission(id string) (perm.Request, string, bool) {
 	return perm.Request{}, "", false
 }
 
+// PermissionRunner is the permission request id waiting on a runner, and
+// that runner.
+func (d *Dispatcher) PermissionRunner(id string) (perm.Request, tunnel.Runner, bool) {
+	q, rid, ok := d.permission(id)
+	if !ok {
+		return perm.Request{}, tunnel.Runner{}, false
+	}
+	r, ok := d.Fleet.Get(rid)
+	return q, r, ok
+}
+
 // DecidePermission answers the permission request id waiting on a runner
-// (allow, always or deny, with answers to a question), on that runner. It
-// is perm.ErrNotFound when no runner waits on id.
-func (d *Dispatcher) DecidePermission(ctx context.Context, id, decision, message string, answers map[string]string) error {
+// (allow, always or deny, with answers to a question), on that runner; ext
+// says how far the person answering may allow a tool of the task's user's
+// remote MCP servers (ErrExtNotYours when not at all). It is
+// perm.ErrNotFound when no runner waits on id.
+func (d *Dispatcher) DecidePermission(ctx context.Context, id string, ext ExtGrant, decision, message string, answers map[string]string) error {
 	q, rid, ok := d.permission(id)
 	if !ok {
 		return perm.ErrNotFound
 	}
 	if ExtTool(q.Tool) && (decision == "allow" || decision == "always") {
+		if ext == ExtRefused {
+			return ErrExtNotYours
+		}
 		// Before the runner hears: the run calls the tool as soon as it does.
-		d.grantExt(q, decision == "always")
+		d.grantExt(q, decision == "always", ext == ExtForProject)
 	}
 	path := strings.NewReplacer("{htid}", url.PathEscape(q.TodoID), "{id}", url.PathEscape(id)).Replace(PermissionPath)
 	err := d.Fleet.Call(ctx, rid, http.MethodPost, path, PermissionAnswer{Decision: decision, Message: message, Answers: answers}, nil)

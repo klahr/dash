@@ -3,6 +3,7 @@ package dispatch
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -17,6 +18,29 @@ import (
 // owner controls what the runner asks and what it allows by itself, so the
 // hub doesn't take the runner's word that a call was approved (see
 // ExtCallAllowed).
+
+// ExtGrant is how far the person answering a permission request may allow
+// a tool of the task's user's remote MCP servers.
+type ExtGrant int
+
+const (
+	// ExtRefused: not at all. On someone else's runner, only the task's
+	// user may allow the tools of their servers: the runner's owner makes
+	// up the requests their runner shows.
+	ExtRefused ExtGrant = iota
+	// ExtForTask: for the task only, "always" too. The task's user on
+	// someone else's runner: an "always" there doesn't go into the
+	// project's allowed tools, which would let other tasks on that runner
+	// use servers of that name without asking.
+	ExtForTask
+	// ExtForProject: "always" also allows the tool in the project, as a
+	// runner's own "always" does. The task runs on its user's own runner.
+	ExtForProject
+)
+
+// ErrExtNotYours is the answer to an allow of a tool of the task's user's
+// MCP servers by someone who may not allow it (ExtRefused).
+var ErrExtNotYours = errors.New("only the task's owner can allow the tools of their MCP servers on someone else's runner")
 
 // maxExtOnce bounds the single-call grants the hub keeps for one task.
 const maxExtOnce = 100
@@ -74,9 +98,9 @@ func canonicalInput(input json.RawMessage) string {
 }
 
 // grantExt records the hub's user's answer allowing request q (always: its
-// tool for the rest of the task, and in the project from now on, as a
-// runner's own "always" does).
-func (d *Dispatcher) grantExt(q perm.Request, always bool) {
+// tool for the rest of the task, and with project, in the project from now
+// on, as a runner's own "always" does).
+func (d *Dispatcher) grantExt(q perm.Request, always, project bool) {
 	tool := normalTool(q.Tool)
 	d.permMu.Lock()
 	ids := slices.Collect(maps.Keys(d.extGrants))
@@ -111,7 +135,7 @@ func (d *Dispatcher) grantExt(q perm.Request, always bool) {
 		g.once = append(g.once, extCall{tool: tool, input: canonicalInput(q.Input)})
 	}
 	d.permMu.Unlock()
-	if always && d.Store != nil {
+	if always && project && d.Store != nil {
 		_ = d.Store.AllowTool(q.ProjectID, q.Tool)
 	}
 }

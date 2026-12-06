@@ -98,7 +98,7 @@ func TestHubRelaysPermissionRequestsOfTasksOnRunners(t *testing.T) {
 	}
 
 	// Answered on the hub: on the runner, over its tunnel.
-	if err := fx.d.DecidePermission(context.Background(), "p1", "allow", "", nil); err != nil {
+	if err := fx.d.DecidePermission(context.Background(), "p1", ExtForProject, "allow", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	calls := fx.fleet.callsTo("laptop")
@@ -113,7 +113,7 @@ func TestHubRelaysPermissionRequestsOfTasksOnRunners(t *testing.T) {
 	if got := fx.d.Permissions(""); len(got) != 0 {
 		t.Fatalf("answered request came back: %+v", got)
 	}
-	if err := fx.d.DecidePermission(context.Background(), "p1", "allow", "", nil); !errors.Is(err, perm.ErrNotFound) {
+	if err := fx.d.DecidePermission(context.Background(), "p1", ExtForProject, "allow", "", nil); !errors.Is(err, perm.ErrNotFound) {
 		t.Fatalf("answering twice: %v", err)
 	}
 
@@ -134,5 +134,43 @@ func TestHubRelaysPermissionRequestsOfTasksOnRunners(t *testing.T) {
 	fx.d.State("laptop", false)
 	if got := fx.d.Permissions(""); len(got) != 0 {
 		t.Fatalf("offline runner's request shown: %+v", got)
+	}
+}
+
+// An allow of a tool of the task's user's MCP servers by someone who may not
+// give it is refused before the runner hears, and grants nothing; one for
+// the task only doesn't go into the project's allowed tools.
+func TestDecideExtPermissionNeedsTheRightPerson(t *testing.T) {
+	t.Parallel()
+
+	fx := newFixture(t)
+	fx.fleet.set(runnerOf("laptop", fx.orgA, true))
+	p := fx.project(t, fx.orgA, "laptop")
+	td := fx.todo(t, p, func(x *model.Todo) { x.Status, x.Runner, x.RemoteID = model.StatusInProgress, "laptop", "r1" })
+	tool := "mcp__ext_tracker__delete_issue"
+	input := json.RawMessage(`{"id":7}`)
+	reportPerms(t, fx.d, "laptop", Permission{ID: "p1", HubTodoID: td.ID, Tool: tool, Input: input, Created: time.Now()})
+	calls := len(fx.fleet.callsTo("laptop"))
+
+	for _, decision := range []string{"allow", "always"} {
+		if err := fx.d.DecidePermission(context.Background(), "p1", ExtRefused, decision, "", nil); !errors.Is(err, ErrExtNotYours) {
+			t.Fatalf("%s by someone who may not: %v", decision, err)
+		}
+	}
+	if len(fx.fleet.callsTo("laptop")) != calls {
+		t.Fatal("a refused allow reached the runner")
+	}
+	if fx.d.ExtCallAllowed(td.ID, p.ID, tool, input) {
+		t.Fatal("a refused allow granted the call")
+	}
+
+	if err := fx.d.DecidePermission(context.Background(), "p1", ExtForTask, "always", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !fx.d.ExtCallAllowed(td.ID, p.ID, tool, input) {
+		t.Fatal("the task's user's always didn't allow the tool")
+	}
+	if got, err := fx.d.Store.GetProject(p.ID); err != nil || len(got.AllowedTools) != 0 {
+		t.Fatalf("an always for the task only went into the project: %v %v", got.AllowedTools, err)
 	}
 }
