@@ -205,24 +205,6 @@ type FieldSkipper interface {
 	Skips() []string
 }
 
-// Comment feedback policies (see CommentFeedbacker).
-const (
-	// FeedbackChat: comments by people only go to the todo's chat.
-	FeedbackChat = ""
-	// FeedbackNote: comments on a todo in review are also kept as rework
-	// notes, sent to Claude when the todo is reworked.
-	FeedbackNote = "note"
-	// FeedbackRework: a comment on a todo in review sends it back to
-	// Claude with the comment as its rework feedback.
-	FeedbackRework = "rework"
-)
-
-// CommentFeedbacker is a Backend whose project chose what the tracker's
-// comments on a todo in review do (a Feedback* policy).
-type CommentFeedbacker interface {
-	CommentFeedback() string
-}
-
 // Registration is a backend's entry in the registry.
 type Registration struct {
 	Name  string  `json:"name"`

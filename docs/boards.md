@@ -211,8 +211,7 @@ tracker.Register(tracker.Registration{
   project's secret (its signature scheme). `WebhookRegistrar` registers and
   removes the webhook on the tracker (with `cfg.WebhookURL`). `Tester` backs
   the settings' Test connection button. `ColumnLister` offers the board's
-  columns in the mapping editor. `CommentFeedbacker` picks what comments on
-  a task in review do. `FieldSkipper` leaves fields the board can't hold
+  columns in the mapping editor. `FieldSkipper` leaves fields the board can't hold
   (priority) to Dash instead of reading their absence as a clear.
 - Settings fields can be dropdowns (`Type: "select"`), with fixed `Options`
   or `Dynamic` ones the registration's `Options` func lists (reloaded when

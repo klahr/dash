@@ -405,10 +405,7 @@ func (w *worker) inbound(ctx context.Context, it Item) error {
 	}
 	ef := w.extFields(it)
 	st := &l.st
-	newComments, err := w.readComments(&t, l, it.Comments)
-	if err != nil {
-		return err
-	}
+	newComments := w.readComments(&t, l, it.Comments)
 	if ef.hash() == l.ExtHash && st.Ext.hash() == l.ExtHash {
 		// Nothing changed there (or it is an echo of Dash's own push).
 		if newComments || it.Version != l.ExtVersion {
@@ -585,12 +582,9 @@ func (w *worker) moveFromTracker(ctx context.Context, t *model.Todo, l *link, co
 func statusWord(s model.TodoStatus) string { return strings.ReplaceAll(string(s), "_", " ") }
 
 // readComments adds the card's new comments by people to the todo's chat;
-// it reports whether there were any comments it hadn't seen. On a todo in
-// review they are also rework feedback when the project wants that (see
-// CommentFeedbacker): kept as notes, or sending it back to Claude at once.
-func (w *worker) readComments(t *model.Todo, l *link, comments []Comment) (bool, error) {
+// it reports whether there were any comments it hadn't seen.
+func (w *worker) readComments(t *model.Todo, l *link, comments []Comment) bool {
 	seen := false
-	var feedback []string
 	for _, c := range comments {
 		if c.ID == "" || slices.Contains(l.st.Seen, c.ID) {
 			continue
@@ -610,41 +604,8 @@ func (w *worker) readComments(t *model.Todo, l *link, comments []Comment) (bool,
 		}
 		msg := fmt.Sprintf("**%s** commented in %s:\n\n%s", who, label(w.be.Name()), c.Body)
 		_ = w.m.Store.AppendTodoChat(t.ID, model.ChatMessage{Role: "user", Content: msg, At: &at})
-		if strings.TrimSpace(c.Body) != "" {
-			feedback = append(feedback, msg)
-		}
 	}
-	policy := FeedbackChat
-	if cf, ok := w.be.(CommentFeedbacker); ok {
-		policy = cf.CommentFeedback()
-	}
-	if len(feedback) == 0 || policy == FeedbackChat || t.Status != model.StatusReview {
-		return seen, nil
-	}
-	nt, err := w.m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-		if x.Status != model.StatusReview {
-			return store.ErrSkip
-		}
-		x.Feedback = append(x.Feedback, feedback...)
-		if policy == FeedbackRework && InboundAllowed(x.Status, model.StatusQueued) {
-			// As the Rework button: a person is involved again.
-			x.Status, x.Error = model.StatusQueued, ""
-			x.Paused, x.Waiting = false, ""
-			x.AutoFixes, x.AutoMerge, x.SentBack = 0, false, ""
-		}
-		return nil
-	})
-	switch {
-	case errors.Is(err, store.ErrSkip), errors.Is(err, store.ErrReviewing):
-		return seen, nil // Claude is reviewing it: the comments stay in the chat
-	case err != nil:
-		return seen, err
-	}
-	*t = nt
-	if t.Status == model.StatusQueued && w.m.Kick != nil {
-		w.m.Kick()
-	}
-	return seen, nil
+	return seen
 }
 
 // importCard makes a todo of a card Dash hasn't seen, when it sits in a
