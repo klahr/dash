@@ -220,7 +220,7 @@ func TestPlanningCardFollowsItsWork(t *testing.T) {
 	}
 	td, _ = raw(s).GetTodo(td.ID)
 	s.ObservePlanning(model.Event{Type: model.EvTodoUpdated, TodoID: td.ID, Data: td})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitTimeout)
 	for decodeCard(t, do(t, ph, "GET", "/api/planning/cards/"+c.ID, "")).Column != model.CardInProgress && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -375,7 +375,7 @@ func TestPlannerEventsArePlanningOnly(t *testing.T) {
 			Type model.EventType `json:"type"`
 			Data json.RawMessage `json:"data"`
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
 		if err := conn.ReadJSON(&ev); err != nil {
 			t.Fatal(err)
 		}
@@ -731,7 +731,7 @@ func TestPlanningCardStatusWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.ObservePlanning(model.Event{Type: model.EvTodoUpdated, TodoID: td.ID, Data: td})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitTimeout)
 	for get(c).Column != model.CardInProgress && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -829,7 +829,7 @@ func TestPlanningCardAutoDone(t *testing.T) {
 	// the API (which would move it too).
 	waitDone := func(id string) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitTimeout)
 		for {
 			c, err := s.Store.ForOrg(ownerSession(t, s).Org.ID).GetCard(id)
 			if err != nil {

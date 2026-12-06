@@ -455,7 +455,7 @@ func TestChatSocketIsScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 		var d agent.ChatDelta
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
 		if err := conn.ReadJSON(&d); err != nil || d.Kind != "error" {
 			t.Errorf("chat about another org's %v: %+v %v", target, d, err)
 		}
@@ -512,7 +512,7 @@ func TestEventsAreScopedToTheOrg(t *testing.T) {
 			model.Event
 			Data any `json:"data"`
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
 		if err := conn.ReadJSON(&ev); err != nil {
 			t.Fatal(err)
 		}

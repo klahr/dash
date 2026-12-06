@@ -133,7 +133,7 @@ func TestHubAnswersPermissionRequestsOfTasksOnRunners(t *testing.T) {
 		if !strings.Contains(got, `\"behavior\":\"allow\"`) {
 			t.Errorf("Claude was told: %s", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitTimeout):
 		t.Fatal("the answer never reached the runner")
 	}
 	if w := call("GET", "/api/permissions", ""); strings.TrimSpace(w.Body.String()) != "[]" {

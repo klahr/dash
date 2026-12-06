@@ -18,7 +18,7 @@ import (
 func readTurn(t *testing.T, conn *websocket.Conn, wait time.Duration) []agent.ChatDelta {
 	t.Helper()
 	var out []agent.ChatDelta
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
 	ended := false
 	for {
 		var d agent.ChatDelta
@@ -91,7 +91,7 @@ func TestChatSuggestsNextMessage(t *testing.T) {
 	if err := on.WriteJSON(map[string]any{"type": "send", "project": p.ID, "suggest": true, "messages": ask}); err != nil {
 		t.Fatal(err)
 	}
-	got = readTurn(t, on, 5*time.Second)
+	got = readTurn(t, on, waitTimeout)
 	k := kindsOf(got)
 	if i := slices.Index(k, "done"); i < 0 || k[len(k)-1] != "suggestion" || got[len(got)-1].Text != "suggest from here" {
 		t.Fatalf("with suggest: deltas %+v", got)
@@ -166,7 +166,7 @@ func TestHubAsksTheUsersRunnerForSuggestions(t *testing.T) {
 	if err := conn.WriteJSON(map[string]any{"type": "send", "suggest": true, "messages": []map[string]string{{"role": "user", "content": "what's up?"}}}); err != nil {
 		t.Fatal(err)
 	}
-	got := readTurn(t, conn, 5*time.Second)
+	got := readTurn(t, conn, waitTimeout)
 	if last := got[len(got)-1]; last.Kind != "suggestion" || last.Text != "suggest from runner" {
 		t.Fatalf("deltas %+v", got)
 	}
@@ -214,7 +214,11 @@ func TestChatSuggestionKnowsWhatWasDone(t *testing.T) {
 	if err := conn.WriteJSON(map[string]any{"type": "send", "project": p.ID, "suggest": true, "messages": ask}); err != nil {
 		t.Fatal(err)
 	}
-	got := readTurn(t, conn, time.Second)
+	got := readTurn(t, conn, 0)
+	// The small model is asked after "done"; on a busy machine that can
+	// take a while, so wait for it rather than for a fixed time.
+	eventually(t, "the small model to be asked", func() bool { return small.count("suggest") > 0 })
+	got = append(got, readTurn2(conn, 300*time.Millisecond)...)
 	if slices.Contains(kindsOf(got), "suggestion") {
 		t.Errorf("a suggestion asking for the queued task again was sent: %+v", got)
 	}

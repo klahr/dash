@@ -39,10 +39,25 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) nocache=-count=1 ;; esac
 # internal/queue alone takes about 9 minutes on Windows, and longer while the
 # other packages run beside it, so go test's default 10 minute limit per
 # package is too tight there.
-if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then
-	go test $nocache -timeout 30m -short ./...
-else
-	go test $nocache -timeout 30m ./...
+short=
+if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then short=-short; fi
+# The tests' log output can bury a failing test's name, so the failures are
+# listed again at the end. sh has no pipefail: go test's status goes
+# through a file.
+out=$(mktemp)
+status=$(mktemp)
+trap 'rm -f "$out" "$status"' EXIT
+{
+	if go test $nocache -timeout 30m $short ./... 2>&1; then
+		echo 0 >"$status"
+	else
+		echo $? >"$status"
+	fi
+} | tee "$out"
+if [ "$(cat "$status")" != 0 ]; then
+	echo "== go test failed:"
+	grep -E -e '--- FAIL|^FAIL|^panic:' "$out" || true
+	exit 1
 fi
 
 if command -v node >/dev/null 2>&1; then

@@ -274,7 +274,7 @@ func TestProjectChatBusyEventsGoToItsUser(t *testing.T) {
 			ProjectID string `json:"project_id"`
 			Data      any    `json:"data"`
 		}
-		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_ = c.SetReadDeadline(time.Now().Add(waitTimeout))
 		if err := c.ReadJSON(&ev); err != nil {
 			t.Fatal(err)
 		}

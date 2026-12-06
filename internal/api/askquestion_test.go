@@ -47,7 +47,7 @@ func TestDecideCarriesAnswersToAQuestion(t *testing.T) {
 		if !strings.Contains(got, `\"answers\":{\"Which color?\":\"Green, mostly\"}`) || !strings.Contains(got, `\"questions\":[`) {
 			t.Errorf("Claude was told: %s", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitTimeout):
 		t.Fatal("no answer reached Claude")
 	}
 }
