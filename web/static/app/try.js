@@ -40,13 +40,18 @@ function trySend(msg) { tryT?.send(msg); }
 // Only the latest look at the session counts: one asked before Run or Terminate
 // changed it, answered after, would undo the change on the button.
 let trySeq = 0;
+// startSeq counts startTry's starts: only the latest one's end clears
+// tryState.starting (a project switch, in loadTry, counts as one too).
+let startSeq = 0;
 // any: load it for a web project too (History's commit preview is its web try session).
 export async function loadTry({ any = false } = {}) {
   const p = state.project;
   const n = ++trySeq;
   if (tryState.pid !== (p?.id || null)) {
     disconnectTry();
-    Object.assign(tryState, { pid: p?.id || null, loaded: false, runners: [], candidates: [], default: "", disabled: "", webDisabled: "", session: null, runner: "", refused: null, pending: null, stopAsked: false });
+    // starting too: another project's Run still checking out isn't this one's.
+    Object.assign(tryState, { pid: p?.id || null, loaded: false, runners: [], candidates: [], default: "", disabled: "", webDisabled: "", session: null, runner: "", refused: null, pending: null, stopAsked: false, starting: "" });
+    startSeq++;
   }
   if (!onRunner(p) && !(any && p && !p.prefix)) { renderTryButton(); if (state.view === "try") renderTry(); return; }
   const st = await api("GET", `/api/projects/${p.id}/try`);
@@ -387,6 +392,7 @@ async function startTry({ ref = tryState.session?.ref || "", runner = tryState.r
   const name = tryState.runners.find((r) => r.id === runner)?.name || "the runner";
   const what = !ref ? `the latest ${p.default_branch || "main"}` : isHash(ref) ? shortSHA(ref) : ref;
   tryState.starting = `${what} on ${name}`;
+  const n = ++startSeq;
   const was = tryState.runner;
   tryState.runner = runner;
   disconnectTry();
@@ -400,15 +406,21 @@ async function startTry({ ref = tryState.session?.ref || "", runner = tryState.r
     Object.assign(tryState, { session: s, runner: s.runner_id, refused: null });
     ok = true;
   } finally {
-    tryState.starting = "";
-    if (!ok) tryState.stopAsked = false;
-    // It didn't start: the session (if any) is still on the runner it was on, so the picker and the
-    // next Restart go back to that one, not the runner that just failed.
-    if (!ok && state.project?.id === p.id && tryState.runner === runner) tryState.runner = tryState.session?.runner_id || was;
-    if (state.project?.id === p.id) { renderTry(); renderTryButton(); }
+    // Only the latest start's: another project's (switched to meanwhile:
+    // loadTry reset the state) or a later one's stays as it is.
+    const mine = n === startSeq && state.project?.id === p.id;
+    if (mine) {
+      tryState.starting = "";
+      if (!ok) tryState.stopAsked = false;
+      // It didn't start: the session (if any) is still on the runner it was on, so the picker and the
+      // next Restart go back to that one, not the runner that just failed.
+      if (!ok && tryState.runner === runner) tryState.runner = tryState.session?.runner_id || was;
+      renderTry();
+    }
+    renderTryButton();
   }
   // Terminate was pressed while it was starting: stop what started.
-  if (tryState.stopAsked && state.project?.id === p.id) await stopTry();
+  if (tryState.stopAsked && n === startSeq && state.project?.id === p.id) await stopTry();
 }
 
 async function stopTry() {

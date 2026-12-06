@@ -39,14 +39,17 @@ export async function loadTodos() {
 // left to push from here: through pull requests, or pushed by the runners.
 export const landsOnGitHub = (p) => p.merge_mode === "pr" || !!p.runs_on?.length;
 
+// unpushedSeq counts loadUnpushed's calls: only the latest one's count is
+// shown (an older one, asked before a push, would undo the push's).
+let unpushedSeq = 0;
 export async function loadUnpushed() {
-  const p = state.project;
+  const p = state.project, seq = ++unpushedSeq;
   // The all-projects board has no Push: each project's board pushes its own.
   if (state.all) { state.unpushed = 0; state.unpushedTodos = null; return; }
   if (!p?.remote_url || landsOnGitHub(p)) { state.unpushed = 0; renderTryButton(); return; }
   const { count, todos = [] } = await api("GET", `/api/projects/${p.id}/unpushed`);
   const same = (a, b) => a && a.size === b.length && b.every((id) => a.has(id));
-  if (state.all || projectKey(state.project) !== projectKey(p) || (count === state.unpushed && same(state.unpushedTodos, todos))) return;
+  if (seq !== unpushedSeq || state.all || projectKey(state.project) !== projectKey(p) || (count === state.unpushed && same(state.unpushedTodos, todos))) return;
   state.unpushed = count;
   state.unpushedTodos = new Set(todos);
   renderBoard();

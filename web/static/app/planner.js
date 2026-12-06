@@ -144,6 +144,7 @@ function mount(kind) {
 // card (a Planning card: its brief then refines the card's title and
 // description, and a draft for it already is opened instead). onDone(card)
 // is called with the card once the brief is on it.
+let featureSeq = 0;
 export async function openFeatureBrief({ card = null, project = "", idea = "", onDone = null } = {}) {
   mount("feature");
   pl.feature = { onDone, card };
@@ -153,13 +154,24 @@ export async function openFeatureBrief({ card = null, project = "", idea = "", o
   sheet.returnValue = "";
   const opened = !sheet.open;
   if (opened) sheet.showModal();
+  // A response for a sheet closed meanwhile, or opened again on another
+  // card, is dropped.
+  const seq = ++featureSeq;
+  const stale = () => seq !== featureSeq || !sheet.open || pl.kind !== "feature";
   try {
-    const [drafts, projects] = await Promise.all([call("GET", plansAPI()), pl.projects ? pl.projects : call("GET", "/api/planning/projects")]);
+    // The projects are fetched each time: one added since is in the list.
+    const [drafts, projects] = await Promise.all([call("GET", plansAPI()), call("GET", "/api/planning/projects")]);
+    if (stale()) return;
     pl.drafts = drafts;
     pl.projects = projects;
     const draft = card && drafts.find((p) => p.card_id === card.id);
-    if (draft) return await openPlan(draft.id);
+    if (draft) {
+      const p = await call("GET", plansAPI(draft.id));
+      if (stale()) return;
+      return showPlan(p);
+    }
   } catch (e) {
+    if (stale()) return;
     // Not an empty sheet: it closes, and the caller shows the error.
     if (opened && sheet.open) sheet.close();
     throw e;
@@ -222,7 +234,10 @@ async function deleteDraft(p) {
 }
 
 async function openPlan(id) {
-  const p = await call("GET", plansAPI(id));
+  showPlan(await call("GET", plansAPI(id)));
+}
+
+function showPlan(p) {
   reset();
   pl.cur = p;
   // The repository isn't kept with the plan: picked again after a reload.
@@ -280,7 +295,7 @@ async function go(step) {
 function focus() {
   if (!pl.visible) return;
   if (!pl.cur) return $("#plan-new").focus();
-  if (pl.step === "idea" && pl.kind === "feature" && !pl.cur.id && !pl.cur.project_id) return $("#plan-project").focus();
+  if (pl.step === "idea" && pl.kind === "feature" && !pl.cur.id && !$("#plan-project").value) return $("#plan-project").focus();
   const pane = $(`.plan-pane[data-step="${pl.step}"]`);
   const el = {
     idea: () => $("#plan-idea"),
@@ -371,9 +386,11 @@ function renderIdea() {
   }
   if (pl.kind === "feature") {
     // The project is the plan's from its first save.
-    const cur = pl.cur.project_id;
+    // A project not in the list (removed, say) isn't picked: the select would
+    // show the first project, and the brief be saved for it.
+    const cur = pl.cur.project_id, known = (pl.projects || []).some((p) => p.id === cur);
     f.project.replaceChildren(
-      ...(cur ? [] : [h("option", { value: "" }, pl.projects?.length ? "Choose a project" : "No projects to plan for")]),
+      ...(known ? [] : [h("option", { value: "" }, pl.projects?.length ? "Choose a project" : "No projects to plan for")]),
       ...(pl.projects || []).map((p) => h("option", { value: p.id, selected: p.id === cur }, p.name)));
     f.project.disabled = !!pl.cur.id;
     const card = pl.cur.card_id ? (pl.cur.card_title || pl.feature?.card?.title || "its card") : "";

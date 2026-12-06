@@ -92,7 +92,7 @@ export function openSettings() {
   loadBoard().catch(fail);
   loadClaudeFiles().catch(fail);
   loadRepoInfo();
-  loadSpendTrend().catch(fail);
+  loadSpendTrend(p).catch(fail);
   markShown(f);
   for (const el of f.querySelectorAll(".field-error")) el.remove();
   for (const el of f.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");
@@ -777,7 +777,7 @@ function saveSetting(key) {
       }
       if (key === "agent") { renderRunsOnPreview(); syncMergeHint(); }
       if (key === "screenshots" || key === "run_command" || key === "preview_kind") shotsHint(saved);
-      if (key === "spending") { spendingHint(saved); loadSpendTrend().catch(fail); }
+      if (key === "spending") { spendingHint(saved); loadSpendTrend(p).catch(fail); }
     });
   });
 }

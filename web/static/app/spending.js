@@ -1,7 +1,6 @@
 import { $, browserZone, h, money, timeLocale } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, fail } from "./dialogs.js";
-import { state } from "./state.js";
 import { openSettings } from "./settings.js";
 
 // ------------------------------------------------------------------ spending
@@ -40,9 +39,12 @@ export function spendingHint(p) {
   el.textContent = `Days and months start at midnight${s.zone ? ` (${s.zone})` : ""}. Tasks and scans count; chats don't. Codex costs are estimates from its tokens.`;
 }
 
-// loadSpendTrend draws the open project's last 30 days.
-export async function loadSpendTrend() {
-  const p = state.project, box = $("#spend-trend");
+// loadSpendTrend draws project p's last 30 days: the settings sheet's
+// project, which may no longer be the open one. Only the latest call's
+// answer is drawn.
+let trendSeq = 0;
+export async function loadSpendTrend(p) {
+  const box = $("#spend-trend"), seq = ++trendSeq;
   if (!p) return;
   box.replaceChildren(h("p", { class: "hint" }, "Loading…"));
   let v;
@@ -50,12 +52,12 @@ export async function loadSpendTrend() {
     v = await api("GET", `/api/projects/${p.id}/spending`, null, p.prefix || "");
   } catch (e) {
     // Say so in the box, with Retry, rather than leave "Loading…" there.
-    if (state.project?.id !== p.id) return;
+    if (seq !== trendSeq) return;
     box.replaceChildren(h("p", { class: "hint warn", role: "alert" }, `Couldn't load the spending: ${e.message || e} · `,
-      h("button", { type: "button", class: "link", onclick: () => loadSpendTrend().catch(fail) }, "Retry")));
+      h("button", { type: "button", class: "link", onclick: () => loadSpendTrend(p).catch(fail) }, "Retry")));
     return;
   }
-  if (state.project?.id !== p.id) return;
+  if (seq !== trendSeq) return;
   box.replaceChildren(...trend(v));
 }
 
