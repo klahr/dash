@@ -130,6 +130,24 @@ type options struct {
 	offlineGrace                     time.Duration
 	hubCommands                      bool // -hub-commands was given: a no-op now
 	githubProtocol                   string
+	envFlags                         []envFlag // the flags resolveEnv fills in from the environment
+}
+
+// envFlag is a string flag that falls back to an environment variable.
+type envFlag struct {
+	p   *string
+	env string
+}
+
+// envFlag registers a string flag (default empty) that resolveEnv fills in
+// from the variable env when the command line leaves it empty, after the env
+// file is read. The usage gets "(or $env)" unless it names $env already.
+func (o *options) envFlag(f *flag.FlagSet, p *string, name, env, usage string) {
+	if !strings.Contains(usage, "$"+env) {
+		usage += " (or $" + env + ")"
+	}
+	f.StringVar(p, name, "", usage)
+	o.envFlags = append(o.envFlags, envFlag{p, env})
 }
 
 // parseFlags reads the command line (without `runner`) into options.
@@ -148,13 +166,13 @@ func parseFlags(args []string, runnerMode bool) *options {
 	f.IntVar(&o.authLogDays, "auth-log-days", -1, fmt.Sprintf("keep sign-in log entries (with IP addresses) this many days; 0 = keep them all (default $DASH_AUTH_LOG_DAYS, else %d)", defaultAuthLogDays))
 	f.IntVar(&o.cleanupDays, "cleanup-days", 14, "daily cleanup: remove worktrees of tasks that failed this many days ago, plus orphaned worktrees, branches, logs and uploads (0 = off)")
 	f.IntVar(&o.logMaxMB, "log-max-mb", 32, "cap each task's and scan run's log files at this many MB: a longer log keeps its newest half (0 = no cap)")
-	f.StringVar(&o.backupDir, "backup-dir", "", "write a timestamped backup of the database (dash-<time>.db) to this directory every -backup-every; empty = off (or $DASH_BACKUP_DIR)")
+	o.envFlag(f, &o.backupDir, "backup-dir", "DASH_BACKUP_DIR", "write a timestamped backup of the database (dash-<time>.db) to this directory every -backup-every; empty = off (or $DASH_BACKUP_DIR)")
 	f.IntVar(&o.backupKeep, "backup-keep", -1, "keep this many backups in -backup-dir, removing older ones; 0 = keep all (default $DASH_BACKUP_KEEP, else 7)")
 	f.DurationVar(&o.backupEvery, "backup-every", 0, "how often to back up to -backup-dir (default $DASH_BACKUP_EVERY, else 24h)")
-	f.StringVar(&o.logFormat, "log-format", "", "log as text (key=value lines) or json (one object per line, for log shippers) (default $DASH_LOG_FORMAT, else text)")
-	f.StringVar(&o.logLevel, "log-level", "", "log debug, info, warn or error and above (default $DASH_LOG_LEVEL, else info)")
+	o.envFlag(f, &o.logFormat, "log-format", "DASH_LOG_FORMAT", "log as text (key=value lines) or json (one object per line, for log shippers) (default $DASH_LOG_FORMAT, else text)")
+	o.envFlag(f, &o.logLevel, "log-level", "DASH_LOG_LEVEL", "log debug, info, warn or error and above (default $DASH_LOG_LEVEL, else info)")
 	f.StringVar(&o.logFile, "log-file", "", "append the log to this file instead of standard error (kept under 10 MB: a larger one moves to <file>.1); on Windows the console window is hidden unless it is shared with a shell")
-	f.StringVar(&o.metricsAddr, "metrics-addr", "", "serve /metrics (Prometheus) and /healthz on this extra listener, e.g. 127.0.0.1:9090; only on loopback unless $DASH_METRICS_TOKEN is set (or $DASH_METRICS_ADDR; see docs/deploy.md#monitoring)")
+	o.envFlag(f, &o.metricsAddr, "metrics-addr", "DASH_METRICS_ADDR", "serve /metrics (Prometheus) and /healthz on this extra listener, e.g. 127.0.0.1:9090; only on loopback unless $DASH_METRICS_TOKEN is set (or $DASH_METRICS_ADDR; see docs/deploy.md#monitoring)")
 	defaultData, mode := runnerctl.HubData(o.home), runnerctl.ModeHub
 	if runnerMode {
 		defaultData, mode = runnerctl.RunnerData(o.home), runnerctl.ModeRunner
@@ -172,9 +190,9 @@ func parseFlags(args []string, runnerMode bool) *options {
 	f.StringVar(&o.geminiArgs, "gemini-args", "", "extra flags for `gemini --acp` (space separated) in task runs")
 	f.StringVar(&o.claudeACPBin, "claude-acp", agent.ClaudeACPBin, "Claude Code ACP translator (@agentclientprotocol/claude-agent-acp) used to execute the tasks of projects whose agent is Claude Code (ACP), for comparison with the native agent (see docs/acp-agents.md)")
 	f.StringVar(&o.claudeACPArgs, "claude-acp-args", "", "extra flags for `claude-agent-acp` (space separated) in task runs")
-	f.StringVar(&o.claudeSandbox, "claude-sandbox", "",
+	o.envFlag(f, &o.claudeSandbox, "claude-sandbox", "DASH_CLAUDE_SANDBOX",
 		"a command (space separated) that runs Claude for tasks and scans, given claude and its flags, e.g. a script that runs it as a user with fewer rights or in a container (default $DASH_CLAUDE_SANDBOX; see docs/sandbox.md)")
-	f.StringVar(&o.taskMemory, "task-memory", "",
+	o.envFlag(f, &o.taskMemory, "task-memory", memlimit.Env,
 		"memory limit of each task's processes (and all tasks' together), as a share of RAM (75%), a size (48G) or off; a task over it is killed and fails, the runner keeps running; Linux, in the service dash runner install sets up (default $"+memlimit.Env+", else "+memlimit.Default+"; see docs/several-computers.md#task-memory)")
 	f.BoolVar(&o.signCommits, "sign-commits", false, "GPG/SSH-sign commits Dash makes (needs a non-interactive signing agent)")
 	f.StringVar(&o.chatBackend, "chat", "claude-code",
@@ -193,45 +211,45 @@ func parseFlags(args []string, runnerMode bool) *options {
 		return nil
 	})
 	f.BoolVar(&o.askPerms, "permission-prompts", true, "send Claude's permission requests to the UI instead of denying them")
-	f.StringVar(&o.editor, "editor", os.Getenv("DASH_EDITOR"), "command that opens a worktree on this machine, e.g. \"code\" (or $DASH_EDITOR)")
+	o.envFlag(f, &o.editor, "editor", "DASH_EDITOR", "command that opens a worktree on this machine, e.g. \"code\" (or $DASH_EDITOR)")
 	f.BoolVar(&o.autoTitles, "auto-titles", true, "name tasks created without a title and summarise finished ones (a short claude call with -title-model)")
 	f.StringVar(&o.titleModel, "title-model", "haiku", "model for automatic titles and summaries")
 	hostname, _ := os.Hostname()
 	f.StringVar(&o.machine, "name", strings.ToLower(strings.Split(hostname, ".")[0]), "this computer's name in the dashboard")
-	f.StringVar(&o.publicURL, "public-url", "", "public HTTPS origin (e.g. https://dash.example.com) that serves /mcp with OAuth for claude.ai custom connectors and, on a hub, takes GitHub webhooks for builds (see docs/github-webhooks.md); empty = off (or $DASH_PUBLIC_URL)")
-	f.StringVar(&o.previewDomain, "preview-domain", "", "serve each task's live preview at https://<task>.<this domain>, e.g. preview.dash.example.com; needs a wildcard DNS record and certificate (see docs/previews.md; or $DASH_PREVIEW_DOMAIN)")
-	f.StringVar(&o.orgDomain, "org-domain", "", "serve each organization at https://<slug>.<this domain>, e.g. dash.example.com; needs a wildcard DNS record and certificate (see docs/deploy.md; or $DASH_ORG_DOMAIN). Empty = off")
-	f.StringVar(&o.orgReserved, "org-reserved", "", "comma-separated subdomains no organization may take, replacing the defaults ("+strings.Join(store.DefaultReservedSlugs, ",")+"); the preview domain's label is always reserved (or $DASH_ORG_RESERVED)")
-	f.StringVar(&o.webhookPrivate, "webhook-private", "", "let outgoing notification webhooks reach private, loopback and link-local addresses: on, off, or empty = on unless Stripe billing is configured, signup is open or Dash is internet-facing (-public-url or -trust-proxy), i.e. on an invite-only private Dash (or $DASH_WEBHOOK_PRIVATE)")
-	f.StringVar(&o.mcpPrivate, "mcp-private", "", "let users' remote MCP servers (Account → MCP servers) and their sign-in be on private, loopback and link-local addresses, and http on localhost: on or off (default off; or $DASH_MCP_PRIVATE)")
-	f.StringVar(&o.allowUnsafe, "allow-unsafe", "", "start an internet-facing Dash (-public-url or -trust-proxy) despite these failed safety checks, with a warning: comma-separated "+strings.Join(exposureChecks, ",")+", or all (see docs/deploy.md; or $DASH_ALLOW_UNSAFE)")
+	o.envFlag(f, &o.publicURL, "public-url", "DASH_PUBLIC_URL", "public HTTPS origin (e.g. https://dash.example.com) that serves /mcp with OAuth for claude.ai custom connectors and, on a hub, takes GitHub webhooks for builds (see docs/github-webhooks.md); empty = off (or $DASH_PUBLIC_URL)")
+	o.envFlag(f, &o.previewDomain, "preview-domain", "DASH_PREVIEW_DOMAIN", "serve each task's live preview at https://<task>.<this domain>, e.g. preview.dash.example.com; needs a wildcard DNS record and certificate (see docs/previews.md; or $DASH_PREVIEW_DOMAIN)")
+	o.envFlag(f, &o.orgDomain, "org-domain", "DASH_ORG_DOMAIN", "serve each organization at https://<slug>.<this domain>, e.g. dash.example.com; needs a wildcard DNS record and certificate (see docs/deploy.md; or $DASH_ORG_DOMAIN). Empty = off")
+	o.envFlag(f, &o.orgReserved, "org-reserved", "DASH_ORG_RESERVED", "comma-separated subdomains no organization may take, replacing the defaults ("+strings.Join(store.DefaultReservedSlugs, ",")+"); the preview domain's label is always reserved (or $DASH_ORG_RESERVED)")
+	o.envFlag(f, &o.webhookPrivate, "webhook-private", "DASH_WEBHOOK_PRIVATE", "let outgoing notification webhooks reach private, loopback and link-local addresses: on, off, or empty = on unless Stripe billing is configured, signup is open or Dash is internet-facing (-public-url or -trust-proxy), i.e. on an invite-only private Dash (or $DASH_WEBHOOK_PRIVATE)")
+	o.envFlag(f, &o.mcpPrivate, "mcp-private", "DASH_MCP_PRIVATE", "let users' remote MCP servers (Account → MCP servers) and their sign-in be on private, loopback and link-local addresses, and http on localhost: on or off (default off; or $DASH_MCP_PRIVATE)")
+	o.envFlag(f, &o.allowUnsafe, "allow-unsafe", "DASH_ALLOW_UNSAFE", "start an internet-facing Dash (-public-url or -trust-proxy) despite these failed safety checks, with a warning: comma-separated "+strings.Join(exposureChecks, ",")+", or all (see docs/deploy.md; or $DASH_ALLOW_UNSAFE)")
 	f.DurationVar(&o.previewIdle, "preview-idle", preview.DefaultIdle, "stop a live preview after this long without traffic")
 	f.DurationVar(&o.scanTimeout, "scan-timeout", scan.DefaultRunTimeout, "stop a scan's Claude run after this long and mark it failed")
 	f.BoolVar(&o.scanSchedules, "scan-schedules", true, "run scans (.dash/scans) on their schedules; off = only when started by hand")
 	f.StringVar(&o.envFile, "env", ".env", "file with DASH_USERNAME / DASH_PASSWORD (real env vars take precedence)")
 	f.BoolVar(&o.signup, "signup", false, "open signup: anyone may create an account with their email address (needs SMTP and -public-url; see docs/signup.md; or DASH_SIGNUP=1)")
-	f.StringVar(&o.smtpHost, "smtp-host", "", "SMTP server for signup, password-reset and summary emails (or $DASH_SMTP_HOST)")
+	o.envFlag(f, &o.smtpHost, "smtp-host", "DASH_SMTP_HOST", "SMTP server for signup, password-reset and summary emails (or $DASH_SMTP_HOST)")
 	f.IntVar(&o.smtpPort, "smtp-port", 0, "SMTP port: 587 (STARTTLS) or 465 (TLS) (default $DASH_SMTP_PORT, else 587)")
-	f.StringVar(&o.smtpUser, "smtp-user", "", "SMTP username, with $DASH_SMTP_PASSWORD (or $DASH_SMTP_USERNAME)")
-	f.StringVar(&o.smtpFrom, "smtp-from", "", "From address of Dash's emails, e.g. \"Dash <dash@example.com>\" (or $DASH_SMTP_FROM)")
-	f.StringVar(&o.stripeKey, "stripe-secret-key", "", "Stripe secret key: turns on per-seat billing of orgs with two or more members (see docs/billing.md; or $STRIPE_SECRET_KEY)")
-	f.StringVar(&o.stripeWebhook, "stripe-webhook-secret", "", "signing secret of the Stripe webhook endpoint /api/billing/webhook (or $STRIPE_WEBHOOK_SECRET)")
-	f.StringVar(&o.stripePrice, "stripe-price", "", "Stripe price id (price_…) of the recurring per-seat price (or $STRIPE_PRICE_ID)")
-	f.StringVar(&o.stripeIndividual, "stripe-individual-price", "", "Stripe price id (price_…) of a recurring price individuals are asked, not made, to pay; unset: individuals are free (or $STRIPE_INDIVIDUAL_PRICE_ID)")
+	o.envFlag(f, &o.smtpUser, "smtp-user", "DASH_SMTP_USERNAME", "SMTP username, with $DASH_SMTP_PASSWORD (or $DASH_SMTP_USERNAME)")
+	o.envFlag(f, &o.smtpFrom, "smtp-from", "DASH_SMTP_FROM", "From address of Dash's emails, e.g. \"Dash <dash@example.com>\" (or $DASH_SMTP_FROM)")
+	o.envFlag(f, &o.stripeKey, "stripe-secret-key", "STRIPE_SECRET_KEY", "Stripe secret key: turns on per-seat billing of orgs with two or more members (see docs/billing.md; or $STRIPE_SECRET_KEY)")
+	o.envFlag(f, &o.stripeWebhook, "stripe-webhook-secret", "STRIPE_WEBHOOK_SECRET", "signing secret of the Stripe webhook endpoint /api/billing/webhook (or $STRIPE_WEBHOOK_SECRET)")
+	o.envFlag(f, &o.stripePrice, "stripe-price", "STRIPE_PRICE_ID", "Stripe price id (price_…) of the recurring per-seat price (or $STRIPE_PRICE_ID)")
+	o.envFlag(f, &o.stripeIndividual, "stripe-individual-price", "STRIPE_INDIVIDUAL_PRICE_ID", "Stripe price id (price_…) of a recurring price individuals are asked, not made, to pay; unset: individuals are free (or $STRIPE_INDIVIDUAL_PRICE_ID)")
 	f.IntVar(&o.trialDays, "billing-trial-days", -1, fmt.Sprintf("trial of an org's first subscription, in days; 0 = none (default $DASH_BILLING_TRIAL_DAYS, else %d)", billing.DefaultTrialDays))
 	f.DurationVar(&o.billingGrace, "billing-grace", 0, fmt.Sprintf("how long an org may need a subscription it doesn't have before its board becomes read-only (default $DASH_BILLING_GRACE, else %s)", billing.DefaultGrace))
-	f.StringVar(&o.brandName, "brand-name", "", "product name in page titles, the sign-in pages and emails (default \"Dash\"; or $DASH_BRAND_NAME; see docs/branding.md)")
-	f.StringVar(&o.sourceURL, "source-url", "", "the \"Source code\" link in every page's footer, for the AGPL (default the upstream repository; or $DASH_SOURCE_URL)")
-	f.StringVar(&o.termsURL, "terms-url", "", "terms of service, linked in the footer (or $DASH_TERMS_URL)")
-	f.StringVar(&o.privacyURL, "privacy-url", "", "privacy policy, linked in the footer (or $DASH_PRIVACY_URL)")
-	f.StringVar(&o.termsFile, "terms-file", "", "an HTML file with your terms of service, served at /terms and linked in the footer (or $DASH_TERMS_FILE)")
-	f.StringVar(&o.privacyFile, "privacy-file", "", "an HTML file with your privacy policy, served at /privacy and linked in the footer (or $DASH_PRIVACY_FILE)")
-	f.StringVar(&o.contactEmail, "contact-email", "", "address people can write to, in the footer and emails (or $DASH_CONTACT_EMAIL)")
-	f.StringVar(&o.logo, "logo", "", "image file shown instead of Dash's mark on the pages (or $DASH_LOGO)")
+	o.envFlag(f, &o.brandName, "brand-name", "DASH_BRAND_NAME", "product name in page titles, the sign-in pages and emails (default \"Dash\"; or $DASH_BRAND_NAME; see docs/branding.md)")
+	o.envFlag(f, &o.sourceURL, "source-url", "DASH_SOURCE_URL", "the \"Source code\" link in every page's footer, for the AGPL (default the upstream repository; or $DASH_SOURCE_URL)")
+	o.envFlag(f, &o.termsURL, "terms-url", "DASH_TERMS_URL", "terms of service, linked in the footer (or $DASH_TERMS_URL)")
+	o.envFlag(f, &o.privacyURL, "privacy-url", "DASH_PRIVACY_URL", "privacy policy, linked in the footer (or $DASH_PRIVACY_URL)")
+	o.envFlag(f, &o.termsFile, "terms-file", "DASH_TERMS_FILE", "an HTML file with your terms of service, served at /terms and linked in the footer (or $DASH_TERMS_FILE)")
+	o.envFlag(f, &o.privacyFile, "privacy-file", "DASH_PRIVACY_FILE", "an HTML file with your privacy policy, served at /privacy and linked in the footer (or $DASH_PRIVACY_FILE)")
+	o.envFlag(f, &o.contactEmail, "contact-email", "DASH_CONTACT_EMAIL", "address people can write to, in the footer and emails (or $DASH_CONTACT_EMAIL)")
+	o.envFlag(f, &o.logo, "logo", "DASH_LOGO", "image file shown instead of Dash's mark on the pages (or $DASH_LOGO)")
 	f.BoolVar(&o.landing, "landing", false, "show a landing page at / to visitors who aren't signed in, instead of the sign-in page (or DASH_LANDING=1)")
-	f.StringVar(&o.teamPrice, "team-price", "", "the team plan's price on the landing page, as shown, e.g. \"€5 per seat / month\" (or $DASH_TEAM_PRICE)")
-	f.StringVar(&o.individualPrice, "individual-price", "", "the individual price on the landing page and in Billing, as shown, e.g. \"€5 / month\" (or $DASH_INDIVIDUAL_PRICE)")
-	f.StringVar(&o.pricingURL, "pricing-url", "", "where the landing page's \"see pricing\" links to when -team-price isn't set (or $DASH_PRICING_URL)")
+	o.envFlag(f, &o.teamPrice, "team-price", "DASH_TEAM_PRICE", "the team plan's price on the landing page, as shown, e.g. \"€5 per seat / month\" (or $DASH_TEAM_PRICE)")
+	o.envFlag(f, &o.individualPrice, "individual-price", "DASH_INDIVIDUAL_PRICE", "the individual price on the landing page and in Billing, as shown, e.g. \"€5 / month\" (or $DASH_INDIVIDUAL_PRICE)")
+	o.envFlag(f, &o.pricingURL, "pricing-url", "DASH_PRICING_URL", "where the landing page's \"see pricing\" links to when -team-price isn't set (or $DASH_PRICING_URL)")
 	// Removed flags, still accepted so an old start command keeps working.
 	for _, name := range removedFlags {
 		f.Func(name, "removed and ignored: the hub never runs Claude or tasks itself", func(string) error {
@@ -252,7 +270,7 @@ func parseFlags(args []string, runnerMode bool) *options {
 		f.StringVar(&o.hubServer, "server", "", "the hub's URL, e.g. https://dash.example.com (saved after registering)")
 		f.StringVar(&o.regCode, "code", "", "registration code from the hub's Runners page (only the first time, or to register again)")
 		f.DurationVar(&o.offlineGrace, "offline-grace", 10*time.Minute, "when the hub has been unreachable this long, stop running tasks and mark them interrupted (0 = never)")
-		f.StringVar(&o.githubProtocol, "github-protocol", "", "how this runner clones, fetches and pushes the hub's GitHub projects: auto (ssh, else https with gh's login when this computer's SSH can't read the repository), ssh (git@github.com:…, with this computer's SSH keys) or https (https://github.com/…, with gh's login or a git credential helper) (default $DASH_GITHUB_PROTOCOL, else auto); a project's clone URL, when set, is used as it is")
+		o.envFlag(f, &o.githubProtocol, "github-protocol", "DASH_GITHUB_PROTOCOL", "how this runner clones, fetches and pushes the hub's GitHub projects: auto (ssh, else https with gh's login when this computer's SSH can't read the repository), ssh (git@github.com:…, with this computer's SSH keys) or https (https://github.com/…, with gh's login or a git credential helper) (default $DASH_GITHUB_PROTOCOL, else auto); a project's clone URL, when set, is used as it is")
 		// Deprecated: a runner always takes commands from the hub. Still
 		// accepted (hidden from -h) so an old start command keeps working.
 		f.BoolFunc("hub-commands", "deprecated, no effect", func(string) error {
@@ -283,26 +301,10 @@ func parseFlags(args []string, runnerMode bool) *options {
 // resolveEnv fills in the settings left empty on the command line from the
 // environment (after the env file is read).
 func (o *options) resolveEnv() {
-	o.publicURL = envOr(o.publicURL, "DASH_PUBLIC_URL")
-	o.previewDomain = envOr(o.previewDomain, "DASH_PREVIEW_DOMAIN")
-	o.orgDomain = envOr(o.orgDomain, "DASH_ORG_DOMAIN")
-	o.metricsAddr = envOr(o.metricsAddr, "DASH_METRICS_ADDR")
-	o.githubProtocol = envOr(o.githubProtocol, "DASH_GITHUB_PROTOCOL")
-	o.claudeSandbox = envOr(o.claudeSandbox, "DASH_CLAUDE_SANDBOX")
-	o.taskMemory = envOr(o.taskMemory, memlimit.Env)
-	// Branding (docs/branding.md).
-	o.brandName = envOr(o.brandName, "DASH_BRAND_NAME")
-	o.sourceURL = envOr(o.sourceURL, "DASH_SOURCE_URL")
-	o.termsURL = envOr(o.termsURL, "DASH_TERMS_URL")
-	o.privacyURL = envOr(o.privacyURL, "DASH_PRIVACY_URL")
-	o.termsFile = envOr(o.termsFile, "DASH_TERMS_FILE")
-	o.privacyFile = envOr(o.privacyFile, "DASH_PRIVACY_FILE")
-	o.contactEmail = envOr(o.contactEmail, "DASH_CONTACT_EMAIL")
-	o.logo = envOr(o.logo, "DASH_LOGO")
+	for _, e := range o.envFlags {
+		*e.p = envOr(*e.p, e.env)
+	}
 	o.landing = o.landing || envBool("DASH_LANDING")
-	o.teamPrice = envOr(o.teamPrice, "DASH_TEAM_PRICE")
-	o.individualPrice = envOr(o.individualPrice, "DASH_INDIVIDUAL_PRICE")
-	o.pricingURL = envOr(o.pricingURL, "DASH_PRICING_URL")
 }
 
 // sandbox is the command that runs Claude for tasks and scans
@@ -507,7 +509,7 @@ func (a *app) configureOrgDomain() {
 	if o.orgDomain == "" || o.runnerMode {
 		return
 	}
-	d, err := orgdomain.New(o.orgDomain, orgdomain.ParseList(envOr(o.orgReserved, "DASH_ORG_RESERVED")), o.previewDomain)
+	d, err := orgdomain.New(o.orgDomain, orgdomain.ParseList(o.orgReserved), o.previewDomain)
 	if err != nil {
 		fatal("org subdomains", "err", err)
 	}
@@ -872,8 +874,8 @@ func (a *app) configureServer() {
 	}
 	if !o.runnerMode {
 		configureMail(authn, o.signup, mail.Config{
-			Host: envOr(o.smtpHost, "DASH_SMTP_HOST"), Port: o.smtpPort, Username: envOr(o.smtpUser, "DASH_SMTP_USERNAME"),
-			Password: os.Getenv("DASH_SMTP_PASSWORD"), From: envOr(o.smtpFrom, "DASH_SMTP_FROM"),
+			Host: o.smtpHost, Port: o.smtpPort, Username: o.smtpUser,
+			Password: os.Getenv("DASH_SMTP_PASSWORD"), From: o.smtpFrom,
 		}, o.publicURL)
 		if missing := apiSrv.Brand.MissingLegal(); authn.SignupOpen() && len(missing) > 0 {
 			slog.Warn("open signup on without terms, privacy policy or contact: publish them before others sign up (docs/privacy.md)",
@@ -887,7 +889,7 @@ func (a *app) configureServer() {
 		PublicURL: o.publicURL, TrustProxy: o.trustProxy, Addr: o.addr,
 		Username: a.user, Password: os.Getenv("DASH_PASSWORD"),
 		SignupOpen: authn.SignupOpen(), MailOn: authn.MailOn(),
-		AllowUnsafe: envOr(o.allowUnsafe, "DASH_ALLOW_UNSAFE"),
+		AllowUnsafe: o.allowUnsafe,
 	}
 	if o.runnerMode && !o.addrSet {
 		a.exposed = exposure{}
@@ -904,10 +906,10 @@ func (a *app) configureServer() {
 func (a *app) setupHub() {
 	o, st, events, ctx, apiSrv, authn, todos := a.o, a.st, a.events, a.ctx, a.apiSrv, a.authn, a.todos
 	apiSrv.Billing = configureBilling(st.Accounts(), billing.Config{
-		SecretKey:         envOr(o.stripeKey, "STRIPE_SECRET_KEY"),
-		WebhookSecret:     envOr(o.stripeWebhook, "STRIPE_WEBHOOK_SECRET"),
-		PriceID:           envOr(o.stripePrice, "STRIPE_PRICE_ID"),
-		IndividualPriceID: envOr(o.stripeIndividual, "STRIPE_INDIVIDUAL_PRICE_ID"),
+		SecretKey:         o.stripeKey,
+		WebhookSecret:     o.stripeWebhook,
+		PriceID:           o.stripePrice,
+		IndividualPriceID: o.stripeIndividual,
 		IndividualPrice:   apiSrv.Brand.IndividualPrice,
 		TrialDays:         o.trialDays,
 		Grace:             o.billingGrace,
@@ -930,7 +932,7 @@ func (a *app) setupHub() {
 	// internet-facing hub: none of them may reach this hub's network by
 	// default.
 	public := apiSrv.Billing != nil || authn.SignupOpen() || a.exposed.Public()
-	wp := envOr(o.webhookPrivate, "DASH_WEBHOOK_PRIVATE")
+	wp := o.webhookPrivate
 	allowPrivate, err := webhookPrivateAllowed(wp, public)
 	if err != nil {
 		fatal("-webhook-private", "err", err)
@@ -951,7 +953,7 @@ func (a *app) setupHub() {
 	apiSrv.Notify = notifier
 	// Users' remote MCP servers: the hub signs in to them and proxies its
 	// runners' calls, so their tokens stay here.
-	mcpPrivate, err := webhookPrivateAllowed(envOr(o.mcpPrivate, "DASH_MCP_PRIVATE"), true)
+	mcpPrivate, err := webhookPrivateAllowed(o.mcpPrivate, true)
 	if err != nil {
 		fatal("-mcp-private", "err", err)
 	}
@@ -1430,7 +1432,7 @@ func (a *app) fixProjects() {
 // startWorkers starts backups, CI, scans, previews, tasks and merges.
 func (a *app) startWorkers() {
 	o, ctx := a.o, a.ctx
-	if dir := envOr(o.backupDir, "DASH_BACKUP_DIR"); dir != "" {
+	if dir := o.backupDir; dir != "" {
 		every, keep, err := backupSchedule(o.backupEvery, o.backupKeep)
 		if err != nil {
 			fatal("backups", "err", err)

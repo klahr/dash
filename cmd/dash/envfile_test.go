@@ -1,6 +1,8 @@
 package main
 
 import (
+	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,5 +54,40 @@ func TestLoadEnvFilesRunner(t *testing.T) {
 	}
 	if path, err := loadEnvFiles(bad); err == nil || path != filepath.Join(dir, "baddata", "runner.env") {
 		t.Errorf("directory as runner.env: %q, %v", path, err)
+	}
+}
+
+// An env-backed flag left empty on the command line takes its variable from
+// the env file (resolveEnv runs after loadEnvFiles); one given wins.
+func TestEnvFlagFromEnvFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("DASH_TEST_EDITOR=code\nDASH_TEST_GIVEN=file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"DASH_TEST_EDITOR", "DASH_TEST_GIVEN"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	o := &options{envFile: filepath.Join(dir, ".env")}
+	f := flag.NewFlagSet("dash", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	var editor, given string
+	o.envFlag(f, &editor, "editor", "DASH_TEST_EDITOR", "opens a worktree")
+	o.envFlag(f, &given, "given", "DASH_TEST_GIVEN", "named already ($DASH_TEST_GIVEN)")
+	if err := f.Parse([]string{"-given", "flag"}); err != nil {
+		t.Fatal(err)
+	}
+	if u := f.Lookup("editor").Usage; u != "opens a worktree (or $DASH_TEST_EDITOR)" {
+		t.Errorf("usage = %q", u)
+	}
+	if u := f.Lookup("given").Usage; u != "named already ($DASH_TEST_GIVEN)" {
+		t.Errorf("usage = %q", u)
+	}
+	if _, err := loadEnvFiles(o); err != nil {
+		t.Fatal(err)
+	}
+	o.resolveEnv()
+	if editor != "code" || given != "flag" {
+		t.Errorf("editor = %q, given = %q; want code, flag", editor, given)
 	}
 }

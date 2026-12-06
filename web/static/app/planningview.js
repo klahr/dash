@@ -44,11 +44,13 @@ async function openWork(l) {
 // of no project. The message box starts with the card's title and id, for
 // Claude to read it with get_card; nothing is sent until you add your question.
 async function askAboutCard(c) {
-  let target = chat, tab = "general";
+  let target = chat, tab = "general", loading = null;
   if (c.project_id) {
     const p = (state.projects || []).find((x) => x.id === c.project_id && !x.prefix);
     if (!p) throw new Error("The card's project isn't on this dashboard.");
-    if (state.project?.id !== p.id || state.project?.prefix) await selectProject(p, { follow: false });
+    // The project is picked at once; its board data loads after (from its
+    // runner, which may take seconds): the chat doesn't wait for it.
+    if (state.project?.id !== p.id || state.project?.prefix) loading = selectProject(p, { follow: false });
     target = projectChatFor(p).chat;
     tab = "project";
   }
@@ -59,4 +61,5 @@ async function askAboutCard(c) {
   input.dispatchEvent(new Event("input"));
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+  await loading;
 }

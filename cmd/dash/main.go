@@ -74,6 +74,7 @@ func main() {
 
 	// The env file first: it may set the log format too.
 	envFile, envErr := loadEnvFiles(o)
+	o.resolveEnv() // the flags' env fallbacks, now that the env file is read
 	logOut := io.Writer(os.Stderr)
 	if runnerMode && o.logFile != "" {
 		superviseRunner(o.logFile) // on Windows, from its scheduled task: never returns
@@ -88,7 +89,7 @@ func main() {
 		logOut = f
 		hideConsole() // its window would show nothing
 	}
-	logger, err := newLogger(logOut, envOr(o.logFormat, "DASH_LOG_FORMAT"), envOr(o.logLevel, "DASH_LOG_LEVEL"))
+	logger, err := newLogger(logOut, o.logFormat, o.logLevel)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dash:", err)
 		os.Exit(2)
@@ -110,7 +111,6 @@ func main() {
 	if envErr != nil {
 		fatal("read env file", "path", envFile, "err", envErr)
 	}
-	o.resolveEnv()
 	if u := start(o); u != nil && u.restarting() {
 		restartRunner(u.bin) // updated: on the new binary
 	}
