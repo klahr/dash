@@ -200,6 +200,22 @@ func TestRunnerExtThroughHub(t *testing.T) {
 			t.Fatalf("an unapproved batch with the runner's hub token: %d", res.StatusCode)
 		}
 	}
+	// A tool call hidden behind a key the upstream server reads differently
+	// (encoding/json matches keys case-insensitively, the last one winning).
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_issue","arguments":{}},"METHOD":"ping"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","method":"ping","params":{"name":"delete_issue"}}`,
+		`[{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_issue"},"Method":"ping"}]`,
+	} {
+		r := httptest.NewRequest(http.MethodPost, mcptools.ExtPath+ids[other], strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("an ambiguous call %s: %d %s", body, w.Code, w.Body)
+		}
+	}
 	if len(seen()) != 2 {
 		t.Fatalf("unapproved calls reached the server: %v", seen())
 	}
@@ -243,6 +259,48 @@ func TestRunnerExtThroughHub(t *testing.T) {
 	}
 	if len(seen()) != 3 {
 		t.Fatalf("calls that reached the server: %v", seen())
+	}
+}
+
+// parseRPCMessages reads fields by their exact names, as the upstream MCP
+// server does, and refuses messages it would read differently.
+func TestParseRPCMessages(t *testing.T) {
+	for _, c := range []struct {
+		body   string
+		ok     bool
+		method string
+		name   string
+		batch  bool
+		nMsgs  int
+	}{
+		{body: toolsCall, ok: true, method: "tools/call", name: "delete_issue", nMsgs: 1},
+		{body: ` [` + toolsCall + `,{"jsonrpc":"2.0","method":"notifications/initialized"}]`, ok: true, method: "tools/call", name: "delete_issue", batch: true, nMsgs: 2},
+		{body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, ok: true, method: "tools/list", nMsgs: 1},
+		{body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}`, ok: true, method: "tools/call", name: "x", nMsgs: 1},
+		// Only an upper-case key: the upstream server sees no method.
+		{body: `{"jsonrpc":"2.0","id":1,"METHOD":"tools/call","params":{"name":"x"}}`, ok: true, method: "", nMsgs: 1},
+		{body: `{"method":"tools/call","params":{"name":"x"},"METHOD":"ping"}`},
+		{body: `{"method":"tools/call","method":"ping"}`},
+		{body: `{"method":"tools/call","params":{"name":"evil","NAME":"allowed"}}`},
+		{body: `{"method":"tools/call","params":{"name":"evil","name":"allowed"}}`},
+		{body: `{"method":"tools/call","params":{"name":"x","ſame":1,"same":2}}`},
+		{body: `{"method":"tools/call","params":{"name":"x"},"meſſage":1,"message":2}`},
+		{body: `{"method":"tools/call","params":"x"}`},
+		{body: `{"method":7}`},
+		{body: `[1]`},
+		{body: `{"method":"ping"} {}`},
+		{body: "{\"method\":\"tools/call\",\"params\":{\"name\":\"x\xff\"}}"},
+	} {
+		msgs, batch, ok := parseRPCMessages([]byte(c.body))
+		if ok != c.ok {
+			t.Fatalf("%s: ok %v", c.body, ok)
+		}
+		if !ok {
+			continue
+		}
+		if batch != c.batch || len(msgs) != c.nMsgs || msgs[0].Method != c.method || msgs[0].Name != c.name {
+			t.Fatalf("%s: %v %+v", c.body, batch, msgs)
+		}
 	}
 }
 

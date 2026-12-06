@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/dispatch"
@@ -349,28 +350,10 @@ const errExtNotApproved = "nobody approved this tool call in Dash: this task run
 // (initialize, tools/list, notifications) need none. When not, it answers
 // w: a single call with a JSON-RPC error, so the run sees why.
 func (s *Server) extCallsApproved(w http.ResponseWriter, user int64, id string, run extRun, body []byte) bool {
-	type message struct {
-		ID     json.RawMessage `json:"id,omitempty"`
-		Method string          `json:"method"`
-		Params struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		} `json:"params"`
-	}
-	var msgs []message
-	batch := len(bytes.TrimSpace(body)) > 0 && bytes.TrimSpace(body)[0] == '['
-	if batch {
-		if json.Unmarshal(body, &msgs) != nil {
-			writeError(w, http.StatusBadRequest, "not a JSON-RPC request")
-			return false
-		}
-	} else {
-		var m message
-		if json.Unmarshal(body, &m) != nil {
-			writeError(w, http.StatusBadRequest, "not a JSON-RPC request")
-			return false
-		}
-		msgs = []message{m}
+	msgs, batch, ok := parseRPCMessages(body)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "not a JSON-RPC request, or an ambiguous one")
+		return false
 	}
 	server := ""
 	for _, m := range msgs {
@@ -390,7 +373,7 @@ func (s *Server) extCallsApproved(w http.ResponseWriter, user int64, id string, 
 			}
 		}
 		if server != "" && s.Dispatch != nil &&
-			s.Dispatch.ExtCallAllowed(run.todo, dispatch.ExtToolName(server, m.Params.Name), m.Params.Arguments) {
+			s.Dispatch.ExtCallAllowed(run.todo, dispatch.ExtToolName(server, m.Name), m.Args) {
 			continue
 		}
 		if batch || len(m.ID) == 0 {
@@ -402,6 +385,94 @@ func (s *Server) extCallsApproved(w http.ResponseWriter, user int64, id string, 
 		return false
 	}
 	return true
+}
+
+// rpcMessage is what extCallsApproved checks in one JSON-RPC message.
+type rpcMessage struct {
+	ID     json.RawMessage
+	Method string
+	Name   string          // params.name
+	Args   json.RawMessage // params.arguments
+}
+
+// parseRPCMessages reads body, a JSON-RPC message or batch, as the upstream
+// MCP server will, because the hub forwards body as it is: it reads the
+// fields by their exact names, where encoding/json's struct decoding matches
+// them case-insensitively (so {"method":"tools/call","METHOD":"ping"} would
+// look like a ping here and be a tool call there). A message, or the params
+// of a tools/call, with a key twice, or two keys that differ only in case, is
+// ambiguous and refused, as is a body that isn't valid UTF-8.
+func parseRPCMessages(body []byte) (msgs []rpcMessage, batch bool, ok bool) {
+	if !utf8.Valid(body) || !json.Valid(body) {
+		return nil, false, false
+	}
+	var raws []json.RawMessage
+	trimmed := bytes.TrimSpace(body)
+	batch = len(trimmed) > 0 && trimmed[0] == '['
+	if batch {
+		if json.Unmarshal(trimmed, &raws) != nil {
+			return nil, false, false
+		}
+	} else {
+		raws = []json.RawMessage{trimmed}
+	}
+	for _, raw := range raws {
+		fields, ok := exactFields(raw)
+		if !ok {
+			return nil, false, false
+		}
+		m := rpcMessage{ID: fields["id"]}
+		if v, has := fields["method"]; has && json.Unmarshal(v, &m.Method) != nil {
+			return nil, false, false
+		}
+		if m.Method == "tools/call" {
+			params, ok := exactFields(fields["params"])
+			if !ok {
+				return nil, false, false
+			}
+			if v, has := params["name"]; has && json.Unmarshal(v, &m.Name) != nil {
+				return nil, false, false
+			}
+			m.Args = params["arguments"]
+		}
+		msgs = append(msgs, m)
+	}
+	return msgs, batch, true
+}
+
+// exactFields returns the fields of raw, a JSON object, by their exact keys.
+// It refuses anything else, and an object with a key twice or two keys that
+// differ only in case.
+func exactFields(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	fields := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, isKey := tok.(string)
+		if !isKey {
+			return nil, false
+		}
+		for k := range fields {
+			if strings.EqualFold(k, key) {
+				return nil, false
+			}
+		}
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return nil, false
+		}
+		fields[key] = v
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	return fields, true
 }
 
 // runnerExtList answers GET tunnel.ExtPath: the MCP servers of a runner's run.
