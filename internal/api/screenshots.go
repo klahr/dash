@@ -21,52 +21,36 @@ import (
 // maxShot bounds a picture fetched from a runner.
 const maxShot = 8 << 20
 
-// todoScreenshot handles GET /api/todos/{tid}/screenshots/{name}.
-func (s *Server) todoScreenshot(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
-	}
-	name := r.PathValue("name")
-	if !screenshot.ValidName(name) || !t.Screenshots.Has(name) {
-		writeErr(w, fmt.Errorf("%w: %v", store.ErrNotFound, screenshot.ErrNoPicture))
-		return
-	}
-	var b []byte
-	var err error
-	if t.OnRunner() {
-		b, err = sv.fetchFromRunner(r.Context(), t, "screenshots/"+url.PathEscape(name))
-		if err == nil && len(b) > maxShot {
-			err = fmt.Errorf("%w: the screenshot is too large", errBadRequest)
+// todoScreenshot handles GET /api/todos/{tid}/screenshots/{name}, and on a
+// runner the hub's GET /api/hub/tasks/{htid}/screenshots/{name} for a task
+// it sent here.
+func (s *Server) todoScreenshot(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
+			return
 		}
-	} else {
-		b, err = s.readShot(t, name)
+		name := r.PathValue("name")
+		if !screenshot.ValidName(name) || !t.Screenshots.Has(name) {
+			writeErr(w, fmt.Errorf("%w: %v", store.ErrNotFound, screenshot.ErrNoPicture))
+			return
+		}
+		var b []byte
+		var err error
+		if t.OnRunner() {
+			b, err = sv.fetchFromRunner(r.Context(), t, "screenshots/"+url.PathEscape(name))
+			if err == nil && len(b) > maxShot {
+				err = fmt.Errorf("%w: the screenshot is too large", errBadRequest)
+			}
+		} else {
+			b, err = s.readShot(t, name)
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeShot(w, b)
 	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeShot(w, b)
-}
-
-// hubTaskScreenshot handles GET /api/hub/tasks/{htid}/screenshots/{name} on
-// a runner: the hub's todoScreenshot for a task it sent here.
-func (s *Server) hubTaskScreenshot(w http.ResponseWriter, r *http.Request) {
-	_, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	name := r.PathValue("name")
-	if !t.Screenshots.Has(name) {
-		writeErr(w, fmt.Errorf("%w: %v", store.ErrNotFound, screenshot.ErrNoPicture))
-		return
-	}
-	b, err := s.readShot(t, name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeShot(w, b)
 }
 
 func (s *Server) readShot(t model.Todo, name string) ([]byte, error) {

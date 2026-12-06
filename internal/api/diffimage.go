@@ -114,52 +114,36 @@ func (s *Server) commitImage(w http.ResponseWriter, r *http.Request) {
 }
 
 // todoImage handles GET /api/todos/{tid}/image: an image the task changed,
-// as its changes have it (side=new) or as they started from (side=old).
-func (s *Server) todoImage(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
-	}
-	name, old, err := diffImageQuery(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	var b []byte
-	if t.OnRunner() {
-		side := "new"
-		if old {
-			side = "old"
+// as its changes have it (side=new) or as they started from (side=old). On a
+// runner it handles the hub's GET /api/hub/tasks/{htid}/image too, for a
+// task it sent here.
+func (s *Server) todoImage(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
+			return
 		}
-		b, err = sv.fetchFromRunner(r.Context(), t, "image?"+url.Values{"path": {name}, "side": {side}}.Encode())
-	} else {
-		b, err = sv.taskImage(r.Context(), t, name, old)
+		name, old, err := diffImageQuery(r)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		var b []byte
+		if t.OnRunner() {
+			side := "new"
+			if old {
+				side = "old"
+			}
+			b, err = sv.fetchFromRunner(r.Context(), t, "image?"+url.Values{"path": {name}, "side": {side}}.Encode())
+		} else {
+			b, err = sv.taskImage(r.Context(), t, name, old)
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeDiffImage(w, name, b)
 	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeDiffImage(w, name, b)
-}
-
-// hubTaskImage handles GET /api/hub/tasks/{htid}/image on a runner: the
-// hub's todoImage for a task it sent here.
-func (s *Server) hubTaskImage(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	name, old, err := diffImageQuery(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	b, err := sv.taskImage(r.Context(), t, name, old)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeDiffImage(w, name, b)
 }
 
 // taskImage reads name from either side of t's changes, here: the same

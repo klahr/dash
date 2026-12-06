@@ -15,7 +15,7 @@ import (
 // file as the task's branch has it, and saving commits the new content on
 // top of that branch (in its worktree), so approving lands the edit with
 // Claude's work. A task a hub sent to a runner is edited on the runner,
-// through the hub (hubTaskFile).
+// through the hub (the same handlers, on /api/hub/tasks/{htid}/file).
 
 // todoFileEdit is a saved edit: name's new content, made from the file at
 // Blob on the task's branch ("" for a file the branch hasn't got).
@@ -51,120 +51,88 @@ func editableInReview(t model.Todo) error {
 }
 
 // todoFile handles GET /api/todos/{tid}/file?path=: the file as the task's
-// branch has it.
-func (s *Server) todoFile(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
-	}
-	name, err := cleanRepoPath(r.URL.Query().Get("path"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if err := editableInReview(t); err != nil {
-		writeErr(w, err)
-		return
-	}
-	var res fileContent
-	if t.OnRunner() {
-		err = sv.onRunner(r.Context(), t, func(ctx context.Context) error {
-			return sv.s.Dispatch.TaskFile(ctx, t, name, &res)
-		})
-	} else {
-		res, err = sv.worktreeFile(r.Context(), t, name)
-	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-// saveTodoFile handles PUT /api/todos/{tid}/file: commits an edit on the
-// task's branch.
-func (s *Server) saveTodoFile(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
-	}
-	var req todoFileEdit
-	if err := decode(r, &req); err != nil {
-		writeErr(w, err)
-		return
-	}
-	if err := editableInReview(t); err != nil {
-		writeErr(w, err)
-		return
-	}
-	var (
-		res todoFileSaved
-		err error
-	)
-	if t.OnRunner() {
-		if req.Path, err = cleanRepoPath(req.Path); err != nil {
-			writeErr(w, err)
+// branch has it. On a runner it handles the hub's GET
+// /api/hub/tasks/{htid}/file too, for a task it sent here.
+func (s *Server) todoFile(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
 			return
 		}
-		// The runner commits the edit (several git commands), which on a
-		// large repo or a busy machine takes longer than onRunner's 30s.
-		err = sv.onRunnerFor(r.Context(), t, 2*time.Minute, func(ctx context.Context) error {
-			return sv.s.Dispatch.SaveTaskFile(ctx, t, req, &res)
-		})
-		if err == nil {
-			// The runner reports the task's new size too; show it right away.
-			t, err = sv.data.UpdateTodo(t.ID, func(x *model.Todo) error {
-				x.DiffFiles, x.DiffAdd, x.DiffDel = res.DiffFiles, res.DiffAdd, res.DiffDel
-				x.NoChanges = x.NoChanges && res.DiffFiles == 0 // edited: it has changes now
-				return nil
-			})
-		}
-	} else {
-		res, err = sv.commitTodoFile(r.Context(), t, req)
-	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-// hubTaskFile handles GET and PUT /api/hub/tasks/{htid}/file on a runner:
-// the hub's todoFile and saveTodoFile for a task it sent here.
-func (s *Server) hubTaskFile(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	if err := editableInReview(t); err != nil {
-		writeErr(w, err)
-		return
-	}
-	if r.Method == http.MethodGet {
 		name, err := cleanRepoPath(r.URL.Query().Get("path"))
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		res, err := sv.worktreeFile(r.Context(), t, name)
+		if err := editableInReview(t); err != nil {
+			writeErr(w, err)
+			return
+		}
+		var res fileContent
+		if t.OnRunner() {
+			err = sv.onRunner(r.Context(), t, func(ctx context.Context) error {
+				return sv.s.Dispatch.TaskFile(ctx, t, name, &res)
+			})
+		} else {
+			res, err = sv.worktreeFile(r.Context(), t, name)
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
-		return
 	}
-	var req todoFileEdit
-	if err := decode(r, &req); err != nil {
-		writeErr(w, err)
-		return
+}
+
+// saveTodoFile handles PUT /api/todos/{tid}/file: commits an edit on the
+// task's branch. On a runner it handles the hub's PUT
+// /api/hub/tasks/{htid}/file too, for a task it sent here.
+func (s *Server) saveTodoFile(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
+			return
+		}
+		var req todoFileEdit
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := editableInReview(t); err != nil {
+			writeErr(w, err)
+			return
+		}
+		var (
+			res todoFileSaved
+			err error
+		)
+		if t.OnRunner() {
+			if req.Path, err = cleanRepoPath(req.Path); err != nil {
+				writeErr(w, err)
+				return
+			}
+			// The runner commits the edit (several git commands), which on a
+			// large repo or a busy machine takes longer than onRunner's 30s.
+			err = sv.onRunnerFor(r.Context(), t, 2*time.Minute, func(ctx context.Context) error {
+				return sv.s.Dispatch.SaveTaskFile(ctx, t, req, &res)
+			})
+			if err == nil {
+				// The runner reports the task's new size too; show it right away.
+				t, err = sv.data.UpdateTodo(t.ID, func(x *model.Todo) error {
+					x.DiffFiles, x.DiffAdd, x.DiffDel = res.DiffFiles, res.DiffAdd, res.DiffDel
+					x.NoChanges = x.NoChanges && res.DiffFiles == 0 // edited: it has changes now
+					return nil
+				})
+			}
+		} else {
+			res, err = sv.commitTodoFile(r.Context(), t, req)
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
 	}
-	res, err := sv.commitTodoFile(r.Context(), t, req)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 // worktreeFile reads name as t's branch has it, here.

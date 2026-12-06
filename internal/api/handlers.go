@@ -1493,45 +1493,53 @@ func (s *Server) todoChanges(ctx context.Context, p model.Project, t model.Todo)
 	return s.Git.Diff(ctx, p.ID, p.Path, p.For(t).Base(), t.Worktree.Branch)
 }
 
-func (s *Server) todoLog(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
-	if !ok {
-		return
-	}
-	log, err := sv.log(r.PathValue("tid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeText(w, log)
-}
-
-// todoEvents is the todo's worker events, oldest first, for its timeline.
-func (s *Server) todoEvents(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.todo(w, r)
-	if !ok {
-		return
-	}
-	if t.OnRunner() {
-		b, err := sv.fetchFromRunner(r.Context(), t, "events")
+// todoLog is the todo's log (GET /api/todos/{tid}/log, and on a runner the
+// hub's GET /api/hub/tasks/{htid}/log for a task it sent here).
+func (s *Server) todoLog(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
+			return
+		}
+		log, err := sv.log(t.ID)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		if merged, ok := s.withHubNotes(t.ID, b); ok {
-			writeJSON(w, http.StatusOK, merged)
+		writeText(w, log)
+	}
+}
+
+// todoEvents is the todo's worker events, oldest first, for its timeline
+// (GET /api/todos/{tid}/events, and on a runner the hub's GET
+// /api/hub/tasks/{htid}/events for a task it sent here).
+func (s *Server) todoEvents(lookup taskLookup) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sv, t, ok := lookup(w, r)
+		if !ok {
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(b)
-		return
+		if t.OnRunner() {
+			b, err := sv.fetchFromRunner(r.Context(), t, "events")
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			if merged, ok := s.withHubNotes(t.ID, b); ok {
+				writeJSON(w, http.StatusOK, merged)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(b)
+			return
+		}
+		evs, err := s.Todos.Log.Events(t.ID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, evs)
 	}
-	evs, err := s.Todos.Log.Events(r.PathValue("tid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, evs)
 }
 
 // reworkTodo sends a reviewed (or failed) todo back to the queue with

@@ -63,12 +63,12 @@ func (s *Server) hubTaskRoutes(mux routeMux) {
 	mux.HandleFunc("GET /api/hub/tasks/{htid}/diff", s.hubDiff)
 	mux.HandleFunc("GET /api/hub/tasks/{htid}/diff/since", s.hubDiffSince)
 	mux.HandleFunc("GET /api/hub/tasks/{htid}/files", s.hubFiles)
-	mux.HandleFunc("GET /api/hub/tasks/{htid}/image", s.hubTaskImage)
-	mux.HandleFunc("GET /api/hub/tasks/{htid}/screenshots/{name}", s.hubTaskScreenshot)
-	mux.HandleFunc("GET /api/hub/tasks/{htid}/log", s.hubLog)
-	mux.HandleFunc("GET /api/hub/tasks/{htid}/file", s.hubTaskFile)
-	mux.HandleFunc("PUT /api/hub/tasks/{htid}/file", s.hubTaskFile)
-	mux.HandleFunc("GET /api/hub/tasks/{htid}/events", s.hubEvents)
+	mux.HandleFunc("GET /api/hub/tasks/{htid}/image", s.todoImage(s.hubTaskFor))
+	mux.HandleFunc("GET /api/hub/tasks/{htid}/screenshots/{name}", s.todoScreenshot(s.hubTaskFor))
+	mux.HandleFunc("GET /api/hub/tasks/{htid}/log", s.todoLog(s.hubTaskFor))
+	mux.HandleFunc("GET /api/hub/tasks/{htid}/file", s.todoFile(s.hubTaskFor))
+	mux.HandleFunc("PUT /api/hub/tasks/{htid}/file", s.saveTodoFile(s.hubTaskFor))
+	mux.HandleFunc("GET /api/hub/tasks/{htid}/events", s.todoEvents(s.hubTaskFor))
 	mux.HandleFunc("POST "+dispatch.PermissionPath, s.hubPermission)
 	mux.HandleFunc("GET "+dispatch.ScanPath, s.hubScan)
 	mux.HandleFunc("POST /api/hub/github/{hpid}", s.hubGitHub)
@@ -1096,34 +1096,6 @@ func (s *Server) hubFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeText(w, strings.Join(files, "\n"))
-}
-
-// hubLog handles GET /api/hub/tasks/{htid}/log.
-func (s *Server) hubLog(w http.ResponseWriter, r *http.Request) {
-	sv, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	log, err := sv.log(t.ID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeText(w, log)
-}
-
-// hubEvents handles GET /api/hub/tasks/{htid}/events.
-func (s *Server) hubEvents(w http.ResponseWriter, r *http.Request) {
-	_, t, ok := s.hubTaskFor(w, r)
-	if !ok {
-		return
-	}
-	evs, err := s.Todos.Log.Events(t.ID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, evs)
 }
 
 // followWorkBranch makes the runner's clone p start tasks from, and land
