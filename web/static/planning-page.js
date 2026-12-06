@@ -9,7 +9,7 @@
 // show what's needed instead. It also keeps the live updates, whose stream
 // sends a planner Planning's events only. Anyone else is sent to the app, on
 // its Planning view.
-import { $, $$, h } from "./app/dom.js";
+import { $, $$, h, isTyping } from "./app/dom.js";
 import { api } from "./app/api.js";
 import { liveSocket, retryDelay } from "./app/livesocket.js";
 import { attempt, fail, toast } from "./app/dialogs.js";
@@ -238,14 +238,14 @@ document.addEventListener("keydown", (e) => {
   // open or something else took the key; in a field (the card's, the filter)
   // it only leaves the field. (In the app, palette.js has Esc.)
   if (e.key === "Escape" && cardId() && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
-    if (e.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), .cm-editor")) { e.target.blur(); return; }
+    if (isTyping(e.target)) { e.target.blur(); return; }
     e.preventDefault();
     closeCard();
     return;
   }
   // [ collapses the sidebar, as in the app; not while typing.
   if (e.key === "[" && desktop.matches && !e.ctrlKey && !e.metaKey && !e.altKey &&
-    !e.target.closest?.("input, textarea, select, [contenteditable], dialog")) setSideCollapsed(!sideCollapsed());
+    !isTyping(e.target) && !e.target.closest?.("dialog")) setSideCollapsed(!sideCollapsed());
 });
 // The account menu closes on picking an item, a click outside it or Esc.
 wireFootMenu($("#foot-menu"));

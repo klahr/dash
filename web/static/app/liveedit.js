@@ -1,4 +1,4 @@
-import { $, h, ib, ico } from "./dom.js";
+import { $, h, ib, ico, isTyping } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, fail, openSheet, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -385,7 +385,7 @@ addEventListener("keydown", (e) => {
 // C opens Change… while the pane shows (desktop: its bar; a phone has the menu).
 addEventListener("keydown", (e) => {
   if (e.key !== "C" || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || $("#d-preview").hidden || !desktop.matches) return;
-  if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open], .pop-menu, #draw-bar:not([hidden])")) return;
+  if (isTyping(e.target) || document.querySelector("dialog[open], .pop-menu, #draw-bar:not([hidden])")) return;
   if (openAsk()) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && lv.key) load(); });

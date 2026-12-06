@@ -1,4 +1,4 @@
-import { $, $$, dateText, dateTimeText, debounce, enterSubmits, fill, fillAvatar, fitHeight, h, ib, ico, nameHue, plural, projectIconEl, rovingKey, searchBox, sizeText } from "./dom.js";
+import { $, $$, dateText, dateTimeText, debounce, enterSubmits, fill, fillAvatar, fitHeight, h, ib, ico, isTyping, nameHue, plural, projectIconEl, rovingKey, searchBox, sizeText } from "./dom.js";
 import { previewText, renderMarkdown } from "../markdown.js";
 import { agoText } from "../time.js";
 import { popMenu } from "./popmenu.js";
@@ -854,7 +854,7 @@ let spaceTaken = false;
 document.addEventListener("keydown", (e) => {
   if (e.key !== " " || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !pl.root || cardDrag.active) return;
   if (document.querySelector("dialog[open]") || (pl.hooks.visible && !pl.hooks.visible())) return;
-  if (e.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), .cm-editor")) return;
+  if (isTyping(e.target)) return;
   const li = pl.root.querySelector(".pl-card:hover");
   const c = li && byId(li.dataset.id);
   if (!c) return;

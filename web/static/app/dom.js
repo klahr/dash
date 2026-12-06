@@ -10,6 +10,13 @@ window.DashPage.optionalImages();
 // so key hints marked data-mod say ⌘ there.
 export const isApple = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || "");
 if (isApple) for (const el of document.querySelectorAll("[data-mod]")) el.textContent = "⌘";
+// isTyping says whether el takes keys as text: a text field, a select, an
+// editable element (CodeMirror's too) or the terminal. Every shortcut asks it.
+// A checkbox or a button-like input takes no text: focused (a draft's pick box,
+// which keeps the focus through the board's redraws), Esc and the keys still work.
+const NO_TEXT = /^(checkbox|radio|button|submit|reset|image|color|file)$/;
+export const isTyping = (el) => !!el && !!(el.isContentEditable || /^(TEXTAREA|SELECT|OPTION)$/.test(el.tagName)
+  || (el.tagName === "INPUT" && !NO_TEXT.test(el.type)) || el.closest?.(".xterm"));
 if (isApple) for (const el of document.querySelectorAll("[data-alt]")) el.textContent = "⌥"; // Alt is Option there
 // The server's LC_TIME, since browsers format times by their UI language instead.
 const serverTimeLocale = (() => {

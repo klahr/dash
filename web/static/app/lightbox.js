@@ -1,4 +1,4 @@
-import { fill, h, ib, ico, sizeText } from "./dom.js";
+import { fill, h, ib, ico, isTyping, sizeText } from "./dom.js";
 import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ lightbox
@@ -50,7 +50,7 @@ function build() {
   title.id = "lb-name";
   dlg.addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      if (e.target.closest?.("input, textarea, select")) return;
+      if (isTyping(e.target)) return;
       e.preventDefault();
       step(e.key === "ArrowLeft" ? -1 : 1);
     }

@@ -8,9 +8,9 @@
 // scrolls sideways itself, nor while blocked() (a long press dragging a card).
 import { EASE, reduceMotion } from "./dialogs.js";
 import { desktop } from "./viewport.js";
+import { isTyping } from "./dom.js";
 
 const SWIPE = { min: 50, edge: 20 };
-const FIELD = "input, textarea, select, [contenteditable]:not([contenteditable=false])";
 
 // Whether el, or an ancestor inside board, scrolls sideways.
 function inSideScroller(el, board) {
@@ -67,7 +67,7 @@ export function wireLaneSwipe(board, { blocked, next, go, activeCol }) {
     const t = e.touches[0];
     if (t.clientX < SWIPE.edge || t.clientX > innerWidth - SWIPE.edge) return;
     const el = e.target;
-    if (el.closest?.(FIELD) || inSideScroller(el, board)) return;
+    if (isTyping(el) || inSideScroller(el, board)) return;
     swipe = { x: t.clientX, y: t.clientY, dx: 0, dy: 0 };
     const opts = { passive: true };
     const cancel = () => { swipe = null; unlisten(); };
