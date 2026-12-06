@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -22,6 +21,7 @@ import (
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/store"
 )
 
@@ -220,7 +220,7 @@ func (m *Manager) StartWebFor(projectID, todoID, dir, command string) (model.Pro
 }
 
 func (m *Manager) startWeb(projectID, todoID, dir, command string, o Origin) (model.Process, error) {
-	port, err := freePort()
+	port, err := netutil.FreePort()
 	if err != nil {
 		return model.Process{}, err
 	}
@@ -584,13 +584,4 @@ func (p *proc) snapshot() model.Process {
 func (m *Manager) publish(p *proc) {
 	info := p.snapshot()
 	m.pub.Publish(model.Event{Type: model.EvProcUpdated, ProjectID: info.ProjectID, Data: info, Time: time.Now()})
-}
-
-func freePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
 }

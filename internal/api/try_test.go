@@ -134,6 +134,13 @@ func TestTryRunnerEligibility(t *testing.T) {
 }
 
 // commitTool commits a tool.sh that prints version to the remote's main.
+// typeTool, typed in a try terminal, runs the tool preview_command copied to
+// $DASH_BIN, found on PATH. It runs it with sh, not as a program: macOS
+// checks every new executable the first time it runs, and on a busy machine
+// that check can take minutes, which can leave the test waiting for the
+// tool's output long after the terminal had taken the line.
+const typeTool = `sh "$(command -v tool)"` + "\r"
+
 func commitTool(t *testing.T, remote, version string) string {
 	t.Helper()
 	testbin.WriteFile(t, filepath.Join(remote, "tool.sh"), "#!/bin/sh\necho tool-"+version+"\n")
@@ -289,7 +296,7 @@ func TestTryOnARunnerThroughTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	readPrompt(t, ws, "built-")
-	if err := ws.WriteJSON(map[string]any{"type": "input", "data": "tool\r"}); err != nil {
+	if err := ws.WriteJSON(map[string]any{"type": "input", "data": typeTool}); err != nil {
 		t.Fatal(err)
 	}
 	readWS(t, ws, "tool-v3")
@@ -339,7 +346,7 @@ func TestTryOnARunnerThroughTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	readPrompt(t, ws, "built-")
-	if err := ws.WriteJSON(map[string]any{"type": "input", "data": "tool\r"}); err != nil {
+	if err := ws.WriteJSON(map[string]any{"type": "input", "data": typeTool}); err != nil {
 		t.Fatal(err)
 	}
 	readWS(t, ws, "tool-v1")

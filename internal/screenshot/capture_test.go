@@ -16,6 +16,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/testgit"
 )
 
@@ -173,7 +174,7 @@ func TestServerKilledForMemory(t *testing.T) {
 		t.Skip("bash scripts")
 	}
 	defer memlimit.FakeOOM(1 << 30)()
-	port, err := freePort()
+	port, err := netutil.FreePort()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/klahr/dash/internal/localrun"
 	"github.com/klahr/dash/internal/memlimit"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/textutil"
 )
 
@@ -287,7 +288,7 @@ func (c *Capturer) before(ctx context.Context, b *browser, j Job, dir string, pa
 // every size into dir, naming the files in pages. The error says what
 // went wrong, briefly; pictures taken before it are kept.
 func (c *Capturer) side(ctx context.Context, b *browser, j Job, side, workDir, script, dir string, pages []model.ShotPage) error {
-	port, err := freePort()
+	port, err := netutil.FreePort()
 	if err != nil {
 		return err
 	}
@@ -607,15 +608,6 @@ func answers(port int) bool {
 		}
 	}
 	return false
-}
-
-func freePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
 // tail keeps the last max bytes written to it.

@@ -1,6 +1,10 @@
 package netutil
 
-import "testing"
+import (
+	"net"
+	"strconv"
+	"testing"
+)
 
 func TestLoopbackHost(t *testing.T) {
 	for host, want := range map[string]bool{
@@ -36,4 +40,19 @@ func TestIsWebURL(t *testing.T) {
 			t.Errorf("IsWebURL(%q, false) = %v, %v; want ok %v", c.raw, u, ok, c.noUser)
 		}
 	}
+}
+
+func TestFreePort(t *testing.T) {
+	port, err := FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port < portLow || port >= portHigh {
+		t.Errorf("FreePort() = %d, want one in [%d, %d)", port, portLow, portHigh)
+	}
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("FreePort's port isn't free: %v", err)
+	}
+	l.Close()
 }

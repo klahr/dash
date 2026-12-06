@@ -9,7 +9,7 @@ import (
 )
 
 // heldPort is a port on which nothing answers until the test ends. A port
-// freePort picked is free only when it returns: another test running beside
+// netutil.FreePort picked is free only when it returns: another test running beside
 // this one may listen on it, and a server that never answers would seem to.
 // Here a socket keeps the port bound (on 127.0.0.1 and ::1, where answers
 // tries it) without listening on it, so no one else can listen there and a
