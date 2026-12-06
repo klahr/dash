@@ -13,7 +13,7 @@ import { runnerCodePane } from "./install.js";
 import { wsURL } from "./viewport.js";
 import { renderMarkdown } from "../editor.js";
 import { runnerMark } from "../runnerstate.js";
-import { STOP_GRACE, applyChatDelta, chatCloseReason, endPending, sendStopButton, sendWhenOpen } from "./chatparts.js";
+import { applyChatDelta, backInComposer, cancelTurn, chatCloseReason, endPending, isClearCommand, pendingReply, sendStopButton, sendWhenOpen, stopPressed, stoppedNote } from "./chatparts.js";
 
 const call = (method, path, body) => api(method, path, body, "");
 // onPage: this is planning.html. The app (app.js) imports this module too,
@@ -188,7 +188,7 @@ function socket() {
     // settle takes the unanswered question back out of the conversation and
     // puts it in the composer: after a refusal (too long to send), to send
     // once the chat is cleared.
-    if (ch.cur) settle(chatCloseReason(e) || "The connection to Dash was lost. Send your message again.");
+    if (ch.cur) settle({ why: chatCloseReason(e) || "The connection to Dash was lost. Send your message again." });
   };
   ch.ws = ws;
   return ws;
@@ -205,11 +205,8 @@ function send(q) {
   ch.history.push({ role: "user", content: q });
   $("#pl-chat-empty").hidden = true;
   log().append(entering(userMsg({ content: q })));
-  const thinking = h("div", { class: "thinking md" });
-  const reply = h("div", { class: "reply" });
-  const el = entering(h("div", { class: "msg assistant pending" }, thinking, reply));
-  log().append(el);
-  const cur = ch.cur = { el, thinking, reply, content: "", seg: "", q, tools: new Map() };
+  const cur = ch.cur = pendingReply();
+  log().append(cur.el);
   busyButton();
   toEnd();
   sendWS({ type: "send", messages: ch.history }, cur);
@@ -223,45 +220,43 @@ function delta(d) {
   const end = atEnd(log(), STICK_SLACK);
   applyChatDelta(cur, d, {
     decide: (id, decision, answers) => sendWS({ type: "permission", id, decision, answers }),
-    done: () => {
-      if (cur.content) ch.history.push({ role: "assistant", content: cur.content });
-      settle("");
-    },
-    error: (d) => settle(d.text || "Claude couldn't answer"),
+    done: () => settle(),
+    error: (d) => settle({ why: d.text || "Claude couldn't answer" }),
   });
   if (end) toEnd();
 }
 
-// settle ends the reply: done, or failed with why (the question is taken
-// back out, as the server does, and put back in the composer).
-function settle(why) {
+// settle ends the reply: done, stopped, or failed with why. What it said
+// stays in the conversation; a reply with nothing in it takes its question
+// back out (as the server does) and puts it back in the composer, to send
+// again or not, as the app's chats do (chat.js settleTurn).
+function settle({ why = "", stopped = false } = {}) {
   const cur = ch.cur;
+  if (!cur) return;
   ch.cur = null;
-  endPending(cur);
+  endPending(cur, { stopped });
+  if (cur.content) {
+    ch.history.push({ role: "assistant", content: cur.content });
+    if (stopped) cur.el.append(stoppedNote());
+  } else if (ch.history.at(-1)?.role === "user") {
+    const input = $("#pl-chat-form textarea");
+    backInComposer(input, ch.history.pop().content);
+    grow();
+  }
   if (why) {
-    if (!cur.content) {
-      if (ch.history.at(-1)?.role === "user") ch.history.pop();
-      const input = $("#pl-chat-form textarea");
-      if (!input.value) input.value = cur.q;
-    }
-    toast(why, true);
-    renderChat();
+    toast(cur.content ? why : `${why} Your message is back in the box.`, true);
     loadClaude().catch(() => {}); // the runner may have gone
   }
+  // Shown again from the conversation: a question taken back goes from the log.
+  if (!cur.content) renderChat();
   busyButton();
 }
 
-// stop ends the reply now. A turn still waiting for the socket to open was
-// never sent (see send), so there is nothing to cancel.
+// stop ends the reply now.
 function stop() {
   if (!ch.cur) return;
-  if (ch.ws?.readyState === 1) ch.ws.send(JSON.stringify({ type: "cancel" }));
-  const cur = ch.cur;
-  ch.cur = null;
-  endPending(cur);
-  if (cur.content) ch.history.push({ role: "assistant", content: cur.content });
-  else { ch.history.pop(); cur.el.remove(); }
-  busyButton();
+  cancelTurn(ch.ws);
+  settle({ stopped: true });
 }
 
 // busyButton shows the send button as Stop while a reply streams;
@@ -300,11 +295,11 @@ if (onPage) {
     // whatever the box holds; not Enter, nor the second click of a
     // double-click on Send.
     if (ch.cur) {
-      if (e.submitter === $("#pl-chat-send") && performance.now() - ch.stopSince >= STOP_GRACE) stop();
+      if (stopPressed(e, $("#pl-chat-send"), ch.stopSince)) stop();
       return;
     }
     if (!q) return;
-    if (/^\/(clear|new|reset)$/i.test(q)) { input.value = ""; grow(); clearChat().catch(fail); return; }
+    if (isClearCommand(q)) { input.value = ""; grow(); clearChat().catch(fail); return; }
     input.value = "";
     grow();
     send(q);

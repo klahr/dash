@@ -196,12 +196,52 @@ export function sendWhenOpen(ws, msg, stillWanted = () => true) {
   ws.readyState === 1 ? go() : ws.addEventListener("open", go, { once: true });
 }
 
+// pendingReply starts a reply in a chat's log: the assistant message, still
+// pending, that applyChatDelta fills in (lead goes before its thinking). It
+// returns the reply as the chat holds it, cur ({ el, thinking, reply,
+// content, seg, tools }), for the caller to add to.
+export function pendingReply(...lead) {
+  const thinking = h("div", { class: "thinking md" });
+  const reply = h("div", { class: "reply" });
+  const el = entering(h("div", { class: "msg assistant pending" }, ...lead, thinking, reply));
+  return { el, thinking, reply, content: "", seg: "", tools: new Map() };
+}
+
 // endPending ends reply cur's pending look: it stops showing as streaming,
-// and its tool calls still running stop with it.
-export function endPending(cur) {
+// and its tool calls still running stop with it. A reply stopped also
+// stops its approval requests: the server denies them.
+export function endPending(cur, { stopped = false } = {}) {
   cur.el.classList.remove("pending");
   for (const t of cur.tools.values()) toolSettled(t);
+  if (stopped) for (const st of cur.el.querySelectorAll(".perm-actions")) st.replaceChildren(h("span", { class: "perm-status" }, "Stopped: denied"));
 }
+
+// stoppedNote is what ends a reply the user stopped.
+export const stoppedNote = () => h("div", { class: "msg-stopped" }, "Stopped");
+
+// cancelTurn asks the server, over the chat's socket ws, to stop the reply
+// streaming. A turn still waiting for the socket to open was never sent (see
+// sendWhenOpen): there is nothing to cancel.
+export function cancelTurn(ws) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "cancel" }));
+}
+
+// stopPressed says whether submit event e, while a reply streams, stops it:
+// only a press of the send button btn does, not Enter, nor the second click
+// of a double-click on Send (within STOP_GRACE of since, when btn turned
+// into Stop).
+export const stopPressed = (e, btn, since) => e.submitter === btn && performance.now() - (since || 0) >= STOP_GRACE;
+
+// backInComposer puts questions qs, not answered, back in the composer
+// input, before what it holds.
+export function backInComposer(input, ...qs) {
+  input.value = [...qs, input.value.trim()].filter(Boolean).join("\n\n");
+}
+
+// CLEAR_COMMANDS are the slash commands that start a new conversation
+// (/clear, /new, /reset): a chat runs them instead of sending them.
+export const CLEAR_COMMANDS = ["clear", "new", "reset"];
+export const isClearCommand = (q) => CLEAR_COMMANDS.includes(/^\/(\w+)$/.exec(q || "")?.[1].toLowerCase());
 
 export function toolSettled(t, end = null) {
   if (t.done) return;

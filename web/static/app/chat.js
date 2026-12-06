@@ -10,7 +10,7 @@ import { isImage } from "./lightbox.js";
 import { STATUS_LABEL, state } from "./state.js";
 import { showView } from "./nav.js";
 import { projectKey } from "./events.js";
-import { STOP_GRACE, applyChatDelta, chatCloseReason, duration, endPending, placeToolCall, savedToolCall, sendStopButton, sendWhenOpen } from "./chatparts.js";
+import { CLEAR_COMMANDS, applyChatDelta, backInComposer, cancelTurn, chatCloseReason, duration, endPending, pendingReply, placeToolCall, savedToolCall, sendStopButton, sendWhenOpen, stopPressed, stoppedNote } from "./chatparts.js";
 import { closeDetail } from "./detail.js";
 import { canRework, reworkLabel, reworkTodo, takeReviewNext } from "./drawmode.js";
 import { commentsFor } from "./review.js";
@@ -320,7 +320,7 @@ function composerSlash(c, shell, clear) {
     clear: async () => { if (await clear() !== false) c.reset(); },
     help: () => toast(`/clear starts a new conversation. /help shows this.${shell ? " !command runs a shell command where the chat runs (no terminal); Claude sees it and its output next turn." : ""} Messages sent while Claude answers are queued and go once it's done; Up in an empty composer edits the last one; otherwise Up and Down step through the messages sent before. A suggested next message shows grayed out in the empty composer: Enter sends it, Tab puts it there to edit.`, { head: "Chat commands" }),
   };
-  commands.new = commands.reset = commands.clear;
+  for (const name of CLEAR_COMMANDS) commands[name] = commands.clear;
   // c.command(m) is the slash command a message (queued: {q, files}) runs, if it is one.
   c.command = (m) => {
     const cmd = /^\/(\w+)$/.exec(m.q || "")?.[1].toLowerCase();
@@ -381,7 +381,7 @@ function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue,
     // With nothing written, only a press of the button stops a reply: Enter in the text field doesn't.
     // A press just after the button turned into Stop is the second click of a
     // double-click on Send: it doesn't stop the reply that click asked for.
-    if (c.current && !c.composing()) return e.submitter === sendBtn && performance.now() - (c.stopSince || 0) >= STOP_GRACE ? c.stop() : undefined;
+    if (c.current && !c.composing()) return stopPressed(e, sendBtn, c.stopSince) ? c.stop() : undefined;
     await att.settled();
     const files = att.items();
     // An empty composer sends the suggested message, if it shows.
@@ -463,10 +463,9 @@ function chatTurns(c, { stale, onState }) {
   // with them by now (by the time a stopped one's card is used, at least),
   // so their Queue and Discard can note what they did.
   c.settleTurn = (cur, { stopped = false, failed = false } = {}) => {
-    endPending(cur);
-    if (stopped) for (const st of cur.el.querySelectorAll(".perm-actions")) st.replaceChildren(h("span", { class: "perm-status" }, "Stopped: denied"));
+    endPending(cur, { stopped });
     for (const card of c.cards(cur.tasks)) cur.el.append(entering(card));
-    if (stopped) cur.el.append(h("div", { class: "msg-stopped" }, "Stopped"));
+    if (stopped) cur.el.append(stoppedNote());
     const kept = !!cur.content || cur.tasks.length > 0 || cur.images.length > 0;
     const row = kept ? c.actionRow(cur.content, stopped ? null : cur.usage, new Date().toISOString()) : null;
     if (row) cur.el.append(entering(row));
@@ -539,7 +538,7 @@ function chatTurns(c, { stale, onState }) {
     const cur = c.current;
     if (!cur) return;
     if (cur.shell) return c.shell.stop(cur);
-    if (c.ws?.readyState === 1) c.ws.send(JSON.stringify({ type: "cancel" }));
+    cancelTurn(c.ws);
     c.settleTurn(cur, { stopped: true });
   }
   c.stop = stop;
@@ -547,12 +546,10 @@ function chatTurns(c, { stale, onState }) {
   // turn asks for an answer to the last question in history, replacing
   // whatever is left of an earlier try.
   const turn = c.turn = ({ prefix = "", ...fields }) => {
-    const thinking = h("div", { class: "thinking md" });
-    const reply = h("div", { class: "reply" });
-    const el = entering(h("div", { class: "msg assistant pending" }, c.from("assistant"), thinking, reply));
-    c.current ? c.current.el.replaceWith(el) : c.log.append(el);
+    const next = { ...pendingReply(c.from("assistant")), tasks: [], images: [], target: { prefix, ...fields }, at: new Date().toISOString() };
+    c.current ? c.current.el.replaceWith(next.el) : c.log.append(next.el);
     c.toEnd(true);
-    c.current = { el, thinking, reply, content: "", seg: "", tools: new Map(), tasks: [], images: [], target: { prefix, ...fields }, at: new Date().toISOString() };
+    c.current = next;
     c.suggest();
     c.busyButton();
     c.onState();
@@ -809,7 +806,7 @@ function chatQueue(c) {
   const toComposer = (msgs) => {
     if (!msgs.length) return;
     c.suggest();
-    input.value = [...msgs.map((m) => m.q), input.value.trim()].filter(Boolean).join("\n\n");
+    backInComposer(input, ...msgs.map((m) => m.q));
     att.set([...msgs.flatMap((m) => m.files), ...att.items()]);
     c.autoGrow();
   };
@@ -1118,7 +1115,7 @@ function shellRunner(c) {
     if (cur.stopping) return;
     cur.stopping = true;
     cur.b.status.replaceChildren(h("span", { class: "act-spin", "aria-hidden": "true" }), " Stopping…");
-    if (c.ws?.readyState === 1) c.ws.send(JSON.stringify({ type: "cancel" }));
+    cancelTurn(c.ws);
     cur.giveUp = setTimeout(() => ended(cur, { command: cur.m.content.replace(/^\s*!\s*/, ""), output: cur.out, exit_code: -1, error: "stopped" }, true), 15000);
   }
   return c.shell = { block, run, delta, ended, stop };
