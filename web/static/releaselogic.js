@@ -29,7 +29,7 @@ export function envColumns(rows) {
 }
 
 // BUILD_LABEL names a build's state.
-export const BUILD_LABEL = { passed: "Passed", failed: "Failed", running: "Running", none: "No builds yet" };
+export const BUILD_LABEL = { passed: "Passed", failed: "Failed", running: "Running", none: "No builds yet", unknown: "Unknown" };
 
 // buildText is what the Build cell says after its dot: "Passed · 4m ago",
 // "Failed · test", "Running · ~2m". "" without a build Dash follows.

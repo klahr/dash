@@ -234,10 +234,15 @@ func (w *Watcher) limit(projectID string) *gitops.RateLimitError {
 }
 
 // paused shows that project projectID's builds aren't read while rate
-// limit rl lasts: its status keeps what was last seen.
+// limit rl lasts: its status keeps what was last seen, except a build
+// running, which has likely ended since and isn't counted as running
+// (Unknown) until the builds are read again.
 func (w *Watcher) paused(projectID string, rl *gitops.RateLimitError) Status {
 	st := w.Status(projectID)
 	st.ProjectID, st.RateLimit, st.Error = projectID, rl, ""
+	if st.State == Running {
+		st.State = Unknown
+	}
 	w.set(st)
 	return st
 }

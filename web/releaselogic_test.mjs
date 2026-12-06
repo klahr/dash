@@ -25,6 +25,7 @@ test("the build cell", () => {
   assert.equal(buildText({ state: "running", eta: "2026-12-02T11:00:00Z" }, now), "Running · longer than usual");
   assert.equal(buildText({ state: "running" }, now), "Running");
   assert.equal(buildText({ state: "none" }, now), "No builds yet");
+  assert.equal(buildText({ state: "unknown", note: "gh isn't logged in" }, now), "Unknown");
 });
 
 test("the unreleased cell", () => {

@@ -34,6 +34,7 @@ const (
 	relBuildFailed  = "failed"
 	relBuildRunning = "running"
 	relBuildNone    = "none"
+	relBuildUnknown = "unknown" // gh can't read the builds now (Note says why)
 )
 
 // Environment states in a release summary, in the order they win when
@@ -82,8 +83,11 @@ type releaseSummary struct {
 
 // releaseBuild is the default branch's build.
 type releaseBuild struct {
-	State string `json:"state"` // passed, failed, running or none
+	State string `json:"state"` // passed, failed, running, none or unknown
 	SHA   string `json:"sha,omitempty"`
+	// Note says why the state is unknown: gh failed, or GitHub's rate
+	// limit paused the polls.
+	Note string `json:"note,omitempty"`
 	// FailedJob names the workflow that failed (the first, when several did).
 	FailedJob string `json:"failed_job,omitempty"`
 	// At is when it finished (passed, failed) or started (running).
@@ -428,8 +432,15 @@ func summarizeBuild(st ci.Status, history []gitops.Run, now time.Time) releaseBu
 	case ci.Running:
 		out.State = relBuildRunning
 	default:
-		// None, or Unknown: gh failed, or the branch wasn't polled yet.
+		// None, or Unknown: gh failed, GitHub's rate limit paused the
+		// polls, or the branch wasn't polled yet.
 		out.State, out.SHA = relBuildNone, ""
+		if st.State == ci.Unknown {
+			out.Note = buildNote(st)
+		}
+		if out.Note != "" {
+			out.State = relBuildUnknown
+		}
 		return out
 	}
 	if len(head) > 0 {
@@ -475,6 +486,17 @@ func summarizeBuild(st ci.Status, history []gitops.Run, now time.Time) releaseBu
 		out.ETA = &eta
 	}
 	return out
+}
+
+// buildNote says why Dash can't tell how st's build went now, or "".
+func buildNote(st ci.Status) string {
+	if rl := st.RateLimit; rl != nil {
+		if rl.NoLogin {
+			return "gh isn't logged in, so GitHub's rate limit paused the checks"
+		}
+		return "GitHub's rate limit paused the checks"
+	}
+	return st.Error
 }
 
 func later(a, b time.Time) time.Time {

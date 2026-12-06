@@ -324,6 +324,13 @@ func TestReleaseSummaryBuild(t *testing.T) {
 	if b := summarizeBuild(ci.Status{State: ci.Unknown}, nil, relNow); b.State != relBuildNone {
 		t.Errorf("unknown build = %+v, want none", b)
 	}
+	if b := summarizeBuild(ci.Status{State: ci.Unknown, Error: "gh isn't logged in"}, nil, relNow); b.State != relBuildUnknown || b.Note != "gh isn't logged in" {
+		t.Errorf("build gh can't read = %+v, want unknown, with gh's error", b)
+	}
+	limited := ci.Status{State: ci.Unknown, RateLimit: &gitops.RateLimitError{Kind: gitops.RateLimitPrimary, NoLogin: true}}
+	if b := summarizeBuild(limited, nil, relNow); b.State != relBuildUnknown || !strings.Contains(b.Note, "logged in") {
+		t.Errorf("build paused by a rate limit = %+v, want unknown, saying gh isn't logged in", b)
+	}
 }
 
 // GET /api/releases lists the projects with environments (no CI here),

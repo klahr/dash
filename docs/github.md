@@ -271,7 +271,9 @@ When GitHub rate limits `gh`, Dash pauses these polls on that computer until the
 
 The [status popover](status.md) then has a **GitHub rate limit** row: **Builds paused until
 14:05**. Hover it for GitHub's message, and choose **Builds** to open the project's pipeline on
-**Releases**. Dash logs each limit once. Things you do still try once:
+**Releases**. While the polls are paused, a build that was running isn't counted as running: its
+**Build** on **Releases** shows **Unknown**, with the reason when you hover it. If `gh` isn't
+logged in, run `gh auth login` on that computer. Dash logs each limit once. Things you do still try once:
 opening, merging or approving a pull request, or re-running a build. If GitHub limits that too, the
 task stays in review with GitHub's message and the time the pause ends. Approve it again after that.
 

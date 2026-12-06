@@ -101,6 +101,27 @@ func TestBuildPollsPauseWhileRateLimited(t *testing.T) {
 	}
 }
 
+// A build seen running when the polls pause isn't shown as running all
+// through the pause: it has likely ended, and Dash can't tell how.
+func TestRunningBuildNotKeptWhilePaused(t *testing.T) {
+	w, p, setRuns := newWatcher(t, false)
+	setRuns(runs(run(10, "CI", "aaa", "in_progress", "")))
+	if _, err := w.Refresh(context.Background(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st := w.Status(p.ID); st.State != Running {
+		t.Fatalf("want the build running first, got %+v", st)
+	}
+	rl := &gitops.RateLimitError{Kind: gitops.RateLimitPrimary, Until: time.Now().Add(time.Hour), NoLogin: true}
+	st := w.paused(p.ID, rl)
+	if st.State != Unknown || st.RateLimit == nil || len(st.Runs) != 1 {
+		t.Fatalf("want the state unknown while paused, the runs kept, got %+v", st)
+	}
+	if got := w.Status(p.ID); got.State != Unknown {
+		t.Fatalf("want the stored state unknown, got %s", got.State)
+	}
+}
+
 // An idle project is polled every IdleEvery; once a task runs, every
 // Every again.
 func TestIdleProjectsPolledLess(t *testing.T) {

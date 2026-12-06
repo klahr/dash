@@ -246,7 +246,7 @@ function buildCell(r, now) {
   const b = r.build;
   if (!b) return h("span", { class: "rel-none", title: "Dash doesn't follow this project's builds: it has no GitHub repository" }, "—");
   const kids = [h("span", { class: `rel-dot b-${b.state}`, "aria-hidden": "true" }), h("span", {}, buildText(b, now))];
-  const title = `${BUILD_LABEL[b.state] || b.state} on ${r.branch || "the default branch"}${b.sha ? ` at ${shortSHA(b.sha)}` : ""}${b.at ? `, ${dateTimeText(b.at)}` : ""}`;
+  const title = `${BUILD_LABEL[b.state] || b.state} on ${r.branch || "the default branch"}${b.sha ? ` at ${shortSHA(b.sha)}` : ""}${b.at ? `, ${dateTimeText(b.at)}` : ""}${b.note ? `: ${b.note}` : ""}`;
   return webURL(b.url)
     ? h("a", { class: "rel-build-state", href: b.url, target: "_blank", rel: "noopener", title, "data-focus": `${r.project_id}:build` }, ...kids)
     : h("span", { class: "rel-build-state", title }, ...kids);
