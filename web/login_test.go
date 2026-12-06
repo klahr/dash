@@ -39,6 +39,7 @@ func TestLoginNextApp(t *testing.T) {
 		applink.Task("p1", "t1"), applink.Goal("p1", "g1"), applink.Deploy("p1", "d1"),
 		applink.Project("p1@mac mini") + "/history/abc123",
 		"/planning", applink.Card("c1"), "/needs", "/needs/n1",
+		"/all", "/all/tasks/t1", "/releases", "/releases/p1", "/releases/p1/deploys/d1",
 	}
 	for _, p := range good {
 		path, _, _ := strings.Cut(p, "?")
@@ -47,7 +48,8 @@ func TestLoginNextApp(t *testing.T) {
 		}
 	}
 	good = append(good, "/needs/n1?from=push", "/planning.html", "/planning.html?card=c1&board=b1")
-	bad := []string{"//example.com", "/\\example.com", "https://example.com", "/p/a/b/c/d", "/needs/a/b", "/needs/a#x", "/planning.htmlx", "/login.html"}
+	bad := []string{"//example.com", "/\\example.com", "https://example.com", "/p/a/b/c/d", "/needs/a/b", "/needs/a#x", "/planning.htmlx", "/login.html",
+		"/all/x", "/all/tasks/a/b", "/allx", "/releases/a/b", "/releases/a/deploys", "/releases/a/deploys/b/c"}
 
 	paths, _ := json.Marshal(map[string][]string{"good": good, "bad": bad})
 	script := strings.Join(defs, "\n") + `

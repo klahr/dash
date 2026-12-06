@@ -42,7 +42,8 @@ async function load() {
     $("#invite-signed-in").hidden = false;
   } else {
     $("#invite-register").hidden = false;
-    $("#invite-login").href = "/login.html?next=" + encodeURIComponent("/invite.html#" + token);
+    // In the fragment, like this page's: login.js comes back here after signing in.
+    $("#invite-login").href = "/login.html#invite=" + encodeURIComponent(token);
   }
   $("#invite-decline").hidden = false;
 }

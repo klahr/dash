@@ -1180,3 +1180,17 @@ func TestCleanClientID(t *testing.T) {
 		}
 	}
 }
+
+// The sign-in page Google sends a second step to keeps an invitation's token
+// in the fragment, never in the query.
+func TestLoginNext(t *testing.T) {
+	for _, c := range []struct{ next, want string }{
+		{"/invite.html#tok_1-A", "/login.html#invite=tok_1-A&google_totp=T"},
+		{"/p/p1", "/login.html?next=%2Fp%2Fp1#google_totp=T"},
+		{"https://example.com", "/login.html?next=%2F#google_totp=T"},
+	} {
+		if got := loginNext(c.next, "google_totp=T"); got != c.want {
+			t.Errorf("loginNext(%q) = %q, want %q", c.next, got, c.want)
+		}
+	}
+}

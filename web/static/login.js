@@ -25,13 +25,28 @@ function notice(text) {
 
 // Only back to a live preview, the wall view, an invitation link, an org's subdomain
 // (/go/<slug>, which checks its own next) or a link into the app (a view, task, goal,
-// commit, card or Needs you item: internal/applink, or a planner's
+// commit, card, Needs you item, All board or Releases: internal/applink, or a planner's
 // /planning.html?card=): anything else could be an open redirect.
 // web/login_test.go checks APP against applink's paths.
 const SEG = String.raw`[^/?#\\\x00-\x20\x7f]+`;
-const APP = new RegExp(String.raw`^\/(p\/${SEG}(\/[a-z]+(\/${SEG})?)?|planning(\/cards\/${SEG})?|planning\.html|needs(\/${SEG})?|)(\?[^#\\\x00-\x20\x7f]*)?$`);
+const APP = new RegExp(String.raw`^\/(p\/${SEG}(\/[a-z]+(\/${SEG})?)?|planning(\/cards\/${SEG})?|planning\.html|needs(\/${SEG})?|all(\/tasks\/${SEG})?|releases(\/${SEG}(\/deploys\/${SEG})?)?|)(\?[^#\\\x00-\x20\x7f]*)?$`);
+
+// An invitation's Sign-in link brings its token in the fragment
+// (#invite=<token>), never in ?next, so it doesn't reach the server's logs;
+// so does a Google sign-in's second step on the way back to one
+// (#invite=<token>&google_totp=…), whose part stays for the code below.
+const invite = (() => {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const t = hash.get("invite") || "";
+  if (!/^[A-Za-z0-9_-]+$/.test(t)) return "";
+  hash.delete("invite");
+  history.replaceState(null, "", location.pathname + location.search + (hash.size ? `#${hash}` : ""));
+  return t;
+})();
+const nextParam = () => (invite ? "/invite.html#" + invite : new URLSearchParams(location.search).get("next") || "");
+
 function go() {
-  const next = new URLSearchParams(location.search).get("next") || "";
+  const next = nextParam();
   const ok = /^\/preview\/[a-z0-9-]+(\?|$)/.test(next) || /^\/invite\.html#[A-Za-z0-9_-]+$/.test(next) ||
     /^\/go\/[a-z0-9-]+(\?|$)/.test(next) || /^\/wall(\?[A-Za-z0-9=&%_.+-]*)?$/.test(next) || APP.test(next);
   leave(ok ? next : "/");
@@ -236,7 +251,18 @@ async function setupGoogle() {
     if (org) q.set("org", org);
     if (next) q.set("next", next);
     for (const area of document.querySelectorAll(".google-area")) {
-      area.querySelector("a").href = g.start + (q.size ? `?${q}` : "");
+      const a = area.querySelector("a");
+      a.href = g.start + (q.size ? `?${q}` : "");
+      // Back to an invitation: its token goes in a form's body, never in a URL.
+      if (invite) {
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          const f = el("form", { method: "POST", action: g.start },
+            el("input", { type: "hidden", name: "next", value: "/invite.html#" + invite }));
+          document.body.append(f);
+          f.submit();
+        });
+      }
       area.hidden = false;
     }
   } catch {}

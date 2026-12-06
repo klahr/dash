@@ -469,7 +469,7 @@ func (a *Auth) googleSignIn(w http.ResponseWriter, r *http.Request, f *oidcFlow,
 	if u.TOTP && a.totpAfterGoogle(u.ID) {
 		tok := a.newTicketFor(&loginTicket{user: u.ID, method: store.MethodGoogle, org: orgID})
 		a.audit(r, store.AuthEvent{OrgID: orgID, UserID: u.ID, Kind: "signin.google.2fa", Detail: cl.Email})
-		a.refresh(w, "Two-factor sign-in", "/login.html?next="+url.QueryEscape(a.googleNext(r, target, f.Next))+"#google_totp="+tok)
+		a.refresh(w, "Two-factor sign-in", loginNext(a.googleNext(r, target, f.Next), "google_totp="+tok))
 		return
 	}
 	a.signedInFrom(a.clientIP(r))
@@ -482,10 +482,11 @@ func (a *Auth) googleSignIn(w http.ResponseWriter, r *http.Request, f *oidcFlow,
 }
 
 // googleNext is where a browser goes once signed in: next, by way of the
-// org's subdomain with org subdomains.
+// org's subdomain with org subdomains. An invitation's page stays on the base
+// domain: its token is in the fragment and must not go in /go/'s query.
 func (a *Auth) googleNext(r *http.Request, target *store.Membership, next string) string {
 	next = safeNext(next)
-	if a.Domains == nil || target == nil || strings.HasPrefix(next, "/go/") || !a.Domains.Usable(target.Slug) {
+	if strings.HasPrefix(next, "/invite.html#") || a.Domains == nil || target == nil || strings.HasPrefix(next, "/go/") || !a.Domains.Usable(target.Slug) {
 		return next
 	}
 	u := "/go/" + target.Slug
@@ -493,6 +494,18 @@ func (a *Auth) googleNext(r *http.Request, target *store.Membership, next string
 		u += "?next=" + url.QueryEscape(next)
 	}
 	return u
+}
+
+// loginNext is the sign-in page with frag (key=value) in its fragment, coming
+// back to next after. An invitation's token goes in the fragment too
+// (#invite=), as invite.js sends it, never in the query: a query reaches
+// access logs.
+func loginNext(next, frag string) string {
+	next = safeNext(next)
+	if tok, ok := strings.CutPrefix(next, "/invite.html#"); ok {
+		return "/login.html#invite=" + url.QueryEscape(tok) + "&" + frag
+	}
+	return "/login.html?next=" + url.QueryEscape(next) + "#" + frag
 }
 
 // totpAfterGoogle reports whether uid's Google sign-in asks for their
@@ -568,7 +581,7 @@ func (a *Auth) googleUser(w http.ResponseWriter, r *http.Request, f *oidcFlow, c
 				Title: "Link your Google account",
 				Text: "There's a " + a.brand().Name + " account with " + cl.Email + " already. Sign in to it with its password once " +
 					"to link it to this Google account; after that, Google signs you in.",
-				Link: "/login.html?next=" + url.QueryEscape(safeNext(f.Next)) + "#google_link=" + tok, LinkText: "Sign in with password",
+				Link: loginNext(f.Next, "google_link="+tok), LinkText: "Sign in with password",
 			})
 			return store.User{}, nil, false, nil
 		}
