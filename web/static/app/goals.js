@@ -318,7 +318,7 @@ export function showScope(scope) {
 }
 
 // showAllGoals goes to the Goals page with every project's goals (the
-// Board badge's "goals").
+// "goals waiting for you" row under Board).
 export function showAllGoals() {
   gp.show = "active";
   gp.scope = "all";
@@ -659,8 +659,17 @@ function renderNote(g) {
   el.hidden = !n;
   if (!n) return;
   el.className = `goal-note msg assistant g-${shownStatus(g)}`;
-  fill(el, h("div", { class: "msg-from" }, n.from), h("div", { class: "reply", innerHTML: renderMarkdown(n.text) }),
-    asks(g) ? replyForm(g) : null);
+  const from = h("div", { class: "msg-from" }, n.from), text = h("div", { class: "reply", innerHTML: renderMarkdown(n.text) });
+  const form = asks(g) ? replyForm(g) : null;
+  // A reply form already here stays where it is: taking it out and back
+  // would blur the box the user is typing in.
+  if (form && form.parentNode === el) {
+    for (const c of [...el.children]) if (c !== form) c.remove();
+    el.insertBefore(text, form);
+    el.insertBefore(from, text);
+    return;
+  }
+  fill(el, from, text, form);
 }
 
 // ---- The answer to the coordinator's question: typed right under it, and

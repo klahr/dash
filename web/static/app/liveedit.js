@@ -375,9 +375,11 @@ $("#pv-ask-text").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeAsk(); $("#pv-ask-btn").focus(); }
 });
 $("#pv-diff-close").addEventListener("click", () => { closeDiff(); });
-// Esc closes the diff first (before the pane, the task or the commit).
+// Esc closes the diff first (before the pane, the task or the commit), but
+// not from a text field or editor outside the diff: that Esc is the field's.
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !lv.diffOpen || document.querySelector("dialog[open]")) return;
+  if (isTyping(e.target) && !e.target.closest?.("#pv-diff")) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   closeDiff();

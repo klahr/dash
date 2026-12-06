@@ -270,6 +270,8 @@ textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: 
 .nav .badge.quiet { background: var(--raised); color: var(--text); }
 /* The Board badge: its count on a phone, what waits in words on a desktop (see below). */
 #review-badge .rb-text { display: none; }
+/* The goals waiting for you, a row under Board: only in the open desktop rail (below). */
+.nav > .nav-sub { display: none; }
 /* Board tab: a breathing yellow dot while tasks run, a steady green one once they've all merged.
    The same dot on a phone and a desktop; its word ("running", "all merged") is an .sr-only span in it. */
 /* Chat tab (mobile): the same dot while an answer streams, a "!" while one waits on approval. */
@@ -2908,10 +2910,16 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .app:not(.side-collapsed) #review-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .app:not(.side-collapsed) #review-badge .rb-n { display: none; }
   .app:not(.side-collapsed) #review-badge .rb-text { display: inline; }
+  .app:not(.side-collapsed) #review-badge.goals-only { display: none; }
+  .app:not(.side-collapsed) .nav > .nav-sub:not([hidden]) {
+    display: flex; order: 1; align-items: center; min-height: 28px; margin-top: -4px; padding: 0 10px 0 42px; border-radius: var(--r-m);
+    color: var(--muted); font-size: var(--fs-xs); text-align: left;
+  }
+  .app:not(.side-collapsed) .nav > .nav-sub:hover { background: var(--raised); color: var(--text); }
   /* The board dot at the row's right end, centred, 8px from the review badge when both show
      (the row's 12px gap, less 4px). */
   .app:not(.side-collapsed) .nav .board-dot { flex: none; margin-right: 4px; }
-  .app:not(.side-collapsed) .nav #review-badge:not([hidden]) + .board-dot { margin-left: -4px; }
+  .app:not(.side-collapsed) .nav #review-badge:not([hidden], .goals-only) + .board-dot { margin-left: -4px; }
   /* The live dot says Live or Offline beside it. */
   .live { display: flex; gap: 6px; width: auto; padding: 0 2px; color: var(--muted); font-size: var(--fs-xs); }
   .live .live-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
@@ -4377,8 +4385,6 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .goals .cl-head .goal-new { margin-left: auto; }
 .goal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
 .goal-where { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--muted); }
-#review-badge .rb-goals { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
-#review-badge .rb-goals:hover { text-decoration-color: currentColor; }
 .goal-list:empty { display: none; }
 /* button.goal-open: the row's button, not .app.goal-open (a goal's pane is open). */
 button.goal-open {

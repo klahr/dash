@@ -66,8 +66,8 @@ run, come first. The cards fill the page's width, one column on a phone.
   stopped. The tabs show once a goal is done.
 - The project's name and **All projects** switch between the project's goals and the goals of
   every project, each card naming its project. They show when there is more than one project.
-  Pick a goal of another project to open it: Dash switches to that project. The **Board** badge's
-  "2 goals" also opens **All projects**.
+  Pick a goal of another project to open it: Dash switches to that project. On a wide screen,
+  "2 goals waiting for you" under **Board** in the sidebar also opens **All projects**.
 
 Pick a goal to open it beside the list (full screen with **Back** on a phone). The list narrows
 and the goal you picked stays marked in it, even once it is done. `Esc` closes it; `j` and `k` open the next and

@@ -315,9 +315,10 @@ func TestBrowserGoalsList(t *testing.T) {
 	b.until("the project's goals", `document.querySelector("#goal-scope [data-scope=project]").getAttribute("aria-current") === "page"`,
 		chromedp.Click(chromedp.CSS(`#goal-scope [data-scope=project]`)))
 	b.do("the first project's board", chromedp.Navigate(h.base+"/p/"+pid+"/board"))
-	b.waitJS("the badge counts its goal", `/^\d+ goals?$/.test(document.querySelector("#review-badge .rb-goals")?.textContent || "")`)
-	b.until("the badge's goals", `document.querySelector("#view-goals.active") && document.querySelector("#goal-scope [data-scope=all]").getAttribute("aria-current") === "page" && document.querySelectorAll("#goal-list li").length === 4`,
-		chromedp.Click(chromedp.CSS(`#review-badge .rb-goals`)))
+	b.waitJS("the row under Board counts its goal", `/^\d+ goals? waiting for you$/.test(document.querySelector("#review-goals:not([hidden])")?.textContent || "")`)
+	b.waitJS("a button of its own, outside the Board button", `document.querySelector("#review-goals").tagName === "BUTTON" && !document.querySelector("#review-goals").closest("[data-view]")`)
+	b.until("the row's goals", `document.querySelector("#view-goals.active") && document.querySelector("#goal-scope [data-scope=all]").getAttribute("aria-current") === "page" && document.querySelectorAll("#goal-list li").length === 4`,
+		chromedp.Click(chromedp.CSS(`#review-goals`)))
 
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.waitJS("one column, nothing wider than the screen", `(() => {

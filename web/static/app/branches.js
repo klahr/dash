@@ -600,10 +600,14 @@ function renderReviewBadge() {
   const questions = state.perms.filter(isQuestion).length, approvals = state.perms.length - questions;
   const parts = [every.review.length && `${every.review.length} review`, approvals && plural(approvals, "approval"),
     questions && plural(questions, "question")].filter(Boolean);
-  // "2 goals" leads to every project's goals (goals.js showAllGoals).
-  const goalPart = goals ? h("span", { class: "rb-goals" }, plural(goals, "goal")) : null;
   badge.replaceChildren(h("span", { class: "rb-n", "aria-hidden": "true" }, String(review)),
-    h("span", { class: "rb-text" }, parts.join(" · "), parts.length && goalPart ? " · " : "", goalPart));
+    h("span", { class: "rb-text" }, parts.join(" · ")));
+  // The words leave the goals to the row under Board (a button of its own, so
+  // keys reach it): with only goals waiting the desktop's badge has no words.
+  badge.classList.toggle("goals-only", !parts.length);
+  const goalsRow = $("#review-goals");
+  goalsRow.hidden = !goals;
+  goalsRow.textContent = goals ? `${plural(goals, "goal")} waiting for you` : "";
   badge.title = [every.review.length && `${every.review.length} to review`, approvals && `${approvals} waiting for approval`,
     questions && `${plural(questions, "question")} for you`,
     goals && `${goals} goal${goals > 1 ? "s" : ""} waiting for you`].filter(Boolean).join(" · ");
@@ -622,13 +626,8 @@ function laneTabsKey(e) {
 }
 $("#lane-tabs").addEventListener("keydown", laneTabsKey);
 
-// The badge's "2 goals" opens Goals with every project's goals, not the Board.
-$("#review-badge").addEventListener("click", (e) => {
-  if (!e.target.closest(".rb-goals")) return;
-  e.preventDefault();
-  e.stopPropagation();
-  showAllGoals();
-});
+// The row under Board, "2 goals waiting for you", opens Goals with every project's goals.
+$("#review-goals").addEventListener("click", showAllGoals);
 
 // The Board button's dot when nothing waits on you: yellow while tasks run or
 // merge, green once every task that ran this session has landed in Done.
