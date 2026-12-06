@@ -1193,11 +1193,19 @@ func (b *browser) clickText(sel, text string) {
 // When the click took the element away (a menu item: the menu closes), there
 // is nothing to click again, and what it started may take a while under load
 // (an await before the result shows): it then waits up to a minute for expr.
+// A retry waits for the element or for expr, and stops at expr.
 func (b *browser) clickTextUntil(sel, text, expr string) {
 	b.t.Helper()
 	present := fmt.Sprintf(`[...document.querySelectorAll(%q)].some((e) => e.textContent.includes(%q) && !e.disabled)`, sel, text)
-	for range 20 {
-		b.waitJS(fmt.Sprintf("%q in %s", text, sel), markText(sel, text))
+	for try := range 20 {
+		if try == 0 {
+			b.waitJS(fmt.Sprintf("%q in %s", text, sel), markText(sel, text))
+		} else {
+			b.waitJS(fmt.Sprintf("%q in %s, or done", text, sel), `!!(`+expr+`) || `+markText(sel, text))
+			if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`)); err == nil && ok {
+				return
+			}
+		}
 		// The node was just marked: if the click can't find it, a re-render
 		// replaced it, and waiting won't bring it back; mark the new one.
 		b.try("click "+text, 3*time.Second, chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
