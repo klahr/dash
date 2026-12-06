@@ -289,7 +289,11 @@ func TestBrowserPlanningAskInChat(t *testing.T) {
 		document.querySelector("#card-detail").offsetWidth >= innerWidth - 1`)
 	want = fmt.Sprintf(`About the planning card "Gift cards" (card %s): `, c2.ID)
 	b.until("the card's menu", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.CSS(`#pd-more`)))
-	b.clickTextUntil(".pop-menu [role=menuitem]", "Ask in chat", fmt.Sprintf(`(() => {
+	// One click: it closes the menu, then picks the project (its tasks and
+	// processes load first, which can take seconds under load) before the
+	// chat opens, so a second click would find no menu.
+	b.clickText(".pop-menu [role=menuitem]", "Ask in chat")
+	b.waitJS("the project's chat, full screen", fmt.Sprintf(`(() => {
 		const pane = document.querySelector("#chat-pane");
 		const panel = [...pane.querySelectorAll(".chat-panel[data-chat]")].find((p) => !p.hidden);
 		return !pane.hidden && pane.offsetWidth >= innerWidth - 1 && panel?.querySelector("textarea")?.value === %q;

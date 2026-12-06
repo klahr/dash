@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
 )
@@ -21,22 +22,11 @@ import (
 // runner's answer.
 const maxDiffImage = 16 << 20
 
-// diffImageTypes are the images a diff shows, by extension: those a
-// browser draws in an <img> and the hub passes on from a runner
-// (tunnel.SafeRunnerHeader).
-var diffImageTypes = map[string]string{
-	".png":  "image/png",
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif":  "image/gif",
-	".webp": "image/webp",
-	".svg":  "image/svg+xml",
-}
-
 // diffImageType is name's content type, or an error for a file that isn't
-// an image a diff shows.
+// an image a diff shows: one of mcptools.ImageTypes, which a browser draws
+// in an <img> and the hub passes on from a runner (tunnel.SafeRunnerHeader).
 func diffImageType(name string) (string, error) {
-	if ct, ok := diffImageTypes[strings.ToLower(path.Ext(name))]; ok {
+	if ct, ok := mcptools.ImageTypes[strings.ToLower(path.Ext(name))]; ok {
 		return ct, nil
 	}
 	return "", fmt.Errorf("%w: %s is not an image", errBadRequest, name)

@@ -34,13 +34,14 @@ type File struct {
 	Data []byte `json:"data"`
 }
 
-// imageTypes are the kinds of image show_image shows, by extension.
-var imageTypes = map[string]string{
+// ImageTypes are the kinds of image show_image shows, by extension; a diff
+// in the web app shows the same kinds (api's diffImageType).
+var ImageTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 }
 
-// FileTypes are the kinds of file show_file shows, by extension: those a
-// chat's uploads take (api's uploadTypes, which a test keeps the same).
+// FileTypes are the kinds of file show_file shows, by extension; a chat's
+// uploads take the same kinds (api's uploadType).
 var FileTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 	".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".log": "text/plain",
@@ -51,7 +52,7 @@ var FileTypes = map[string]string{
 // computer: a regular file of at most MaxImage bytes, named like a PNG,
 // JPEG, GIF, WebP or SVG image and holding one.
 func ReadImage(path string) (File, error) {
-	return readShown(path, imageTypes, MaxImage, "images",
+	return readShown(path, ImageTypes, MaxImage, "images",
 		"isn't an image Dash shows: write a .png, .jpg, .gif, .webp or .svg file")
 }
 

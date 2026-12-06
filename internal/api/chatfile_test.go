@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"testing"
 
@@ -129,15 +128,5 @@ func TestSaveFile(t *testing.T) {
 		if a, err := sv.saveFile(f); err == nil {
 			t.Errorf("saved %s as %+v", f.Name, a)
 		}
-	}
-}
-
-// show_file shows exactly the kinds uploads take, up to the same size.
-func TestShowFileTakesUploadTypes(t *testing.T) {
-	if !maps.Equal(uploadTypes, mcptools.FileTypes) {
-		t.Errorf("uploadTypes %v, show_file's %v", uploadTypes, mcptools.FileTypes)
-	}
-	if maxUpload != mcptools.MaxFile {
-		t.Errorf("uploads take %d bytes, show_file %d", maxUpload, mcptools.MaxFile)
 	}
 }

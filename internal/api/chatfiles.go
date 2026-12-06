@@ -140,7 +140,7 @@ func (s *Server) hubChatFiles(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	for _, f := range req.Files {
 		name := cleanUploadName(f.Name, "")
-		if _, ok := uploadTypes[strings.ToLower(filepath.Ext(name))]; !ok || !uploadIDRe.MatchString(f.ID) {
+		if _, ok := uploadType(name); !ok || !uploadIDRe.MatchString(f.ID) {
 			writeErr(w, fmt.Errorf("%w: %s is not an attachment Dash takes", errBadRequest, f.Name))
 			return
 		}

@@ -12,17 +12,20 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
 )
 
-const maxUpload = 20 << 20
+// maxUpload is the largest upload: as large as a file show_file shows.
+const maxUpload = mcptools.MaxFile
 
-// Kinds of files Claude can make use of; images are shown to it by the Read tool.
-var uploadTypes = map[string]string{
-	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
-	".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".log": "text/plain",
-	".json": "application/json", ".csv": "text/csv",
+// uploadType is the media type of an upload named name, if it is a kind
+// Claude can make use of (images are shown to it by the Read tool): the
+// kinds show_file shows, mcptools.FileTypes.
+func uploadType(name string) (string, bool) {
+	typ, ok := mcptools.FileTypes[strings.ToLower(filepath.Ext(name))]
+	return typ, ok
 }
 
 var (
@@ -54,7 +57,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 // its content type, for a pasted image), if it is a kind Dash takes.
 func (sv *service) receiveUpload(w http.ResponseWriter, r *http.Request) (model.Attachment, error) {
 	name := cleanUploadName(r.URL.Query().Get("name"), r.Header.Get("Content-Type"))
-	typ, ok := uploadTypes[strings.ToLower(filepath.Ext(name))]
+	typ, ok := uploadType(name)
 	if !ok {
 		return model.Attachment{}, fmt.Errorf("%w: attach images (PNG, JPEG, GIF, WebP, SVG), PDFs or text files", errBadRequest)
 	}
@@ -187,7 +190,7 @@ func (sv *service) findUpload(id string) (model.Attachment, error) {
 		return model.Attachment{}, err
 	}
 	name := files[0].Name()
-	typ, ok := uploadTypes[strings.ToLower(filepath.Ext(name))]
+	typ, ok := uploadType(name)
 	if !ok {
 		return model.Attachment{}, store.ErrNotFound
 	}
@@ -220,7 +223,7 @@ func cleanUploadName(name, contentType string) string {
 	}
 	if filepath.Ext(name) == "" {
 		ct, _, _ := mime.ParseMediaType(contentType)
-		for ext, typ := range uploadTypes {
+		for ext, typ := range mcptools.FileTypes {
 			if typ == ct && ext != ".jpeg" && ext != ".log" {
 				if name == "" {
 					name = "pasted"
@@ -245,7 +248,7 @@ func (s *Server) hubUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	name := cleanUploadName(r.URL.Query().Get("name"), "")
-	typ, ok := uploadTypes[strings.ToLower(filepath.Ext(name))]
+	typ, ok := uploadType(name)
 	if !uploadIDRe.MatchString(id) || !ok {
 		writeErr(w, fmt.Errorf("%w: not an attachment Dash takes", errBadRequest))
 		return

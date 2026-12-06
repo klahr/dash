@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1292,7 +1291,7 @@ func (sv *service) saveFile(f mcptools.File) (model.Attachment, error) {
 	if err != nil {
 		return model.Attachment{}, err
 	}
-	if typ != uploadTypes[strings.ToLower(filepath.Ext(name))] || len(f.Data) > maxUpload {
+	if want, _ := uploadType(name); typ != want || len(f.Data) > maxUpload {
 		return model.Attachment{}, fmt.Errorf("not a file Dash shows: %s", f.Name)
 	}
 	return sv.saveUpload(name, typ, bytes.NewReader(f.Data))

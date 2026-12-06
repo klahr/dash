@@ -365,10 +365,36 @@ func callTool(args []string, server, tool string, arguments map[string]any) ([]b
 	}
 	defer res.Body.Close()
 	out, _ := io.ReadAll(res.Body)
+	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+		out = streamResult(out)
+	}
 	if res.StatusCode != http.StatusOK || bytes.Contains(out, []byte(`"isError":true`)) || bytes.Contains(out, []byte(`"error"`)) {
 		return nil, fmt.Errorf("%s: %s", res.Status, out)
 	}
 	return out, nil
+}
+
+// streamResult is the response in an event stream of a tool call that
+// took a while (mcptools' serveStream), as Claude Code reads it: the data of
+// its message with an id, after progress notifications and comments.
+func streamResult(stream []byte) []byte {
+	var out []byte
+	for _, line := range strings.Split(string(stream), "\n") {
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		var msg struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal([]byte(data), &msg) == nil && len(msg.ID) > 0 {
+			out = []byte(strings.TrimSpace(data))
+		}
+	}
+	if out == nil {
+		return stream
+	}
+	return out
 }
 
 // toolText is the text of a tools/call response, as Claude Code gives it.
