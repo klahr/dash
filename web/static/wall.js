@@ -15,16 +15,28 @@
 // A module that imports only time.js, walllogic.js (and its eta.js) and
 // wallviews/, which, like this file, a TV with a wall token and no session
 // may load.
-import { isStale, staleText } from "./walllogic.js";
+import { isStale, setText, staleText } from "./walllogic.js";
 import { DEFAULT_VIEW, viewID } from "./wallviews/index.js";
 
 const params = new URLSearchParams(location.search);
 const POLL_MS = 5000;
 const $ = (id) => document.getElementById(id);
 
-// setText writes el's text if it differs.
-function setText(el, s) {
-  if (el.textContent !== s) el.textContent = s;
+// assetURL is the URL of a file in wallviews/.
+const assetURL = (path) => new URL(path, new URL("/wallviews/", location.href)).pathname;
+
+// stylesheet adds a view's stylesheet from wallviews/ and resolves with its
+// <link> once it has loaded (or failed to), so the view's first draw
+// measures with its styles. The view removes the link on unmount.
+function stylesheet(name) {
+  return new Promise((resolve) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = assetURL(name);
+    link.addEventListener("load", () => resolve(link), { once: true });
+    link.addEventListener("error", () => resolve(link), { once: true });
+    document.head.append(link);
+  });
 }
 
 // ---- the view ----
@@ -44,7 +56,10 @@ const ctx = {
   get reducedMotion() { return calm.matches; },
   // assetURL is the URL of a file in wallviews/ (a view's stylesheet,
   // images): anyone may load them, a TV with no session too.
-  assetURL: (path) => new URL(path, new URL("/wallviews/", location.href)).pathname,
+  assetURL,
+  // stylesheet loads a stylesheet from wallviews/ ("dashboard.css") and
+  // resolves with its <link>, for the view to remove on unmount.
+  stylesheet,
   withToken,
   // now is the server's time (ms) to draw the data at; while the data is
   // stale, the time it was last good, so nothing counts on.

@@ -9,6 +9,17 @@ import { MIN, HOUR, durationText } from "./time.js";
 
 export const pad = (n) => String(n).padStart(2, "0");
 
+// hhmm is a Date's local time: "09:05".
+export const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+
+// setText writes el's text if it differs, and says whether it did. A wall
+// runs for days on a TV, so it touches the DOM only when it must.
+export function setText(el, s) {
+  if (el.textContent === s) return false;
+  el.textContent = s;
+  return true;
+}
+
 // age: "2 h 14", "48 min", "now", "3 d". With {long: true} the minutes
 // carry their unit and under a minute reads "0 min": "2 h 05 min".
 export function age(ms, { long = false } = {}) {

@@ -4,10 +4,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   age, isStale, staleText, progress, stuckText, nextCompact, drift, DRIFT_MS, workHours, offHours, quiet, weekText,
-  deltaText, oneDecimal, headline, fullText,
+  deltaText, oneDecimal, headline, fullText, hhmm, setText,
 } from "./static/walllogic.js";
 
 const MIN = 60000, HOUR = 60 * MIN;
+
+test("hhmm is the local time with two-digit hours and minutes", () => {
+  assert.equal(hhmm(new Date(2026, 0, 2, 9, 5)), "09:05");
+  assert.equal(hhmm(new Date(2026, 0, 2, 23, 59)), "23:59");
+});
+
+test("setText writes only text that differs, and says whether it did", () => {
+  let writes = 0, text = "a";
+  const el = { get textContent() { return text; }, set textContent(s) { writes++; text = s; } };
+  assert.equal(setText(el, "a"), false);
+  assert.equal(writes, 0);
+  assert.equal(setText(el, "b"), true);
+  assert.equal(text, "b");
+  assert.equal(writes, 1);
+});
 
 test("the data is stale after a failed poll or about two intervals without one", () => {
   const base = { failures: 0, lastOk: 1_000_000, pollMs: 5000 };

@@ -7,7 +7,7 @@
 // which, like this file, a TV with a wall token and no session may load.
 import { clockText, resetText } from "../time.js";
 import {
-  age, pad, progress, stuckText, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
+  age, hhmm, setText, progress, stuckText, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
   deltaText, oneDecimal, headline, fullText,
 } from "../walllogic.js";
 import { runnerMark, runnerState } from "../runnerstate.js";
@@ -23,7 +23,6 @@ const h = DashPage.el;
 
 // ---- formatting ----
 
-const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
 const money = (v) => "$" + v.toFixed(2);
 
 // Counts the API leaves out when 0 (omitempty) arrive as undefined: show them as 0.
@@ -33,14 +32,8 @@ const num = (n) => (n || 0).toLocaleString(undefined).replace(/,/g, " ");
 //
 // The wall runs for days on a TV, so it touches the DOM as little as it can:
 // a poll whose data hasn't changed draws nothing, a panel is rebuilt only
-// when what it shows has changed, and text is written only when it differs.
-
-// setText writes el's text if it differs, and says whether it did.
-function setText(el, s) {
-  if (el.textContent === s) return false;
-  el.textContent = s;
-  return true;
-}
+// when what it shows has changed, and text is written only when it differs
+// (setText).
 
 // cap is s with a capital first letter, for words other code keeps in lower
 // case to join mid-line. (The wall can't load textcase.js: a TV signed in
@@ -839,19 +832,6 @@ const MARKUP = `
 let root = null; // the element the host gave mount
 let css = null; // the <link> to dashboard.css
 
-// stylesheet adds the view's stylesheet and waits until it has loaded, so
-// the first draw measures the panels with their styles.
-function stylesheet(href) {
-  return new Promise((resolve) => {
-    css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = href;
-    css.addEventListener("load", resolve, { once: true });
-    css.addEventListener("error", resolve, { once: true });
-    document.head.append(css);
-  });
-}
-
 export default {
   id: "dashboard",
   name: "Dashboard",
@@ -859,7 +839,8 @@ export default {
     ctx = c;
     root = el;
     hours = workHours(ctx.params);
-    await stylesheet(ctx.assetURL("dashboard.css"));
+    // Loaded before the first draw, which measures the panels with their styles.
+    css = await ctx.stylesheet("dashboard.css");
     root.innerHTML = MARKUP;
     $("brand").textContent = ctx.brand;
     addEventListener("resize", onResize);

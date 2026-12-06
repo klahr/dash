@@ -22,7 +22,7 @@ import {
   BAR, BOAT, CHEST, FLEET, chestOf, chestWords, dropAt, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, weatherOf,
   entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
-import { STATUS_SYMBOL, age } from "../walllogic.js";
+import { STATUS_SYMBOL, age, hhmm, setText } from "../walllogic.js";
 
 const h = DashPage.el;
 
@@ -617,7 +617,7 @@ function setChestLabel() {
   if (!pl || !chest) return;
   const s = chestWords(chest, { short: box.clientWidth < 760 });
   const el = pl.el.firstChild;
-  if (el.textContent !== s) el.textContent = s;
+  setText(el, s);
   pl.el.classList.toggle("above", chest.avg != null && chest.merged > chest.avg);
   // Over the pile or the lid, whichever is higher.
   pl.y = CHEST.rimY + Math.max(1, Math.max(chest.height, chest.usual || 0) + 0.45) * CHEST.scale;
@@ -658,13 +658,10 @@ function setBoatLabel(c) {
   if (c.merged) parts.push(c.merged + " back aboard");
   const s = parts.join(" · ");
   const el = pl.el.lastChild;
-  if (el.textContent !== s) el.textContent = s;
+  setText(el, s);
 }
 
 // ---- the HUD ----
-
-const pad = (n) => String(n).padStart(2, "0");
-const hhmm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
 
 function buildHUD() {
   const count = (k, words) => h("div", { class: "c" }, h("b", { "data-k": k }, "0"), h("span", {}, words));
@@ -691,7 +688,7 @@ function setHUD(data) {
   const scope = data.project ? data.project : "all projects";
   const org = hud.querySelector(".org");
   const s = (data.org || ctx.brand) + " · " + scope + (data.privacy ? " · public view" : "");
-  if (org.textContent !== s) org.textContent = s;
+  setText(org, s);
   const st = data.status || {};
   hud.dataset.level = st.level || "ok";
   hud.querySelector(".sym").textContent = STATUS_SYMBOL[st.level] || "";
@@ -713,7 +710,7 @@ function setWeatherLine(data) {
   if (w.words) parts.push(w.words);
   if (w.paused) parts.push("Queue paused");
   const s = parts.join(" · ");
-  if (el.textContent !== s) el.textContent = s;
+  setText(el, s);
   el.hidden = !s;
   el.dataset.state = w.state;
 }
@@ -721,8 +718,7 @@ function setWeatherLine(data) {
 function setClock() {
   const el = hud?.querySelector(".clock");
   if (el) {
-    const s = hhmm(new Date(ctx.liveNow()));
-    if (el.textContent !== s) el.textContent = s;
+    setText(el, hhmm(new Date(ctx.liveNow())));
   }
 }
 
@@ -779,24 +775,13 @@ function onResize() {
   }
 }
 
-function stylesheet(href) {
-  return new Promise((resolve) => {
-    css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = href;
-    css.addEventListener("load", resolve, { once: true });
-    css.addEventListener("error", resolve, { once: true });
-    document.head.append(css);
-  });
-}
-
 export default {
   id: "dive",
   name: "Dive",
   async mount(el, c) {
     ctx = c;
     root = el;
-    await stylesheet(ctx.assetURL("dive.css"));
+    css = await ctx.stylesheet("dive.css");
     canvas = h("canvas", { class: "dive-canvas", "aria-label": "The board as a dive: a boat, a wreck, and a diver for each task" });
     tags = h("div", { class: "dive-tags", "aria-hidden": "true" });
     card = h("div", { class: "dive-card", hidden: "" });

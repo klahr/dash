@@ -319,7 +319,8 @@ export default {
 | `params` | The page's options, a `URLSearchParams`. A view may read options of its own |
 | `brand` | This Dash's name |
 | `reducedMotion` | `true` when the screen asks for no animations |
-| `assetURL(path)` | The URL of a file in `wallviews/`, such as the view's stylesheet |
+| `assetURL(path)` | The URL of a file in `wallviews/`, such as an image |
+| `stylesheet(name)` | Loads a stylesheet from `wallviews/` (`"list.css"`). Resolves with its `<link>` once it has loaded; remove it in `unmount` |
 | `withToken(url)` | A wall image's URL (`icon`, `avatar` in the data) with the wall's token, which it needs |
 | `now()` | The server's time in ms to draw the data at. While the data is stale, the time it was last good |
 | `liveNow()` | The server's time in ms, stale or not, for a clock |
