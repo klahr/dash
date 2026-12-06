@@ -213,17 +213,10 @@ func TestHubDeploysOnlyOnRunnersWithItsLabels(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &deploys); err != nil || len(deploys) != 3 || deploys[0].ID != next.ID || deploys[0].Log != "" {
 		t.Errorf("deploys: %v %s", err, w.Body)
 	}
-	// Release tags come from the runner's clone, which fetches origin's:
-	// Deploy's picker, compared with what is live, and the candidates.
-	git(t, remote, "tag", "1.0.0", next.Commit)
-	w = call(owner.User, "GET", pp+"/deploys/tags?environment=production", "")
-	var tags deployTags
-	if err := json.Unmarshal(w.Body.Bytes(), &tags); err != nil || w.Code != http.StatusOK || len(tags.Tags) != 1 ||
-		tags.Tags[0].Tag != "1.0.0" || tags.Tags[0].Commit != next.Commit || tags.Live != next.Commit || !tags.Tags[0].Compared {
-		t.Errorf("tags on the hub: %d %s", w.Code, w.Body)
-	}
+	// Release tags come from the runner's clone, which fetches origin's.
 	// The environment's candidates (source main): origin's main, newest
 	// first, each named by its release tag, from the runner's clone.
+	git(t, remote, "tag", "1.0.0", next.Commit)
 	w = call(owner.User, "GET", pp+"/environments/production/candidates", "")
 	var cands envCandidates
 	if err := json.Unmarshal(w.Body.Bytes(), &cands); err != nil || w.Code != http.StatusOK || len(cands.Candidates) == 0 ||

@@ -395,50 +395,6 @@ func untaggedErr(e model.Environment, commit, what string) error {
 	return untaggedError{fmt.Sprintf("%s only deploys release tags; %s isn't tagged", e.Name, name)}
 }
 
-// errRemovedCommitTags refuses GET …/deploys/tags?commit=, the lookup
-// History's "Deploy to…" made: a deploy starts from its environment now.
-var errRemovedCommitTags = fmt.Errorf("%w: ?commit= was removed (History's Deploy to… is gone): deploy from the environment, "+
-	"whose candidates GET /api/projects/{pid}/environments/{env}/candidates lists", errBadRequest)
-
-// deployTagsRoute handles GET /api/projects/{pid}/deploys/tags
-// ?environment=: the project's release tags, newest first, each compared
-// with what the environment runs now, with its release build
-// (addTagBuilds). With an environment, only the tags it takes: none with
-// source promote, no pre-releases with source releases unless included.
-func (s *Server) deployTagsRoute(w http.ResponseWriter, r *http.Request) {
-	sv, p, ok := s.project(w, r)
-	if !ok {
-		return
-	}
-	if r.URL.Query().Has("commit") {
-		writeErr(w, errRemovedCommitTags)
-		return
-	}
-	q := tagsQuery{Format: p.TagFormat, List: true}
-	var e model.Environment
-	if env := r.URL.Query().Get("environment"); env != "" {
-		if e, ok = p.Environment(env); !ok {
-			writeErr(w, fmt.Errorf("%w: the project has no environment %q", errBadRequest, env))
-			return
-		}
-		if live, ok := sv.data.LiveDeploy(p.ID, e.Name); ok {
-			q.Live = live.Commit
-		}
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), tagsTimeout)
-	defer cancel()
-	out, err := sv.releaseTagsOf(ctx, p, q)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if e.Name != "" {
-		out.Tags = tagsTaken(p, e, out.Tags)
-	}
-	s.addTagBuilds(p, &out)
-	writeJSON(w, http.StatusOK, out)
-}
-
 // tagsTaken are the tags of tags that e takes, by its source: none with
 // source promote, and no pre-releases with source releases unless it
 // includes them.

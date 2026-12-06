@@ -41,8 +41,9 @@ func tagRepo(t *testing.T) (string, []string) {
 	return repo, commits
 }
 
-// The data Deploy's picker uses: the release tags (in the project's format
-// only), newest first, each compared with what the environment runs.
+// The candidates of an environment with source releases: the release tags
+// (in the project's format only), newest first, each compared with what
+// the environment runs.
 func TestDeployTagsPicker(t *testing.T) {
 	s, _, _ := boardServer(t)
 	holdDeploys(s)
@@ -52,15 +53,15 @@ func TestDeployTagsPicker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = withEnvs(t, s, p, model.Environment{Name: "staging", DeployCommand: "true"})
-	get := func(q string) deployTags {
+	p = withEnvs(t, s, p, model.Environment{Name: "staging", DeployCommand: "true", Source: model.SourceReleases, IncludePrereleases: true})
+	get := func() envCandidates {
 		t.Helper()
 		w := httptest.NewRecorder()
-		s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/deploys/tags?"+q, nil)))
+		s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/environments/staging/candidates", nil)))
 		if w.Code != http.StatusOK {
-			t.Fatalf("%s: %d %s", q, w.Code, w.Body)
+			t.Fatalf("candidates: %d %s", w.Code, w.Body)
 		}
-		var out deployTags
+		var out envCandidates
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
@@ -68,36 +69,29 @@ func TestDeployTagsPicker(t *testing.T) {
 	}
 
 	// Nothing live: the tags, newest first, not compared.
-	got := get("environment=staging")
-	if len(got.Tags) != 2 || got.Tags[0].Tag != "1.1.0" || got.Tags[0].Commit != c[2] || got.Tags[1].Tag != "1.0.0" || got.Tags[1].Commit != c[0] ||
-		got.Tags[0].Compared || got.Live != "" || got.Format != "X.Y.Z" {
+	got := get()
+	if cs := got.Candidates; len(cs) != 2 || cs[0].Tag != "1.1.0" || cs[0].Commit != c[2] || cs[1].Tag != "1.0.0" || cs[1].Commit != c[0] ||
+		cs[0].Compared || got.Live != "" || got.Format != "X.Y.Z" {
 		t.Fatalf("no live: %+v", got)
 	}
 	// 1.0.0 live: 1.1.0 is 2 commits ahead, 1.0.0 the same.
 	liveDeploy(t, s, p, "staging", c[0], time.Now())
-	got = get("environment=staging")
-	if got.Live != c[0] || !got.Tags[0].Compared || got.Tags[0].Ahead != 2 || got.Tags[0].Behind != 0 ||
-		!got.Tags[1].Compared || got.Tags[1].Ahead != 0 || got.Tags[1].Behind != 0 {
+	got = get()
+	if cs := got.Candidates; got.Live != c[0] || !cs[0].Compared || cs[0].Ahead != 2 || cs[0].Behind != 0 ||
+		!cs[1].Compared || cs[1].Ahead != 0 || cs[1].Behind != 0 || !cs[1].Live || cs[0].Live {
 		t.Fatalf("1.0.0 live: %+v", got)
 	}
 	// The newest commit live: both tags are behind.
 	liveDeploy(t, s, p, "staging", c[3], time.Now())
-	got = get("environment=staging")
-	if got.Tags[0].Ahead != 0 || got.Tags[0].Behind != 1 || got.Tags[1].Behind != 3 {
+	got = get()
+	if cs := got.Candidates; cs[0].Ahead != 0 || cs[0].Behind != 1 || cs[1].Behind != 3 {
 		t.Fatalf("tip live: %+v", got)
-	}
-	// A commit's own release tags (History's "Deploy to…") are no longer
-	// asked for here.
-	w := httptest.NewRecorder()
-	s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/deploys/tags?commit="+c[0], nil)))
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "was removed") {
-		t.Errorf("a commit's tags: %d %s", w.Code, w.Body)
 	}
 	// Another tag format: other tags.
 	if _, err := raw(s).UpdateProject(p.ID, func(x *model.Project) error { x.TagFormat = "vX.Y.Z"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if got := get("environment=staging"); len(got.Tags) != 0 || got.Format != "vX.Y.Z" {
+	if got := get(); len(got.Candidates) != 0 || got.Format != "vX.Y.Z" {
 		t.Errorf("vX.Y.Z: %+v", got)
 	}
 }

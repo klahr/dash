@@ -56,7 +56,6 @@ func (s *Server) deployRoutes(mux routeMux) {
 	mux.HandleFunc("GET /api/projects/{pid}/environments/{env}/candidates", s.envCandidatesRoute)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys", s.listDeploys)
 	mux.HandleFunc("GET /api/projects/{pid}/deploys/live", s.liveDeploys)
-	mux.HandleFunc("GET /api/projects/{pid}/deploys/tags", s.deployTagsRoute)
 	mux.HandleFunc("POST /api/projects/{pid}/deploys", s.createDeploy)
 	mux.HandleFunc("GET /api/deploys/{id}", s.getDeploy)
 	mux.HandleFunc("DELETE /api/deploys/{id}", s.cancelDeploy)

@@ -92,8 +92,7 @@ func TestTagPermissions(t *testing.T) {
 // source main takes commits on the default branch (not one origin hasn't),
 // source releases release tags (pre-releases only where included), source
 // promote what is live on the environment it promotes from, and nothing
-// else. GET …/environments/{env}/candidates lists them; History's commit
-// lookup (GET …/deploys/tags?commit=) is gone.
+// else. GET …/environments/{env}/candidates lists them.
 func TestDeployCandidatesBySource(t *testing.T) {
 	parallel(t)
 	rr := newReleaseRepo(t, "X.Y.Z")
@@ -203,9 +202,6 @@ func TestDeployCandidatesBySource(t *testing.T) {
 	}
 	if w := rr.call(t, "GET", "/environments/nowhere/candidates", ""); w.Code != http.StatusNotFound {
 		t.Errorf("an unknown environment: %d", w.Code)
-	}
-	if w := rr.call(t, "GET", "/deploys/tags?commit="+final, ""); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "was removed") {
-		t.Errorf("History's commit lookup: %d %s", w.Code, w.Body)
 	}
 }
 

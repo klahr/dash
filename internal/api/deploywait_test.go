@@ -239,7 +239,7 @@ func TestWaitingBuildStatus(t *testing.T) {
 	}
 }
 
-// Deploy's picker shows each release tag's build: building, passed, failed,
+// An environment's candidates show each release tag's build: building, passed, failed,
 // or unknown (no build known, or one of another commit), with a link to
 // its runs.
 func TestDeployTagsShowBuilds(t *testing.T) {
@@ -262,29 +262,6 @@ func TestDeployTagsShowBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	get := func(q string) deployTags {
-		t.Helper()
-		w := httptest.NewRecorder()
-		s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/deploys/tags?"+q, nil)))
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s: %d %s", q, w.Code, w.Body)
-		}
-		var out deployTags
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	got := get("environment=staging")
-	if len(got.Tags) != 2 {
-		t.Fatalf("tags: %+v", got)
-	}
-	if b := got.Tags[0].Build; b == nil || b.State != TagBuilding || b.URL != run.URL || len(b.Runs) != 1 {
-		t.Errorf("1.1.0: %+v", b)
-	}
-	if b := got.Tags[1].Build; b == nil || b.State != TagUnknown || b.URL != "" {
-		t.Errorf("1.0.0 (a build of another commit): %+v", b)
-	}
 	// The environment's candidates: each commit's tag's build.
 	w := httptest.NewRecorder()
 	s.mux().ServeHTTP(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects/"+p.ID+"/environments/staging/candidates", nil)))
@@ -292,9 +269,19 @@ func TestDeployTagsShowBuilds(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &cands); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("candidates: %d %s", w.Code, w.Body)
 	}
-	i := slices.IndexFunc(cands.Candidates, func(x deployCandidate) bool { return x.Commit == c[2] })
-	if i < 0 || cands.Candidates[i].Tag != "1.1.0" || cands.Candidates[i].Build == nil || cands.Candidates[i].Build.State != TagBuilding {
-		t.Errorf("candidates: %s", w.Body)
+	byCommit := func(commit string) deployCandidate {
+		t.Helper()
+		i := slices.IndexFunc(cands.Candidates, func(x deployCandidate) bool { return x.Commit == commit })
+		if i < 0 {
+			t.Fatalf("no candidate %s: %s", commit, w.Body)
+		}
+		return cands.Candidates[i]
+	}
+	if x := byCommit(c[2]); x.Tag != "1.1.0" || x.Build == nil || x.Build.State != TagBuilding || x.Build.URL != run.URL || len(x.Build.Runs) != 1 {
+		t.Errorf("1.1.0: %+v", x.Build)
+	}
+	if x := byCommit(c[0]); x.Tag != "1.0.0" || x.Build == nil || x.Build.State != TagUnknown || x.Build.URL != "" {
+		t.Errorf("1.0.0 (a build of another commit): %+v", x.Build)
 	}
 
 	// Passed, with several runs: the link is the tag's runs on Actions.
