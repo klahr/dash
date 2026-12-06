@@ -24,8 +24,8 @@ func Group(cmd *exec.Cmd, _ syscall.Signal, wait time.Duration) {
 }
 
 // ReapGroup does nothing on Windows: once the main process has exited, its
-// tree can't be found by its pid any more (taskkill /T follows parent pids,
-// and the pid may already belong to something else). Ending a finished
+// tree can't be found safely by its pid any more (KillTree follows parent
+// pids, and the pid may already belong to something else). Ending a finished
 // command's leftovers there would need a job object.
 func ReapGroup(int, time.Duration) {}
 

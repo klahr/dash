@@ -364,8 +364,8 @@ Remove-Item "$env:LOCALAPPDATA\Programs\dash\dash.exe.prev*", "$env:LOCALAPPDATA
 dash runner update
 ```
 
-Stopping a task's processes stops their whole process tree
-(`taskkill /T`); there are no signals, so a stopped server gets no chance to shut down cleanly.
+Stopping a task's processes kills their whole process tree, processes started while it is being
+killed included; there are no signals, so a stopped server gets no chance to shut down cleanly.
 
 **Terminals** (and terminal previews) run Git Bash in a Windows pseudo console. They need
 Windows 10 version 1809 or later, or Windows Server 2019 or later. In Git Bash, `pwd` shows
