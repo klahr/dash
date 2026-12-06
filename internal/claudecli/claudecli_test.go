@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/klahr/dash/internal/clicheck"
 )
 
 // The testdata samples were recorded from real Claude Code runs (version in
@@ -192,6 +195,36 @@ func TestCheck(t *testing.T) {
 		if st.CheckedAt.IsZero() {
 			t.Errorf("%s: CheckedAt not set", c.name)
 		}
+	}
+}
+
+// A `--version` that timed out once (a slow first start) is tried again,
+// so Claude Code isn't left unusable until the next check.
+func TestCheckRetriesAVersionThatTimedOut(t *testing.T) {
+	calls := 0
+	ok := fakeCLI{version: "2.1.0 (Claude Code)", probe: "no input", probeErr: errExit1}
+	m := &Monitor{run: func(ctx context.Context, bin string, args ...string) (string, error) {
+		if args[0] == "--version" {
+			if calls++; calls == 1 {
+				return "", fmt.Errorf("%w after 30s: signal: killed", clicheck.ErrTimeout)
+			}
+		}
+		return ok.run(ctx, bin, args...)
+	}}
+	if st := m.Check(context.Background()); st.Version != "2.1.0" || calls != 2 || st.Warnings != nil {
+		t.Errorf("got version %q, warnings %v after %d runs of --version", st.Version, st.Warnings, calls)
+	}
+
+	// Another failure isn't tried again.
+	calls = 0
+	m = &Monitor{run: func(ctx context.Context, bin string, args ...string) (string, error) {
+		if args[0] == "--version" {
+			calls++
+		}
+		return fakeCLI{versionErr: errExit1, probeErr: errExit1}.run(ctx, bin, args...)
+	}}
+	if m.Check(context.Background()); calls != 1 {
+		t.Errorf("ran --version %d times after it failed, want 1", calls)
 	}
 }
 

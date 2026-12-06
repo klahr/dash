@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/testbin"
@@ -72,10 +74,28 @@ func buildDash(t *testing.T) (dash, fakeClaude string) {
 			})
 		}
 		wg.Wait()
-		bins.err = errors.Join(errs...)
+		if bins.err = errors.Join(errs...); bins.err != nil {
+			return
+		}
+		bins.err = warmUp(bins.fake)
 	})
 	if bins.err != nil {
 		t.Fatal(bins.err)
 	}
 	return bins.dash, bins.fake
+}
+
+// warmUp runs the newly built fake claude once, with time to spare. macOS
+// checks a new executable the first time it runs, and on a busy machine
+// that can take longer than the 30 seconds dash gives `claude --version`
+// (clicheck.RunTimeout); a dash that finds no claude takes no task. Here
+// the check is paid once, before any dash starts.
+func warmUp(fake string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, fake, "--version")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("run the fake claude once: %v\n%s", err, out)
+	}
+	return nil
 }

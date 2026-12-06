@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -208,6 +209,12 @@ func (m *Monitor) Check(ctx context.Context) Status {
 	var warns []string
 	version := ""
 	out, err := run(ctx, bin, "--version")
+	if errors.Is(err, clicheck.ErrTimeout) {
+		// A slow start once (macOS checks a new executable the first time it
+		// runs, which can take long on a busy machine) shouldn't leave
+		// Claude Code unusable here until the next check, an hour away.
+		out, err = run(ctx, bin, "--version")
+	}
 	switch v := clicheck.VersionRe.FindStringSubmatch(out); {
 	case err != nil && out == "":
 		warns = append(warns, fmt.Sprintf("Couldn't run `%s --version`: %v", bin, err))

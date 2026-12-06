@@ -7,6 +7,8 @@ package clicheck
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
@@ -135,11 +137,27 @@ func Loop(ctx context.Context, every, sideEvery time.Duration, check, side func(
 	}
 }
 
+// RunTimeout is how long Run lets the CLI run.
+const RunTimeout = 30 * time.Second
+
+// ErrTimeout is in the error of a Run that was stopped after RunTimeout.
+var ErrTimeout = errors.New("timed out")
+
 // Run runs the CLI briefly, with no input and env (nil: this process's), in
-// a temporary directory, and returns its output, trimmed.
+// a temporary directory, and returns its output, trimmed. When it doesn't
+// finish in RunTimeout, it is stopped and the error wraps ErrTimeout.
 func Run(ctx context.Context, env []string, bin string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, RunTimeout)
 	defer cancel()
+	out, err := run(ctx, env, bin, args...)
+	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("%w after %s: %v", ErrTimeout, RunTimeout, err)
+	}
+	return out, err
+}
+
+func run(ctx context.Context, env []string, bin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = os.TempDir()
 	cmd.Env = env
