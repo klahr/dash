@@ -239,7 +239,7 @@ func (s *Server) fetchTagsNow(ctx context.Context, p model.Project) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	err := s.withRemote(ctx, p.ID, func() error {
+	err := s.withRemoteLock(ctx, p, func() error {
 		_, err := s.Git.FetchTags(ctx, p.ID, p.Path)
 		return err
 	})
@@ -254,7 +254,7 @@ func (s *Server) fetchBranchNow(ctx context.Context, p model.Project, branch str
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return s.withRemote(ctx, p.ID, func() error { return s.Git.FetchBranch(ctx, p.ID, p.Path, branch, false) }) == nil
+	return s.withRemoteLock(ctx, p, func() error { return s.Git.FetchBranch(ctx, p.ID, p.Path, branch, false) }) == nil
 }
 
 // branchRef is the ref of branch that deploys go by in p's clone here:

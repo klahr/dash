@@ -134,7 +134,7 @@ func (sv *service) prepareRelease(ctx context.Context, p model.Project, sha stri
 	}
 	g := sv.s.Git
 	fctx, cancel := context.WithTimeout(ctx, tagTimeout)
-	if err := sv.s.withRemote(fctx, p.ID, func() error { return sv.s.fetchForRelease(fctx, p, sha) }); err != nil {
+	if err := sv.s.withRemoteLock(fctx, p, func() error { return sv.s.fetchForRelease(fctx, p, sha) }); err != nil {
 		info.FetchError = gitops.Gist(err)
 	}
 	cancel()
@@ -347,7 +347,7 @@ func (sv *service) createRelease(ctx context.Context, p model.Project, req mcpto
 			URL: gitops.ReleasePage(p.RemoteURL, t.Name)}
 		return nil
 	}
-	if err := sv.s.withRemote(ctx, p.ID, tag); err != nil {
+	if err := sv.s.withRemoteLock(ctx, p, tag); err != nil {
 		return mcptools.Release{}, err
 	}
 	slog.Info("tagged a release", "project", p.Name, "tag", out.Tag, "sha", out.SHA)
@@ -383,7 +383,7 @@ func (s *Server) fetchTagsSoon(p model.Project) {
 	}
 	lastTagFetch.Store(p.ID, now)
 	go func() {
-		if s.Merges != nil {
+		if s.Merges != nil && s.Merges.Remote != nil {
 			unlock, ok := s.Merges.Remote.TryLock(p.ID)
 			if !ok {
 				lastTagFetch.Delete(p.ID) // origin is busy; next time
@@ -397,15 +397,6 @@ func (s *Server) fetchTagsSoon(p model.Project) {
 			slog.Debug("fetch tags", "project", p.Name, "err", err)
 		}
 	}()
-}
-
-// withRemote runs fn holding the project's remote lock, so it never races
-// another fetch or push of the same repository.
-func (s *Server) withRemote(ctx context.Context, projectID string, fn func() error) error {
-	if s.Merges == nil {
-		return fn()
-	}
-	return s.Merges.Remote.With(ctx, projectID, fn)
 }
 
 // ---------------------------------------------------------------- handlers
