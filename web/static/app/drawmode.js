@@ -464,6 +464,11 @@ export function renderReworkBox() {
   box.hidden = false;
 }
 
+// reworkDirty: rework pictures or notes not sent yet. Reloading or closing
+// the tab asks first rather than losing them.
+const reworkDirty = () => [...shots.values()].some((e) => e.items.length || e.text.trim());
+addEventListener("beforeunload", (e) => { if (reworkDirty()) e.preventDefault(); });
+
 // The tasks whose rework notes are being sent: a second Rework waits for none.
 const sending = new Set();
 

@@ -49,8 +49,17 @@ export function toast(msg, opts = {}) {
   t.addEventListener("focusout", release);
   const box = $("#toasts");
   box.append(t);
+  // At most 4 toasts: the oldest plain ones go. A toast with onClose stays
+  // until its own time is up, as closing it acts (deferWithUndo's commits).
   // Voice commands' listening bar (voice.js) lives here too, and stays.
-  for (let ts = box.querySelectorAll(":scope > .toast:not(.voice-bar)"), i = 0; i < ts.length - 4; i++) { ts[i].dismiss?.(); ts[i].remove(); }
+  if (onClose) t.keep = true;
+  const ts = [...box.querySelectorAll(":scope > .toast:not(.voice-bar, .leaving)")];
+  for (let extra = ts.length - 4, i = 0; extra > 0 && i < ts.length; i++) {
+    if (ts[i].keep || ts[i] === t) continue;
+    ts[i].dismiss?.();
+    ts[i].remove();
+    extra--;
+  }
   run();
   raiseToasts();
   return t; // t.dismiss() takes it away

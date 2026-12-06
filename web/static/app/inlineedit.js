@@ -105,6 +105,15 @@ export function editPrompt(text, atts) {
 
 const promptChanged = (t) => !!t && (promptIn.value.trim() !== t.prompt.trim() || !sameIds(attach.ids(), (t.attachments || []).map((a) => a.id)));
 
+// inlineDirty: a rename or an instructions edit here that isn't saved yet.
+function inlineDirty() {
+  const tt = titleFor && state.todos.get(titleFor);
+  if (tt && titleIn.value.trim() !== tt.title) return true;
+  return !!promptFor && promptChanged(state.todos.get(promptFor));
+}
+// Reloading or closing the tab asks first rather than losing it.
+addEventListener("beforeunload", (e) => { if (inlineDirty()) e.preventDefault(); });
+
 function endPrompt() {
   const had = promptBox.contains(document.activeElement);
   promptFor = null;
