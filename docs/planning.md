@@ -144,7 +144,8 @@ for anyone in the org, after signing in if needed (see [Links](links.md)).
 
 **Ask in chat**, under **⋯** in the card's head, opens the chat about the card: its project's chat, or the
 **General** chat for a card of no project. The message box starts with the card's title and id;
-add your question and send it. Claude reads the card with `get_card`. A planner's opens their
+add your question and send it. Claude reads the card with `get_card`. On a phone the card
+closes and the chat opens full screen. A planner's opens their
 **Chat**, on their own runner. Without one online, the card says **Install a runner to use
 Claude here** instead.
 

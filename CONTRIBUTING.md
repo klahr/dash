@@ -121,6 +121,14 @@ without one (CI sets `DASH_TEST_BROWSER=require` so it can't be skipped there). 
 with `go test -run TestBrowserMainFlows -v ./cmd/dash`; when a step fails it logs the page's
 text and saves a screenshot.
 
+The browser tests run half as many at once as there are CPUs; set `DASH_TEST_BROWSERS=2` to run
+fewer. Their waits stretch with the load average (on Linux, up to 4 times). On a busy machine
+without `/proc/loadavg`, stretch them yourself, for example 3 times:
+
+```sh
+DASH_TEST_SLOW=3 go test ./cmd/dash
+```
+
 ## Code style
 
 - **Go:** `gofmt`, and `go vet` clean. Standard library first; add a dependency only when it

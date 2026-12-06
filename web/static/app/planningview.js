@@ -1,7 +1,8 @@
 import { $ } from "./dom.js";
 import { state } from "./state.js";
 import { fail } from "./dialogs.js";
-import { loadPlanning, mountPlanning, openCard, planningShown } from "./planning.js";
+import { closeCard, loadPlanning, mountPlanning, openCard, planningShown } from "./planning.js";
+import { chatBeside } from "./viewport.js";
 import { openFeatureBrief } from "./planner.js";
 import { selectProject } from "./projects.js";
 import { detailBackground, openDetail } from "./detail.js";
@@ -54,6 +55,11 @@ async function askAboutCard(c) {
     target = projectChatFor(p).chat;
     tab = "project";
   }
+  // On a phone the chat is a page, under the card's pane (style.css: z 15 or
+  // 31 to its 34): the card closes, as on the planner's page, or it would
+  // cover the chat. Before the focus moves to the chat: closing gives it back
+  // to the card's row.
+  if (!chatBeside.matches) closeCard();
   toggleChatPane(true, tab);
   const input = target.input;
   const about = `About the planning card "${c.title}" (card ${c.id}): `;

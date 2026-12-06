@@ -293,10 +293,13 @@ func TestBrowserPlanningAskInChat(t *testing.T) {
 	// processes load first, which can take seconds under load) before the
 	// chat opens, so a second click would find no menu.
 	b.clickText(".pop-menu [role=menuitem]", "Ask in chat")
-	b.waitJS("the project's chat, full screen", fmt.Sprintf(`(() => {
+	// The card closes: its pane would lie over the chat's page.
+	b.waitJS("the project's chat, full screen, over the card", fmt.Sprintf(`(() => {
 		const pane = document.querySelector("#chat-pane");
 		const panel = [...pane.querySelectorAll(".chat-panel[data-chat]")].find((p) => !p.hidden);
-		return !pane.hidden && pane.offsetWidth >= innerWidth - 1 && panel?.querySelector("textarea")?.value === %q;
+		const r = pane.getBoundingClientRect();
+		return !pane.hidden && pane.offsetWidth >= innerWidth - 1 && panel?.querySelector("textarea")?.value === %q &&
+			document.querySelector("#card-detail").hidden && pane.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
 	})()`, want))
 }
 

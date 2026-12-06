@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -932,7 +934,8 @@ func TestBrowserChatEditRetry(t *testing.T) {
 }
 
 // needChrome is the Chrome to test with, or skips the test (see
-// TestBrowserMainFlows).
+// TestBrowserMainFlows). It waits for one of browserSlots first, which the
+// test holds to its end, after its browser and processes are gone.
 func needChrome(t *testing.T) string {
 	t.Helper()
 	chrome := findChrome()
@@ -942,7 +945,43 @@ func needChrome(t *testing.T) string {
 		}
 		t.Skip("needs Chrome or Chromium (set DASH_TEST_CHROME)")
 	}
+	browserSlots <- struct{}{}
+	t.Cleanup(func() { <-browserSlots })
 	return chrome
+}
+
+// browserSlots limits how many browser tests run at once. Each runs Chrome,
+// a hub and a runner, and endToEnd runs them in parallel, by default as many
+// as there are CPUs: on a machine that runs other packages' tests (or other
+// checkouts' tests) beside them, Chrome then starves and the steps' deadlines
+// pass. $DASH_TEST_BROWSERS sets the limit; by default it is half the CPUs.
+var browserSlots = make(chan struct{}, browserLimit())
+
+func browserLimit() int {
+	if n, err := strconv.Atoi(os.Getenv("DASH_TEST_BROWSERS")); err == nil && n > 0 {
+		return n
+	}
+	return max(2, runtime.GOMAXPROCS(0)/2)
+}
+
+// slow stretches a browser step's deadline d on a loaded machine, by
+// whichever is larger: $DASH_TEST_SLOW (a factor, say 3), or how far the
+// load average is over the CPUs (on Linux), up to 4 times. A step that takes
+// a second alone can take a minute with several checkouts' tests at a load
+// of 90 on 16 CPUs. A wait asks again as it goes, as the load changes.
+func slow(d time.Duration) time.Duration {
+	f := 1.0
+	if v, err := strconv.ParseFloat(os.Getenv("DASH_TEST_SLOW"), 64); err == nil && v > f {
+		f = v
+	}
+	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
+		if fields := strings.Fields(string(raw)); len(fields) > 0 {
+			if load, err := strconv.ParseFloat(fields[0], 64); err == nil {
+				f = max(f, min(4, load/float64(runtime.NumCPU())))
+			}
+		}
+	}
+	return time.Duration(float64(d) * f)
 }
 
 // signIn signs in to the hub and waits for the board with its project.
@@ -1022,7 +1061,7 @@ func newBrowser(t *testing.T, chrome string, extra ...chromedp.ExecAllocatorOpti
 // open the page as it was before the click.
 func (b *browser) reload() {
 	b.t.Helper()
-	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(b.ctx, slow(30*time.Second))
 	defer cancel()
 	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`new Promise((done) => setTimeout(() => done(true)))`, chromedp.EvalAwaitPromise)); err != nil {
 		b.fail("let the page's timers run", err)
@@ -1032,7 +1071,7 @@ func (b *browser) reload() {
 
 func (b *browser) do(what string, steps ...chromedp.Action[chromedp.Void]) {
 	b.t.Helper()
-	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(b.ctx, slow(30*time.Second))
 	defer cancel()
 	if err := chromedp.Do(ctx, steps...); err != nil {
 		b.fail(what, err)
@@ -1041,9 +1080,9 @@ func (b *browser) do(what string, steps ...chromedp.Action[chromedp.Void]) {
 
 // try runs a step that a re-render may defeat (its node replaced between
 // the query and the input), for a caller that checks the outcome and tries
-// again, giving up on it after wait.
+// again, giving up on it after wait (stretched on a loaded machine).
 func (b *browser) try(what string, wait time.Duration, step chromedp.Action[chromedp.Void]) error {
-	ctx, cancel := context.WithTimeout(b.ctx, wait)
+	ctx, cancel := context.WithTimeout(b.ctx, slow(wait))
 	defer cancel()
 	err := chromedp.Do(ctx, step)
 	if err != nil {
@@ -1054,14 +1093,15 @@ func (b *browser) try(what string, wait time.Duration, step chromedp.Action[chro
 
 // until runs step until a JavaScript expression is true: for a click a
 // re-render may swallow, where a second one does no harm. It gives up after
-// 20 tries or a minute, as waitJS does: a click waits for its node to show,
+// 20 tries or a minute (more on a loaded machine), as waitJS does: a click
+// waits for its node to show,
 // so on a page where it won't (another view, a sheet over it) each try
 // takes its whole 10s.
 func (b *browser) until(what, expr string, step chromedp.Action[chromedp.Void]) {
 	b.t.Helper()
 	start := time.Now()
 	var last error
-	for i := 0; i < 20 && time.Since(start) < time.Minute; i++ {
+	for i := 0; i < 20 && time.Since(start) < slow(time.Minute); i++ {
 		if err := b.try(what, 10*time.Second, step); err != nil {
 			last = err
 		}
@@ -1098,13 +1138,14 @@ func (b *browser) typeInto(what, sel, text string) {
 	}))
 }
 
-// waitJS waits for a JavaScript expression to be true, across page loads.
+// waitJS waits for a JavaScript expression to be true, across page loads,
+// for a minute (more on a loaded machine: see slow).
 func (b *browser) waitJS(what, expr string) {
 	b.t.Helper()
-	const wait = 60 * time.Second
 	var last error
-	for deadline := time.Now().Add(wait); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		ctx, cancel := context.WithTimeout(b.ctx, 5*time.Second)
+	start := time.Now()
+	for ; time.Since(start) < slow(time.Minute); time.Sleep(100 * time.Millisecond) {
+		ctx, cancel := context.WithTimeout(b.ctx, slow(5*time.Second))
 		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`))
 		cancel()
 		if err == nil && ok {
@@ -1112,7 +1153,7 @@ func (b *browser) waitJS(what, expr string) {
 		}
 		last = err
 	}
-	err := fmt.Errorf("timed out after %s: %s", wait, expr)
+	err := fmt.Errorf("timed out after %s: %s", time.Since(start).Round(time.Second), expr)
 	if last != nil {
 		err = fmt.Errorf("%w (the last check: %v)", err, last)
 	}
@@ -1192,7 +1233,8 @@ func (b *browser) clickText(sel, text string) {
 //
 // When the click took the element away (a menu item: the menu closes), there
 // is nothing to click again, and what it started may take a while under load
-// (an await before the result shows): it then waits up to a minute for expr.
+// (an await before the result shows): it then waits up to a minute (more on
+// a loaded machine) for expr.
 // A retry waits for the element or for expr, and stops at expr.
 func (b *browser) clickTextUntil(sel, text, expr string) {
 	b.t.Helper()
@@ -1209,7 +1251,7 @@ func (b *browser) clickTextUntil(sel, text, expr string) {
 		// The node was just marked: if the click can't find it, a re-render
 		// replaced it, and waiting won't bring it back; mark the new one.
 		b.try("click "+text, 3*time.Second, chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
-		for start, i := time.Now(), 0; time.Since(start) < time.Minute; i++ {
+		for start, i := time.Now(), 0; time.Since(start) < slow(time.Minute); i++ {
 			if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`)); err == nil && ok {
 				return
 			}
@@ -1316,7 +1358,7 @@ func (b *browser) openDrawer(expr string) {
 // events, resizes and transitions due are dispatched by then.
 func (b *browser) frames() {
 	b.t.Helper()
-	ctx, cancel := context.WithTimeout(b.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(b.ctx, slow(5*time.Second))
 	defer cancel()
 	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`,
 		chromedp.EvalAwaitPromise)); err != nil {
