@@ -42,8 +42,9 @@ async function loadWall() {
   f.project.value = projects.some((p) => p.name === saved.project) ? saved.project : "";
   f.privacy.checked = !!saved.privacy;
   f.nospend.checked = !!saved.nospend;
-  wall.secret = "";
-  $("#wall-token-secret").hidden = true;
+  // A new TV link's secret stays until the sheet closes (below), not until
+  // another section is chosen.
+  $("#wall-token-secret").hidden = !wall.secret;
   renderWallLink();
   await renderWallTokens();
 }

@@ -1428,6 +1428,8 @@ function closeRunnerAdd() {
   else paintRunners();
 }
 $("#runners-add").addEventListener("click", attempt(openRunnerAdd));
+// The one-time code leaves the page with the sheet, as tokens.js's secret does.
+$("#runners-sheet").addEventListener("close", () => { runnerAdd = null; $("#runners-code").replaceChildren(); });
 
 // openRunners shows the organization's runners: an overview, and a page per
 // runner for its projects, pausing, limiting and revoking it.

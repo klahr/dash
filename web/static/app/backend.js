@@ -34,7 +34,7 @@ export async function loadBoard() {
   hint.textContent = "This project's board is Dash's own here: external trackers are set up on the hub.";
   $("#board-backend").replaceChildren(...res.backends.map((b) => h("option", { value: b.name }, b.label || b.name)));
   $("#board-backend").value = res.config.backend || "dash";
-  $("#board-webhook").hidden = true;
+  hideWebhookSecret();
   renderBoardForm();
   renderBoardStatus();
 }
@@ -360,10 +360,45 @@ $("#board-secret").addEventListener("click", attempt(async () => {
     el.hidden = false;
     return;
   }
+  const secret = copyBlock(res.secret, "Secret copied", { pre: true });
+  secret.querySelector("button").addEventListener("click", () => { webhookUncopied = false; });
   el.replaceChildren(
     h("p", {}, "Point the tracker's webhook at this address, with this secret. Copy it now: Dash doesn't show it again."),
     copyBlock(res.url || location.origin + res.path, "Address copied", { pre: true }),
-    copyBlock(res.secret, "Secret copied", { pre: true }),
+    secret,
     h("p", { class: "hint" }, "Trackers without signed webhooks send it as the ", h("code", {}, "X-Dash-Tracker-Secret"), " header or a ", h("code", {}, "?secret="), " parameter."));
   el.hidden = false;
+  webhookUncopied = true;
 }));
+
+// The new webhook secret shows only once: closing Project settings asks first
+// while it hasn't been copied (as the Admin sheet does for lockdown secrets),
+// and takes it out of the page once the sheet is closed.
+let webhookUncopied = false;
+function hideWebhookSecret() {
+  webhookUncopied = false;
+  $("#board-webhook").hidden = true;
+  $("#board-webhook").replaceChildren();
+}
+let leaving = false;
+const closeAfterAsking = attempt(async () => {
+  if (leaving) return;
+  leaving = true;
+  try {
+    if (!await ask({ title: "Close without copying the webhook secret?", body: "It shows only now. Closing loses it, and you would have to make a new one, which stops the current webhook.", ok: "Close", danger: true })) return;
+    webhookUncopied = false;
+    $("#settings-sheet").close();
+  } finally { leaving = false; }
+});
+$("#settings-sheet").addEventListener("cancel", (e) => {
+  if (!webhookUncopied) return;
+  e.preventDefault();
+  closeAfterAsking();
+});
+// The form is method="dialog": any submit (the × included) closes the sheet.
+$("#settings-form").addEventListener("submit", (e) => {
+  if (!webhookUncopied) return;
+  e.preventDefault();
+  closeAfterAsking();
+});
+$("#settings-sheet").addEventListener("close", hideWebhookSecret);
