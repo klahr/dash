@@ -130,9 +130,20 @@ function renderBranches() {
 const branchList = (s, cur) => s.res?.branches || [{ name: cur, local: true }];
 
 // Point new tasks at another branch (creating it from the current one with create).
+// One at a time: while a switch is sent, the list's buttons are locked and
+// another switch (a double click, Enter in the filter) does nothing.
+let switching = false;
 async function switchBranch(name, create = false) {
+  if (switching) return;
   const old = branchSheet?.p || state.project;
-  const saved = await api("PUT", `/api/projects/${old.id}/branch`, { branch: name, create }, old.prefix || "");
+  switching = true;
+  let saved;
+  try {
+    saved = await busy($$("#branch-list button, #branch-current button:not(#branch-pr)"),
+      () => api("PUT", `/api/projects/${old.id}/branch`, { branch: name, create }, old.prefix || ""));
+  } finally {
+    switching = false;
+  }
   const p = { ...saved, machine: old.machine, prefix: old.prefix };
   if (projectKey(state.project) === projectKey(old)) state.project = p;
   state.projects = state.projects.map((x) => (projectKey(x) === projectKey(old) ? p : x));

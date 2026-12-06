@@ -116,6 +116,7 @@ function commentBox(start, end, t, text = "") {
       add));
   box.addEventListener("submit", attempt(async (ev) => {
     ev.preventDefault();
+    if (add.disabled) return; // Cmd/Ctrl+Enter while the comment is being sent
     const body = { ...where, text: ta.value.trim() };
     if (!body.text) return close();
     const res = await busy(add, () => api("POST", `/api/todos/${t.id}/comments`, body));

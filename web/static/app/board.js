@@ -1,6 +1,6 @@
 import { $, ib, plural } from "./dom.js";
 import { api } from "./api.js";
-import { attempt, fail, toast } from "./dialogs.js";
+import { attempt, busy, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { baseBranch, eventFor, latest, projectKey } from "./events.js";
 import { renderBoard } from "./branches.js";
@@ -75,6 +75,6 @@ export function pushStatus() {
 export function pushBar() {
   const n = state.unpushed;
   if (!n) return null;
-  return ib({ type: "button", class: "btn primary push-done", onclick: attempt(pushDone) }, "push",
+  return ib({ type: "button", class: "btn primary push-done", onclick: attempt((e) => busy(e.currentTarget, pushDone)) }, "push",
     `Push ${plural(n, "commit")} to ${baseBranch(state.project)}`);
 }

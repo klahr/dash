@@ -267,22 +267,29 @@ async function renderFreeOverride(el) {
     toast(msg, { tone: "ok" });
     renderOrgBilling(await loadBilling()); // and the board's banner
   };
-  const save = attempt(async () => {
+  // Make free/Update and Clear are locked together while either is sent.
+  const both = (e) => [...e.currentTarget.parentElement.querySelectorAll("button")];
+  const save = attempt(async (e) => {
     const body = { note: note.value };
     if (kind.value === "forever") body.free_forever = true;
     else {
       if (!day.value) throw new Error("Pick the last free day.");
       body.free_until = new Date(`${day.value}T23:59:59`).toISOString(); // the end of that day, here
     }
-    const r = await api("PUT", path, body, "");
-    await done(`${org.name} is ${freeText(r.state).toLowerCase() || "free"}`);
+    await busy(both(e), async () => {
+      const r = await api("PUT", path, body, "");
+      await done(`${org.name} is ${freeText(r.state).toLowerCase() || "free"}`);
+    });
   });
-  const clear = attempt(async () => {
+  const clear = attempt(async (e) => {
+    const btns = both(e);
     const ok = await ask({ title: `Clear ${org.name}'s free override?`,
       body: "The usual rule applies again: with two or more members it needs a subscription, after a full grace period from now.", ok: "Clear" });
     if (!ok) return;
-    await api("DELETE", path, null, "");
-    await done("Free override cleared");
+    await busy(btns, async () => {
+      await api("DELETE", path, null, "");
+      await done("Free override cleared");
+    });
   });
   let status = "Not set: the usual rule applies.";
   if (o.free_forever || o.free_until) {

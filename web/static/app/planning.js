@@ -1671,8 +1671,10 @@ function commentsSection(c) {
     h("form", { class: "pl-comment-form", onsubmit: attempt(async (e) => {
       e.preventDefault();
       const text = box.value.trim();
-      if (!text) return;
-      await busy(e.submitter || $("button", e.currentTarget), () => call("POST", cardAPI(c.id, "/comments"), { text }));
+      // Voice send submits with no submitter: lock the Comment button, not the mic.
+      const send = $('button[type="submit"]', e.currentTarget);
+      if (!text || send.disabled) return;
+      await busy(send, () => call("POST", cardAPI(c.id, "/comments"), { text }));
       // A redraw meanwhile put the text in a new box (retype): empty that one.
       for (const b of [box, $('#pd-body [data-keep="comment"]')]) if (b && b.value.trim() === text) b.value = "";
       await loadCard(c.id);

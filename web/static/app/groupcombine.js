@@ -124,7 +124,8 @@ function openProposal(p, ids, pid) {
       let parents = 0, drafts = 0;
       attempt(async () => {
         try {
-          await busy(keep, async () => {
+          // Combine is locked too: the two would act on the same drafts.
+          await busy(go, () => busy(keep, async () => {
             for (const g of ready()) {
               await api("POST", `/api/projects/${pid}/todos/group-into`, { ids: g.ids, title: g.name });
               groups.splice(groups.indexOf(g), 1);
@@ -133,7 +134,7 @@ function openProposal(p, ids, pid) {
               parents++;
               drafts += g.ids.length;
             }
-          }, { label: "Grouping…" });
+          }, { label: "Grouping…" }));
         } catch (err) {
           // After busy has put the buttons back, so the counts are right.
           if (parents && dialog.open) {
@@ -151,7 +152,7 @@ function openProposal(p, ids, pid) {
     }
     if (e.submitter !== go) return;
     e.preventDefault(); // stays open until they are combined
-    attempt(() => busy(go, async () => {
+    attempt(() => busy(keep, () => busy(go, async () => {
       const send = ready();
       if (!send.length) return;
       const total = ids.filter((id) => state.todos.get(id)?.status === "draft").length;
@@ -162,7 +163,7 @@ function openProposal(p, ids, pid) {
       renderBoard();
       const tasks = total - out.drafts + out.tasks.length;
       toast(`${plural(total, "draft")} → ${plural(tasks, "task")}`, { tone: "ok", icon: "box", head: `Combined ${plural(out.tasks.length, "group")}` });
-    }, { label: "Combining…" }))();
+    }, { label: "Combining…" })))();
   });
 }
 
