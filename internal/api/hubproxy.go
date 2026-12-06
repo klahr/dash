@@ -331,68 +331,84 @@ func (s *Server) viaRunner(h http.HandlerFunc) http.HandlerFunc {
 		case "GET /api/projects/{pid}/repo-info":
 			s.repoInfoOnRunner(w, r, sv, p)
 		case "POST /api/projects/{pid}/remote/fetch":
-			res, err := sv.forward(r, p, "", nil)
-			if err != nil {
-				writeErr(w, err)
-				return
-			}
-			res.write(w)
-			// The runner's fetch tells only the runner's dashboards: tell the
-			// hub's too (History's graph, a Run's New commit · Update), as a
-			// fetch on a Dash of its own does.
-			if res.ok() && s.Hub != nil && json.Valid(res.body) {
-				s.Hub.Publish(model.Event{Type: model.EvRemote, ProjectID: p.ID, Data: json.RawMessage(res.body), Time: time.Now()})
-			}
+			s.fetchOnRunner(w, r, sv, p)
 		case "POST /api/projects/{pid}/tags":
-			// The runner trusts the hub (a Machine caller) to have checked
-			// who may tag: check it here, before forwarding. The runner
-			// only tags; the hub's environments that deploy each release
-			// on their own deploy it.
-			var req tagRequest
-			if err := decodeStrict(r, &req); err != nil {
-				writeErr(w, err)
-				return
-			}
-			if req.Deploy != "" {
-				writeErr(w, errRemovedTagDeploy)
-				return
-			}
-			if err := sv.canRelease(); err != nil {
-				writeErr(w, err)
-				return
-			}
-			body, _ := json.Marshal(req)
-			res, err := sv.forward(r, p, "", body)
-			if err != nil {
-				writeErr(w, err)
-				return
-			}
-			var rel mcptools.Release
-			if !res.ok() || json.Unmarshal(res.body, &rel) != nil {
-				res.write(w)
-				return
-			}
-			s.watchRelease(p, &rel) // the runner tagged it: the hub follows its build
-			writeJSON(w, res.code, sv.releaseDeploys(p, rel))
+			s.tagOnRunner(w, r, sv, p)
 		case "GET /api/projects/{pid}/release":
-			res, err := sv.forward(r, p, "", nil)
-			if err != nil {
-				writeErr(w, err)
-				return
-			}
-			if res.ok() {
-				res.body = hubCanTag(res.body, sv.canRelease())
-			}
-			res.write(w)
+			releaseInfoOnRunner(w, r, sv, p)
 		default:
-			res, err := sv.forward(r, p, "", nil)
-			if err != nil {
-				writeErr(w, err)
-				return
-			}
-			res.write(w)
+			forwardAndWrite(w, r, sv, p, nil)
 		}
 	}
+}
+
+// forwardAndWrite forwards r about p to a runner (see service.forward) and
+// writes the runner's answer as it is. edit, when not nil, may change a
+// successful answer first. It returns the answer, and false when there was
+// none to write.
+func forwardAndWrite(w http.ResponseWriter, r *http.Request, sv *service, p model.Project, edit func(*forwarded)) (forwarded, bool) {
+	res, err := sv.forward(r, p, "", nil)
+	if err != nil {
+		writeErr(w, err)
+		return res, false
+	}
+	if edit != nil && res.ok() {
+		edit(&res)
+	}
+	res.write(w)
+	return res, true
+}
+
+// fetchOnRunner fetches p's remote in its clone on a runner.
+func (s *Server) fetchOnRunner(w http.ResponseWriter, r *http.Request, sv *service, p model.Project) {
+	res, ok := forwardAndWrite(w, r, sv, p, nil)
+	// The runner's fetch tells only the runner's dashboards: tell the hub's
+	// too (History's graph, a Run's New commit · Update), as a fetch on a
+	// Dash of its own does.
+	if ok && res.ok() && s.Hub != nil && json.Valid(res.body) {
+		s.Hub.Publish(model.Event{Type: model.EvRemote, ProjectID: p.ID, Data: json.RawMessage(res.body), Time: time.Now()})
+	}
+}
+
+// tagOnRunner tags a release of p in its clone on a runner.
+func (s *Server) tagOnRunner(w http.ResponseWriter, r *http.Request, sv *service, p model.Project) {
+	// The runner trusts the hub (a Machine caller) to have checked who may
+	// tag: check it here, before forwarding. The runner only tags; the hub's
+	// environments that deploy each release on their own deploy it.
+	var req tagRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if req.Deploy != "" {
+		writeErr(w, errRemovedTagDeploy)
+		return
+	}
+	if err := sv.canRelease(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	body, _ := json.Marshal(req)
+	res, err := sv.forward(r, p, "", body)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	var rel mcptools.Release
+	if !res.ok() || json.Unmarshal(res.body, &rel) != nil {
+		res.write(w)
+		return
+	}
+	s.watchRelease(p, &rel) // the runner tagged it: the hub follows its build
+	writeJSON(w, res.code, sv.releaseDeploys(p, rel))
+}
+
+// releaseInfoOnRunner is p's release info from its clone on a runner, with
+// the hub's verdict on whether the caller may tag (see hubCanTag).
+func releaseInfoOnRunner(w http.ResponseWriter, r *http.Request, sv *service, p model.Project) {
+	forwardAndWrite(w, r, sv, p, func(res *forwarded) {
+		res.body = hubCanTag(res.body, sv.canRelease())
+	})
 }
 
 // hubCanTag gives a runner's release info (body) the hub's verdict on
