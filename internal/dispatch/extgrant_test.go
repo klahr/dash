@@ -13,31 +13,31 @@ import (
 func TestExtCallAllowed(t *testing.T) {
 	d := &Dispatcher{}
 	tool := ExtToolName("ext_tracker", "delete_issue")
-	if d.ExtCallAllowed("t1", "p", tool, json.RawMessage(`{"id":7}`)) {
+	if d.ExtCallAllowed("t1", tool, json.RawMessage(`{"id":7}`)) {
 		t.Fatal("allowed with no approval")
 	}
 	d.grantExt(perm.Request{TodoID: "t1", ProjectID: "p", Tool: "mcp__ext_tracker__delete_issue", Input: json.RawMessage(`{"id": 7, "why": "dup"}`)}, false, false)
-	if d.ExtCallAllowed("t1", "p", tool, json.RawMessage(`{"id":8,"why":"dup"}`)) {
+	if d.ExtCallAllowed("t1", tool, json.RawMessage(`{"id":8,"why":"dup"}`)) {
 		t.Fatal("allowed with other input")
 	}
-	if d.ExtCallAllowed("t2", "p", tool, json.RawMessage(`{"why":"dup","id":7}`)) {
+	if d.ExtCallAllowed("t2", tool, json.RawMessage(`{"why":"dup","id":7}`)) {
 		t.Fatal("allowed for another task")
 	}
-	if !d.ExtCallAllowed("t1", "p", tool, json.RawMessage(`{"why":"dup","id":7}`)) {
+	if !d.ExtCallAllowed("t1", tool, json.RawMessage(`{"why":"dup","id":7}`)) {
 		t.Fatal("the approved call refused")
 	}
-	if d.ExtCallAllowed("t1", "p", tool, json.RawMessage(`{"why":"dup","id":7}`)) {
+	if d.ExtCallAllowed("t1", tool, json.RawMessage(`{"why":"dup","id":7}`)) {
 		t.Fatal("one approval allowed two calls")
 	}
 
 	d.grantExt(perm.Request{TodoID: "t1", ProjectID: "p", Tool: "mcp__ext_tracker__list_issues"}, true, false)
 	list := ExtToolName("ext_tracker", "list_issues")
 	for range 2 {
-		if !d.ExtCallAllowed("t1", "p", list, json.RawMessage(`{"q":"x"}`)) {
+		if !d.ExtCallAllowed("t1", list, json.RawMessage(`{"q":"x"}`)) {
 			t.Fatal("a tool allowed always refused")
 		}
 	}
-	if d.ExtCallAllowed("t1", "p", tool, nil) {
+	if d.ExtCallAllowed("t1", tool, nil) {
 		t.Fatal("always for one tool allowed another")
 	}
 }

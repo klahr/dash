@@ -203,21 +203,25 @@ func TestRunnerExtThroughHub(t *testing.T) {
 	if len(seen()) != 2 {
 		t.Fatalf("unapproved calls reached the server: %v", seen())
 	}
-	// The hub's project allows the server's tools: no approval needed.
-	if _, err := raw(hub).UpdateProject(linked.ID, func(p *model.Project) error {
-		p.AllowedTools = []string{"mcp__ext_tracker"}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	// The hub's project allows the server's tools: that doesn't count on
+	// someone else's runner, as any member (the runner's owner too) can set
+	// the project's allowed tools.
+	for _, rule := range []string{"mcp__ext_tracker", "mcp__ext_tracker__*", "mcp__ext_tracker__list"} {
+		if _, err := raw(hub).UpdateProject(linked.ID, func(p *model.Project) error {
+			p.AllowedTools = []string{rule}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if w := extCall(h, token, ids[other]); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "nobody approved") {
+			t.Fatalf("a call from bea's task allowed by the project's %s: %d %s", rule, w.Code, w.Body)
+		}
 	}
-	if w := extCall(h, token, ids[other]); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "nobody approved") {
-		t.Fatalf("an allowed call from bea's task: %d %s", w.Code, w.Body)
-	}
-	// The owner's own chat needs none either.
+	// The owner's own chat needs no approval.
 	if w := extCall(h, chat, ids[owner.User]); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "nobody approved") {
 		t.Fatalf("a call from the owner's chat: %d %s", w.Code, w.Body)
 	}
-	if len(seen()) != 4 {
+	if len(seen()) != 3 {
 		t.Fatalf("calls that reached the server: %v", seen())
 	}
 
@@ -237,7 +241,7 @@ func TestRunnerExtThroughHub(t *testing.T) {
 			t.Fatalf("listing bea's servers after her task ended: %d", res.StatusCode)
 		}
 	}
-	if len(seen()) != 4 {
+	if len(seen()) != 3 {
 		t.Fatalf("calls that reached the server: %v", seen())
 	}
 }

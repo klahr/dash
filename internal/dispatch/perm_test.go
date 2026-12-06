@@ -160,14 +160,27 @@ func TestDecideExtPermissionNeedsTheRightPerson(t *testing.T) {
 	if len(fx.fleet.callsTo("laptop")) != calls {
 		t.Fatal("a refused allow reached the runner")
 	}
-	if fx.d.ExtCallAllowed(td.ID, p.ID, tool, input) {
+	if fx.d.ExtCallAllowed(td.ID, tool, input) {
 		t.Fatal("a refused allow granted the call")
+	}
+	// Nor does the project's list, which any member (a runner's owner too)
+	// can change.
+	for _, rule := range []string{tool, "mcp__ext_tracker", "mcp__ext_tracker__*"} {
+		if err := fx.d.Store.AllowTool(p.ID, rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fx.d.ExtCallAllowed(td.ID, tool, input) {
+		t.Fatal("the project's allowed tools granted the call")
+	}
+	if _, err := fx.d.Store.UpdateProject(p.ID, func(x *model.Project) error { x.AllowedTools = nil; return nil }); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := fx.d.DecidePermission(context.Background(), "p1", ExtForTask, "always", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if !fx.d.ExtCallAllowed(td.ID, p.ID, tool, input) {
+	if !fx.d.ExtCallAllowed(td.ID, tool, input) {
 		t.Fatal("the task's user's always didn't allow the tool")
 	}
 	if got, err := fx.d.Store.GetProject(p.ID); err != nil || len(got.AllowedTools) != 0 {

@@ -32,12 +32,14 @@ your chats. Another member's work never does. A shared runner gets them for your
 the task runs on it: once the task is in review, merged or failed, the runner can't reach them.
 
 On someone else's runner, the hub checks each tool call itself. A call goes through only when
-you approved that call in Dash (**Allow**), approved its tool for the task (**Always allow**), or the
-tool is in the project's **Always-allowed tools** on the hub (`mcp__ext_<name>__<tool>`, or
-`mcp__ext_<name>` for all of a server's tools). Only you can approve these requests: another member,
-the runner's owner included, can't, and neither can the buttons in a notification. **Always allow**
-there counts for that task only. It doesn't add the tool to the project's allowed tools. The
-runner's own allowed tools don't count either, so its owner can't use your servers without you.
+you approved that call in Dash (**Allow**) or approved its tool for the task (**Always allow**).
+Only you can approve these requests: another member, the runner's owner included, can't, and neither
+can the buttons in a notification. **Always allow** there counts for that task only. It doesn't add
+the tool to the project's allowed tools. The project's **Always-allowed tools** and the runner's own
+allowed tools don't count there: any member can change the project's list, so a runner's owner
+can't use your servers without you. If the project allows a `mcp__ext_<name>` tool, a call to it
+from your task on someone else's runner is refused without asking, so leave these tools out of the
+project's list when your tasks run on shared runners.
 
 ## Reconnect or remove
 

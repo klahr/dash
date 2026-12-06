@@ -140,24 +140,16 @@ func (d *Dispatcher) grantExt(q perm.Request, always, project bool) {
 	}
 }
 
-// ExtCallAllowed reports whether the hub's users allowed hub task todoID,
-// of project projectID, to call tool (ExtToolName) with input: the
-// project allows the tool (or all of its server's tools), or someone
-// allowed it for the rest of the task, or allowed this very call, which
-// it uses up.
-func (d *Dispatcher) ExtCallAllowed(todoID, projectID, tool string, input json.RawMessage) bool {
+// ExtCallAllowed reports whether the task's user allowed hub task todoID,
+// running on someone else's runner, to call tool (ExtToolName) with input:
+// for the rest of the task, or this very call, which it uses up.
+//
+// The project's allowed tools don't count: any member of the project can
+// change them (and an "always" on a member's own runner adds to them), so
+// they would let a shared runner's owner use another member's servers
+// without that member's say.
+func (d *Dispatcher) ExtCallAllowed(todoID, tool string, input json.RawMessage) bool {
 	tool = normalTool(tool)
-	if d.Store != nil {
-		if p, err := d.Store.GetProject(projectID); err == nil {
-			server, _, _ := strings.Cut(strings.TrimPrefix(tool, "mcp__"), "__")
-			for _, a := range p.AllowedTools {
-				a = strings.TrimSpace(a)
-				if normalTool(a) == tool || a == "mcp__"+server || a == "mcp__"+server+"__*" {
-					return true
-				}
-			}
-		}
-	}
 	d.permMu.Lock()
 	defer d.permMu.Unlock()
 	g := d.extGrants[todoID]

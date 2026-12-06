@@ -326,21 +326,22 @@ func (s *Server) runnerExtUser(w http.ResponseWriter, r *http.Request, rh *tunne
 	// Someone else's task on this runner: its owner holds the runner's
 	// token and decides what the runner allows by itself, so a tool call
 	// needs an approval the hub saw (dispatch.ExtCallAllowed).
-	run := extRun{todo: sc.Todo, project: sc.Project, approve: sc.Todo != "" && sc.User != x.Owner.UserID}
+	run := extRun{todo: sc.Todo, approve: sc.Todo != "" && sc.User != x.Owner.UserID}
 	return user, run, true
 }
 
 // extRun is the run a runner's call to a remote MCP server is for: a task
-// (todo, of project) or a chat, and whether its tool calls need the hub's
-// record of an approval.
+// (todo) or a chat, and whether its tool calls need the hub's record of an
+// approval.
 type extRun struct {
-	todo, project string
-	approve       bool
+	todo    string
+	approve bool
 }
 
 // errExtNotApproved is the answer to a tool call nobody approved in Dash.
 const errExtNotApproved = "nobody approved this tool call in Dash: this task runs on someone else's runner, " +
-	"so each call to its user's MCP servers needs an approval in Dash (or the tool in the project's Always-allowed tools)"
+	"so each call to its user's MCP servers needs the task's owner to approve it in Dash " +
+	"(the project's Always-allowed tools don't count there)"
 
 // extCallsApproved reports whether every tools/call in body, a JSON-RPC
 // message or batch to the run's user's connection id, is one the hub's
@@ -389,7 +390,7 @@ func (s *Server) extCallsApproved(w http.ResponseWriter, user int64, id string, 
 			}
 		}
 		if server != "" && s.Dispatch != nil &&
-			s.Dispatch.ExtCallAllowed(run.todo, run.project, dispatch.ExtToolName(server, m.Params.Name), m.Params.Arguments) {
+			s.Dispatch.ExtCallAllowed(run.todo, dispatch.ExtToolName(server, m.Params.Name), m.Params.Arguments) {
 			continue
 		}
 		if batch || len(m.ID) == 0 {
