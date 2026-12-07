@@ -372,19 +372,20 @@ const defaultOrg = "(SELECT default_org_id FROM instance WHERE id = 1)"
 // argument: a project's todos, issues, scans and chats belong to its org.
 const projectOrg = "COALESCE((SELECT org_id FROM projects WHERE id = ?), " + defaultOrg + ")"
 
-// nullOrg is org as a column value: NULL (then the default org) for 0.
-func nullOrg(org int64) any {
-	if org == 0 {
+// nullID is id as a column value: NULL for 0 (for an org, NULL is the
+// default org).
+func nullID(id int64) any {
+	if id == 0 {
 		return nil
 	}
-	return org
+	return id
 }
 
 // putProject writes a project. Its org is set when the row is created and
 // kept on update: a project never moves to another org.
 func putProject(tx *sql.Tx, p *model.Project) error {
 	return put(tx, "INSERT INTO projects (id, org_id, data) VALUES (?, COALESCE(?, "+defaultOrg+"), ?)"+
-		" ON CONFLICT (id) DO UPDATE SET data = excluded.data", p, p.ID, nullOrg(p.OrgID))
+		" ON CONFLICT (id) DO UPDATE SET data = excluded.data", p, p.ID, nullID(p.OrgID))
 }
 
 func putTodo(tx *sql.Tx, t *model.Todo) error {
@@ -469,7 +470,7 @@ func sameChatMessage(a, b model.ChatMessage) bool {
 
 func putChatMessage(tx *sql.Tx, kind, owner string, org int64, seq int, m model.ChatMessage) error {
 	return put(tx, "INSERT INTO chat_messages (kind, owner_id, seq, org_id, data) VALUES (?, ?, ?, COALESCE(?, "+defaultOrg+"), ?)"+
-		" ON CONFLICT (kind, owner_id, seq) DO UPDATE SET org_id = excluded.org_id, data = excluded.data", m, kind, owner, seq, nullOrg(org))
+		" ON CONFLICT (kind, owner_id, seq) DO UPDATE SET org_id = excluded.org_id, data = excluded.data", m, kind, owner, seq, nullID(org))
 }
 
 func deleteRow(tx *sql.Tx, table, id string) error {

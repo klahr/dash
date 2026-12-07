@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 )
 
@@ -97,11 +96,7 @@ func (s *Store) MCPExpiring(t time.Time) ([]MCPConnection, error) {
 
 // MCPConnection is connection id.
 func (s *Store) MCPConnection(id string) (MCPConnection, error) {
-	c, err := s.scanMCP(s.db.QueryRow("SELECT "+mcpCols+" FROM mcp_connections WHERE id = ?", id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, ErrNotFound
-	}
-	return c, err
+	return queryOne(s.db, s.scanMCP, "SELECT "+mcpCols+" FROM mcp_connections WHERE id = ?", id)
 }
 
 // SaveMCPConnection adds c (a new id when it has none) or replaces it,

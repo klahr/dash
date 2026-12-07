@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/klahr/dash/internal/model"
@@ -57,11 +56,7 @@ func (s *Store) SavePushSubscription(p model.PushSubscription) (model.PushSubscr
 
 // PushSubscription returns user's subscription of the browser at endpoint.
 func (s *Store) PushSubscription(user int64, endpoint string) (model.PushSubscription, error) {
-	p, err := scanPush(s.db.QueryRow("SELECT "+pushCols+" FROM push_subscriptions WHERE endpoint = ? AND user_id = ?", endpoint, user))
-	if errors.Is(err, sql.ErrNoRows) {
-		return p, ErrNotFound
-	}
-	return p, err
+	return queryOne(s.db, scanPush, "SELECT "+pushCols+" FROM push_subscriptions WHERE endpoint = ? AND user_id = ?", endpoint, user)
 }
 
 // PushSubscriptionsForOrg returns the subscriptions made in org by its

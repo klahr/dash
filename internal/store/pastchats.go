@@ -92,7 +92,7 @@ func pastChatTitle(msgs []model.ChatMessage) string {
 func putAside(tx *sql.Tx, pl chatPlace, msgs []model.ChatMessage, at time.Time) error {
 	pc := model.PastChat{ID: NewID(), Title: pastChatTitle(msgs), At: at.UTC(), Count: len(msgs), Messages: msgs}
 	return put(tx, "INSERT INTO past_chats (id, kind, owner_id, project_id, user_id, org_id, at, title, count, data) VALUES (?, ?, ?, ?, ?, COALESCE(?, "+defaultOrg+"), ?, ?, ?, ?)",
-		pc, pc.ID, pl.kind, pl.owner, pl.project, pl.user, nullOrg(pl.org), at.UnixMilli(), pc.Title, pc.Count)
+		pc, pc.ID, pl.kind, pl.owner, pl.project, pl.user, nullID(pl.org), at.UnixMilli(), pc.Title, pc.Count)
 }
 
 func (s *Store) now() time.Time {

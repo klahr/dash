@@ -683,12 +683,7 @@ func (a *Accounts) LockdownPreview(keep string) (LockdownPreview, error) {
 // NeedsPassword reports whether a lockdown asked uid for a new password
 // they haven't chosen yet.
 func (a *Accounts) NeedsPassword(uid int64) (bool, error) {
-	var need bool
-	err := a.db.QueryRow("SELECT "+needsPassword+" FROM users u WHERE u.id = ?", uid).Scan(&need)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return need, err
+	return queryOne(a.db, scanOne[bool], "SELECT "+needsPassword+" FROM users u WHERE u.id = ?", uid)
 }
 
 // LockdownEvents are the audit log's latest entries about incident

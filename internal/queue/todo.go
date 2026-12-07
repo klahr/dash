@@ -1987,8 +1987,8 @@ func runChecksLog(ctx context.Context, g *gitops.Git, line func(string), sh *Sha
 	}
 	env, _ := sh.shellEnv(t)
 	short := stage == "merge" && p.ShortMergeTests()
+	env = checksEnv(env, short)
 	if short {
-		env = shortEnv(env)
 		line("▶ tests (short, " + model.ShortChecksEnv + "): " + p.TestCommand)
 	} else {
 		line("▶ tests: " + p.TestCommand)
@@ -2022,13 +2022,24 @@ func runChecksLog(ctx context.Context, g *gitops.Git, line func(string), sh *Sha
 	return c
 }
 
-// shortEnv is env (nil: runShell's default) with model.ShortChecksEnv set,
-// for a short run of the test command.
-func shortEnv(env []string) []string {
+// checksEnv is env (nil: runShell's default) for a run of the test command:
+// with model.ShortChecksEnv set for a short run, and without it otherwise,
+// even when Dash itself was started with it (a full run stays full).
+func checksEnv(env []string, short bool) []string {
 	if env == nil {
 		env = localrun.Environ("CI=1")
 	}
-	return append(slices.Clip(env), model.ShortChecksEnv)
+	name, _, _ := strings.Cut(model.ShortChecksEnv, "=")
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); k != name {
+			out = append(out, kv)
+		}
+	}
+	if short {
+		out = append(out, model.ShortChecksEnv)
+	}
+	return out
 }
 
 // checkedCommit is the commit checked out in dir when it has no uncommitted

@@ -133,12 +133,7 @@ func (a *Accounts) OrgByStripeCustomer(customer string) (int64, error) {
 	if customer == "" {
 		return 0, ErrNotFound
 	}
-	var org int64
-	err := a.db.QueryRow("SELECT org_id FROM org_billing WHERE customer_id = ?", customer).Scan(&org)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return org, err
+	return queryOne(a.db, scanOne[int64], "SELECT org_id FROM org_billing WHERE customer_id = ?", customer)
 }
 
 // ClaimStripeEvent records a webhook event as handled and reports whether
@@ -175,10 +170,5 @@ func (a *Accounts) OrgOwnerEmail(org int64) (string, error) {
 
 // OrgName is org's name.
 func (a *Accounts) OrgName(org int64) (string, error) {
-	var name string
-	err := a.db.QueryRow("SELECT name FROM organizations WHERE id = ?", org).Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return name, err
+	return queryOne(a.db, scanOne[string], "SELECT name FROM organizations WHERE id = ?", org)
 }

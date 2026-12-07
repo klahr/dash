@@ -41,6 +41,22 @@ func (s *Store) singletonKey(table, col string, gen func() (string, error)) (str
 // scanner is a row to scan: *sql.Row or *sql.Rows.
 type scanner interface{ Scan(...any) error }
 
+// querier runs a query that returns one row: *sql.DB or *sql.Tx.
+type querier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// queryOne runs query (with args) and returns its row, read by scan. No
+// row is ErrNotFound, with the zero T.
+func queryOne[T any](q querier, scan func(scanner) (T, error), query string, args ...any) (T, error) {
+	v, err := scan(q.QueryRow(query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		var zero T
+		return zero, ErrNotFound
+	}
+	return v, err
+}
+
 // rowsQuerier runs a query that returns rows: *sql.DB or *sql.Tx.
 type rowsQuerier interface {
 	Query(string, ...any) (*sql.Rows, error)

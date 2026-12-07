@@ -386,12 +386,8 @@ func (a *Accounts) assignRecords() error {
 
 // DefaultOrg is the org records are assigned to for now.
 func (a *Accounts) DefaultOrg() (Org, error) {
-	o, err := scanOrg(a.db.QueryRow(`SELECT ` + orgFields + ` FROM instance i JOIN organizations o ON o.id = i.default_org_id
-		WHERE i.id = 1`))
-	if errors.Is(err, sql.ErrNoRows) {
-		return o, ErrNotFound
-	}
-	return o, err
+	return queryOne(a.db, func(sc scanner) (Org, error) { return scanOrg(sc) },
+		`SELECT `+orgFields+` FROM instance i JOIN organizations o ON o.id = i.default_org_id WHERE i.id = 1`)
 }
 
 // EnvUser is the account DASH_USERNAME describes, if any.
@@ -463,12 +459,7 @@ func (a *Accounts) Credentials(login string) (User, string, error) {
 
 // PasswordHash is the user's stored password hash.
 func (a *Accounts) PasswordHash(uid int64) (string, error) {
-	var hash string
-	err := a.db.QueryRow("SELECT password_hash FROM users WHERE id = ?", uid).Scan(&hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return hash, err
+	return queryOne(a.db, scanOne[string], "SELECT password_hash FROM users WHERE id = ?", uid)
 }
 
 // Rehash replaces the user's hash of the same password with a stronger one.
@@ -582,12 +573,7 @@ func (a *Accounts) Session(key string, now time.Time) (Session, error) {
 // EnsureSessionFamily gives the session under key family unless it has
 // one, and returns the one it has.
 func (a *Accounts) EnsureSessionFamily(key, family string) (string, error) {
-	var f string
-	err := a.db.QueryRow("UPDATE sessions SET family = COALESCE(family, ?) WHERE key = ? RETURNING family", family, key).Scan(&f)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return f, err
+	return queryOne(a.db, scanOne[string], "UPDATE sessions SET family = COALESCE(family, ?) WHERE key = ? RETURNING family", family, key)
 }
 
 // DeleteSessionFamily signs a session out together with the rest of its
@@ -628,10 +614,6 @@ func (a *Accounts) Memberships(uid int64) ([]Membership, error) {
 // Membership is uid's membership of orgID, or ErrNotMember.
 func (a *Accounts) Membership(uid, orgID int64) (Membership, error) {
 	return membership(a.db, uid, orgID)
-}
-
-type querier interface {
-	QueryRow(query string, args ...any) *sql.Row
 }
 
 func membership(q querier, uid, orgID int64) (Membership, error) {

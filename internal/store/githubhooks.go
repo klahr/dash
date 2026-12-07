@@ -1,7 +1,6 @@
 package store
 
 import (
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -62,11 +61,7 @@ func (s *Store) scanGitHubHook(row scanner) (model.GitHubHook, error) {
 // GitHubHook is the webhook org saved for repo (OWNER/REPO, any case), or
 // ErrNotFound.
 func (s *Store) GitHubHook(org int64, repo string) (model.GitHubHook, error) {
-	h, err := s.scanGitHubHook(s.db.QueryRow("SELECT "+githubHookCols+" FROM github_hooks WHERE org_id = ? AND repo = ?", org, strings.ToLower(repo)))
-	if errors.Is(err, sql.ErrNoRows) {
-		return h, ErrNotFound
-	}
-	return h, err
+	return queryOne(s.db, s.scanGitHubHook, "SELECT "+githubHookCols+" FROM github_hooks WHERE org_id = ? AND repo = ?", org, strings.ToLower(repo))
 }
 
 // GitHubHooks are all the saved webhooks.

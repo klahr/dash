@@ -170,9 +170,6 @@ func scanAdminOrg(sc scanner) (AdminOrg, error) {
 	var billing string
 	var err error
 	o.Org, err = scanOrg(sc, &created, &o.Members, &o.Projects, &o.Default, &billing)
-	if errors.Is(err, sql.ErrNoRows) {
-		return o, ErrNotFound
-	}
 	o.Created = time.Unix(created, 0).UTC()
 	o.Subscribed = subscribed(billing)
 	return o, err
@@ -188,7 +185,7 @@ func (a *Accounts) AdminOrgs(query string) ([]AdminOrg, error) {
 
 // AdminOrg is the org id as platform admins see it.
 func (a *Accounts) AdminOrg(id int64) (AdminOrg, error) {
-	return scanAdminOrg(a.db.QueryRow(adminOrgCols+" WHERE o.id = ?", id))
+	return queryOne(a.db, scanAdminOrg, adminOrgCols+" WHERE o.id = ?", id)
 }
 
 // ---- what an org admin may do ----
@@ -316,12 +313,7 @@ func (a *Accounts) MemberAccessAll(actor int64, platform bool, members []Member)
 
 // Disabled reports whether uid's account is disabled.
 func (a *Accounts) Disabled(uid int64) (bool, error) {
-	var d bool
-	err := a.db.QueryRow("SELECT NOT "+enabled("users.id")+" FROM users WHERE id = ?", uid).Scan(&d)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return d, err
+	return queryOne(a.db, scanOne[bool], "SELECT NOT "+enabled("users.id")+" FROM users WHERE id = ?", uid)
 }
 
 // lastAdmin reports whether uid is a platform admin and no other enabled
@@ -542,7 +534,7 @@ func (a *Accounts) DeleteOrg(orgID int64) (DeletedOrg, error) {
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	err = inTx(a.db, func(tx *sql.Tx) error {
-		o, err := scanAdminOrg(tx.QueryRow(adminOrgCols+" WHERE o.id = ?", orgID))
+		o, err := queryOne(tx, scanAdminOrg, adminOrgCols+" WHERE o.id = ?", orgID)
 		if err != nil {
 			return err
 		}

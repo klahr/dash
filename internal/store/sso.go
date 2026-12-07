@@ -119,12 +119,7 @@ func (a *Accounts) UnlinkIdentity(uid int64, provider string) (Identity, error) 
 // HasPassword reports whether uid has a password they chose (accounts made
 // by signing in with Google don't, until they reset it).
 func (a *Accounts) HasPassword(uid int64) (bool, error) {
-	var has bool
-	err := a.db.QueryRow("SELECT has_password FROM users WHERE id = ?", uid).Scan(&has)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return has, err
+	return queryOne(a.db, scanOne[bool], "SELECT has_password FROM users WHERE id = ?", uid)
 }
 
 // UserByEmail is the account with email, and whether it still waits for
@@ -505,13 +500,6 @@ type AuthEvent struct {
 	Kind   string    `json:"kind"`
 	Detail string    `json:"detail,omitempty"`
 	IP     string    `json:"ip,omitempty"`
-}
-
-func nullID(id int64) any {
-	if id == 0 {
-		return nil
-	}
-	return id
 }
 
 // Audit adds e to the log.

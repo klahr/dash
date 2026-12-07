@@ -159,11 +159,7 @@ func (a *Accounts) OrgBySlug(slug string, now time.Time) (o Org, moved bool, err
 
 // Org is the org with id.
 func (a *Accounts) Org(id int64) (Org, error) {
-	o, err := scanOrg(a.db.QueryRow(orgCols+" WHERE o.id = ?", id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return o, ErrNotFound
-	}
-	return o, err
+	return orgIn(a.db, id)
 }
 
 // SetOrgSlug renames orgID's slug, if actor is one of its owners. The old
@@ -189,12 +185,8 @@ func (a *Accounts) AdminSetOrgSlug(orgID int64, slug string, now time.Time) (Org
 }
 
 // orgIn is the org with id, in tx (ErrNotFound).
-func orgIn(tx *sql.Tx, id int64) (Org, error) {
-	o, err := scanOrg(tx.QueryRow(orgCols+" WHERE o.id = ?", id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return o, ErrNotFound
-	}
-	return o, err
+func orgIn(q querier, id int64) (Org, error) {
+	return queryOne(q, func(sc scanner) (Org, error) { return scanOrg(sc) }, orgCols+" WHERE o.id = ?", id)
 }
 
 // setOrgSlug renames orgID's slug once allowed, which returns the org,

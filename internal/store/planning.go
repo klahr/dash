@@ -825,12 +825,7 @@ func (o *OrgStore) LinkCard(cardID, kind, workID string) error {
 // AutoDoneHeld reports whether Dash leaves the card out of Done for now:
 // someone moved it out of Done, and no new work was linked to it since.
 func (o *OrgStore) AutoDoneHeld(cardID string) (bool, error) {
-	var held bool
-	err := o.s.db.QueryRow("SELECT EXISTS (SELECT 1 FROM planning_auto_done_held WHERE card_id = c.id) FROM planning_cards c WHERE c.id = ? AND c.org_id = ?", cardID, o.org).Scan(&held)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return held, err
+	return queryOne(o.s.db, scanOne[bool], "SELECT EXISTS (SELECT 1 FROM planning_auto_done_held WHERE card_id = c.id) FROM planning_cards c WHERE c.id = ? AND c.org_id = ?", cardID, o.org)
 }
 
 // HoldAutoDone keeps Dash from moving the card to Done on its own until new

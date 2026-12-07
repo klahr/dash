@@ -22,12 +22,7 @@ const requires2FA = `(EXISTS (SELECT 1 FROM user_lockdown ur WHERE ur.user_id = 
 // Requires2FA reports whether an org uid belongs to requires two-factor
 // sign-in.
 func (a *Accounts) Requires2FA(uid int64) (bool, error) {
-	var req bool
-	err := a.db.QueryRow("SELECT "+requires2FA+" FROM users u WHERE u.id = ?", uid).Scan(&req)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return req, err
+	return queryOne(a.db, scanOne[bool], "SELECT "+requires2FA+" FROM users u WHERE u.id = ?", uid)
 }
 
 // BeginTOTP keeps secret as uid's enrolment in progress, replacing any

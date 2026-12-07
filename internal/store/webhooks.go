@@ -104,11 +104,12 @@ func (s *Store) queryWebhooks(q string, args ...any) ([]model.Webhook, error) {
 
 // GetWebhook returns a webhook, secret included.
 func (s *Store) GetWebhook(id string) (model.Webhook, error) {
-	w, err := s.scanWebhook(s.db.QueryRow("SELECT "+webhookCols+" FROM webhooks WHERE id = ?", id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return w, ErrNotFound
-	}
-	return w, err
+	return s.webhookByID(s.db, id)
+}
+
+// webhookByID is the webhook with id, read through q (ErrNotFound).
+func (s *Store) webhookByID(q querier, id string) (model.Webhook, error) {
+	return queryOne(q, s.scanWebhook, "SELECT "+webhookCols+" FROM webhooks WHERE id = ?", id)
 }
 
 // CreateWebhook adds a webhook to its project, or a personal one (no
@@ -154,10 +155,7 @@ func (s *Store) CreateWebhook(w model.Webhook) (model.Webhook, error) {
 func (s *Store) UpdateWebhook(id string, fn func(*model.Webhook) error) (model.Webhook, error) {
 	var out model.Webhook
 	err := inTx(s.db, func(tx *sql.Tx) error {
-		w, err := s.scanWebhook(tx.QueryRow("SELECT "+webhookCols+" FROM webhooks WHERE id = ?", id))
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+		w, err := s.webhookByID(tx, id)
 		if err != nil {
 			return err
 		}
@@ -204,10 +202,7 @@ func (s *Store) RotateWebhookSecret(id string) (string, error) {
 // summary destinations.
 func (s *Store) DeleteWebhook(id string) error {
 	return inTx(s.db, func(tx *sql.Tx) error {
-		w, err := s.scanWebhook(tx.QueryRow("SELECT "+webhookCols+" FROM webhooks WHERE id = ?", id))
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+		w, err := s.webhookByID(tx, id)
 		if err != nil {
 			return err
 		}

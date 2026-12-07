@@ -282,12 +282,7 @@ func (a *Accounts) VerifyEmail(tok, password string, now time.Time) (User, error
 // Unverified reports whether uid signed up and hasn't confirmed their
 // address yet.
 func (a *Accounts) Unverified(uid int64) (bool, error) {
-	var v bool
-	err := a.db.QueryRow("SELECT unverified FROM users WHERE id = ?", uid).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return v, err
+	return queryOne(a.db, scanOne[bool], "SELECT unverified FROM users WHERE id = ?", uid)
 }
 
 // RequestPasswordReset is a reset link for the account with email; ok is
@@ -447,10 +442,5 @@ func (o *OrgStore) MemberCount() (int, error) {
 
 // Personal reports whether the org is someone's personal workspace.
 func (o *OrgStore) Personal() (bool, error) {
-	var p bool
-	err := o.s.db.QueryRow("SELECT personal_user_id IS NOT NULL FROM organizations WHERE id = ?", o.org).Scan(&p)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return p, err
+	return queryOne(o.s.db, scanOne[bool], "SELECT personal_user_id IS NOT NULL FROM organizations WHERE id = ?", o.org)
 }
