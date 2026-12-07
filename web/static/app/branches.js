@@ -4,7 +4,7 @@ import { $, $$, avatar, dateTimeText, focusName, h, ib, ico, keepFocus, plural, 
 import { ago, agoText, byTime, clockText } from "../time.js";
 import * as store from "./store.js";
 import { api, here, on } from "./api.js";
-import { EASE, art, ask, attempt, busy, deferWithUndo, pendingUndo, reduceMotion, toast } from "./dialogs.js";
+import { EASE, art, ask, attempt, busy, deferWithUndo, disableGroup, pendingUndo, reduceMotion, toast } from "./dialogs.js";
 import { clip } from "./attachments.js";
 import { DAY, LANES, state, taskProject } from "./state.js";
 import { baseBranch, projectKey } from "./events.js";
@@ -610,7 +610,7 @@ function renderReviewBadge() {
   goalsRow.textContent = goals ? `${plural(goals, "goal")} waiting for you` : "";
   badge.title = [every.review.length && `${every.review.length} to review`, approvals && `${approvals} waiting for approval`,
     questions && `${plural(questions, "question")} for you`,
-    goals && `${goals} goal${goals > 1 ? "s" : ""} waiting for you`].filter(Boolean).join(" · ");
+    goals && `${plural(goals, "goal")} waiting for you`].filter(Boolean).join(" · ");
   renderBoardDot(review);
 }
 
@@ -1267,11 +1267,8 @@ function reviewActions(t) {
   const label = busyTodos.get(t.id);
   if (label == null) return el;
   el.classList.add("busy");
-  el.setAttribute("aria-busy", "true");
-  for (const b of el.querySelectorAll("button")) b.disabled = true;
-  for (const a of el.querySelectorAll("a")) { a.setAttribute("aria-disabled", "true"); a.tabIndex = -1; }
-  const main = closable(t) ? el.querySelector(".review-chip") : el.querySelector(".approve-chip");
-  if (main) main.lastChild.textContent = label;
+  disableGroup(el, [...el.querySelectorAll("button, a")], label,
+    el.querySelector(closable(t) ? ".review-chip" : ".approve-chip"));
   return el;
 }
 

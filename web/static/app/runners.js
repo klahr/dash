@@ -235,7 +235,7 @@ const runnerOutdated = (r) => outdatedFor(runnerInfo.version, r.version);
 // (null: logged out, or an older runner that doesn't say). The hub paces
 // the runners on one account together.
 const runnerAccount = (r) => r.reported?.claude?.account || null;
-const planLabel = (s) => ({ max: "Max", pro: "Pro", team: "Team", enterprise: "Enterprise", free: "Free" })[s] || (s ? s[0].toUpperCase() + s.slice(1) : "");
+const planLabel = (s) => ({ max: "Max", pro: "Pro", team: "Team", enterprise: "Enterprise", free: "Free" })[s] || cap(s) || "";
 function accountChip(r) {
   const a = runnerAccount(r);
   if (!a) return null;
@@ -1064,7 +1064,7 @@ function runnerUpdate(r) {
       : !r.online ? `Updates to ${u.target} once back online.`
       : r.running ? `Updates to ${u.target} after ${plural(r.running, "task")}; takes no new ones meanwhile.`
       // The runner refused: it still works on tasks the hub doesn't count.
-      : u.blocked ? `${u.blocked.charAt(0).toUpperCase()}${u.blocked.slice(1)}, then updates to ${u.target}; takes no new ones meanwhile.`
+      : u.blocked ? `${cap(u.blocked)}, then updates to ${u.target}; takes no new ones meanwhile.`
       : `Updating to ${u.target} in a moment.`;
     return h("div", { class: "runner-update", role: "status" },
       h("p", { class: "hint" }, `${u.auto ? "Auto-update: " : ""}${text}`),

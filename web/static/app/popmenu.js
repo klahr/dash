@@ -70,11 +70,9 @@ export function popMenu(anchor, groups, { heading = "" } = {}) {
     e.stopPropagation(); // no app shortcuts while it's open (Enter and Space still pick the focused row)
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
     if (e.key === "Tab") { e.preventDefault(); close(true); return; }
-    const list = items(), at = list.indexOf(document.activeElement);
-    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[e.key];
-    if (to === undefined) return;
+    if (!LIST_KEYS.includes(e.key)) return;
     e.preventDefault();
-    list[(to + list.length) % list.length]?.focus();
+    listKey(e.key, items())?.focus();
   };
   const onDown = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) close(true); };
   const onScroll = (e) => { if (!quiet && !el.contains(e.target)) close(false); };
@@ -118,6 +116,17 @@ export function popMenu(anchor, groups, { heading = "" } = {}) {
   return new Promise((r) => { done = r; }).then(() => picked && attempt(picked)());
 }
 
+// listKey is the row a key moves to in a vertical list (a menu's rows): Up
+// and Down to the next one, wrapping at the ends, Home and End to the first and
+// last. With nothing in list focused, Down and Home go to the first, Up and End
+// to the last. It returns null for any other key or an empty list.
+const LIST_KEYS = ["ArrowDown", "ArrowUp", "Home", "End"];
+function listKey(key, list) {
+  if (!LIST_KEYS.includes(key) || !list.length) return null;
+  if (!list.includes(document.activeElement)) return list[key === "ArrowUp" || key === "End" ? list.length - 1 : 0];
+  return rovingKey({ key, preventDefault() {} }, list, { vertical: true });
+}
+
 // dropdownList wires the keys and the outside click of a list that drops down
 // from button and stays in the page (panel, shown and hidden by close and its
 // caller), unlike popMenu's. Up and Down (and j and k) move along items(),
@@ -133,14 +142,8 @@ export function dropdownList({ panel, button, close, items = () => $$("button", 
   const move = (e) => {
     const typing = e.target.matches("input, textarea");
     const key = typing ? e.key : ({ j: "ArrowDown", k: "ArrowUp" }[e.key] || e.key);
-    if (!(typing ? ["ArrowDown", "ArrowUp"] : ["ArrowDown", "ArrowUp", "Home", "End"]).includes(key)) return false;
-    const list = items();
-    if (!list.length) return true;
-    // Nothing in the list has the focus: Down goes to the first, Up to the last.
-    const to = list.includes(document.activeElement)
-      ? rovingKey({ key, preventDefault() {} }, list, { vertical: true })
-      : list[key === "ArrowUp" || key === "End" ? list.length - 1 : 0];
-    to?.focus();
+    if (!(typing ? ["ArrowDown", "ArrowUp"] : LIST_KEYS).includes(key)) return false;
+    listKey(key, items())?.focus();
     return true;
   };
   panel.addEventListener("keydown", (e) => {

@@ -2,7 +2,7 @@ import { $, $$, h, ib, ico, resizeHandle } from "./dom.js";
 import * as store from "./store.js";
 import { chatBeside, desktop } from "./viewport.js";
 import { api, request } from "./api.js";
-import { attempt, fail, toast } from "./dialogs.js";
+import { attempt, busy, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { chatPage, renderNavActive } from "./nav.js";
 import { baseBranch, projectKey } from "./events.js";
@@ -154,11 +154,7 @@ function showLoadError(c, err, retry) {
   if (!err) return;
   c.loadError = h("p", { class: "chat-load-error", role: "alert" },
     h("span", { class: "err-text" }, `Couldn't load this chat: ${err.message}`),
-    ib({ type: "button", class: "btn small", onclick: attempt(async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      try { await retry(); } finally { b.disabled = false; }
-    }) }, "redo", "Retry"));
+    ib({ type: "button", class: "btn small", onclick: attempt((e) => busy(e.currentTarget, retry)) }, "redo", "Retry"));
   c.panel.querySelector(".chat-log").before(c.loadError);
 }
 // The server keeps each user's own project chat, the same on each of their

@@ -797,7 +797,7 @@ function chatQueue(c) {
     row.replaceChildren(...c.queue.map((m) => h("div", { class: "queued" },
       h("button", { type: "button", class: "queued-text", title: "Edit this queued message", onclick: () => unqueue(m, true) },
         h("span", { class: "queued-tag" }, "Queued"),
-        h("span", { class: "queued-body" }, m.q || `${m.files.length} file${m.files.length > 1 ? "s" : ""}`),
+        h("span", { class: "queued-body" }, m.q || plural(m.files.length, "file")),
         m.q && m.files.length ? h("span", { class: "queued-files" }, `+${m.files.length}`) : null),
       h("button", { type: "button", class: "chip-x", "aria-label": "Remove from the queue", title: "Remove", onclick: () => unqueue(m) }, "×"))));
     c.busyButton();

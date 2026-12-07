@@ -1,4 +1,4 @@
-import { $, h, ib, ico, isTyping } from "./dom.js";
+import { $, h, ib, ico, isTyping, plural, whenText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, fail, openSheet, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -143,10 +143,10 @@ function renderPending(src) {
   const el = $("#pv-pending"), n = files().length;
   if (!src || !n || lv.st?.why) { el.hidden = true; return; }
   el.hidden = false;
-  const kept = src.commit && src.p?.kept_until ? `Kept until ${new Date(src.p.kept_until).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })} for these changes` : "";
+  const kept = src.commit && src.p?.kept_until ? `Kept until ${whenText(src.p.kept_until)} for these changes` : "";
   const dis = running();
   el.replaceChildren(...[
-    h("span", { class: "pv-pending-count", title: files().join("\n") }, ico("edit"), `${n} file${n === 1 ? "" : "s"}`, h("span", { class: "pv-label" }, " changed")),
+    h("span", { class: "pv-pending-count", title: files().join("\n") }, ico("edit"), plural(n, "file"), h("span", { class: "pv-label" }, " changed")),
     kept ? h("span", { class: "pv-kept", title: "A commit preview with uncommitted live edits isn't stopped after 30 idle minutes: it is kept for 24 hours without traffic, then stopped and its worktree removed" }, ico("clock"), h("span", { class: "pv-label" }, kept)) : null,
     h("span", { class: "pv-spacer" }),
     ib({ class: "btn small", type: "button", id: "pv-diff-btn", "aria-pressed": String(lv.diffOpen), "aria-controls": "pv-diff", onclick: attempt(toggleDiff) }, "diff", h("span", { class: "pv-label" }, "Diff")),
@@ -251,7 +251,7 @@ async function commitLive() {
 
 async function discardLive() {
   const n = files().length;
-  const ok = await ask({ title: `Discard ${n} changed file${n === 1 ? "" : "s"}?`, body: "Every live edit in this preview is undone. This can't be undone.", ok: "Discard all", danger: true });
+  const ok = await ask({ title: `Discard ${plural(n, "changed file")}?`, body: "Every live edit in this preview is undone. This can't be undone.", ok: "Discard all", danger: true });
   if (!ok) return;
   await act("discard");
   toast("Live edits discarded", { icon: "trash" });
@@ -269,7 +269,7 @@ export async function keepLiveEdits(what) {
   const n = st?.files?.length || 0;
   if (!n || st.why) return null;
   const { closed } = openSheet({
-    title: `${n} file${n === 1 ? "" : "s"} changed live`,
+    title: `${plural(n, "file")} changed live`,
     body: [h("p", {}, `${what} removes the preview's worktree, and with it the changes you asked for here. Commit them first to keep them as a task in Review.`)],
     footer: [
       h("button", { class: "btn", value: "cancel", type: "submit" }, "Cancel"),
@@ -312,7 +312,7 @@ async function loadDiff() {
   if (shownDiff === String(text) && body.querySelector(".diff-file")) return;
   shownDiff = String(text);
   const fs = parseDiff(String(text || ""));
-  $("#pv-diff-title").textContent = `Live edits · ${fs.length} file${fs.length === 1 ? "" : "s"}`;
+  $("#pv-diff-title").textContent = `Live edits · ${plural(fs.length, "file")}`;
   if (!fs.length) {
     body.replaceChildren(h("p", { class: "hint" }, String(text).startsWith("Error:") ? text : "No changes."));
     return;

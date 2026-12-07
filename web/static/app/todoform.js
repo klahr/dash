@@ -557,7 +557,7 @@ split.sheet.addEventListener("close", attempt(async () => {
   }
   const n = parts.length;
   const other = projectKey(project) !== projectKey(state.project);
-  toast(`${enqueue ? `Queued ${n} task${n > 1 ? "s" : ""}` : `Saved ${n} draft${n > 1 ? "s" : ""}`}${replaced ? ` in place of “${title(replaced)}”` : ""}${other ? ` in ${project.name}` : ""}`);
+  toast(`${enqueue ? `Queued ${plural(n, "task")}` : `Saved ${plural(n, "draft")}`}${replaced ? ` in place of “${title(replaced)}”` : ""}${other ? ` in ${project.name}` : ""}`);
   if (!other) showNewTasks(enqueue ? "queued" : "draft", parts.map((x) => x.id));
 }));
 // replaceSplit deletes the task the parts were split from. Tasks in its

@@ -23,8 +23,11 @@ async function loadTokens() {
   await renderTokens();
 }
 
-function tokenDetail(t) {
-  const parts = [t.org.name];
+// tokenDetail is a token's line under its name: lead (by default its org),
+// what it may do, when it was last used, and when it was made or, for a
+// connected app, when its sign-in ends.
+export function tokenDetail(t, lead = [t.org.name]) {
+  const parts = [...lead];
   if (t.kind !== "runner") parts.push(t.scopes.includes("write") ? "read and write" : "read only");
   parts.push(t.last_used ? `used ${agoText(t.last_used)}` : "never used");
   if (t.kind === "oauth" && t.expires) parts.push(`signed in until ${dateText(t.expires)} unless used`);
@@ -32,26 +35,35 @@ function tokenDetail(t) {
   return parts.join(" · ");
 }
 
+// What revoking a token of each kind does, as Revoke…'s confirmation says.
+const REVOKE_BODY = {
+  oauth: "The app is signed out at once and has to be connected again to use Dash.",
+  runner: "The runner is disconnected now and its token stops working. Register it again with a new code to bring it back.",
+  api: "Anything using this token loses access at once.",
+};
+
+// tokenRow is a token's row in a list: its name (and an API token's prefix),
+// tokenDetail with lead, and a Revoke… button that asks (title) and then runs
+// revoke. No button without revoke.
+export function tokenRow(t, { lead, title = `Revoke ${t.name}?`, revoke } = {}) {
+  return h("li", { class: "item-row" },
+    h("span", { class: "runner-name" }, t.name, t.kind === "api" ? h("code", { class: "hint" }, ` ${t.prefix}…`) : null),
+    h("span", { class: "item-sub hint" }, tokenDetail(t, lead)),
+    revoke ? h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
+      if (!await ask({ title, body: REVOKE_BODY[t.kind], ok: "Revoke", danger: true })) return;
+      await revoke();
+    }) }, "Revoke…") : null);
+}
+
 // renderTokens draws the lists of kinds ("api", "oauth", "runner") from a fresh list.
 async function renderTokens(kinds = ["api", "oauth"]) {
   const list = await api("GET", "/api/tokens", null, "");
-  const row = (t) => {
-        return h("li", { class: "item-row" },
-      h("span", { class: "runner-name" }, t.name, t.kind === "api" ? h("code", { class: "hint" }, ` ${t.prefix}…`) : null),
-      h("span", { class: "item-sub hint" }, tokenDetail(t)),
-      h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-        const body = {
-          oauth: "The app is signed out at once and has to be connected again to use Dash.",
-          runner: "The runner is disconnected now and its token stops working. Register it again with a new code to bring it back.",
-          api: "Anything using this token loses access at once.",
-        }[t.kind];
-        if (!await ask({ title: `Revoke ${t.name}?`, body, ok: "Revoke", danger: true })) return;
-        await api("DELETE", `/api/tokens/${t.id}`, null, "");
-        toast(`${t.name} revoked`);
-        await renderTokens([t.kind]);
-        if (t.kind === "runner") await refreshMachines();
-      }) }, "Revoke…"));
-  };
+  const row = (t) => tokenRow(t, { revoke: async () => {
+    await api("DELETE", `/api/tokens/${t.id}`, null, "");
+    toast(`${t.name} revoked`);
+    await renderTokens([t.kind]);
+    if (t.kind === "runner") await refreshMachines();
+  } });
   const of = (kind, empty) => {
     const rows = list.filter((t) => t.kind === kind).map(row);
     return rows.length ? rows : empty ? [h("li", { class: "hint" }, empty)] : [];

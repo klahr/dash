@@ -1,12 +1,12 @@
-import { $, dateText, h, ico, plural } from "./dom.js";
+import { $, h, ico, plural } from "./dom.js";
 import { api } from "./api.js";
-import { ask, attempt, railOf, toast } from "./dialogs.js";
+import { attempt, railOf, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { href } from "./routes.js";
 import { withPassword } from "./myaccount.js";
 import { orgSection } from "./accountsheet.js";
 import { RANK } from "./roles.js";
-import { agoText } from "../time.js";
+import { tokenRow } from "./tokens.js";
 import { servesProject } from "../groups.js";
 
 // ------------------------------------------------------------------ set up your team
@@ -130,23 +130,17 @@ async function loadOrgTokens() {
   area.hidden = !org || org.personal || RANK[mine] < RANK.admin;
   if (area.hidden) return;
   const list = await api("GET", `/api/orgs/${org.id}/tokens`);
-  const rows = list.map((t) => h("li", { class: "item-row" },
-    h("span", { class: "runner-name" }, t.name, t.kind === "api" ? h("code", { class: "hint" }, ` ${t.prefix}…`) : null),
-    h("span", { class: "item-sub hint" }, [
-      t.username + (t.user_id === state.me.user.id ? " (you)" : ""),
-      t.kind === "oauth" ? "connected app" : "API token",
-      t.scopes.includes("write") ? "read and write" : "read only",
-      t.last_used ? `used ${agoText(t.last_used)}` : "never used",
-      `created ${dateText(t.created)}`,
-    ].join(" · ")),
-    RANK[t.role] <= RANK[mine] ? h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-      if (!await ask({ title: `Revoke ${t.username}'s ${t.name}?`, body: t.kind === "oauth"
-        ? "The app is signed out at once and has to be connected again." : "Anything using this token loses access at once.", ok: "Revoke", danger: true })) return;
-      await withPassword(`Revoke ${t.username}'s ${t.name}?`, "", async (password) => {
+  const rows = list.map((t) => {
+    const title = `Revoke ${t.username}'s ${t.name}?`;
+    return tokenRow(t, {
+      lead: [t.username + (t.user_id === state.me.user.id ? " (you)" : ""), t.kind === "oauth" ? "connected app" : "API token"],
+      title,
+      revoke: RANK[t.role] <= RANK[mine] ? () => withPassword(title, "", async (password) => {
         await api("DELETE", `/api/orgs/${org.id}/tokens/${t.id}`, { password });
         toast(`${t.name} revoked`);
         await loadOrgTokens();
-      });
-    }) }, "Revoke…") : null));
+      }) : null,
+    });
+  });
   $("#org-tokens").replaceChildren(...(rows.length ? rows : [h("li", { class: "hint" }, "No member has an API token or a connected app here.")]));
 }

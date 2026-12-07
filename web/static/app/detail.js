@@ -5,7 +5,7 @@ import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural, we
 import { desktop } from "./viewport.js";
 import "./detailpane.js"; // fills and names #d-close, a .pane-close
 import { api } from "./api.js";
-import { ask, attempt, copy, fail, leave, toast } from "./dialogs.js";
+import { ask, attempt, copy, disableGroup, fail, leave, toast } from "./dialogs.js";
 import { attachThumb } from "./attachments.js";
 import { statusLabel, state } from "./state.js";
 import { BUSY, approvable, autoTag, buildsOnMeta, busyTodos, closable, closeTodo, closedNoChanges, canMergePR, whileBusy, doneMeta, conflictMeta, mergePR, mergeStepMeta, depMeta, hasPriority, prChecksEl, prChecksTitle, prReviewTag, prStatus, prTone, waitsOnGitHub } from "./branches.js";
@@ -391,7 +391,8 @@ export function fillActions(box, t, { project = state.project, taskPane = true }
       if (!t.revert && !closedNoChanges(t)) btns.push(b("undo", "Revert…", attempt(() => revertTodo(t)), "grow"));
       break;
   }
-  if (busyTodos.has(t.id)) disableWhileBusy(box, btns, busyTodos.get(t.id));
+  // While a request for the task is in flight (busyTodos), its label is on the main button (the last).
+  if (busyTodos.has(t.id)) disableGroup(box, btns.filter(Boolean), busyTodos.get(t.id));
   else box.removeAttribute("aria-busy");
   // A button pressed from the keyboard keeps the focus through the busy
   // redraw and the task's update; one that is gone (Queue became Move to
@@ -403,19 +404,6 @@ const barKey = (el) => el.dataset.focus || el.textContent.trim();
 
 // What the main button says while post's request for a verb is in flight.
 const VERB_BUSY = { enqueue: "Queueing…", cancel: "Moving…", resume: "Resuming…", pause: "Pausing…", approve: "Merging…", "start-now": "Starting…" };
-
-// disableWhileBusy disables the pane's buttons (in box) while a request for
-// the task is in flight (busyTodos), with label on the main one (the last).
-function disableWhileBusy(box, btns, label) {
-  const els = btns.filter(Boolean);
-  for (const el of els) {
-    if (el.tagName === "A") { el.setAttribute("aria-disabled", "true"); el.tabIndex = -1; el.classList.add("is-disabled"); }
-    else el.disabled = true;
-  }
-  const main = els.at(-1);
-  if (main?.tagName === "BUTTON") main.lastChild.textContent = label;
-  box.setAttribute("aria-busy", "true");
-}
 
 // retryButton queues failed task t again. One its runner can resume
 // continues there, in the session that runner kept.

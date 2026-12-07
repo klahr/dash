@@ -4,6 +4,7 @@
 // It wires up nothing on the page when it loads (bar the elapsed-time
 // ticker), so any page can import it.
 import { entering, h, ib } from "./dom.js";
+import { cap } from "../textcase.js";
 import { SECOND, durationText } from "../time.js";
 import { renderMarkdown } from "../markdown.js";
 
@@ -30,7 +31,7 @@ export const permHead = (p) => isQuestion(p) ? "Claude has a question" : "Claude
 // never always allowed.
 export const isSettingsChange = (p) => /^(mcp__dash_board__)?update_project$/.test(p?.tool || "");
 
-const settingName = (k) => { const s = String(k).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const settingName = (k) => cap(String(k).replace(/_/g, " "));
 // settingValue is one setting's value as the card shows it, in full.
 function settingValue(v) {
   if (v === "" || v == null || (Array.isArray(v) && !v.length)) return h("span", { class: "perm-none" }, "None");
@@ -143,7 +144,7 @@ export function toolLabel(tool, i = {}) {
   const known = Object.hasOwn(table, key) ? table[key] : null;
   if (known) return known(i);
   const name = (mcp ? mcp[2] : String(tool || "?")).replace(/_/g, " ");
-  return [name.charAt(0).toUpperCase() + name.slice(1), firstLine(i.command ?? i.file_path ?? i.pattern ?? i.path ?? i.title ?? i.query ?? i.url ?? "")];
+  return [cap(name), firstLine(i.command ?? i.file_path ?? i.pattern ?? i.path ?? i.title ?? i.query ?? i.url ?? "")];
 }
 function toolDetail(tool, i = {}) {
   const lines = (s, p) => String(s ?? "").split("\n").map((l) => p + l).join("\n");

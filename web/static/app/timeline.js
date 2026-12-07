@@ -1,5 +1,6 @@
 import { renderMarkdown } from "../editor.js";
 import { $, atEnd, clockTime, entering, h, ib, money, plural, timeLocale } from "./dom.js";
+import { cap } from "../textcase.js";
 import { attempt, copy } from "./dialogs.js";
 import { state } from "./state.js";
 import { duration } from "./activity.js";
@@ -38,7 +39,7 @@ function endPhase(e) {
   p.spin.replaceWith(h("span", { class: "phase-mark", "aria-hidden": "true" }, { pass: "✓", fail: "✗", stopped: "■", done: "✓" }[cls]));
   delete p.time.dataset.since;
   if (res) {
-    p.name.textContent = res[2][0].toUpperCase() + res[2].slice(1);
+    p.name.textContent = cap(res[2]);
     p.time.remove(); // the line has the duration
   } else {
     p.time.textContent = duration((Date.parse(e.at) || Date.now()) - p.since);

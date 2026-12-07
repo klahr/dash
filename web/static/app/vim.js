@@ -21,7 +21,7 @@ import { openAccount } from "./accountsheet.js";
 import { openRunners } from "./runners.js";
 import { openConnector } from "./wallview.js";
 import { toggleNotifications } from "./notifications.js";
-import { renderUsage } from "./usage.js";
+import { openUsage, renderUsage } from "./usage.js";
 import { openStatus } from "./status.js";
 import { openBuilds } from "./actions.js";
 import { openSettings } from "./settings.js";
@@ -253,7 +253,7 @@ export async function runCommand(line) {
       state.usage = await api("POST", `/api/queue/${name}`);
       renderUsage();
       return toast(name === "pause" ? "Queue paused" : "Queue resumed");
-    case "usage": renderUsage(); return $("#usage-sheet").showModal();
+    case "usage": return openUsage();
     case "status": return openStatus();
     case "settings": need(); return openSettings();
     case "prefs": case "preferences": return openPrefs();

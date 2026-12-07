@@ -153,6 +153,20 @@ addEventListener("pagehide", () => {
 const lock = (b) => { b.disabled = true; b.setAttribute("aria-busy", "true"); };
 const unlock = (b) => { b.disabled = false; b.removeAttribute("aria-busy"); };
 
+// disableGroup disables a row of actions (els, in box) while a request for
+// them is in flight: buttons are disabled, links marked aria-disabled, taken
+// out of the tab order and given .is-disabled (which stops clicks on them).
+// The main one (a button) shows label; box gets aria-busy. The row is drawn
+// again when the request ends, so nothing here is undone.
+export function disableGroup(box, els, label, main = els.at(-1)) {
+  for (const el of els) {
+    if (el.tagName === "A") { el.setAttribute("aria-disabled", "true"); el.tabIndex = -1; el.classList.add("is-disabled"); }
+    else el.disabled = true;
+  }
+  if (main?.tagName === "BUTTON" && main.lastChild) main.lastChild.textContent = label;
+  box.setAttribute("aria-busy", "true");
+}
+
 // Runs fn with btn (a button or a list of them) disabled and aria-busy (and,
 // given a label, showing it in place of each button's text, its last child)
 // so a double click doesn't run it twice. Buttons still in the page are
