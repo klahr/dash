@@ -21,6 +21,19 @@ func TestError(t *testing.T) {
 	}
 }
 
+func TestReadRequest(t *testing.T) {
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("12345"))
+	if b, err := ReadRequest(rec, r, 5); err != nil || string(b) != "12345" || rec.Body.Len() != 0 {
+		t.Errorf("at the limit: %q, %v, answered %q", b, err, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	r = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("123456"))
+	if _, err := ReadRequest(rec, r, 5); err == nil || rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("over the limit: %v, %d", err, rec.Code)
+	}
+}
+
 func TestDecodeRequest(t *testing.T) {
 	for _, c := range []struct {
 		body string

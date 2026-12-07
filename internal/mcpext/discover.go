@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/store"
 )
 
@@ -292,12 +293,12 @@ func getJSON(ctx context.Context, client *http.Client, raw string, out any) erro
 		return err
 	}
 	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxMetadata))
-	if err != nil {
-		return err
-	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: %s", raw, res.Status)
+	}
+	b, err := httpjson.ReadBody(res.Body, maxMetadata)
+	if err != nil {
+		return fmt.Errorf("%s: %w", raw, err)
 	}
 	return json.NewDecoder(bytes.NewReader(b)).Decode(out)
 }

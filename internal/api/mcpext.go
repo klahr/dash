@@ -14,6 +14,7 @@ import (
 
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/dispatch"
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
@@ -280,9 +281,8 @@ func (s *Server) extToHub(w http.ResponseWriter, r *http.Request, id, hubTodo, h
 	}
 	var body io.Reader
 	if r.Method == http.MethodPost {
-		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpext.MaxRequest))
+		b, err := httpjson.ReadRequest(w, r, mcpext.MaxRequest)
 		if err != nil {
-			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 		body = bytes.NewReader(b)
@@ -501,9 +501,8 @@ func (s *Server) runnerExt(rh *tunnel.Hub) http.HandlerFunc {
 		}
 		id := r.PathValue("id")
 		if run.approve && r.Method == http.MethodPost {
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpext.MaxRequest))
+			body, err := httpjson.ReadRequest(w, r, mcpext.MaxRequest)
 			if err != nil {
-				http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 				return
 			}
 			if !s.extCallsApproved(w, user, id, run, body) {

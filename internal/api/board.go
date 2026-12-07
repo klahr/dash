@@ -100,9 +100,8 @@ func (s *Server) toHubBoard(w http.ResponseWriter, r *http.Request, sc mcptools.
 		http.Error(w, "this run's board is its hub's, and this Dash isn't connected to a hub", http.StatusBadGateway)
 		return true
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBoardRequest))
+	body, err := httpjson.ReadRequest(w, r, maxBoardRequest)
 	if err != nil {
-		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return true
 	}
 	if hubTodo != "" && mcptools.CallsTool(body, mcptools.RunTestsTool) {

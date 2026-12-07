@@ -62,6 +62,9 @@ func TestClaudeStatusAPI(t *testing.T) {
 	if w := call(nil, "POST", v.WebhookPath, "not json"); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad body: %d", w.Code)
 	}
+	if w := call(nil, "POST", v.WebhookPath, strings.Repeat(" ", claudestatus.MaxBody+1)); w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a body too large: %d", w.Code)
+	}
 	if w := call(nil, "POST", v.WebhookPath, hook); w.Code != 200 {
 		t.Fatalf("webhook: %d %s", w.Code, w.Body)
 	}

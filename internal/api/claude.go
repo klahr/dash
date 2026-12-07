@@ -97,35 +97,54 @@ func (s *Server) claudeRunner(c Caller, want string) (tunnel.Runner, error) {
 	return tunnel.Runner{}, errNoClaudeRunner
 }
 
-// smallCall runs one of Claude's short calls (kind: title, summary, refine
-// or suggest) for sv's caller on their runner.
-func (sv *service) smallCall(ctx context.Context, kind, text string) (string, error) {
+// smallCallJSON runs one of Claude's short calls (kind: title, summary,
+// refine, suggest, split or speak-…) for sv's caller on their runner, and
+// decodes its answer into out. It returns the runner's name.
+func (sv *service) smallCallJSON(ctx context.Context, kind, text string, out any) (string, error) {
 	r, err := sv.s.claudeRunner(sv.c, "")
 	if err != nil {
 		return "", err
 	}
+	return r.Name, sv.s.callOn(ctx, sv.c.User, r, 0, http.MethodPost, "/api/hub/claude/"+kind, map[string]string{"text": text}, out)
+}
+
+// smallCall runs one of Claude's short calls that answers with text (see
+// smallCallJSON) for sv's caller on their runner.
+func (sv *service) smallCall(ctx context.Context, kind, text string) (string, error) {
 	var out struct {
 		Text string `json:"text"`
 	}
-	if err := sv.s.callOn(ctx, sv.c.User, r, 0, http.MethodPost, "/api/hub/claude/"+kind, map[string]string{"text": text}, &out); err != nil {
+	runner, err := sv.smallCallJSON(ctx, kind, text, &out)
+	if err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(out.Text) == "" {
-		return "", fmt.Errorf("%s answered nothing", r.Name)
+		return "", fmt.Errorf("%s answered nothing", runner)
 	}
 	return out.Text, nil
+}
+
+// smallOrLocal runs a short call of kind on text: on the hub, on the
+// caller's runner (smallCall); elsewhere with local, or fails with missing
+// when local is nil (this Dash has no such call).
+func (sv *service) smallOrLocal(ctx context.Context, kind, text string, local func() (string, error), missing error) (string, error) {
+	if sv.s.hub() {
+		return sv.smallCall(ctx, kind, text)
+	}
+	if local == nil {
+		return "", missing
+	}
+	return local()
 }
 
 // title names a task: here, on the caller's runner, or from the
 // instructions' first line when neither can.
 func (sv *service) title(ctx context.Context, prompt string) string {
-	var title string
-	var err error
-	if !sv.s.hub() {
-		title, err = sv.s.Titler.Title(ctx, prompt)
-	} else {
-		title, err = sv.smallCall(ctx, "title", prompt)
+	var local func() (string, error)
+	if sv.s.Titler != nil {
+		local = func() (string, error) { return sv.s.Titler.Title(ctx, prompt) }
 	}
+	title, err := sv.smallOrLocal(ctx, "title", prompt, local, errNoTitler)
 	if err != nil {
 		slog.Debug("auto title", "err", err)
 		return plainTitle(prompt)
@@ -159,16 +178,18 @@ func plainTitle(prompt string) string {
 
 // refine cleans up instructions here or on the caller's runner.
 func (sv *service) refine(ctx context.Context, prompt string) (string, error) {
-	if !sv.s.hub() {
-		if sv.s.Refiner == nil {
-			return "", errNoRefiner
-		}
-		return sv.s.Refiner.Refine(ctx, prompt)
+	var local func() (string, error)
+	if sv.s.Refiner != nil {
+		local = func() (string, error) { return sv.s.Refiner.Refine(ctx, prompt) }
 	}
-	return sv.smallCall(ctx, "refine", prompt)
+	return sv.smallOrLocal(ctx, "refine", prompt, local, errNoRefiner)
 }
 
-var errNoRefiner = errors.New("cleaning up instructions is not available")
+var (
+	errNoTitler    = errors.New("naming tasks is not available")
+	errNoRefiner   = errors.New("cleaning up instructions is not available")
+	errNoSuggester = errors.New("chat suggestions are not available")
+)
 
 // suggest guesses the user's next message after a chat turn (turn: the
 // conversation with its new reply; done: what the reply did with its tools,
@@ -180,16 +201,11 @@ func (sv *service) suggest(ctx context.Context, turn []agent.ChatMessage, done [
 	if transcript == "" {
 		return ""
 	}
-	var out string
-	var err error
-	if !sv.s.hub() {
-		if sv.s.Small == nil {
-			return ""
-		}
-		out, err = sv.s.Small.Suggest(ctx, transcript)
-	} else {
-		out, err = sv.smallCall(ctx, "suggest", transcript)
+	var local func() (string, error)
+	if sv.s.Small != nil {
+		local = func() (string, error) { return sv.s.Small.Suggest(ctx, transcript) }
 	}
+	out, err := sv.smallOrLocal(ctx, "suggest", transcript, local, errNoSuggester)
 	if err != nil {
 		slog.Debug("chat suggestion", "err", err)
 		return ""
@@ -206,17 +222,14 @@ func (sv *service) split(ctx context.Context, prompt string) ([]agent.Part, erro
 		}
 		return sv.s.Splitter.Split(ctx, prompt)
 	}
-	r, err := sv.s.claudeRunner(sv.c, "")
-	if err != nil {
-		return nil, err
-	}
 	var out struct {
 		Parts []agent.Part `json:"parts"`
 	}
-	if err := sv.s.callOn(ctx, sv.c.User, r, 0, http.MethodPost, "/api/hub/claude/split", map[string]string{"text": prompt}, &out); err != nil {
+	runner, err := sv.smallCallJSON(ctx, "split", prompt, &out)
+	if err != nil {
 		return nil, err
 	}
-	return checkParts(out.Parts, r.Name)
+	return checkParts(out.Parts, runner)
 }
 
 // checkParts keeps a runner's proposal within what Split makes: parts with

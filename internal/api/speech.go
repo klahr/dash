@@ -87,17 +87,11 @@ func (sv *service) spokenSummary(ctx context.Context, kind, text string) spokenS
 	}
 	ctx, cancel := context.WithTimeout(ctx, spokenTimeout)
 	defer cancel()
-	var out string
-	var err error
-	if !sv.s.hub() {
-		if sv.s.Small == nil {
-			err = errNoSpeaker
-		} else {
-			out, err = sv.s.Small.Speak(ctx, kind, text)
-		}
-	} else {
-		out, err = sv.smallCall(ctx, "speak-"+kind, text)
+	var local func() (string, error)
+	if sv.s.Small != nil {
+		local = func() (string, error) { return sv.s.Small.Speak(ctx, kind, text) }
 	}
+	out, err := sv.smallOrLocal(ctx, "speak-"+kind, text, local, errNoSpeaker)
 	if err == nil {
 		// A runner's answer is cleaned too: it may be an older one's.
 		out, err = agent.CleanSpoken(out)

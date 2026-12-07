@@ -478,6 +478,24 @@ func TestLiveEditRefusesWhatItCantRun(t *testing.T) {
 			t.Errorf("%s, on the hub: %v, want %q", c.name, err, c.want)
 		}
 	}
+	// The hub sends the runner the pictures and not their ids, so the
+	// runner, counting both, takes as many as the hub did.
+	png := upload("shot.png", "\x89PNG\r\n\x1a\n")
+	full := make([]string, maxLivePictures)
+	for i := range full {
+		full[i] = png.ID
+	}
+	r := httptest.NewRequest("POST", live, strings.NewReader(body("x", full)))
+	r.Header.Set("Content-Type", "application/json")
+	if req, err := sv.liveAskFor(r, rr.p); err != nil || len(req.Pictures) != maxLivePictures || len(req.Attachments) != 0 {
+		t.Errorf("the most pictures, on the hub: %d pictures, %d ids, %v", len(req.Pictures), len(req.Attachments), err)
+	} else if err := checkLiveAsk(&req); err != nil {
+		t.Errorf("the most pictures, on the runner: %v", err)
+	}
+	long := liveAsk{Instruction: strings.Repeat("x", maxLiveInstruction+1)}
+	if err := rr.s.startLiveEdit(context.Background(), liveTarget{p: rr.p}, long); err == nil || !strings.Contains(err.Error(), "live edits are for small changes") {
+		t.Errorf("too long, on the runner: %v", err)
+	}
 	if err := livePictureOK(model.Attachment{Name: "huge.png", Type: "image/png", Size: maxLivePicture + 1}); !errors.Is(err, errBadRequest) {
 		t.Errorf("a picture too large: %v", err)
 	}

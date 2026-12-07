@@ -26,6 +26,7 @@ import (
 
 	"github.com/klahr/dash/internal/buildinfo"
 	"github.com/klahr/dash/internal/fsutil"
+	"github.com/klahr/dash/internal/httpjson"
 )
 
 // A runner updates itself (`dash runner update`, or when its hub asks):
@@ -210,12 +211,9 @@ func (u Updater) get(ctx context.Context, url string, limit int64) ([]byte, erro
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", url, res.Status)
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	b, err := httpjson.ReadBody(res.Body, limit)
 	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("%s: larger than %d bytes", url, limit)
+		return nil, fmt.Errorf("%s: %w", url, err)
 	}
 	return b, nil
 }

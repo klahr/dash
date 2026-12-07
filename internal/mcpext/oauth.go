@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -70,7 +69,10 @@ func Register(ctx context.Context, client *http.Client, d Discovery, redirectURI
 		return Client{}, fmt.Errorf("register with the authorization server: %w", err)
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, maxMetadata))
+	body, err := httpjson.ReadBody(res.Body, maxMetadata)
+	if err != nil {
+		return Client{}, fmt.Errorf("register with the authorization server: %w", err)
+	}
 	if res.StatusCode != http.StatusCreated && res.StatusCode != http.StatusOK {
 		return Client{}, fmt.Errorf("the authorization server refused to register Dash: %s", oauthErrText(res.Status, body))
 	}

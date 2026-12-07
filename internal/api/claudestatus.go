@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
 	"github.com/klahr/dash/internal/claudestatus"
+	"github.com/klahr/dash/internal/httpjson"
 )
 
 // Claude's status page (status.claude.com, internal/claudestatus):
@@ -38,9 +38,8 @@ func (s *Server) claudeStatusWebhook(w http.ResponseWriter, r *http.Request) {
 		refused()
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, claudestatus.MaxBody))
+	body, err := httpjson.ReadRequest(w, r, claudestatus.MaxBody)
 	if err != nil {
-		writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
 		return
 	}
 	switch err := s.ClaudeStatus.Webhook(r.PathValue("token"), body); {

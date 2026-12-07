@@ -7,15 +7,15 @@ import (
 	"net/http"
 )
 
-// ReadBody reads all of r, an answer's body. More than limit bytes is an
-// error rather than a cut-off body.
+// ReadBody reads all of r: an answer's body, a request's, or a file. More
+// than limit bytes is an error rather than a cut-off body.
 func ReadBody(r io.Reader, limit int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("the answer is larger than %d bytes", limit)
+		return nil, fmt.Errorf("the body is larger than %d bytes", limit)
 	}
 	return b, nil
 }

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/httpjson"
 )
 
 // Stripe is the part of Stripe's API that billing uses. HTTPStripe calls the
@@ -162,7 +164,7 @@ func (h *HTTPStripe) call(ctx context.Context, method, path string, form url.Val
 		return fmt.Errorf("stripe: %w", err)
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	b, err := httpjson.ReadBody(resp.Body, 1<<20)
 	if err != nil {
 		return fmt.Errorf("stripe: %w", err)
 	}

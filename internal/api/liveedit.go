@@ -312,32 +312,58 @@ func (sv *service) liveAskFor(r *http.Request, p model.Project) (liveAsk, error)
 	if err := decode(r, &req); err != nil {
 		return req, err
 	}
-	req.Instruction = strings.TrimSpace(req.Instruction)
-	switch {
-	case req.Instruction == "":
-		return req, fmt.Errorf("%w: say what to change", errBadRequest)
-	case len(req.Instruction) > maxLiveInstruction:
-		return req, fmt.Errorf("%w: keep the request under %d characters: live edits are for small changes", errBadRequest, maxLiveInstruction)
-	case len(req.Attachments) > maxLivePictures:
-		return req, fmt.Errorf("%w: at most %d pictures", errBadRequest, maxLivePictures)
+	// Pictures come from the hub, never from the browser.
+	req.Pictures = nil
+	if err := checkLiveAsk(&req); err != nil {
+		return req, err
 	}
-	atts, err := sv.attachments(req.Attachments)
+	atts, err := sv.livePictures(req.Attachments)
 	if err != nil {
 		return req, err
 	}
-	req.Pictures = nil
 	for _, a := range atts {
-		if err := livePictureOK(a); err != nil {
-			return req, err
-		}
 		b, err := os.ReadFile(a.Path)
 		if err != nil {
 			return req, err
 		}
 		req.Pictures = append(req.Pictures, livePicture{ID: a.ID, Name: a.Name, Data: b})
 	}
+	// The runner gets the pictures, not the ids too: it would count each
+	// one twice.
+	req.Attachments = nil
 	req.Model, req.Restart = liveModel(p, ""), p.LiveEditRestart
 	return req, nil
+}
+
+// checkLiveAsk trims req's instruction and refuses an empty or long one,
+// or more pictures (sent or uploaded) than a live edit takes. The hub and
+// the runner both check with it.
+func checkLiveAsk(req *liveAsk) error {
+	req.Instruction = strings.TrimSpace(req.Instruction)
+	switch {
+	case req.Instruction == "":
+		return fmt.Errorf("%w: say what to change", errBadRequest)
+	case len(req.Instruction) > maxLiveInstruction:
+		return fmt.Errorf("%w: keep the request under %d characters: live edits are for small changes", errBadRequest, maxLiveInstruction)
+	case len(req.Pictures)+len(req.Attachments) > maxLivePictures:
+		return fmt.Errorf("%w: at most %d pictures", errBadRequest, maxLivePictures)
+	}
+	return nil
+}
+
+// livePictures finds the uploads ids name, refusing one that isn't a
+// picture Claude can look at (see livePictureOK).
+func (sv *service) livePictures(ids []string) ([]model.Attachment, error) {
+	atts, err := sv.attachments(ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range atts {
+		if err := livePictureOK(a); err != nil {
+			return nil, err
+		}
+	}
+	return atts, nil
 }
 
 // livePictureOK refuses an upload an edit run can't be given: one that
@@ -649,14 +675,8 @@ func (s *Server) liveHere(w http.ResponseWriter, r *http.Request, op string, tg 
 
 // startLiveEdit starts the edit run req asks for in tg's worktree.
 func (s *Server) startLiveEdit(ctx context.Context, tg liveTarget, req liveAsk) error {
-	req.Instruction = strings.TrimSpace(req.Instruction)
-	switch {
-	case req.Instruction == "":
-		return fmt.Errorf("%w: say what to change", errBadRequest)
-	case len(req.Instruction) > maxLiveInstruction:
-		return fmt.Errorf("%w: keep the request under %d characters", errBadRequest, maxLiveInstruction)
-	case len(req.Pictures)+len(req.Attachments) > maxLivePictures:
-		return fmt.Errorf("%w: at most %d pictures", errBadRequest, maxLivePictures)
+	if err := checkLiveAsk(&req); err != nil {
+		return err
 	}
 	exec := s.liveExec(tg.p)
 	if exec == nil {
@@ -689,14 +709,11 @@ func (s *Server) startLiveEdit(ctx context.Context, tg liveTarget, req liveAsk) 
 		}
 	} else if len(req.Attachments) > 0 && !s.hub() {
 		sv := s.as(Caller{Org: s.liveOrg(tg.p)})
-		atts, err := sv.attachments(req.Attachments)
+		atts, err := sv.livePictures(req.Attachments)
 		if err != nil {
 			return err
 		}
 		for _, a := range atts {
-			if err := livePictureOK(a); err != nil {
-				return err
-			}
 			pics = append(pics, a.Path)
 			ids = append(ids, a.ID)
 		}

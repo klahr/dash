@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tracker"
@@ -346,9 +346,8 @@ func (s *Server) trackerWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, tracker.ErrWebhookRefused.Error())
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := httpjson.ReadRequest(w, r, 1<<20)
 	if err != nil {
-		writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
 		return
 	}
 	if err := s.Trackers.Webhook(r.PathValue("pid"), r, body); err != nil {

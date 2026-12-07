@@ -1,13 +1,12 @@
 package api
 
 import (
-	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/klahr/dash/internal/ci"
+	"github.com/klahr/dash/internal/httpjson"
 )
 
 // maxHookBody is the largest webhook delivery Dash reads. GitHub's
@@ -27,13 +26,8 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "this Dash takes no GitHub webhooks")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxHookBody))
+	body, err := httpjson.ReadRequest(w, r, maxHookBody)
 	if err != nil {
-		if errors.As(err, new(*http.MaxBytesError)) {
-			writeError(w, http.StatusRequestEntityTooLarge, "delivery too large")
-			return
-		}
-		writeError(w, http.StatusBadRequest, "couldn't read the delivery")
 		return
 	}
 	// The org whose webhook it is (ci.Hooks.URL): its secret alone can sign

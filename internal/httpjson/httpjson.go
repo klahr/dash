@@ -6,6 +6,7 @@ package httpjson
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 )
@@ -20,6 +21,23 @@ func Write(w http.ResponseWriter, code int, v any) {
 // Error answers with code and {"error": msg}.
 func Error(w http.ResponseWriter, code int, msg string) {
 	Write(w, code, map[string]string{"error": msg})
+}
+
+// ReadRequest reads all of r's body, of at most limit bytes. When it can't,
+// it answers (413 for a body over limit, 400 otherwise) and returns the
+// error: the caller has nothing left to write. A body over limit also closes
+// the connection after the answer.
+func ReadRequest(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		if errors.As(err, new(*http.MaxBytesError)) {
+			Error(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request is larger than %d bytes", limit))
+		} else {
+			Error(w, http.StatusBadRequest, "couldn't read the request")
+		}
+		return nil, err
+	}
+	return b, nil
 }
 
 // DecodeRequest decodes r's body, of at most limit bytes, into v: one JSON

@@ -3,8 +3,6 @@ package api
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -13,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/model"
 )
 
@@ -135,11 +134,7 @@ func readSmall(p string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err == nil && int64(len(b)) > limit {
-		err = errors.New("too big")
-	}
-	return b, err
+	return httpjson.ReadBody(f, limit)
 }
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")

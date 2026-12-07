@@ -15,6 +15,7 @@ import (
 
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/gitops"
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/hub"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
@@ -498,10 +499,7 @@ func runnerLostProject(res forwarded) bool {
 	if res.code != http.StatusNotFound {
 		return false
 	}
-	var e struct {
-		Error string `json:"error"`
-	}
-	return json.Unmarshal(res.body, &e) == nil && e.Error == store.ErrNotFound.Error()
+	return httpjson.ErrorMessage(res.body) == store.ErrNotFound.Error()
 }
 
 // socketToRunner sends the WebSocket r through to path on runner run as it

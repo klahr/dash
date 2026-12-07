@@ -347,6 +347,30 @@ func TestRunnerRunsShortCallsOnlyForItsOwner(t *testing.T) {
 	}
 }
 
+// A Dash without a runner fleet and without the call says so, the same way
+// for each short call: no panic for a missing Titler, the plain title.
+func TestShortCallsWithoutALocalOne(t *testing.T) {
+	parallel(t)
+
+	sv := &service{s: &Server{}}
+	ctx := context.Background()
+	if got := sv.title(ctx, "Fix the bug\nbody"); got != "Fix the bug" {
+		t.Errorf("title = %q", got)
+	}
+	if _, err := sv.refine(ctx, "x"); !errors.Is(err, errNoRefiner) {
+		t.Errorf("refine: %v", err)
+	}
+	if _, err := sv.split(ctx, "x"); !errors.Is(err, errNoSplitter) {
+		t.Errorf("split: %v", err)
+	}
+	if out, err := sv.smallOrLocal(ctx, "x", "x", nil, errNoSpeaker); out != "" || !errors.Is(err, errNoSpeaker) {
+		t.Errorf("no local call: %q, %v", out, err)
+	}
+	if out, err := sv.smallOrLocal(ctx, "x", "x", func() (string, error) { return "here", nil }, errNoSpeaker); out != "here" || err != nil {
+		t.Errorf("a local call: %q, %v", out, err)
+	}
+}
+
 func TestPlainTitle(t *testing.T) {
 	parallel(t)
 

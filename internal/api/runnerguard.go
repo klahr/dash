@@ -12,6 +12,7 @@ import (
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/fsutil"
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tunnel"
@@ -286,14 +287,11 @@ func readJSON(r *http.Request, v any) ([]byte, error) {
 	var b []byte
 	if r.Body != nil {
 		var err error
-		b, err = io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+		b, err = httpjson.ReadBody(r.Body, maxBody)
 		r.Body.Close()
 		if err != nil {
 			return b, err
 		}
-	}
-	if len(b) > maxBody {
-		return b, errors.New("the request body is too large")
 	}
 	return b, decodeJSON(bytes.NewReader(b), v)
 }
