@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -98,6 +99,97 @@ func TestDiscover(t *testing.T) {
 		f := newFake(t)
 		if _, err := Discover(ctx, client, f.mcpURL(), false); err == nil {
 			t.Fatal("a loopback server was discovered without AllowPrivate")
+		}
+	})
+}
+
+// publicMetadata is what a server at https://example.com publishes about
+// its sign-in, for TestDiscoverMetadataChecks to bend one field of.
+type publicMetadata struct {
+	resourceMetadata string // the 401's resource_metadata
+	authServer       string // authorization_servers[0]
+	issuer           string
+	tokenEndpoint    string
+	pkce             []string // code_challenge_methods_supported
+}
+
+// TestDiscoverMetadataChecks runs Discover without allowPrivate against a
+// server that looks public (https://example.com, though the test client
+// dials it on loopback), so the checks on the URLs its metadata names are
+// what refuses it.
+func TestDiscoverMetadataChecks(t *testing.T) {
+	const origin = "https://example.com" // in httptest's certificate
+	good := publicMetadata{
+		resourceMetadata: origin + "/.well-known/oauth-protected-resource/mcp",
+		authServer:       origin,
+		issuer:           origin,
+		tokenEndpoint:    origin + "/token",
+		pkce:             []string{"S256"},
+	}
+	discover := func(t *testing.T, md publicMetadata) (Discovery, error) {
+		t.Helper()
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/mcp":
+				w.Header().Set("WWW-Authenticate", `Bearer realm="fake", resource_metadata="`+md.resourceMetadata+`"`)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+			case "/.well-known/oauth-protected-resource/mcp":
+				writeJSON(w, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{md.authServer}})
+			case "/.well-known/oauth-authorization-server":
+				writeJSON(w, map[string]any{"issuer": md.issuer, "authorization_endpoint": origin + "/authorize",
+					"token_endpoint": md.tokenEndpoint, "code_challenge_methods_supported": md.pkce})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		// Every request goes to srv, whatever host it names: a private
+		// address Discover wrongly called would reach srv, not fail to dial.
+		client := srv.Client()
+		tr := client.Transport.(*http.Transport).Clone()
+		tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		client.Transport, client.Timeout = tr, 5*time.Second
+		return Discover(context.Background(), client, origin+"/mcp", false)
+	}
+
+	t.Run("public metadata", func(t *testing.T) {
+		d, err := discover(t, good)
+		if err != nil || d.TokenURL != good.tokenEndpoint || d.Issuer != origin {
+			t.Fatalf("Discover = %+v, %v", d, err)
+		}
+	})
+	for _, c := range []struct {
+		name string
+		bend func(*publicMetadata)
+	}{
+		{"resource_metadata on a private address", func(m *publicMetadata) {
+			m.resourceMetadata = "https://10.0.0.1/.well-known/oauth-protected-resource"
+		}},
+		{"authorization server on loopback", func(m *publicMetadata) { m.authServer = "https://127.0.0.1" }},
+		{"token endpoint on a link-local address", func(m *publicMetadata) { m.tokenEndpoint = "https://169.254.169.254/token" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			md := good
+			c.bend(&md)
+			if _, err := discover(t, md); !errors.Is(err, ErrPrivateAddress) {
+				t.Fatalf("Discover = %v, want ErrPrivateAddress", err)
+			}
+		})
+	}
+	t.Run("issuer mismatch", func(t *testing.T) {
+		md := good
+		md.issuer = "https://other.example.com"
+		if _, err := discover(t, md); err == nil || !strings.Contains(err.Error(), "metadata is for") {
+			t.Fatalf("Discover = %v, want the issuer refused", err)
+		}
+	})
+	t.Run("no S256 PKCE", func(t *testing.T) {
+		md := good
+		md.pkce = []string{"plain"}
+		if _, err := discover(t, md); err == nil || !strings.Contains(err.Error(), "S256") {
+			t.Fatalf("Discover = %v, want PKCE without S256 refused", err)
 		}
 	})
 }
