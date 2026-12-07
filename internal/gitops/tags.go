@@ -273,10 +273,6 @@ func (g *Git) runList(ctx context.Context, projectID, dir string, filter []strin
 	args := append([]string{"run", "list"}, filter...)
 	args = append(args, "--limit", strconv.Itoa(limit),
 		"--json", "databaseId,workflowName,displayTitle,status,conclusion,headSha,headBranch,url,event,createdAt,startedAt,updatedAt")
-	out, err := g.ghQuiet(ctx, projectID, dir, args...)
-	if err != nil {
-		return nil, err
-	}
 	var raw []struct {
 		ID         int64     `json:"databaseId"`
 		Workflow   string    `json:"workflowName"`
@@ -291,8 +287,8 @@ func (g *Git) runList(ctx context.Context, projectID, dir string, filter []strin
 		StartedAt  time.Time `json:"startedAt"`
 		UpdatedAt  time.Time `json:"updatedAt"`
 	}
-	if err := json.Unmarshal([]byte(jsonPart(out)), &raw); err != nil {
-		return nil, fmt.Errorf("gh run list: %w", err)
+	if err := g.ghJSON(ctx, true, projectID, dir, &raw, args...); err != nil {
+		return nil, err
 	}
 	runs := make([]Run, len(raw))
 	for i, r := range raw {

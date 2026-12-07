@@ -70,6 +70,26 @@ esac
 	}
 }
 
+// OpenPR reuses head's open pull request only when it is into base: one
+// into another base doesn't count.
+func TestOpenPRMatchesBase(t *testing.T) {
+	t.Parallel()
+
+	g := fakeGh(t, `case "$*" in
+"pr list --head dash/x --base main "*) echo '[{"number":7,"url":"https://github.com/o/r/pull/7"}]' ;;
+"pr list"*) echo '[]' ;;
+"pr create --base dev "*) echo https://github.com/o/r/pull/12 ;;
+*) exit 1 ;;
+esac
+`)
+	if n, _, err := g.OpenPR(testCtx(t), "p", t.TempDir(), "main", "dash/x", "T", "B"); err != nil || n != 7 {
+		t.Fatalf("into main: got %d %v, want the open #7", n, err)
+	}
+	if n, _, err := g.OpenPR(testCtx(t), "p", t.TempDir(), "dev", "dash/x", "T", "B"); err != nil || n != 12 {
+		t.Fatalf("into dev: got %d %v, want a new #12", n, err)
+	}
+}
+
 // Review threads are read from every page of the GraphQL answer, by their
 // first comment; owner and repo are left for gh to fill in.
 func TestReviewThreads(t *testing.T) {

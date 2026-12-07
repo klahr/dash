@@ -20,21 +20,20 @@ var prURLRe = regexp.MustCompile(`https://\S+/pull/(\d+)`)
 
 // FindPR returns head's open pull request into base, if there is one.
 func (g *Git) FindPR(ctx context.Context, projectID, dir, base, head string) (number int, url string, ok bool, err error) {
-	out, err := g.ghQuiet(ctx, projectID, dir, "pr", "list", "--head", head, "--base", base, "--state", "open", "--json", "number,url")
-	if err != nil {
-		return 0, "", false, err
-	}
 	var found []struct {
 		Number int    `json:"number"`
 		URL    string `json:"url"`
 	}
-	if json.Unmarshal([]byte(jsonPart(out)), &found) != nil || len(found) == 0 {
+	if err := g.ghJSON(ctx, true, projectID, dir, &found, "pr", "list", "--head", head, "--base", base, "--state", "open", "--json", "number,url"); err != nil {
+		return 0, "", false, err
+	}
+	if len(found) == 0 {
 		return 0, "", false, nil
 	}
 	return found[0].Number, found[0].URL, true, nil
 }
 
-// OpenPR returns the open pull request for head, creating one if there is none.
+// OpenPR returns head's open pull request into base, creating one if there is none.
 func (g *Git) OpenPR(ctx context.Context, projectID, dir, base, head, title, body string) (number int, url string, err error) {
 	return g.openPR(ctx, projectID, dir, base, head, title, body, false)
 }
@@ -47,18 +46,11 @@ func (g *Git) OpenDraftPR(ctx context.Context, projectID, dir, base, head, title
 }
 
 func (g *Git) openPR(ctx context.Context, projectID, dir, base, head, title, body string, draft bool) (number int, url string, err error) {
-	out, err := g.gh(ctx, projectID, dir, "pr", "list", "--head", head, "--state", "open", "--json", "number,url")
-	if err != nil {
-		return 0, "", err
-	}
-	var existing []struct {
-		Number int    `json:"number"`
-		URL    string `json:"url"`
-	}
-	if json.Unmarshal([]byte(jsonPart(out)), &existing) == nil && len(existing) > 0 {
-		return existing[0].Number, existing[0].URL, nil
+	if number, url, ok, err := g.FindPR(ctx, projectID, dir, base, head); err != nil || ok {
+		return number, url, err
 	}
 	args := []string{"pr", "create", "--base", base, "--head", head, "--title", title, "--body", body}
+	var out string
 	if draft {
 		out, err = g.gh(ctx, projectID, dir, append(args, "--draft")...)
 		var ce *CmdError
@@ -177,7 +169,10 @@ func parseMergeMethod(out string) (string, error) {
 // GitHubLogin is the login of the gh account signed in here.
 func (g *Git) GitHubLogin(ctx context.Context) (string, error) {
 	out, err := g.ghQuiet(ctx, "", "", "api", "user", "--jq", ".login")
-	return strings.TrimSpace(out), err
+	if err != nil {
+		return "", fmt.Errorf("gh isn't signed in (gh auth login): %w", err)
+	}
+	return strings.TrimSpace(out), nil
 }
 
 // PRStatus is what Dash needs to know about a pull request.
@@ -409,38 +404,35 @@ func (g *Git) ReviewThreads(ctx context.Context, projectID, dir string, number i
 	if err != nil {
 		return nil, err
 	}
+	type page struct {
+		Data struct {
+			Repository struct {
+				PullRequest struct {
+					ReviewThreads struct {
+						Nodes []struct {
+							ID         string `json:"id"`
+							IsResolved bool   `json:"isResolved"`
+							Comments   struct {
+								Nodes []struct {
+									DatabaseID int64 `json:"databaseId"`
+								} `json:"nodes"`
+							} `json:"comments"`
+						} `json:"nodes"`
+					} `json:"reviewThreads"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
 	threads := map[int64]ReviewThread{}
-	dec := json.NewDecoder(strings.NewReader(jsonPart(out))) // one object per page
-	for {
-		var page struct {
-			Data struct {
-				Repository struct {
-					PullRequest struct {
-						ReviewThreads struct {
-							Nodes []struct {
-								ID         string `json:"id"`
-								IsResolved bool   `json:"isResolved"`
-								Comments   struct {
-									Nodes []struct {
-										DatabaseID int64 `json:"databaseId"`
-									} `json:"nodes"`
-								} `json:"comments"`
-							} `json:"nodes"`
-						} `json:"reviewThreads"`
-					} `json:"pullRequest"`
-				} `json:"repository"`
-			} `json:"data"`
-		}
-		if err := dec.Decode(&page); err == io.EOF {
-			break
-		} else if err != nil {
-			return nil, fmt.Errorf("gh api graphql: %w", err)
-		}
-		for _, n := range page.Data.Repository.PullRequest.ReviewThreads.Nodes {
+	err = decodePages(out, "gh api graphql", func(p page) {
+		for _, n := range p.Data.Repository.PullRequest.ReviewThreads.Nodes {
 			if len(n.Comments.Nodes) > 0 {
 				threads[n.Comments.Nodes[0].DatabaseID] = ReviewThread{ID: n.ID, Resolved: n.IsResolved}
 			}
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return threads, nil
 }
@@ -460,16 +452,9 @@ func (g *Git) ghPages(ctx context.Context, projectID, dir, path string, out any)
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(strings.NewReader(jsonPart(raw)))
 	var all []json.RawMessage
-	for {
-		var page []json.RawMessage
-		if err := dec.Decode(&page); err == io.EOF {
-			break
-		} else if err != nil {
-			return fmt.Errorf("gh api %s: %w", path, err)
-		}
-		all = append(all, page...)
+	if err := decodePages(raw, "gh api "+path, func(page []json.RawMessage) { all = append(all, page...) }); err != nil {
+		return err
 	}
 	b, _ := json.Marshal(all)
 	return json.Unmarshal(b, out)
@@ -519,15 +504,9 @@ func (c PRCheck) Pending() bool {
 
 func (g *Git) PRStatus(ctx context.Context, projectID, dir string, number int) (PRStatus, error) {
 	var st PRStatus
-	out, err := g.ghQuiet(ctx, projectID, dir, "pr", "view", strconv.Itoa(number),
+	err := g.ghJSON(ctx, true, projectID, dir, &st, "pr", "view", strconv.Itoa(number),
 		"--json", "state,mergeable,headRefOid,mergeCommit,statusCheckRollup,isDraft,reviewDecision,updatedAt")
-	if err != nil {
-		return st, err
-	}
-	if err := json.Unmarshal([]byte(jsonPart(out)), &st); err != nil {
-		return st, fmt.Errorf("gh pr view: %w", err)
-	}
-	return st, nil
+	return st, err
 }
 
 // prBatch is how many pull requests one PRStatuses query asks about.
@@ -617,15 +596,11 @@ func parsePRStatuses(raw string) map[int]PRStatus {
 // before pull request number can merge. It is empty when none are required
 // or gh can't tell (no branch protection, no permission, an old gh).
 func (g *Git) RequiredChecks(ctx context.Context, projectID, dir string, number int) map[string]bool {
-	out, err := g.ghQuiet(ctx, projectID, dir, "pr", "checks", strconv.Itoa(number), "--required", "--json", "name")
-	if err != nil {
-		return nil // also "no required checks reported", which exits non-zero
-	}
 	var checks []struct {
 		Name string `json:"name"`
 	}
-	if json.Unmarshal([]byte(jsonPart(out)), &checks) != nil {
-		return nil
+	if g.ghJSON(ctx, true, projectID, dir, &checks, "pr", "checks", strconv.Itoa(number), "--required", "--json", "name") != nil {
+		return nil // also "no required checks reported", which exits non-zero
 	}
 	req := make(map[string]bool, len(checks))
 	for _, c := range checks {
@@ -650,15 +625,11 @@ func NotAboutCode(c PRCheck) bool {
 // commit statuses). It is nil when gh can't tell.
 func (g *Git) CheckEvents(ctx context.Context, projectID, dir string, number int) map[string]string {
 	// With --json gh exits 0 whatever the checks' state.
-	out, err := g.ghQuiet(ctx, projectID, dir, "pr", "checks", strconv.Itoa(number), "--json", "name,event")
-	if err != nil {
-		return nil
-	}
 	var checks []struct {
 		Name  string `json:"name"`
 		Event string `json:"event"`
 	}
-	if json.Unmarshal([]byte(jsonPart(out)), &checks) != nil {
+	if g.ghJSON(ctx, true, projectID, dir, &checks, "pr", "checks", strconv.Itoa(number), "--json", "name,event") != nil {
 		return nil
 	}
 	events := make(map[string]string, len(checks))
@@ -688,6 +659,34 @@ func (g *Git) FailedLog(ctx context.Context, projectID, dir string, c PRCheck, l
 	}
 	id, _ := strconv.ParseInt(m[1], 10, 64)
 	return g.RunFailedLog(ctx, projectID, dir, id, lines)
+}
+
+// ghJSON runs gh (without an activity event when quiet) and decodes the
+// JSON it prints into v. A decode error names the gh command.
+func (g *Git) ghJSON(ctx context.Context, quiet bool, projectID, dir string, v any, args ...string) error {
+	out, err := g.ghRun(ctx, !quiet, projectID, dir, args...)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(jsonPart(out)), v); err != nil {
+		return fmt.Errorf("gh %s: %w", strings.Join(args[:min(2, len(args))], " "), err)
+	}
+	return nil
+}
+
+// decodePages decodes each JSON value in raw (gh --paginate prints one per
+// page) and passes it to each. A decode error is wrapped with what.
+func decodePages[T any](raw, what string, each func(T)) error {
+	dec := json.NewDecoder(strings.NewReader(jsonPart(raw)))
+	for {
+		var page T
+		if err := dec.Decode(&page); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		each(page)
+	}
 }
 
 // jsonPart skips anything gh printed before its JSON (e.g. update notices).

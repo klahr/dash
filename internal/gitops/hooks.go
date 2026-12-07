@@ -91,10 +91,6 @@ func (g *Git) ghWithInput(ctx context.Context, projectID, dir string, body []byt
 
 // Hooks lists the webhooks of the repository in dir (needs admin rights).
 func (g *Git) Hooks(ctx context.Context, projectID, dir string) ([]Hook, error) {
-	out, err := g.ghQuiet(ctx, projectID, dir, "api", "repos/{owner}/{repo}/hooks?per_page=100")
-	if err != nil {
-		return nil, err
-	}
 	var raw []struct {
 		ID     int64    `json:"id"`
 		Active bool     `json:"active"`
@@ -103,8 +99,8 @@ func (g *Git) Hooks(ctx context.Context, projectID, dir string) ([]Hook, error) 
 			URL string `json:"url"`
 		} `json:"config"`
 	}
-	if err := json.Unmarshal([]byte(jsonPart(out)), &raw); err != nil {
-		return nil, fmt.Errorf("gh api hooks: %w", err)
+	if err := g.ghJSON(ctx, true, projectID, dir, &raw, "api", "repos/{owner}/{repo}/hooks?per_page=100"); err != nil {
+		return nil, err
 	}
 	hooks := make([]Hook, len(raw))
 	for i, h := range raw {

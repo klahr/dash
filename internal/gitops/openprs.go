@@ -2,8 +2,6 @@ package gitops
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -70,14 +68,10 @@ const openPRFields = "number,title,url,body,author,headRefName,baseRefName,isDra
 // OpenPRs lists the repository's open pull requests, newest first, at most
 // limit of them.
 func (g *Git) OpenPRs(ctx context.Context, projectID, dir string, limit int) ([]OpenPR, error) {
-	out, err := g.ghQuiet(ctx, projectID, dir, "pr", "list", "--state", "open",
-		"--limit", strconv.Itoa(max(limit, 1)), "--json", openPRFields)
-	if err != nil {
-		return nil, err
-	}
 	var prs []OpenPR
-	if err := json.Unmarshal([]byte(jsonPart(out)), &prs); err != nil {
-		return nil, fmt.Errorf("gh pr list: %w", err)
+	if err := g.ghJSON(ctx, true, projectID, dir, &prs, "pr", "list", "--state", "open",
+		"--limit", strconv.Itoa(max(limit, 1)), "--json", openPRFields); err != nil {
+		return nil, err
 	}
 	return prs, nil
 }

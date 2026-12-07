@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -107,11 +108,9 @@ func ParseGitHubRepos(out string) ([]GitHubListing, error) {
 // most recently updated first within each. An organisation that can't be
 // listed (gh without the read:org scope) is skipped.
 func (g *Git) GitHubRepos(ctx context.Context) (user string, repos []GitHubListing, err error) {
-	user, err = g.ghQuiet(ctx, "", "", "api", "user", "--jq", ".login")
-	if err != nil {
-		return "", nil, fmt.Errorf("gh isn't signed in (gh auth login): %w", err)
+	if user, err = g.GitHubLogin(ctx); err != nil {
+		return "", nil, err
 	}
-	user = strings.TrimSpace(user)
 	list := func(owner string) ([]GitHubListing, error) {
 		args := []string{"repo", "list"}
 		if owner != "" {
@@ -131,16 +130,16 @@ func (g *Git) GitHubRepos(ctx context.Context) (user string, repos []GitHubListi
 		sort.SliceStable(rs, func(i, j int) bool { return rs[i].UpdatedAt.After(rs[j].UpdatedAt) })
 	}
 	byTime(repos)
-	orgs, _ := g.ghQuiet(ctx, "", "", "api", "user/orgs", "--jq", ".[].login")
+	orgs, _ := g.githubOrgs(ctx)
 	n := 0
-	for _, org := range strings.Fields(orgs) {
-		if !ghOwnerRe.MatchString(org) || strings.EqualFold(org, user) {
+	for _, org := range orgs {
+		if strings.EqualFold(org.Login, user) {
 			continue
 		}
 		if n++; n > maxGitHubOrgs {
 			break
 		}
-		rs, err := list(org)
+		rs, err := list(org.Login)
 		if err != nil {
 			continue
 		}
@@ -169,46 +168,19 @@ const GhOwnersQuery = `query{viewer{organizations(first:100){nodes{login viewerC
 // one with no repositories yet). When GraphQL can't list the
 // organisations it falls back to `gh api user/orgs`, without CanCreate.
 func (g *Git) GitHubOwners(ctx context.Context) ([]GitHubOwner, error) {
-	user, err := g.ghQuiet(ctx, "", "", "api", "user", "--jq", ".login")
+	user, err := g.GitHubLogin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("gh isn't signed in (gh auth login): %w", err)
+		return nil, err
 	}
-	user = strings.TrimSpace(user)
+	orgs, err := g.githubOrgs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	yes := true
 	owners := []GitHubOwner{{Login: user, CanCreate: &yes}}
-	var orgs []GitHubOwner
-	if out, err := g.ghQuiet(ctx, "", "", "api", "graphql", "-f", "query="+GhOwnersQuery); err == nil {
-		var raw struct {
-			Data struct {
-				Viewer struct {
-					Organizations struct {
-						Nodes []struct {
-							Login     string `json:"login"`
-							CanCreate *bool  `json:"viewerCanCreateRepositories"`
-						} `json:"nodes"`
-					} `json:"organizations"`
-				} `json:"viewer"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal([]byte(jsonPart(out)), &raw); err == nil {
-			orgs = []GitHubOwner{}
-			for _, n := range raw.Data.Viewer.Organizations.Nodes {
-				orgs = append(orgs, GitHubOwner{Login: n.Login, Org: true, CanCreate: n.CanCreate})
-			}
-		}
-	}
-	if orgs == nil {
-		out, err := g.ghQuiet(ctx, "", "", "api", "user/orgs", "--jq", ".[].login")
-		if err != nil {
-			return nil, fmt.Errorf("gh can't list your organizations (gh auth refresh -s read:org): %w", err)
-		}
-		for _, o := range strings.Fields(out) {
-			orgs = append(orgs, GitHubOwner{Login: o, Org: true})
-		}
-	}
 	seen := map[string]bool{strings.ToLower(user): true}
 	for _, o := range orgs {
-		if !ghOwnerRe.MatchString(o.Login) || seen[strings.ToLower(o.Login)] {
+		if seen[strings.ToLower(o.Login)] {
 			continue
 		}
 		seen[strings.ToLower(o.Login)] = true
@@ -218,6 +190,39 @@ func (g *Git) GitHubOwners(ctx context.Context) ([]GitHubOwner, error) {
 		return strings.ToLower(owners[1+i].Login) < strings.ToLower(owners[1+j].Login)
 	})
 	return owners, nil
+}
+
+// githubOrgs lists the organisations of gh's signed-in user, leaving out
+// logins that can't be one. It asks GraphQL first, for CanCreate too, and
+// when that fails falls back to `gh api user/orgs`, without CanCreate.
+func (g *Git) githubOrgs(ctx context.Context) ([]GitHubOwner, error) {
+	var orgs []GitHubOwner
+	var raw struct {
+		Data struct {
+			Viewer struct {
+				Organizations struct {
+					Nodes []struct {
+						Login     string `json:"login"`
+						CanCreate *bool  `json:"viewerCanCreateRepositories"`
+					} `json:"nodes"`
+				} `json:"organizations"`
+			} `json:"viewer"`
+		} `json:"data"`
+	}
+	if g.ghJSON(ctx, true, "", "", &raw, "api", "graphql", "-f", "query="+GhOwnersQuery) == nil {
+		for _, n := range raw.Data.Viewer.Organizations.Nodes {
+			orgs = append(orgs, GitHubOwner{Login: n.Login, Org: true, CanCreate: n.CanCreate})
+		}
+	} else {
+		out, err := g.ghQuiet(ctx, "", "", "api", "user/orgs", "--jq", ".[].login")
+		if err != nil {
+			return nil, fmt.Errorf("gh can't list your organizations (gh auth refresh -s read:org): %w", err)
+		}
+		for _, o := range strings.Fields(out) {
+			orgs = append(orgs, GitHubOwner{Login: o, Org: true})
+		}
+	}
+	return slices.DeleteFunc(orgs, func(o GitHubOwner) bool { return !ghOwnerRe.MatchString(o.Login) }), nil
 }
 
 var ghRepoNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)

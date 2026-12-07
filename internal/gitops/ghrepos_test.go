@@ -119,7 +119,8 @@ esac
 		t.Errorf("user %q repos %v", user, names)
 	}
 	calls, _ := os.ReadFile(log)
-	if n := len(slices.DeleteFunc(splitLines(string(calls)), func(s string) bool { return s == "" })); n != 4 {
+	// The login, GraphQL's organisations (which fail here), user/orgs, and one repo list per owner.
+	if n := len(slices.DeleteFunc(splitLines(string(calls)), func(s string) bool { return s == "" })); n != 5 {
 		t.Errorf("%d gh calls:\n%s", n, calls)
 	}
 }
