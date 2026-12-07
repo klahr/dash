@@ -115,13 +115,23 @@ func TestBrowserDeploys(t *testing.T) {
 	// org's only admin, so their own will do); approved, it runs on the
 	// runner and goes live.
 	b.waitJS("production needs an approval", `document.querySelector('#env-cards [data-env="production"]').textContent.includes("Deploys need approval from an admin")`)
+	// openPicker opens env's Deploy… picker and waits until it shows ready.
+	// The click opens the sheet at once, and its list comes when the
+	// candidates do (slow on a loaded machine): it clicks only until the
+	// sheet is open, since a second click lands on the open sheet's backdrop
+	// and closes it again before its list shows.
+	openPicker := func(what, env, ready string) {
+		t.Helper()
+		b.until(what, `document.querySelector("dialog.sheet[open] .tag-pick")`,
+			chromedp.Click(chromedp.CSS(`#env-cards [data-env="`+env+`"] .env-deploy`)))
+		b.waitJS(what+": its list", ready)
+	}
 	// pickTag deploys tag to env with Deploy's picker; the newest commit,
 	// which tag names, is the one chosen.
 	chosen := `document.querySelector('dialog.sheet[open] .tag-pick input[name=pick]:checked')?.closest(".tag-pick-row")`
 	pickTag := func(env, tag string) {
 		t.Helper()
-		b.until("open "+env+"'s Deploy", `document.querySelector("dialog.sheet[open] .tag-pick input[name=pick]")`,
-			chromedp.Click(chromedp.CSS(`#env-cards [data-env="`+env+`"] .env-deploy`)))
+		openPicker("open "+env+"'s Deploy", env, `document.querySelector("dialog.sheet[open] .tag-pick input[name=pick]")`)
 		b.waitJS(tag+" the newest, chosen", chosen+`?.dataset.tag === "`+tag+`" && `+chosen+` === document.querySelector("dialog.sheet[open] .tag-pick-row")`)
 		b.until("deploy "+tag+" to "+env, `!document.querySelector("dialog.sheet[open] .tag-pick")`,
 			chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
@@ -224,8 +234,7 @@ func TestBrowserDeploys(t *testing.T) {
 	build := func(tag string) string {
 		return `document.querySelector('dialog.sheet[open] .tag-pick-row[data-tag="` + tag + `"] .tag-build')`
 	}
-	b.until("open staging's Deploy with the builds", build("1.1.0"),
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
+	openPicker("open staging's Deploy with the builds", "staging", build("1.1.0"))
 	b.waitJS("1.1.0 building, 1.0.0 without a build", build("1.1.0")+`.dataset.build === "building" && `+build("1.0.0")+`.dataset.build === "unknown"`)
 	shot("deploy-builds-wide")
 	h.putReleaseBuild(t, pid, "1.1.0", next, "failed", model.CIRun{ID: 9, Workflow: "Release", Status: "completed", Conclusion: "failure",
@@ -245,8 +254,7 @@ func TestBrowserDeploys(t *testing.T) {
 	// admin may deploy it anyway) until it passes; cancelled, it never goes.
 	h.putReleaseBuild(t, pid, "1.1.0", next, "building", model.CIRun{ID: 9, Workflow: "Release", Status: "in_progress",
 		SHA: next, Branch: "1.1.0", URL: "https://example.com/runs/9"})
-	b.until("open staging's Deploy again", build("1.1.0"),
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
+	openPicker("open staging's Deploy again", "staging", build("1.1.0"))
 	b.waitJS("1.1.0 building", build("1.1.0")+`.dataset.build === "building"`)
 	b.do("pick 1.1.0 again", chromedp.Click(chromedp.CSS(`dialog.sheet[open] .tag-pick-row[data-tag="1.1.0"] input`)))
 	b.waitJS("it says it waits; an admin may deploy anyway", okButton+`.textContent === "Deploy 1.1.0 once built" && `+
@@ -282,8 +290,7 @@ func TestBrowserDeploys(t *testing.T) {
 	if got := strings.TrimSpace(run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "rev-parse", "1.1.1^{commit}")); got != third {
 		t.Fatalf("origin's 1.1.1 is %s, want %s", got, third)
 	}
-	b.until("open staging's Deploy", `document.querySelector('dialog.sheet[open] .tag-pick input[name=pick]')`,
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
+	openPicker("open staging's Deploy", "staging", `document.querySelector('dialog.sheet[open] .tag-pick input[name=pick]')`)
 	b.waitJS("1.1.1, newest and chosen; no new release", chosen+`?.dataset.tag === "1.1.1" && `+chosen+`.dataset.commit === "`+third+`" && !document.querySelector("dialog.sheet[open] .tag-pick").textContent.includes("New release")`)
 	shot("deploy-picker-wide")
 	b.until("deploy it", `!document.querySelector("dialog.sheet[open] .tag-pick")`,
@@ -308,8 +315,7 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the strip fits the phone", `(() => { const s = document.querySelector("#rd-strip"); return s.scrollWidth <= s.clientWidth + 1 && [...s.querySelectorAll("button")].every((e) => e.getBoundingClientRect().right <= innerWidth); })()`)
 	shot("pipeline-narrow")
 	// The picker fits the phone.
-	b.until("open staging's Deploy on the phone", `document.querySelector('dialog.sheet[open] .tag-pick input[name=pick]:checked')`,
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-deploy`)))
+	openPicker("open staging's Deploy on the phone", "staging", `document.querySelector('dialog.sheet[open] .tag-pick input[name=pick]:checked')`)
 	b.waitJS("it fits the phone", `(() => { const d = document.querySelector("dialog.sheet[open]"); return d.getBoundingClientRect().right <= innerWidth + 1 && d.querySelector("form").scrollWidth <= d.clientWidth + 1; })()`)
 	shot("deploy-picker-narrow")
 	b.until("Esc closes the picker", `!document.querySelector("dialog.sheet[open] .tag-pick")`, chromedp.KeyEvent(kb.Escape))
@@ -372,8 +378,7 @@ func TestBrowserDeploys(t *testing.T) {
 	// Promote is Deploy… on production: what is live on staging, the only
 	// choice, and nothing else; staging's card has no Promote of its own.
 	b.waitJS("no Promote button on staging's card", `!document.querySelector('#env-cards [data-env="staging"]').textContent.includes("Promote to")`)
-	b.until("open production's Deploy", `document.querySelector("dialog.sheet[open] .tag-pick input[name=pick]")`,
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="production"] .env-deploy`)))
+	openPicker("open production's Deploy", "production", `document.querySelector("dialog.sheet[open] .tag-pick input[name=pick]")`)
 	b.waitJS("only what is live on staging, to promote", `(() => { const rows = document.querySelectorAll("dialog.sheet[open] .tag-pick-row");
 		return rows.length === 1 && rows[0].classList.contains("tag-pick-promote") && rows[0].textContent.startsWith("Promote 1.1.1 from staging") && rows[0].querySelector("input").checked &&
 			document.querySelector("dialog.sheet[open] footer button[value=ok]").textContent === "Promote 1.1.1 to production"; })()`)
