@@ -287,26 +287,26 @@ textarea.script-field { font-family: var(--mono); white-space: pre; overflow-x: 
 /* Chat tab (mobile): the same dot while an answer streams, a "!" while one waits on approval. */
 .nav :is(.board-dot, .chat-badge) {
   top: 10px; left: calc(50% + 8px); min-width: 0; width: 10px; height: 10px; padding: 0; border-radius: 50%;
-  background: var(--running); animation: breathe 1.8s ease-in-out infinite;
+  background: var(--running);
 }
-.nav .board-dot.done { background: var(--merged); animation: none; box-shadow: 0 0 0 2px var(--surface); }
-.nav .chat-badge.perm { top: 8px; left: calc(50% + 6px); min-width: 18px; width: auto; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--review); animation: none; }
+.nav .board-dot.done { background: var(--merged); box-shadow: 0 0 0 2px var(--surface); }
+.nav .chat-badge.perm { top: 8px; left: calc(50% + 6px); min-width: 18px; width: auto; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--review); }
 /* The top bar's ⋮ menu (desktop) wears the same badge in its corner, and its Chat item beside its name. */
 .top-menu > summary { position: relative; }
 :is(.top-menu > summary, #pc-open) .chat-badge {
   width: 9px; height: 9px; border-radius: 50%;
-  background: var(--running); animation: breathe 1.8s ease-in-out infinite;
+  background: var(--running);
 }
 .top-menu > summary .chat-badge { position: absolute; top: 8px; right: 8px; }
 #pc-open .chat-badge { flex: none; }
 /* A count: the chat's approvals. */
 :is(.top-menu > summary, #pc-open) .chat-badge.perm {
   width: auto; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill);
-  background: var(--review); color: var(--on-review); font-size: var(--fs-3xs); font-weight: 700; line-height: 16px; text-align: center; animation: none;
+  background: var(--review); color: var(--on-review); font-size: var(--fs-3xs); font-weight: 700; line-height: 16px; text-align: center;
 }
 .top-menu > summary .chat-badge.perm { top: 4px; right: 2px; }
 /* A finished reply you haven't read: a steady green dot, ringed so it stands off the icon. */
-.chat-badge.unread { background: var(--merged); animation: none; box-shadow: 0 0 0 2px var(--surface); }
+.chat-badge.unread { background: var(--merged); box-shadow: 0 0 0 2px var(--surface); }
 .top-menu > summary .chat-badge.unread { box-shadow: 0 0 0 2px var(--bg); }
 @media (max-width: 400px) { .nav > button { font-size: var(--fs-2xs); letter-spacing: -.01em; } }
 .sidebar { display: contents; }
@@ -605,19 +605,77 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .s-merging, .s-merged { --c: var(--merged); }
 .s-failed { --c: var(--failed); }
 
-/* the one ambient motion: running tasks' dots and the Running tab's dot breathe.
-   A rule can set --breathe (the ring's colour) and --breathe-mix (how strong) on the animated element. */
-@keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--breathe, var(--running)) var(--breathe-mix, 55%), transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
-.s-in_progress .node, .todo.reviewing .node { animation: breathe 1.8s ease-in-out infinite; }
+/* The one ambient motion: running tasks' dots, the Running tab's dot and the listening mic breathe.
+   A ring grows out of the dot and fades. The ring is a layer of its own (a ::before or ::after
+   that only scales and fades), so the compositor runs it and nothing is repainted per frame:
+   with many tasks running, a box-shadow here cost a repaint of every dot at 60 fps.
+   Each breathing thing below has its ring. The dot's rule can set --breathe (the ring's colour) and
+   --breathe-mix (how strong). Without motion (prefers-reduced-motion) there is no ring, and nothing
+   animates while the page is hidden (html.page-hidden, pagekit.js).
+   The ring at its widest is (width + 12px) / width of the dot, a 6px ring. That scale is written in
+   each keyframes, not taken from a var(): a var() in keyframes makes Chrome recompute style on the
+   main thread every frame, as costly as the box-shadow was. So there is one per size of dot. */
+@keyframes breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(2.5); opacity: 0; } }         /* 8px dots */
+@keyframes breathe-badge { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(2.25); opacity: 0; } } /* the 9–10px badges */
+@keyframes breathe-node { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.86); opacity: 0; } }  /* a task's 14px node */
+@keyframes breathe-big { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.4); opacity: 0; } }    /* voice mode's large dot */
+@keyframes breathe-ring { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.1); opacity: 0; } }   /* a button's ring */
+/* A solid dot's ring: a disc the dot's size, in the dot's colour, so where it overlaps the dot it doesn't show. */
+.nav :is(.board-dot, .chat-badge):not(.done, .perm, .unread)::before,
+:is(.top-menu > summary, #pc-open) .chat-badge:not(.perm, .unread)::before,
+.pv-dot.starting::before {
+  content: ""; display: block; width: 100%; height: 100%; border-radius: inherit; pointer-events: none;
+  background: color-mix(in srgb, var(--breathe, var(--running)) var(--breathe-mix, 55%), transparent);
+  animation: breathe-badge 1.8s ease-in-out infinite;
+}
+.pv-dot.starting::before { animation-name: breathe; }
+/* A task's dot is hollow: its ring goes behind a copy of its face (::after), inside the node's stacking context. */
+:is(.s-in_progress, .todo.reviewing, .todo.merging-now) .node::before,
+:is(.s-in_progress, .todo.reviewing, .todo.merging-now) .node::after {
+  content: ""; position: absolute; inset: -3px; z-index: -1; border-radius: inherit; pointer-events: none;
+}
+:is(.s-in_progress, .todo.reviewing, .todo.merging-now) .node::before {
+  background: color-mix(in srgb, var(--breathe, var(--running)) var(--breathe-mix, 55%), transparent);
+  animation: breathe-node 1.8s ease-in-out infinite;
+}
+:is(.s-in_progress, .todo.reviewing, .todo.merging-now) .node::after { border: inherit; background: inherit; }
 /* the task the merge queue is merging now (app/branches.js: mergeRunning), in its own colour */
-.todo.merging-now .node { --breathe: var(--c); animation: breathe 1.8s ease-in-out infinite; }
+.todo.merging-now .node { --breathe: var(--c); }
+/* A dot that is a ::before of its host: the ring is the host's ::after, over the dot's place and under it.
+   The host can set --breathe-dot (the dot's size) and --breathe-left (where the dot starts). */
+.lane-tab.s-in_progress[data-count]:not([data-count="0"]), .runner-add-status:not(.on),
+.voice-mode:is([data-state="listening"], [data-state="dictating"], [data-state="asking"]) .vm-state { position: relative; isolation: isolate; }
+.lane-tab.s-in_progress[data-count]:not([data-count="0"])::after, .runner-add-status:not(.on)::after,
+.voice-mode:is([data-state="listening"], [data-state="dictating"], [data-state="asking"]) .vm-state::after {
+  content: ""; position: absolute; top: 50%; left: var(--breathe-left, 0); z-index: -1;
+  width: var(--breathe-dot, 8px); height: var(--breathe-dot, 8px); margin-top: calc(var(--breathe-dot, 8px) / -2);
+  border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, var(--breathe, var(--running)) var(--breathe-mix, 55%), transparent);
+  animation: breathe 1.8s ease-in-out infinite;
+}
+/* A button's ring (the mic, the voice bar's icon) can't sit under it (it's see-through): it starts
+   at its edge and drifts out as it fades. */
+.dictate-btn.listening, .voice-bar .toast-icon { position: relative; }
+.dictate-btn.listening::after, .voice-bar .toast-icon::after {
+  content: ""; position: absolute; inset: -3px; border: 3px solid; border-radius: inherit; pointer-events: none;
+  border-color: color-mix(in srgb, var(--breathe, var(--running)) var(--breathe-mix, 55%), transparent);
+  animation: breathe-ring 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav :is(.board-dot, .chat-badge)::before, .top-menu .chat-badge::before, #pc-open .chat-badge::before, .pv-dot::before,
+  .todo .node::before, .todo .node::after, .lane-tab::after, .runner-add-status::after, .vm-state::after,
+  .dictate-btn::after, .voice-bar .toast-icon::after { display: none; }
+}
+/* While the page can't be seen (a background tab, a minimized window: pagekit.js), nothing animates. */
+.page-hidden *, .page-hidden *::before, .page-hidden *::after { animation-play-state: paused !important; }
 /* its place in the merge queue: the step running now, or waiting its turn (with a link to the task ahead) */
 .todo-sub.merge-now { color: var(--merged); }
 .todo-sub.merge-wait .dep-link, .merge-step .dep-link { font: inherit; }
 .merge-step.merge-now { color: var(--merged); font-family: var(--mono); font-size: var(--fs-xs); }
 .merge-step.merge-wait { color: var(--running); }
 .reviewing-tag { color: var(--running); }
-.lane-tab.s-in_progress[data-count]:not([data-count="0"])::before { animation: breathe 1.8s ease-in-out infinite; }
+/* the Running tab's dot sits after the tab's padding (12px; 8px in Planning's strip, below) */
+.lane-tab { --breathe-left: 12px; }
 
 .fab {
   position: fixed; right: 16px; bottom: calc(var(--nav-h) + var(--safe-b) + 16px); z-index: 25;
@@ -1021,12 +1079,11 @@ button.shot-img { cursor: crosshair; }
 /* Dictation's mic button (app/dictation.js) and Voice commands in the top bar's ⋮ menu (app/voice.js):
    shown while their preference is on; red while they listen (the mic breathing too). */
 :root:not(.dictation-on) .dictate-btn, :root:not(.voice-on) .voice-btn { display: none; }
-.dictate-btn.listening { color: var(--failed); border-color: var(--failed); --breathe: var(--failed); --breathe-mix: 45%; animation: breathe 1.6s ease-in-out infinite; }
+.dictate-btn.listening { color: var(--failed); border-color: var(--failed); --breathe: var(--failed); --breathe-mix: 45%; }
 .voice-btn.listening { color: var(--failed); }
-@media (prefers-reduced-motion: reduce) { .dictate-btn.listening, .voice-bar .toast-icon { animation: none; } }
 /* Voice commands' listening bar: the last of the toasts, until command mode ends. */
 .toast.voice-bar { --c: var(--failed); order: 1; flex-wrap: wrap; padding-bottom: 10px; }
-.voice-bar .toast-icon { --breathe: var(--failed); --breathe-mix: 45%; animation: breathe 1.6s ease-in-out infinite; }
+.voice-bar .toast-icon { --breathe: var(--failed); --breathe-mix: 45%; }
 .voice-bar .toast-body { min-width: 12em; }
 .voice-bar .voice-status { color: var(--muted); font-size: var(--fs-m); }
 .voice-bar a.toast-action { text-decoration: none; }
@@ -2029,10 +2086,9 @@ button.shot-img { cursor: crosshair; }
 @media (max-width: 560px) { .runner-add-fields { grid-template-columns: 1fr; } }
 .runner-add-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .runner-add-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-weight: 600; }
-.runner-add-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--running); animation: breathe 1.8s ease-in-out infinite; }
+.runner-add-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--running); }
 .runner-add-status.on { color: var(--merged); }
-.runner-add-status.on::before { background: var(--merged); animation: none; }
-@media (prefers-reduced-motion: reduce) { .runner-add-status::before { animation: none; } }
+.runner-add-status.on::before { background: var(--merged); }
 /* A heading inside a sheet's section (Account, Organization, Runners): like a fieldset's legend. */
 .section-head { margin: 20px 0 8px; }
 .section-head, .choice legend { font-size: var(--fs-m); font-weight: 600; color: var(--muted); }
@@ -3365,16 +3421,18 @@ dialog.voice-mode::backdrop { background: var(--bg); }
   margin: 0; font-size: clamp(40px, 9vw, 88px); font-weight: 700; line-height: 1.05;
   display: flex; align-items: center; gap: .3em; --c: var(--accent); color: var(--c);
 }
-.vm-state::before { --breathe: var(--failed); --breathe-mix: 45%; content: ""; width: .45em; height: .45em; border-radius: 50%; background: var(--c); flex: none; }
-.voice-mode[data-state="listening"] .vm-state::before { animation: breathe 1.6s ease-in-out infinite; }
+/* its ring (see breathe) is the dot's size, about a 6px ring at the sizes it takes */
+.vm-state { --breathe: var(--failed); --breathe-mix: 45%; --breathe-dot: .45em; }
+.voice-mode[data-state] .vm-state::after { animation-name: breathe-big; }
+.vm-state::before { content: ""; width: .45em; height: .45em; border-radius: 50%; background: var(--c); flex: none; }
+.voice-mode[data-state="listening"] .vm-state::after { animation-duration: 1.6s; }
 .voice-mode[data-state="dictating"] .vm-state { --c: var(--failed); }
-.voice-mode[data-state="dictating"] .vm-state::before { animation: breathe 1s ease-in-out infinite; }
+.voice-mode[data-state="dictating"] .vm-state::after { animation-duration: 1s; }
 .voice-mode[data-state="confirming"] .vm-state { --c: var(--running); }
 .voice-mode[data-state="asking"] .vm-state { --c: var(--running); }
-.voice-mode[data-state="asking"] .vm-state::before { animation: breathe 1s ease-in-out infinite; }
+.voice-mode[data-state="asking"] .vm-state::after { animation-duration: 1s; }
 .voice-mode[data-state="speaking"] .vm-state { --c: var(--merged); }
 .voice-mode[data-state="paused"] .vm-state, .voice-mode[data-state="off"] .vm-state { --c: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .vm-state::before { animation: none !important; } }
 .vm-error { margin: 0; font-size: clamp(18px, 2.6vw, 24px); color: var(--failed); }
 .vm-note { margin: 0; min-height: 1.4em; font-size: clamp(16px, 2.2vw, 20px); color: var(--muted); overflow-wrap: anywhere; }
 .vm-box { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -3819,7 +3877,7 @@ a.claude-incident-name:hover { text-decoration: underline; }
 /* The live ring is part of the background, not a box-shadow: the dot stays one even 14px box
    (8px dot + 3px ring), so it is a true circle. The negative margin keeps the old 8px footprint. */
 .pv-dot.live { box-sizing: border-box; width: 14px; height: 14px; margin: -3px; aspect-ratio: 1; background: radial-gradient(circle closest-side, var(--merged) 0 calc(4px - .5px), color-mix(in srgb, var(--merged) 22%, transparent) calc(4px + .5px) calc(7px - .5px), transparent 7px); }
-.pv-dot.starting { background: var(--running); animation: breathe 1.8s ease-in-out infinite; }
+.pv-dot.starting { background: var(--running); }
 .pv-dot.crashed { background: var(--failed); }
 .pv-btn.active { border-color: var(--merged); }
 .pv-tag { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); font-weight: 600; color: var(--merged); }
@@ -4873,6 +4931,7 @@ input.pl-board-input.over { position: absolute; }
   .pl-lanes { gap: 2px; padding: 8px 10px; overflow: hidden; }
   .pl-lanes .lane-tab { flex: 0 1 auto; min-width: 0; gap: 5px; padding: 0 8px; font-size: var(--fs-s); }
   .pl-lanes .lane-tab::before { width: 7px; height: 7px; }
+  .pl-lanes .lane-tab { --breathe-left: 8px; --breathe-dot: 7px; }
   .pl-lanes .lane-tab[aria-selected="true"] { flex-shrink: 0; }
   .pl-lanes .lane-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pl-lanes .lane-tab .n:empty { display: none; }

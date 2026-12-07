@@ -4,6 +4,13 @@
 (() => {
   const CANT_REACH = "Can't reach the Dash server.";
 
+  // <html> has .page-hidden while the page can't be seen (a background tab,
+  // a minimized window): style.css pauses every animation under it, so a
+  // breathing dot costs nothing while nobody looks.
+  const hidden = () => document.documentElement.classList.toggle("page-hidden", document.visibilityState === "hidden");
+  hidden();
+  document.addEventListener("visibilitychange", hidden);
+
   // el builds an element. Attributes that are null or false are left out,
   // true is an empty one, style is CSS text and on<event> a listener.
   // Strings become text nodes (never HTML); null and false kids are skipped.
