@@ -84,3 +84,25 @@ func TestLockoutConfigEnv(t *testing.T) {
 		t.Error("-login-max-failures 0: want an error")
 	}
 }
+
+// -low-priority (or $DASH_LOW_PRIORITY): on unless it says off.
+func TestOnOff(t *testing.T) {
+	for _, c := range []struct {
+		v        string
+		def, out bool
+	}{
+		{"", true, true},
+		{"off", true, false},
+		{"0", true, false},
+		{"False", true, false},
+		{"no", true, false},
+		{"on", false, true},
+		{"1", false, true},
+		{"maybe", true, true},
+		{"maybe", false, false},
+	} {
+		if got := onOff(c.v, c.def); got != c.out {
+			t.Errorf("onOff(%q, %v) = %v, want %v", c.v, c.def, got, c.out)
+		}
+	}
+}

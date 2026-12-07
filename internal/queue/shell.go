@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 	"syscall"
 	"time"
@@ -39,10 +40,13 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 		env = localrun.Environ("CI=1")
 	}
 	// In a cgroup of its own with the runner's memory limit: a test that
-	// eats the RAM is killed, not the runner (internal/memlimit).
+	// eats the RAM is killed, not the runner (internal/memlimit). At low
+	// priority, so many test runs at once (go test, headless Chromes) don't
+	// leave the desktop without CPU (-low-priority).
 	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
 		What: "shell: " + command, Dir: dir, Script: command, Env: env,
 		Signal: syscall.SIGKILL, Grace: quitGrace, MemGroup: "shell",
+		LowPriority: true,
 	})
 	if err != nil {
 		return -1, "", err
@@ -88,4 +92,14 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 		return -1, tail, ctx.Err()
 	}
 	return code, tail, err
+}
+
+// lowPriority is contain, which puts an agent's command in its task's
+// cgroup, followed by localrun.LowPriority: the agent, and the builds and
+// tests it runs, start at low CPU priority (-low-priority).
+func lowPriority(contain func(*exec.Cmd)) func(*exec.Cmd) {
+	return func(cmd *exec.Cmd) {
+		contain(cmd)
+		localrun.LowPriority(cmd)
+	}
 }

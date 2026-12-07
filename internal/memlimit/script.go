@@ -22,6 +22,9 @@ type ScriptOpts struct {
 	// MemGroup names the cgroup it runs in with the runner's memory limit
 	// (New): a script that eats the RAM is killed, not the runner.
 	MemGroup string
+	// LowPriority starts it, and what it starts, at low CPU priority
+	// (localrun.LowPriority): a test run leaves the CPU to the desktop.
+	LowPriority bool
 }
 
 // Script makes the command running o.Script with bash in its own process
@@ -42,6 +45,9 @@ func Script(ctx context.Context, o ScriptOpts) (cmd *exec.Cmd, finish func(werr 
 	localrun.Group(cmd, o.Signal, o.Grace)
 	mem := New(o.MemGroup)
 	mem.Contain(cmd) // after Group, which sets SysProcAttr
+	if o.LowPriority {
+		localrun.LowPriority(cmd)
+	}
 	finish = func(werr error) (int, error) {
 		localrun.Reap(cmd) // a server it started with & (and forgot) goes too
 		defer mem.Close()

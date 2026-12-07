@@ -1480,9 +1480,11 @@ func (e *TodoEngine) runClaude(ctx context.Context, t *model.Todo, p model.Proje
 	// And a memory limit: the run's processes (the agent and the tests it
 	// runs) go in a cgroup of their own, which the kernel kills as a whole
 	// when they use too much, instead of the runner (internal/memlimit).
+	// They run at low priority too, so the tests the agent runs leave the
+	// CPU to the desktop (-low-priority).
 	mem := memlimit.New(t.ID)
 	defer mem.Close()
-	req.Contain = mem.Contain
+	req.Contain = lowPriority(mem.Contain)
 
 	stat.At = time.Now()
 	res, err := exec.Run(runCtx, req, emit)

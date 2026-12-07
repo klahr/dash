@@ -93,6 +93,7 @@ type options struct {
 	claudeACPBin, claudeACPArgs      string
 	claudeSandbox                    string
 	taskMemory                       string
+	lowPriority                      string
 	signCommits                      bool
 	chatBackend, chatTools           string
 	chatAllow                        []string
@@ -194,6 +195,8 @@ func parseFlags(args []string, runnerMode bool) *options {
 		"a command (space separated) that runs Claude for tasks and scans, given claude and its flags, e.g. a script that runs it as a user with fewer rights or in a container (default $DASH_CLAUDE_SANDBOX; see docs/sandbox.md)")
 	o.envFlag(f, &o.taskMemory, "task-memory", memlimit.Env,
 		"memory limit of each task's processes (and all tasks' together), as a share of RAM (75%), a size (48G) or off; a task over it is killed and fails, the runner keeps running; Linux, in the service dash runner install sets up (default $"+memlimit.Env+", else "+memlimit.Default+"; see docs/several-computers.md#task-memory)")
+	o.envFlag(f, &o.lowPriority, "low-priority", localrun.PriorityEnv,
+		"on or off: run tasks' agents and their setup and test commands (and everything they start: builds, headless Chromes) at low CPU priority, so the computer's desktop stays responsive (default $"+localrun.PriorityEnv+", else on; see docs/several-computers.md#low-priority)")
 	f.BoolVar(&o.signCommits, "sign-commits", false, "GPG/SSH-sign commits Dash makes (needs a non-interactive signing agent)")
 	f.StringVar(&o.chatBackend, "chat", "claude-code",
 		"chat backend: claude-code (uses the claude CLI login, e.g. a subscription) or api (Anthropic API key)")
@@ -735,6 +738,11 @@ func (a *app) newQueue() {
 	}
 	if o.runnerMode {
 		setupTaskMemory(o.taskMemory)
+		low := onOff(o.lowPriority, true)
+		localrun.SetLowPriority(low)
+		if !low {
+			slog.Info("tasks' agents and test commands run at normal priority (-low-priority off)")
+		}
 	}
 	a.todos = queue.NewTodoEngine(&queue.TodoEngine{
 		Store:        st,

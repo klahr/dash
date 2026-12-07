@@ -3,10 +3,13 @@ package queue
 import (
 	"context"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/klahr/dash/internal/localrun"
 )
 
 // A line over maxShellLine is skipped, with a note, and the output after it
@@ -97,5 +100,29 @@ func (c *expiringCtx) Err() error {
 		return context.DeadlineExceeded
 	default:
 		return nil
+	}
+}
+
+// A setup or test command runs at low priority (-low-priority), and what it
+// starts too: `nice` in a subshell prints the niceness it inherited.
+func TestRunShellLowPriority(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs bash and nice")
+	}
+	t.Parallel()
+	run := func(cmd string) string {
+		t.Helper()
+		exit, tail, err := runShell(context.Background(), t.TempDir(), cmd, time.Minute, nil, func(string) {})
+		if err != nil || exit != 0 {
+			t.Fatalf("runShell %q: %d %v %s", cmd, exit, err, tail)
+		}
+		return strings.TrimSpace(tail)
+	}
+	got := run("nice")
+	if n, err := strconv.Atoi(got); err != nil || n < localrun.LowNice {
+		t.Errorf("runShell ran at niceness %q, want at least %d", got, localrun.LowNice)
+	}
+	if sub := run("(nice)"); sub != got {
+		t.Errorf("a subshell's niceness = %q, want %s", sub, got)
 	}
 }

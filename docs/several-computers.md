@@ -30,6 +30,7 @@ runners (see [Whose work a runner does](#whose-work-a-runner-does)).
 - [What a runner lets the hub do](#what-a-runner-lets-the-hub-do)
 - [Disk space on a runner](#disk-space-on-a-runner)
 - [Task memory](#task-memory): a memory limit for each task
+- [Low priority](#low-priority): tests leave the CPU to your desktop
 - [When a runner goes offline](#when-a-runner-goes-offline)
 - [Previews](#previews)
 
@@ -390,7 +391,7 @@ Without the script (or to build from source), the dialog's **Manual** tab has th
    own service around `dash runner`, see [Run as a service](service.md)).
 
 A runner takes the same flags as `dash`, and its own: the flags about running work (`-projects`,
-`-parallel`, `-claude`, `-claude-args`, `-codex`, `-codex-args`, `-gemini`, `-gemini-args`, `-claude-acp`, `-claude-acp-args`, `-claude-sandbox`, `-task-memory`, `-chat`, `-editor`, …) only matter to a runner; the hub
+`-parallel`, `-claude`, `-claude-args`, `-codex`, `-codex-args`, `-gemini`, `-gemini-args`, `-claude-acp`, `-claude-acp-args`, `-claude-sandbox`, `-task-memory`, `-low-priority`, `-chat`, `-editor`, …) only matter to a runner; the hub
 accepts them, logs a warning that it ignores them, and leaves them out of `dash -h`. It doesn't
 listen on a port of its own unless you pass `-addr` (then it also needs `DASH_USERNAME` and
 `DASH_PASSWORD`, like a normal Dash).
@@ -1320,6 +1321,38 @@ The limit is off on macOS and Windows, on a runner started by hand rather than a
 where the user's systemd doesn't delegate the memory controller. Tasks then run as before.
 
 Processes a task left running in the background are killed when its run ends.
+
+## Low priority
+
+A runner runs its tasks at low CPU priority: the agent, every command it runs, and the project's
+setup and test commands (the checks before review, the `run_tests` tool and the merge queue's test
+run). What they start runs at low priority too, such as `go test` and headless Chromes. Many tasks
+testing at once then don't make the desktop of the runner's computer slow to respond.
+
+- Linux: niceness 10 and the lowest best-effort I/O priority (as `nice -n 10 ionice -c2 -n7`).
+- macOS: niceness 10.
+- Windows: the below-normal priority class.
+
+Stopping a task, or a test run's time limit, still ends all of its processes.
+
+It is on by default. To turn it off, for example on a computer that only runs tasks, set
+`DASH_LOW_PRIORITY=off` in `runner.env` in the runner's data directory, then reinstall the service:
+
+```sh
+echo 'DASH_LOW_PRIORITY=off' >> ~/.local/share/dash-runner/runner.env
+dash runner install
+```
+
+The `-low-priority off` flag turns it off too.
+
+Priority only weighs processes that share the CPU in one group. On Linux, if your desktop apps and
+the runner are in different cgroups with the `cpu` controller on (systemd gives each its own when
+the user's slice delegates `cpu`), the groups share the CPU by their weight first. Give the runner's
+service a lower weight then:
+
+```sh
+systemctl --user set-property dash-runner.service CPUWeight=20
+```
 
 ## When a runner goes offline
 

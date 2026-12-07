@@ -149,7 +149,7 @@ func warnUnlinked(ps []model.Project) {
 // runnerFlags are about running tasks, Claude, scans and commands, which only
 // runners (`dash runner`) do: the hub accepts them, with a warning, and
 // ignores them (they are left out of its -h).
-var runnerFlags = []string{"projects", "parallel", "claude", "claude-args", "codex", "codex-args", "gemini", "gemini-args", "claude-acp", "claude-acp-args", "claude-sandbox", "task-memory", "sign-commits", "chat", "chat-tools", "chat-allow",
+var runnerFlags = []string{"projects", "parallel", "claude", "claude-args", "codex", "codex-args", "gemini", "gemini-args", "claude-acp", "claude-acp-args", "claude-sandbox", "task-memory", "low-priority", "sign-commits", "chat", "chat-tools", "chat-allow",
 	"permission-prompts", "editor", "title-model", "cleanup-days"}
 
 // hubOnlyFlags are about what only the hub does: signup and its email,
@@ -184,6 +184,18 @@ func envBool(name string) bool {
 		return true
 	}
 	return false
+}
+
+// onOff is an on-or-off setting's value v: false for 0, false, no and off,
+// true for 1, true, yes and on, else (unset) def.
+func onOff(v string, def bool) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "0", "false", "no", "off":
+		return false
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return def
 }
 
 // defaultAuthLogDays is how long the sign-in log keeps an entry without
