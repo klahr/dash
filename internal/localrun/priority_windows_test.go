@@ -1,6 +1,7 @@
 package localrun
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 	"testing"
@@ -10,9 +11,11 @@ import (
 )
 
 // A command started at low priority, in its group and job, is in the
-// below-normal priority class, and killing its group still works.
+// below-normal priority class, and cancelling it still kills its group.
 func TestLowPriorityWindows(t *testing.T) {
-	cmd := exec.Command("cmd", "/c", "ping -n 30 127.0.0.1 >NUL")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "cmd", "/c", "ping -n 30 127.0.0.1 >NUL")
 	Group(cmd, syscall.SIGKILL, 5*time.Second)
 	LowPriority(cmd)
 	if err := Start(cmd); err != nil {
@@ -34,14 +37,12 @@ func TestLowPriorityWindows(t *testing.T) {
 	if cmd.SysProcAttr.CreationFlags&createNewProcessGroup == 0 {
 		t.Error("LowPriority dropped Group's CREATE_NEW_PROCESS_GROUP")
 	}
-	if err := cmd.Cancel(); err != nil {
-		t.Fatal(err)
-	}
+	cancel()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("Wait didn't return after the kill")
+		t.Fatal("Wait didn't return after the cancel: the group wasn't killed")
 	}
 }
