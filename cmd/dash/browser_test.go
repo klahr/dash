@@ -162,8 +162,9 @@ func TestBrowserMainFlows(t *testing.T) {
 	b.until("save the edit", `!document.querySelector("#diff-edit-sheet").open`, chromedp.Click(chromedp.CSS(`#diff-edit-save:not(:disabled)`)))
 	b.waitJS("the edit in the diff", `document.querySelector("#d-diff")?.textContent.includes("Edited in review")`)
 
-	// Approve and merge: the change reaches origin's main.
-	b.clickText("#d-actions button", "Approve")
+	// Approve and merge: the change reaches origin's main. The saved edit
+	// refreshes the task, which may draw its buttons again under the click.
+	b.clickTextUntil("#d-actions button", "Approve", `[...document.querySelectorAll(".toast")].some((e) => e.textContent.includes("Approved"))`)
 	waitStatus(t, api, "/api/todos/"+first, "merged", nil)
 	b.waitCard(first, "done")
 	files := run(t, "", h.gitEnv, "git", "--git-dir", h.origin, "ls-tree", "--name-only", "main")
