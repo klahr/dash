@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"testing"
@@ -25,8 +26,19 @@ func TestBrowserLabelChips(t *testing.T) {
 	b.openStatus(`!!document.querySelector("#status-list .status-runner:not(.status-runner-more)")`)
 	b.until("open the runner's page", `!!document.querySelector("#runner-detail .runner-own-labels .label-picker-input")`,
 		chromedp.Click(chromedp.CSS(`#status-list .status-runner:not(.status-runner-more)`)))
-	b.do("type a label", chromedp.SendKeys(`#runner-detail .runner-own-labels .label-picker-input`, "fast"+kb.Enter))
-	b.waitJS("its chip", `[...document.querySelectorAll("#runner-detail .runner-own-labels .label-chip")].map((c) => c.textContent).join() === "fast"`)
+	// The runner page redraws its whole picker when the runners reload, so
+	// the input can be replaced between finding it and typing: retry, each
+	// try into an emptied field (a half-typed try mustn't add up).
+	const ownInput = `#runner-detail .runner-own-labels .label-picker-input`
+	b.until("type a label", `[...document.querySelectorAll("#runner-detail .runner-own-labels .label-chip")].map((c) => c.textContent).join() === "fast"`,
+		chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			empty := `((e) => { if (e) e.value = ""; return true; })(document.querySelector("` + ownInput + `"))`
+			if _, err := chromedp.Evaluate[bool](empty)(ctx, tg); err != nil {
+				return err
+			}
+			_, err := chromedp.SendKeys(chromedp.CSS(ownInput), "fast"+kb.Enter)(ctx, tg)
+			return err
+		}))
 	// The chip shows as soon as it's picked; the save follows it.
 	waitFor(t, nil, "the runner to have fast", func() bool {
 		var list struct {
