@@ -14,6 +14,7 @@ const ReapGrace = 5 * time.Second
 // it instead of cmd.Start for a command run with Group: with cmd.Start,
 // cancelling it on Windows only finds what it started by their parent pids.
 func Start(cmd *exec.Cmd) error {
+	startingGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

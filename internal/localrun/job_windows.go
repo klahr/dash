@@ -3,6 +3,7 @@ package localrun
 import (
 	"os/exec"
 	"sync"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -24,15 +25,33 @@ type jobGroup struct {
 	closed bool
 }
 
-// startedGroup puts cmd, just started, in its job, if Group set one up. A
-// process can start others before it joins (it is already running), but
-// nothing Dash starts does so that soon; Cancel still kills what KillTree
-// finds, too.
+// createSuspended is CREATE_SUSPENDED: the process's main thread doesn't run
+// until it is resumed.
+const createSuspended = 0x00000004
+
+// startingGroup makes cmd, if Group set it up, start suspended, so it can't
+// start anything before startedGroup has put it in its job. Only Start does
+// this, and Start always resumes it: a command started with cmd.Start runs at
+// once, outside a job, as before.
+func startingGroup(cmd *exec.Cmd) {
+	if _, ok := groups.Load(cmd); !ok {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= createSuspended
+}
+
+// startedGroup puts cmd, just started (suspended, by startingGroup), in its
+// job, if Group set one up, and then lets it run. Cancel kills the job, and
+// what KillTree finds, too.
 func startedGroup(cmd *exec.Cmd) {
 	v, ok := groups.Load(cmd)
 	if !ok || cmd.Process == nil {
 		return
 	}
+	defer resume(cmd)
 	job, err := newJob(cmd.Process.Pid)
 	if err != nil {
 		return // KillTree alone, as before
@@ -48,6 +67,30 @@ func startedGroup(cmd *exec.Cmd) {
 	g.job = job
 	if g.killed {
 		_ = windows.TerminateJobObject(job, 1)
+	}
+}
+
+var ntResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
+
+// resume lets cmd, started suspended, run. If it can't, it kills it, so Wait
+// returns instead of waiting for a process that never runs.
+func resume(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil || cmd.SysProcAttr.CreationFlags&createSuspended == 0 {
+		return
+	}
+	const access = windows.PROCESS_SUSPEND_RESUME | windows.PROCESS_TERMINATE
+	h, err := windows.OpenProcess(access, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		_ = cmd.Process.Kill()
+		return
+	}
+	defer windows.CloseHandle(h)
+	if err := ntResumeProcess.Find(); err != nil {
+		_ = windows.TerminateProcess(h, 1)
+		return
+	}
+	if status, _, _ := ntResumeProcess.Call(uintptr(h)); status != 0 {
+		_ = windows.TerminateProcess(h, 1)
 	}
 }
 

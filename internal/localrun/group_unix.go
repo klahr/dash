@@ -21,8 +21,10 @@ func Group(cmd *exec.Cmd, sig syscall.Signal, wait time.Duration) {
 	cmd.WaitDelay = wait
 }
 
-// startedGroup does nothing here: the process group is set up as cmd starts.
-func startedGroup(*exec.Cmd) {}
+// startingGroup and startedGroup do nothing here: the process group is set up
+// as cmd starts.
+func startingGroup(*exec.Cmd) {}
+func startedGroup(*exec.Cmd)  {}
 
 // reapGroup is Reap's ReapGroup of cmd's process group.
 func reapGroup(cmd *exec.Cmd) {
