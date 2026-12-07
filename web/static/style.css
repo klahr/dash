@@ -5202,7 +5202,8 @@ html:has(.planning-app #chat-main:not([hidden])) body > .toasts { top: calc(var(
 .swim-head .n { min-width: 0; color: var(--muted); font-weight: 500; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .swimlane.folded .swim-head { border-bottom-color: transparent; }
 .swim-cols[hidden] { display: none; }
-.swim-new { flex: none; margin-left: auto; width: 32px; height: 32px; }
+.swim-settings, .swim-new { flex: none; width: 32px; height: 32px; }
+.swim-settings { margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .swim-head, .swim-toggle > .ico { transition: none; } }
 .board.swim .empty-lane { padding: 24px 16px; text-align: center; }
 @media (min-width: 1024px) {

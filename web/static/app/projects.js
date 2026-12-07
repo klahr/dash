@@ -286,6 +286,7 @@ export function renderProjectHeader() {
   applyBrand();
   renderProjectBranch();
   $("#pm-project").hidden = !p; // the ⋮ menu's project items; Chat and Voice stay
+  $("#pm-all").hidden = !state.all || !state.projects?.length; // All projects: Project settings… picks one
   renderTryButton(); // Run, and its ▾ menu's Run tests, Push and Builds…
   renderPaused(p);
   renderSpendBanner(p);

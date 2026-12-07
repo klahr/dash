@@ -68,6 +68,13 @@ on the board, hidden ones included.
 
 **+** in a project's row (Group by project) picks that project.
 
+## Project settings
+
+A project's settings open on that project's own board:
+
+- Open the ⋮ menu in the top bar, click **Project settings…** and pick the project.
+- Or, in **Group by project**, click the settings button in the project's row head.
+
 ## Chat
 
 A project chat runs in one project's checkout. On this board:

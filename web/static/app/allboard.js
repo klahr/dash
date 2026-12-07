@@ -12,6 +12,7 @@ import { popMenu } from "./popmenu.js";
 import { renderPerms } from "./review.js";
 import { changed } from "./routes.js";
 import { desktop } from "./viewport.js";
+import { goTo } from "./teamsetup.js";
 
 // ------------------------------------------------------------------ all projects
 // The All projects board: the tasks of every project the user can see, in
@@ -201,6 +202,19 @@ export function projectFilterChip({ onChange, notes = null }) {
   }, ico("repo"), h("span", { class: "project-filter-name" }, label), ico("down"));
 }
 
+// openProjectSettings opens project p's settings: on its own board, as
+// Project settings acts on the open project.
+export const openProjectSettings = (p) => goTo("settings", undefined, p);
+
+// settingsMenu drops down the board's projects, from the ⋮ menu's Project
+// settings…: a pick opens that project's settings.
+function settingsMenu() {
+  const anchor = $("#project-menu > summary");
+  return popMenu(anchor, [allProjects().map((p) => [projectIcon(p, h("span", { class: "side-project-icon all-chip-icon", "aria-hidden": "true" })), p.name,
+    () => openProjectSettings(p)])], { heading: "Project settings" });
+}
+$("#pm-all-settings").addEventListener("click", attempt(settingsMenu));
+
 // renderAllBar draws Projects (the project filter, in the board's filters)
 // and Group by project, on the all-projects board only. items: laneItems(true)-like
 // lists (every task the columns would show, the Projects filter aside). It
@@ -267,7 +281,8 @@ export function laneCounts(items) {
 }
 
 // swimHead is the head of project p's row in Group by project (r: a swimRows
-// row): its icon, name and color, how many tasks it has, and New task in it.
+// row): its icon, name and color, how many tasks it has, its settings, and
+// New task in it.
 // The whole head collapses the row and opens it again; its button (in the
 // heading, controls: the id of the row's columns) is the one keys reach. A
 // collapsed row's head counts its tasks in each column instead of in all.
@@ -282,7 +297,8 @@ export function swimHead(r, controls, newTask) {
     projectIcon(p, h("span", { class: "side-project-icon swim-icon", "aria-hidden": "true" })),
     h("span", { class: "swim-name" }, p.name),
     h("span", { class: "n" }, folded ? laneCounts(r.items) : plural(r.n, "task")))),
-    // Its own action, not the head's.
+    // Its own actions, not the head's.
+    ib({ type: "button", class: "icon-btn swim-settings", title: `${p.name}: Project settings`, "aria-label": `${p.name}: Project settings`, onclick: (e) => { e.stopPropagation(); attempt(() => openProjectSettings(p))(e); } }, "settings"),
     ib({ type: "button", class: "icon-btn swim-new", title: `New task in ${p.name}`, "aria-label": `New task in ${p.name}`, onclick: (e) => { e.stopPropagation(); add(e); } }, "plus"));
 }
 
