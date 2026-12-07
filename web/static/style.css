@@ -42,6 +42,16 @@
   --lane-3: var(--accent2);
   --lane-4: var(--review);
   --lane-5: #ff8fb8;
+  /* Board groups (grouplogic.js: groupHue picks one by the group's id): hues no status uses,
+     so a group's stripe and line never read as a state. Each ≥4.8:1 on --bg, --surface and --raised. */
+  --group-0: #f48fc8; /* pink */
+  --group-1: #a98bff; /* violet */
+  --group-2: #2fb59f; /* teal */
+  --group-3: #c8885a; /* orange-brown */
+  --group-4: #a6cf4a; /* lime */
+  --group-5: #d36ee0; /* magenta */
+  --group-6: #a9a35c; /* olive */
+  --group-7: #e39aae; /* rose */
 
   --ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -516,7 +526,15 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 /* ---------- parent tasks (app/parents.js) ----------
    A group shows in every column it has tasks in: a compact header there (a chevron, its title
    and "2 of 5", a thin status bar, ⋯), its tasks of that column under it, indented along a line
-   from its dot. The bar's segments are as wide as their share, in the statuses' colours (.s-*). */
+   from its dot. The bar's segments are as wide as their share, in the statuses' colours (.s-*).
+   Each group has its own colour (--group-color, set inline by parents.js and branches.js): a
+   stripe at its header's left in every column, and the line its tasks hang off. Its tasks' cards,
+   the flash and the drag outline stay as they are: those show focus, not the group. The stripe
+   sits inside the project's on the all-projects board, and the cursor's inside it. */
+.todo.parent-card { box-shadow: inset 3px 0 0 var(--group-color, var(--line)); }
+.todo.parent-card.cursor { box-shadow: inset 3px 0 0 var(--group-color, var(--line)), inset 6px 0 0 var(--brand); }
+.todo.parent-card.all-card { box-shadow: inset 4px 0 0 var(--project, var(--faint)), inset 7px 0 0 var(--group-color, var(--line)); }
+.todo.parent-card.all-card.cursor { box-shadow: inset 4px 0 0 var(--project, var(--faint)), inset 7px 0 0 var(--group-color, var(--line)), inset 10px 0 0 var(--brand); }
 .parent-card .node { border-radius: 4px; border-style: double; }
 .todo.parent-card { min-height: 0; padding-top: 10px; padding-bottom: 10px; }
 /* Its severity and ⋯ stay at the right of its title, even where a task's side wraps under it. */
@@ -552,7 +570,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 }
 .cards > li.child-item { position: relative; padding-left: 22px; }
 .cards > li.child-item::before {
-  content: ""; position: absolute; left: 27px; top: 0; bottom: 0; border-left: 2px solid var(--line);
+  content: ""; position: absolute; left: 27px; top: 0; bottom: 0; border-left: 2px solid var(--group-color, var(--line));
 }
 .cards > li.child-item.last::before { bottom: 50%; }
 .cards > li.child-item.last { margin-bottom: 6px; }

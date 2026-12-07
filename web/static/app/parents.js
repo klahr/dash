@@ -5,7 +5,7 @@ import { LANES, state, taskProject } from "./state.js";
 import * as store from "./store.js";
 import { renderBoard, title } from "./branches.js";
 import { cardClass, projectHead, projectLabel } from "./allboard.js";
-import { countLane, foldKey, foldOpen, headCount, statusBar } from "../grouplogic.js";
+import { countLane, foldKey, foldOpen, groupColor, headCount, statusBar } from "../grouplogic.js";
 import { popMenu } from "./popmenu.js";
 import { groupAndCombine } from "./groupcombine.js";
 import { SEVERITIES } from "./tags.js";
@@ -166,9 +166,11 @@ export function parentCard(t, lane, cls = "", edit = false) {
   const sev = worstSeverity(kids);
   // On the all-projects board: its project's stripe and head line, as a task's card has.
   const own = cardClass(t);
+  // Its own colour (a stripe at its left, and its tasks' line: style.css), the same in every column.
+  const style = [own.style, groupColor(t.id)].filter(Boolean).join("; ");
   return h("div", {
     class: `todo parent-card s-${lane === "done" ? "merged" : lane}${open ? " open" : ""}${cls}${own.cls}`,
-    style: own.style, "data-id": t.id, "data-project": t.project_id, "data-flip": `${t.id}:${lane}`,
+    style, "data-id": t.id, "data-project": t.project_id, "data-flip": `${t.id}:${lane}`,
     onclick: (e) => { if (!e.target.closest("a, button:not(.todo-open), label, input")) toggleGroup(t.id, lane); },
   },
   h("span", { class: "node", "aria-hidden": "true" }),

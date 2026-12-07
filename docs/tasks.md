@@ -114,6 +114,9 @@ or review, only a title and an optional description.
   header for the group there. A group with no tasks yet shows in *Drafts*.
 - The header shows the group's title and how many of its tasks are in that column, e.g.
   "Auth cleanup · 2 of 5", the worst severity of its tasks, and **⋯**.
+- Each group has its own colour: a stripe at the left of its header and the line its tasks hang
+  off. It's the same in every column and on every device, so you can see which headers belong
+  together.
 - Under the title, a thin bar shows the group's tasks by status, in the board's colours: draft,
   queued, running, in review, merging, failed, done. Hover over it, or use a screen reader, to
   read the counts, e.g. "3 drafts, 1 running, 2 done". Click a part of the bar to go to the

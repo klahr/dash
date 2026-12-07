@@ -3,7 +3,7 @@
 // groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BAR, countLane, foldKey, foldOpen, headCount, nestLane, statusBar } from "./static/grouplogic.js";
+import { BAR, GROUP_HUES, countLane, foldKey, foldOpen, groupColor, groupHue, headCount, nestLane, statusBar } from "./static/grouplogic.js";
 
 const auth = { id: "g1", kind: "parent", title: "Auth cleanup" };
 const docs = { id: "g2", kind: "parent", title: "Docs" };
@@ -83,4 +83,20 @@ test("a header is closed in Drafts and open elsewhere until it is opened or clos
   assert.equal(foldOpen(fold, "g1", "draft"), true);
   assert.equal(foldOpen(fold, "g1", "review"), false);
   assert.equal(foldOpen(fold, "g2", "draft"), false);
+});
+
+test("a group's colour comes from its id: the same every time, one of the palette's", () => {
+  for (const id of ["g1", "g2", "01JABCDEF", "", "ü-group"]) {
+    const n = groupHue(id);
+    assert.ok(Number.isInteger(n) && n >= 0 && n < GROUP_HUES, `${id}: ${n}`);
+    assert.equal(groupHue(id), n);
+  }
+  assert.equal(groupHue(undefined), groupHue(""));
+  assert.equal(groupColor("g1"), `--group-color: var(--group-${groupHue("g1")})`);
+});
+
+test("group colours spread over the palette", () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) seen.add(groupHue(`t${i}`));
+  assert.equal(seen.size, GROUP_HUES);
 });

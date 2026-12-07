@@ -80,6 +80,20 @@ export function countLane(items, heads) {
 // ("2 of 5"), or "No tasks yet".
 export const headCount = (n, total) => (total ? `${n} of ${total}` : "No tasks yet");
 
+// GROUP_HUES is how many colours style.css has for groups (--group-0 …).
+export const GROUP_HUES = 8;
+
+// groupHue is the number of group id's colour (0 to GROUP_HUES-1): a hash
+// of its id (FNV-1a), so a group has the same colour everywhere, stored nowhere.
+export function groupHue(id) {
+  let h = 0x811c9dc5;
+  for (const c of String(id ?? "")) h = Math.imul(h ^ c.codePointAt(0), 0x01000193);
+  return (h >>> 0) % GROUP_HUES;
+}
+
+// groupColor is the inline style that gives group id's header and line its colour.
+export const groupColor = (id) => `--group-color: var(--group-${groupHue(id)})`;
+
 // foldKey is the key under which whether group id's header is open in
 // column lane is remembered.
 export const foldKey = (id, lane) => `${id}:${lane}`;

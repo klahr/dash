@@ -35,7 +35,7 @@ import { isQuestion } from "./chatparts.js";
 import { groupAllBtn } from "./groupcombine.js";
 import { boardFilter, filtering, onBoard, pickBox, picked, renderCombineBar, renderTagFilter, setSearch, startPicking, tagRow } from "./tags.js";
 import { groupOf, groupOpen, headLanes, isParent, laneCount, nested, parentCard, setForcedOpen, setHeads } from "./parents.js";
-import { nestLane } from "../grouplogic.js";
+import { groupColor, nestLane } from "../grouplogic.js";
 import { plainText } from "../markdown.js";
 import { servesProject } from "../groups.js";
 import { ALL_KEY, allEmpty, allProjects, allShows, cardClass, grouping, olderNote, projectHead, projectLabel, renderAllBar, rowFolded, shownProjects, swimHead, swimRows } from "./allboard.js";
@@ -577,7 +577,8 @@ function cardItem(t, li, ri, next) {
   }
   if (nested(t)) {
     const last = !next || next.parent_id !== t.parent_id || isParent(next);
-    return h("li", { class: `child-item${last ? " last" : ""}`, "data-id": t.id, "data-parent": t.parent_id }, todoRow(t, li, ri));
+    // The line it hangs off is in its group's colour (style.css); its card isn't.
+    return h("li", { class: `child-item${last ? " last" : ""}`, style: groupColor(t.parent_id), "data-id": t.id, "data-parent": t.parent_id }, todoRow(t, li, ri));
   }
   return h("li", { "data-id": t.id }, todoRow(t, li, ri));
 }
