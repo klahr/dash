@@ -379,6 +379,7 @@ function renderBoardNow() {
   }
   const board = $("#board");
   const scrolled = colScrolls(board);
+  const anchor = pageAnchor(board);
   board.classList.toggle("swim", grouping());
   if (grouping()) {
     // Group by project: a row per project (a swimlane), each with the columns.
@@ -402,8 +403,42 @@ function renderBoardNow() {
     keepFocus(board, boardKey, () => board.replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key]))), boardFallback);
   }
   restoreColScrolls(board, scrolled);
-  $(".lane-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  showLaneTab($(".lane-tab[aria-selected=true]"));
+  keepPageAnchor(board, anchor);
   renderReviewBadge();
+}
+
+// pageAnchor is the card at the top of the screen, under the board's header,
+// and where it is, while the page itself is scrolled down a lane (a phone,
+// where the page scrolls and not .col-body). Redrawing the lane tabs and the
+// cards moves the page (the browser's scroll anchoring loses its anchor in
+// them), so keepPageAnchor puts that card back where it was.
+function pageAnchor(board) {
+  if (scrollY < 1) return null;
+  const head = $("#board-head").getBoundingClientRect().bottom, x = board.getBoundingClientRect().left + board.clientWidth / 2;
+  for (const dy of [1, 24, 48]) {
+    const card = document.elementFromPoint(x, head + dy)?.closest("#board .todo[data-id]");
+    if (card) return { key: flipKey(card), top: card.getBoundingClientRect().top };
+  }
+  return null;
+}
+function keepPageAnchor(board, anchor) {
+  if (!anchor) return;
+  const card = $$(".todo[data-id]", board).find((el) => flipKey(el) === anchor.key);
+  const r = card?.getBoundingClientRect();
+  if (!r?.width) return; // gone, or in a lane now hidden
+  if (Math.abs(r.top - anchor.top) >= 1) scrollBy(0, r.top - anchor.top);
+}
+
+// showLaneTab scrolls the lane tabs sideways to the chosen one. Only
+// sideways: scrollIntoView would also scroll the page, as the tabs are sticky.
+function showLaneTab(tab) {
+  const strip = tab?.parentElement;
+  if (!strip) return;
+  const r = tab.getBoundingClientRect(), s = strip.getBoundingClientRect();
+  if (!r.width) return; // hidden (a desktop shows columns, not tabs)
+  if (r.left < s.left) strip.scrollLeft -= s.left - r.left;
+  else if (r.right > s.right) strip.scrollLeft += r.right - s.right;
 }
 
 // colScrolls is how far each column on the board is scrolled, by its id, so
