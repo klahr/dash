@@ -489,10 +489,12 @@ func TestDeployTriggersPromoteBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.finishDeploy(d.ID, deploy.State{Phase: model.DeployLive}, "")
+	// finishDeploy promotes on a goroutine of its own, and triggerDeploy
+	// records a blocked deploy awaiting, then fails it: wait for the end.
 	var prod []model.Deploy
 	eventually(t, "the blocked promotion", func() bool {
 		prod = raw(s).ListDeploys(p.ID, "production")
-		return len(prod) == 1
+		return len(prod) == 1 && prod[0].Status.Done()
 	})
 	if d := prod[0]; d.Status != model.DeployFailed || !strings.Contains(d.Error, "frozen") || !d.Promote || d.PromotedEnv != "staging" ||
 		d.Ref != sha || d.Trigger != model.DeployByPromote {
