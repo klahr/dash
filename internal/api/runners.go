@@ -12,6 +12,7 @@ import (
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/buildinfo"
 	"github.com/klahr/dash/internal/disk"
+	"github.com/klahr/dash/internal/dispatch"
 	"github.com/klahr/dash/internal/doctor"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/runnerctl"
@@ -48,6 +49,9 @@ type runnerView struct {
 	// ClaudeOnly: a planner's runner, which runs only its owner's general
 	// chat and feature brief interviews, never the org's work.
 	ClaudeOnly bool `json:"claude_only,omitempty"`
+	// Merging is how many of the hub's tasks wait in its merge queue (Running
+	// is those in progress). An update waits for both (Dispatcher.Working).
+	Merging int `json:"merging"`
 }
 
 func (s *Server) fleet() *tunnel.Hub {
@@ -122,23 +126,24 @@ func (s *Server) hasOwnRunner(c Caller) bool {
 }
 
 func (s *Server) view(c Caller, r tunnel.Runner) runnerView {
+	var w dispatch.Work
 	if s.Dispatch != nil {
-		r.Running = s.Dispatch.Busy(r.ID)
+		w = s.Dispatch.WorkOf(r.ID)
 	}
-	return s.viewOf(c, r)
+	return s.viewOf(c, r, w)
 }
 
-// viewLoad is view with the runners' loads (Dispatcher.Loads) worked out
+// viewLoad is view with the runners' work (Dispatcher.Works) worked out
 // once by the caller, for a list of runners.
-func (s *Server) viewLoad(c Caller, r tunnel.Runner, load map[string]int) runnerView {
-	if s.Dispatch != nil {
-		r.Running = load[r.ID]
-	}
-	return s.viewOf(c, r)
+func (s *Server) viewLoad(c Caller, r tunnel.Runner, load map[string]dispatch.Work) runnerView {
+	return s.viewOf(c, r, load[r.ID])
 }
 
-func (s *Server) viewOf(c Caller, r tunnel.Runner) runnerView {
-	v := runnerView{Runner: r, Mine: ownedBy(r, c), CanManage: s.canManageRunner(c, r),
+func (s *Server) viewOf(c Caller, r tunnel.Runner, w dispatch.Work) runnerView {
+	if s.Dispatch != nil {
+		r.Running = w.Running
+	}
+	v := runnerView{Runner: r, Merging: w.Merging, Mine: ownedBy(r, c), CanManage: s.canManageRunner(c, r),
 		SignIn: r.Auth().Plan(), CantShare: r.Auth().NotShared(), ClaudeOnly: r.ClaudeOnly()}
 	v.TakesOthers, _ = r.TakesOthers()
 	if v.ClaudeOnly {
@@ -224,9 +229,9 @@ func (s *Server) listRunners(w http.ResponseWriter, r *http.Request) {
 	}
 	rh := s.fleet()
 	out := []runnerView{}
-	var load map[string]int // one walk of the store for every runner
+	var load map[string]dispatch.Work // one walk of the store for every runner
 	if s.Dispatch != nil {
-		load = s.Dispatch.Loads()
+		load = s.Dispatch.Works()
 	}
 	for _, x := range rh.List() {
 		if sees(c, x) {

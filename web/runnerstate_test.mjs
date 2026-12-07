@@ -2,7 +2,7 @@
 // (web/static/runnerstate.js). groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MARKS, markOf, runnerState } from "./static/runnerstate.js";
+import { MARKS, markOf, runnerState, updateWaitText } from "./static/runnerstate.js";
 
 const on = { online: true, paused: false, updating: false, limited: false, busy: 0, slots: 2 };
 
@@ -15,6 +15,17 @@ test("a runner's tone and words, in order of what wins", () => {
   assert.deepEqual(runnerState({ ...on, updating: true, paused: true }), { tone: "paused", label: "Updating" });
   assert.deepEqual(runnerState({ ...on, online: false, paused: true }), { tone: "off", label: "Offline" });
   assert.deepEqual(runnerState({ ...on, online: false, updating: true }), { tone: "paused", label: "Updating" }, "restarting to update");
+});
+
+test("a waiting update says what it waits for: Updating soon only when nothing is left", () => {
+  assert.equal(updateWaitText({ running: 3, merging: 2 }), "Waiting for 3 tasks to finish…");
+  assert.equal(updateWaitText({ running: 1 }), "Waiting for 1 task to finish…");
+  assert.equal(updateWaitText({ running: 0, merging: 2, blocked: "waiting for 1 task: “Fix”" }), "Waiting for 2 tasks to merge…");
+  assert.equal(updateWaitText({ merging: 1 }), "Waiting for 1 task to merge…");
+  assert.equal(updateWaitText({ blocked: "waiting for 1 task: “Fix the login”" }), "Waiting for 1 task: “Fix the login”…", "the runner refused");
+  assert.equal(updateWaitText({ blocked: "a scan runs." }), "Waiting: a scan runs…");
+  assert.equal(updateWaitText({ running: 0, merging: 0 }), "Updating soon…");
+  assert.equal(updateWaitText({}), "Updating soon…");
 });
 
 test("each tone has one mark: a shape as well as a colour", () => {

@@ -212,10 +212,12 @@ and an admin can turn it on with `sudo loginctl enable-linger <you>`.
 On the Runners page, an out-of-date runner has an **Update to …** button for its owner and the
 organization's admins. The runner goes into maintenance mode: the hub sends it no new tasks or
 scans (they wait, saying "*name* is updating", or go to the project's other runners), and the
-tasks it is running finish. Its page shows "Waiting for N tasks to finish…" until then; the update
-can be cancelled until it starts. Then the hub tells the runner to update. The runner refuses while
+tasks it is running finish and merge. Its page shows "Waiting for N tasks to finish…" while tasks
+run, then "Waiting for N tasks to merge…" while they wait in its merge queue (merges run one at a
+time, with the tests), and "Updating soon…" only once neither is left. The update can be cancelled
+until it starts. Then the hub tells the runner to update. The runner refuses while
 it still runs or merges a task in its own process (one of its own projects', say), and names it:
-the runner's row on the Runners page then shows "Waiting for 1 task: “*title*”". A task that is
+the runner's row on the Runners page then shows "Waiting for 1 task: “*title*”…". A task that is
 only marked running, with no Claude, test or merge left on the runner (after a crash or a reboot,
 say), doesn't hold the update up. Once the runner agrees, it downloads the hub's
 release from GitHub, checks it against the release's `checksums.txt`, keeps its binary as

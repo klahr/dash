@@ -23,6 +23,22 @@ export function runnerState({ online, paused, updating, limited, busy, slots }) 
   return { tone: "on", label: "Idle" };
 }
 
+// updateWaitText is what an online runner whose update waits to start is
+// waiting for, in a few words: the hub's tasks it is running, then those in
+// its merge queue (the hub waits for both, Dispatcher.Working), then why the
+// runner itself last refused (blocked, its words: "waiting for 1 task: …").
+// Only when none is left is the update about to start.
+export function updateWaitText({ running = 0, merging = 0, blocked = "" }) {
+  const n = (k) => `${k} task${k === 1 ? "" : "s"}`;
+  if (running) return `Waiting for ${n(running)} to finish…`;
+  if (merging) return `Waiting for ${n(merging)} to merge…`;
+  if (blocked) {
+    const why = blocked.replace(/[.…]+$/, "");
+    return /^waiting\b/i.test(why) ? `${why[0].toUpperCase()}${why.slice(1)}…` : `Waiting: ${why}…`;
+  }
+  return "Updating soon…";
+}
+
 // MARKS is each tone's mark: its glyph, its colour (a variable both
 // style.css and wall.html define) and its state in a word.
 export const MARKS = {

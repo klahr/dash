@@ -777,6 +777,31 @@ func (d *Dispatcher) Working(id string) int {
 	return d.Store.RunnerLoad(model.StatusInProgress, model.StatusMerging)[id]
 }
 
+// Work is a runner's tasks that Working counts, apart: Running in progress
+// and Merging in its merge queue.
+type Work struct{ Running, Merging int }
+
+// Works is Work for every runner at once (runner id → work; runners with
+// none are left out): one walk of the store, for a list of runners.
+func (d *Dispatcher) Works() map[string]Work {
+	by := d.Store.RunnerLoadBy(model.StatusInProgress, model.StatusMerging)
+	out := map[string]Work{}
+	for id, n := range by[model.StatusInProgress] {
+		w := out[id]
+		w.Running = n
+		out[id] = w
+	}
+	for id, n := range by[model.StatusMerging] {
+		w := out[id]
+		w.Merging = n
+		out[id] = w
+	}
+	return out
+}
+
+// WorkOf is Works for runner id alone.
+func (d *Dispatcher) WorkOf(id string) Work { return d.Works()[id] }
+
 // Report applies runner id's report (the body of its POST /runner/report).
 // It changes only tasks the hub sent to that runner, in the runner's org.
 func (d *Dispatcher) Report(id string, body []byte) error {

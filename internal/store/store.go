@@ -602,6 +602,24 @@ func (s *Store) RunnerLoad(statuses ...model.TodoStatus) map[string]int {
 	return out
 }
 
+// RunnerLoadBy is RunnerLoad counted by status (status → runner id →
+// count), from one walk of the todos. Every status asked for has a map,
+// empty when no todo is in it.
+func (s *Store) RunnerLoadBy(statuses ...model.TodoStatus) map[model.TodoStatus]map[string]int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[model.TodoStatus]map[string]int, len(statuses))
+	for _, st := range statuses {
+		out[st] = map[string]int{}
+	}
+	for _, t := range s.data.Todos {
+		if m, ok := out[t.Status]; ok && t.Runner != "" {
+			m[t.Runner]++
+		}
+	}
+	return out
+}
+
 // listTodos is ListTodos for the todos whose project keep accepts: it
 // filters before copying and sorting, so a narrow list stays cheap however
 // many todos the store holds.

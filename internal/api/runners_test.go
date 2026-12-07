@@ -105,6 +105,43 @@ func runnerNames(t *testing.T, w *httptest.ResponseRecorder) map[string]runnerVi
 	return m
 }
 
+// A runner's view counts its tasks in progress (running) and in its merge
+// queue (merging) apart, and together they are what the hub's update waits
+// for (Dispatcher.Working): the Runners sheet says "Updating soon…" only at 0.
+func TestRunnerViewCountsWhatTheUpdateWaitsFor(t *testing.T) {
+	parallel(t)
+
+	f := newFleetServer(t)
+	id := f.ids["u-box"]
+	for _, st := range []model.TodoStatus{model.StatusInProgress, model.StatusMerging, model.StatusMerging, model.StatusQueued, model.StatusReview} {
+		td, err := raw(f.s).CreateQueuedTodo(model.Todo{ProjectID: f.web.ID, Title: "t", Prompt: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw(f.s).UpdateTodo(td.ID, func(td *model.Todo) error {
+			td.Runner, td.Status = id, st
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(how string, v runnerView) {
+		t.Helper()
+		if v.Running != 1 || v.Merging != 2 {
+			t.Errorf("%s: running %d, merging %d; want 1 and 2", how, v.Running, v.Merging)
+		}
+		if w := f.s.Dispatch.Working(id); v.Running+v.Merging != w {
+			t.Errorf("%s: running %d + merging %d, but the update waits for %d", how, v.Running, v.Merging, w)
+		}
+	}
+	check("the list", runnerNames(t, send(f.u, "GET", "/api/runners", ""))["u-box"])
+	x, _ := f.rh.Get(id)
+	check("one runner", f.s.view(Caller{User: 1}, x))
+	if v := runnerNames(t, send(f.u, "GET", "/api/runners", ""))["c-box"]; v.Running != 0 || v.Merging != 0 {
+		t.Errorf("c-box has no tasks: running %d, merging %d", v.Running, v.Merging)
+	}
+}
+
 // An org sees, configures and revokes only its own runners: another org's
 // don't exist for it.
 func TestRunnersAreScopedToTheirOrg(t *testing.T) {

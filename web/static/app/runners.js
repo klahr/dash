@@ -18,7 +18,7 @@ import { ensureShell, forgetShellRefusal } from "./terminal.js";
 import { loadTry } from "./try.js";
 import { loadRunnerTokens } from "./tokens.js";
 import { isRelease, runnerOutdated as outdatedFor } from "../runnerversion.js";
-import { markOf, runnerMark, runnerState } from "../runnerstate.js";
+import { markOf, runnerMark, runnerState, updateWaitText } from "../runnerstate.js";
 import { LABEL_ANY, projectLabels, runnerLabels, servesProject } from "../groups.js";
 import { FEATURES, agentSetup, agentTitle, featureLabel, loadAgents, signInState, withCode } from "./agents.js";
 import { docsLabels, labelPicker, refreshLabelPickers } from "./labelpicker.js";
@@ -478,7 +478,7 @@ function runnerStatus(r) {
   const u = r.update, usage = r.reported?.usage;
   const text = u?.phase === "updating" ? `Updating to ${u.target}…`
     : u && !r.online ? `Offline · updates to ${u.target} when back`
-    : u ? (r.running ? `Waiting for ${n(r.running)} to finish…` : "Updating soon…")
+    : u ? updateWaitText({ running: r.running, merging: r.merging, blocked: u.blocked })
     : !r.online ? (r.last_seen ? `Offline · seen ${agoText(r.last_seen)}` : "Never connected")
     : r.paused ? (r.running ? `Paused · finishing ${n(r.running)}` : "Paused")
     : tone === "paused" ? `Waiting on Claude limits${usage.reason ? ` (${usage.reason})` : ""}`
@@ -1063,6 +1063,8 @@ function runnerUpdate(r) {
     const text = !waiting ? `Updating to ${u.target}…`
       : !r.online ? `Updates to ${u.target} once back online.`
       : r.running ? `Updates to ${u.target} after ${plural(r.running, "task")}; takes no new ones meanwhile.`
+      // Merges run one at a time, with the tests: the hub waits for them too.
+      : r.merging ? `Updates to ${u.target} once ${plural(r.merging, "task")} ${r.merging === 1 ? "has" : "have"} merged; takes no new ones meanwhile.`
       // The runner refused: it still works on tasks the hub doesn't count.
       : u.blocked ? `${cap(u.blocked)}, then updates to ${u.target}; takes no new ones meanwhile.`
       : `Updating to ${u.target} in a moment.`;
