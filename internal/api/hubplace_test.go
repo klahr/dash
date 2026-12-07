@@ -231,7 +231,7 @@ func TestHubPlaceSkipsReservedFolders(t *testing.T) {
 		t.Errorf("placed %+v %v, want %s", place, err, filepath.Join(dir, "reserved-repo-2"))
 	}
 	hubLinks.Lock()
-	got, err := freeHubFolder(sv, dir, "reserved-repo")
+	got, err := freeHubFolder(sv, s.ProjectRoot, dir, "reserved-repo")
 	hubLinks.Unlock()
 	if err != nil || got != filepath.Join(dir, "reserved-repo-2") {
 		t.Errorf("freeHubFolder = %s %v, want reserved-repo-2", got, err)

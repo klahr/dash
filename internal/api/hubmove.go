@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -159,7 +158,7 @@ func (s *Server) moveClone(ctx context.Context, sv *service, p model.Project, di
 	if fi, err := os.Lstat(from); err != nil || !fi.IsDir() || !isRepo(from) {
 		return p, fmt.Errorf("%s isn't a git checkout", from)
 	}
-	to, err := freeHubFolder(sv, dir, hubBase(p.Name, p.RemoteURL))
+	to, err := freeHubFolder(sv, s.ProjectRoot, dir, hubBase(p.Name, p.RemoteURL))
 	if err != nil {
 		return p, err
 	}
@@ -260,25 +259,16 @@ func (s *Server) moveClone(ctx context.Context, sv *service, p model.Project, di
 	return moved, nil
 }
 
-// freeHubFolder is the first of dir/<base>, dir/<base>-2, … that nothing
-// is in and no project has.
-func freeHubFolder(sv *service, dir, base string) (string, error) {
+// freeHubFolder is the first of dir/<base>, dir/<base>-2, … (freeFolder)
+// that nothing is in and no project has. dir must be inside root, the
+// projects root.
+func freeHubFolder(sv *service, root, dir, base string) (string, error) {
 	taken := map[string]bool{}
 	for _, p := range sv.data.ListProjects() {
 		taken[filepath.Clean(p.Path)] = true
 	}
-	for i := 1; i <= maxHubSuffix; i++ {
-		name := base
-		if i > 1 {
-			name = fmt.Sprintf("%s-%d", base, i)
-		}
-		path := filepath.Join(dir, name)
-		if filepath.Dir(path) != dir || strings.HasPrefix(name, ".") {
-			return "", fmt.Errorf("bad folder name %q", name)
-		}
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && !taken[path] && !hubReserved[path] {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("no free folder for %s in %s (%s through %s-%d are taken)", base, dir, base, base, maxHubSuffix)
+	return freeFolder(root, dir, base, func(path string) bool {
+		_, err := os.Lstat(path)
+		return errors.Is(err, fs.ErrNotExist) && !taken[path] && !hubReserved[path]
+	})
 }

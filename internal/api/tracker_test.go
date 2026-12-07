@@ -88,6 +88,11 @@ func TestTrackerAPI(t *testing.T) {
 	if got, _ := raw(s).GetTodo(draft.ID); got.ExternalRef == nil {
 		t.Fatal("the open todo wasn't exported")
 	}
+	// A dropdown's choices for a body without a backend are the saved
+	// backend's, with its saved credentials (b1 needs the token).
+	if w := call("POST", base+"/options?field=board", `{}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"value":"b1"`) {
+		t.Fatalf("options with the saved backend: %d %s", w.Code, w.Body)
+	}
 	// Test connection with no body tests the saved settings, also when
 	// the empty body comes chunked.
 	if w := call("POST", base+"/test", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {

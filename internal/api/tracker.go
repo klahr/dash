@@ -157,18 +157,29 @@ func (s *Server) getTracker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-func (s *Server) putTracker(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+// trackerEdit reads the settings in r's body for project {pid} and applies
+// them to the saved ones (trackerInput.config), for a handler that tries or
+// saves them. A body without a backend keeps the saved one; with optional,
+// an empty body is the saved settings as they are. When it answers !ok it
+// has written the error.
+func (s *Server) trackerEdit(w http.ResponseWriter, r *http.Request, optional bool) (sv *service, pid string, in trackerInput, next model.TrackerConfig, ok bool) {
+	sv, ok = s.service(w, r)
 	if !ok {
 		return
 	}
-	pid := r.PathValue("pid")
-	var in trackerInput
-	if err := decode(r, &in); err != nil {
+	ok = false
+	pid = r.PathValue("pid")
+	saved, err := trackerConfig(sv.data, pid)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	saved, err := trackerConfig(sv.data, pid)
+	in = trackerInput{Backend: saved.Backend}
+	if optional {
+		err = decodeOptional(r, &in)
+	} else {
+		err = decode(r, &in)
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -177,14 +188,21 @@ func (s *Server) putTracker(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errTrackersOff)
 		return
 	}
-	next, err := in.config(saved)
-	if err != nil {
+	if next, err = in.config(saved); err != nil {
 		writeErr(w, err)
+		return
+	}
+	return sv, pid, in, next, true
+}
+
+func (s *Server) putTracker(w http.ResponseWriter, r *http.Request) {
+	sv, pid, in, next, ok := s.trackerEdit(w, r, false)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	_, err = s.Trackers.Apply(ctx, pid, next, tracker.SwitchOptions{Export: in.Export, Confirm: in.Confirm, UserID: sv.c.User})
+	_, err := s.Trackers.Apply(ctx, pid, next, tracker.SwitchOptions{Export: in.Export, Confirm: in.Confirm, UserID: sv.c.User})
 	var need tracker.ErrNeedsDecision
 	switch {
 	case errors.As(err, &need):
@@ -206,28 +224,8 @@ func (s *Server) putTracker(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) testTracker(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	_, _, _, cfg, ok := s.trackerEdit(w, r, true)
 	if !ok {
-		return
-	}
-	pid := r.PathValue("pid")
-	saved, err := trackerConfig(sv.data, pid)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	in := trackerInput{Backend: saved.Backend}
-	if err := decodeOptional(r, &in); err != nil {
-		writeErr(w, err)
-		return
-	}
-	cfg, err := in.config(saved)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if s.Trackers == nil {
-		writeErr(w, errTrackersOff)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -253,28 +251,8 @@ func (s *Server) trackerWebhookURL(pid string) string {
 // (e.g. a tracker's organizations, once the token is typed in) for the settings
 // in the body merged into the saved ones, without saving them.
 func (s *Server) trackerOptions(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.service(w, r)
+	_, _, _, cfg, ok := s.trackerEdit(w, r, false)
 	if !ok {
-		return
-	}
-	pid := r.PathValue("pid")
-	saved, err := trackerConfig(sv.data, pid)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	var in trackerInput
-	if err := decode(r, &in); err != nil {
-		writeErr(w, err)
-		return
-	}
-	cfg, err := in.config(saved)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if s.Trackers == nil {
-		writeErr(w, errTrackersOff)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

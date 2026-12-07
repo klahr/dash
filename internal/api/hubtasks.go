@@ -592,16 +592,25 @@ func (s *Server) hubOrgDir(folder string) (string, error) {
 	if folder == "" || store.FolderSlug(folder) != folder || filepath.Dir(dir) != root {
 		return "", fmt.Errorf("%w: bad organization folder %q", errBadRequest, folder)
 	}
+	if err := plainDirOrMissing(dir, "the organization's projects"); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// plainDirOrMissing checks dir, the folder for what, is a plain folder (not
+// a file, a symlink or a repository of its own) or not there yet.
+func plainDirOrMissing(dir, what string) error {
 	fi, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return dir, nil
+		return nil
 	case err != nil:
-		return "", err
+		return err
 	case !fi.IsDir() || isRepo(dir):
-		return "", fmt.Errorf("%w: %s is in the way of the folder for the organization's projects; move it", errBadRequest, dir)
+		return fmt.Errorf("%w: %s is in the way of the folder for %s; move it", errBadRequest, dir, what)
 	}
-	return dir, nil
+	return nil
 }
 
 // hubCloneDir is the folder a clone of remote goes in: the org's folder
@@ -618,14 +627,8 @@ func (s *Server) hubCloneDir(folder, remote string) (string, error) {
 		return dir, nil
 	}
 	dir = filepath.Join(dir, owner)
-	fi, err := os.Lstat(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return dir, nil
-	case err != nil:
+	if err := plainDirOrMissing(dir, owner+"'s projects"); err != nil {
 		return "", err
-	case !fi.IsDir() || isRepo(dir):
-		return "", fmt.Errorf("%w: %s is in the way of the folder for %s's projects; move it", errBadRequest, dir, owner)
 	}
 	return dir, nil
 }
@@ -646,44 +649,63 @@ func (s *Server) hubPlace(ctx context.Context, sv *service, hpid, folder, name, 
 	if err != nil {
 		return hubPlacement{}, err
 	}
-	root := filepath.Clean(s.ProjectRoot)
 	base := hubBase(name, remote)
 	projects := map[string]model.Project{}
 	for _, p := range sv.data.ListProjects() {
 		projects[filepath.Clean(p.Path)] = p
 	}
-	for i := 1; i <= maxHubSuffix; i++ {
-		folder := base
-		if i > 1 {
-			folder = fmt.Sprintf("%s-%d", base, i)
-		}
-		path := filepath.Join(dir, folder)
-		if !fsutil.Within(root, path) || path == dir || filepath.Dir(path) != dir {
-			return hubPlacement{}, fmt.Errorf("%w: bad project name", errBadRequest)
-		}
+	var place hubPlacement
+	_, err = freeFolder(s.ProjectRoot, dir, base, func(path string) bool {
 		if hubReserved[path] {
-			continue // another link in progress picked it
+			return false // another link in progress picked it
 		}
 		own, isProject := projects[path]
 		fi, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			if !isProject { // a project whose folder is gone keeps its name
-				return hubPlacement{Path: path}, nil
+			if isProject {
+				return false // a project whose folder is gone keeps its name
 			}
-			continue
+			place = hubPlacement{Path: path}
 		case err != nil || !fi.IsDir() || !isRepo(path):
-			continue // a file, a symlink, a plain folder: not ours to touch
+			return false // a file, a symlink, a plain folder: not ours to touch
 		case !sameRemote(s.Git.RemoteURL(ctx, "", path), append([]string{remote}, also...)):
-			continue // another repository
+			return false // another repository
 		case isProject && own.HubProjectID != "" && own.HubProjectID != hpid:
-			continue // a clone of the same remote, already the hub's for another project
+			return false // a clone of the same remote, already the hub's for another project
 		case isProject:
-			return hubPlacement{Path: path, Adopt: true, Own: &own}, nil
+			place = hubPlacement{Path: path, Adopt: true, Own: &own}
+		default:
+			place = hubPlacement{Path: path, Adopt: true}
 		}
-		return hubPlacement{Path: path, Adopt: true}, nil
+		return true
+	})
+	if err != nil {
+		return hubPlacement{}, err
 	}
-	return hubPlacement{}, fmt.Errorf("%w: no free folder for %s in %s (%s through %s-%d are taken)", errBadRequest, base, dir, base, base, maxHubSuffix)
+	return place, nil
+}
+
+// freeFolder is the first of dir/<base>, dir/<base>-2, …
+// dir/<base>-<maxHubSuffix> that take accepts. Each path tried must be a
+// direct child of dir inside root, the projects root; nothing the hub sends
+// is a path.
+func freeFolder(root, dir, base string, take func(path string) bool) (string, error) {
+	root = filepath.Clean(root)
+	for i := 1; i <= maxHubSuffix; i++ {
+		name := base
+		if i > 1 {
+			name = fmt.Sprintf("%s-%d", base, i)
+		}
+		path := filepath.Join(dir, name)
+		if root == "." || !fsutil.Within(root, path) || path == dir || filepath.Dir(path) != dir || strings.HasPrefix(name, ".") {
+			return "", fmt.Errorf("%w: bad folder name %q", errBadRequest, name)
+		}
+		if take(path) {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("%w: no free folder for %s in %s (%s through %s-%d are taken)", errBadRequest, base, dir, base, base, maxHubSuffix)
 }
 
 // hubBase is the folder name for a clone of remote (the hub's project
