@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/dispatch"
@@ -301,6 +302,65 @@ func TestParseRPCMessages(t *testing.T) {
 		if batch != c.batch || len(msgs) != c.nMsgs || msgs[0].Method != c.method || msgs[0].Name != c.name {
 			t.Fatalf("%s: %v %+v", c.body, batch, msgs)
 		}
+	}
+}
+
+// Only a signed-in browser session manages MCP connections: a request with
+// the user's API token can list them, but can't connect, reconnect or
+// remove one, or finish a sign-in. A Dash without MCPExt refuses them all.
+func TestMCPServersNeedABrowserSession(t *testing.T) {
+	s, _, _ := boardServer(t)
+	h := s.Routes()
+	owner := testOwner(t, s)
+	secret, _, err := s.Auth.Accounts().CreateToken(store.NewToken{Kind: store.TokenAPI, Name: "t", UserID: owner.User, OrgID: owner.Org,
+		Scopes: store.UserScopes}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := withToken(h, secret)
+	browser := loggedIn(t, h)
+
+	// Without MCPExt.
+	if w := do(t, browser, "POST", "/api/account/mcp-servers", `{"url":"https://mcp.example.com/mcp"}`); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("connect on a Dash without MCP servers: %d %s", w.Code, w.Body)
+	}
+
+	ids := withMCP(t, s, "https://mcp.example.com/mcp", owner.User)
+	id := ids[owner.User]
+	before, err := raw(s).MCPConnections(owner.User)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The token is good: it lists the user's connections.
+	if w := do(t, tok, "GET", "/api/account/mcp-servers", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), id) {
+		t.Fatalf("list with a token: %d %s", w.Code, w.Body)
+	}
+	for _, e := range []endpoint{
+		{"POST", "/api/account/mcp-servers", `{"url":"https://mcp.example.com/mcp"}`},
+		{"POST", "/api/account/mcp-servers/" + id + "/reconnect", ""},
+		{"DELETE", "/api/account/mcp-servers/" + id, ""},
+		{"GET", MCPCallbackPath + "?state=x&code=y", ""},
+	} {
+		w := do(t, tok, e.method, e.path, e.body)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "from the browser you are signed in with") {
+			t.Errorf("%s %s with a token: %d %s", e.method, e.path, w.Code, w.Body)
+		}
+	}
+	after, err := raw(s).MCPConnections(owner.User)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) || len(after) != 1 || after[0].ID != id || after[0].Status != before[0].Status ||
+		after[0].AccessToken != before[0].AccessToken || after[0].URL != before[0].URL {
+		t.Fatalf("connections changed by token requests: %+v, were %+v", after, before)
+	}
+
+	// The browser session gets past the check.
+	if w := do(t, browser, "GET", MCPCallbackPath+"?state=x&code=y", ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("callback with a bad state from the browser: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, browser, "DELETE", "/api/account/mcp-servers/"+id, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("remove from the browser: %d %s", w.Code, w.Body)
 	}
 }
 

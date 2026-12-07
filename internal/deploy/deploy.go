@@ -551,7 +551,7 @@ func runScript(ctx context.Context, dir, script string, env []string, w *job) (*
 		return nil, err
 	}
 	cmd.Stdout, cmd.Stderr = w, w
-	code, err := finish(cmd.Run())
+	code, err := finish(localrun.Run(cmd))
 	if err != nil {
 		return &code, fmt.Errorf("run it: %w", err)
 	}

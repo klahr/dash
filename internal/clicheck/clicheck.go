@@ -166,7 +166,7 @@ func run(ctx context.Context, env []string, bin string, args ...string) (string,
 	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
+	err := localrun.Run(cmd)
 	localrun.Reap(cmd)
 	return strings.TrimSpace(out.String()), err
 }

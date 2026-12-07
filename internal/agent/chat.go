@@ -200,7 +200,7 @@ func startChat(cmd *exec.Cmd, dir, fallback string, history []ChatMessage, emit 
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := localrun.Start(cmd); err != nil {
 		return nil, nil, fmt.Errorf("start %s: %w", cmd.Args[0], err)
 	}
 	return stdout, stderr, nil

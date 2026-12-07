@@ -440,7 +440,7 @@ func runSetup(ctx context.Context, j Job, dir string, port int, base string) ([]
 	out := &cookieLines{}
 	stderr := &tail{max: 4 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
-	werr := cmd.Run()
+	werr := localrun.Run(cmd)
 	code, err := finish(werr)
 	if err == nil && werr != nil {
 		err = fmt.Errorf("exited %d: %s", code, firstLine(stderr.last()))
@@ -530,7 +530,7 @@ func startServer(dir, script string, env []string, port int) (*server, error) {
 	}
 	log := &tail{max: 8 << 10}
 	cmd.Stdout, cmd.Stderr = log, log
-	if err := cmd.Start(); err != nil {
+	if err := localrun.Start(cmd); err != nil {
 		_, _ = finish(err)
 		cancel()
 		return nil, err

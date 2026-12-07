@@ -13,12 +13,22 @@ import (
 // Group runs cmd in its own process group, so cancelling it (its context
 // ending) sends sig to everything it started, not just the direct child. wait
 // bounds how long Wait then waits for output pipes a leftover grandchild may
-// still hold (see exec.Cmd.WaitDelay). Call it before cmd.Start, and Reap
-// after cmd.Wait, so what it left running in the background ends too.
+// still hold (see exec.Cmd.WaitDelay). Start it with Start (or Run), and Reap
+// it after cmd.Wait, so what it left running in the background ends too.
 func Group(cmd *exec.Cmd, sig syscall.Signal, wait time.Duration) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, sig) }
 	cmd.WaitDelay = wait
+}
+
+// startedGroup does nothing here: the process group is set up as cmd starts.
+func startedGroup(*exec.Cmd) {}
+
+// reapGroup is Reap's ReapGroup of cmd's process group.
+func reapGroup(cmd *exec.Cmd) {
+	if cmd.Process != nil {
+		ReapGroup(cmd.Process.Pid, ReapGrace)
+	}
 }
 
 // ReapGroup ends what is left of the process group pgid once its leader has

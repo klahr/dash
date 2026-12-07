@@ -54,7 +54,7 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
-	if err := cmd.Start(); err != nil {
+	if err := localrun.Start(cmd); err != nil {
 		_, _ = finish(err)
 		return -1, "", err
 	}

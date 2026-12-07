@@ -95,7 +95,7 @@ func RunShell(ctx context.Context, dir, command string, timeout time.Duration, e
 	cmd.Stdout, cmd.Stderr = out, out // one pipe: stdout and stderr in the order written
 
 	started := time.Now()
-	err := cmd.Run()
+	err := localrun.Run(cmd)
 	localrun.Reap(cmd)
 	res.DurationMS = time.Since(started).Milliseconds()
 	res.Output, res.Truncated = out.result()

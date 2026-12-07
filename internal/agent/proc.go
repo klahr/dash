@@ -183,7 +183,7 @@ func startGroup(cmd *exec.Cmd, contain func(*exec.Cmd)) (stdout, stderr io.ReadC
 	if stderr, err = cmd.StderrPipe(); err != nil {
 		return nil, nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := localrun.Start(cmd); err != nil {
 		return nil, nil, fmt.Errorf("start %s: %w", cmd.Args[0], err)
 	}
 	return stdout, stderr, nil
@@ -231,15 +231,18 @@ func runBrief(ctx context.Context, bin string, args []string, stdin string, time
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	localrun.Group(cmd, syscall.SIGKILL, 5*time.Second)
-	out, err := cmd.Output()
+	var stdout strings.Builder
+	cmd.Stdout = &stdout
+	err := localrun.Run(cmd)
+	out := stdout.String()
 	localrun.Reap(cmd)
 	if err != nil && ctx.Err() == nil {
 		if last := textutil.LastLine(stderr.String()); last != "" {
 			err = fmt.Errorf("%w: %s", err, last)
 		}
-		return string(out), fmt.Errorf("%s: %w", filepath.Base(bin), err)
+		return out, fmt.Errorf("%s: %w", filepath.Base(bin), err)
 	}
-	return strings.TrimSpace(string(out)), err
+	return strings.TrimSpace(out), err
 }
 
 // wait waits for the agent to exit, after its stderr is read, and reaps

@@ -25,8 +25,8 @@ type ScriptOpts struct {
 }
 
 // Script makes the command running o.Script with bash in its own process
-// group and memory cgroup, not started: set its output, then Start (and
-// Wait) or Run it. Call finish with what Wait or Run returned, however it
+// group and memory cgroup, not started: set its output, then localrun.Start
+// (and Wait) or localrun.Run it. Call finish with what Wait or Run returned, however it
 // ended (also when it didn't start): it ends what the script left running
 // (localrun.Reap), removes the cgroup and gives the exit code. finish's
 // error is Reason when the kernel killed the script for using too much
