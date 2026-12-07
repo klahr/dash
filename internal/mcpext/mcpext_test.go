@@ -381,6 +381,121 @@ func TestRemoveRevokes(t *testing.T) {
 	}
 }
 
+// redirect2 is Dash's callback on another host than redirect.
+const redirect2 = "https://dash.example.dev/api/account/mcp-servers/callback"
+
+// reconnect reconnects user's connection id in session s1 and returns the
+// authorization URL and its query.
+func reconnect(t *testing.T, m *Manager, user int64, id, redirectURI string) (string, url.Values) {
+	t.Helper()
+	to, err := m.Reconnect(context.Background(), user, "s1", id, redirectURI)
+	if err != nil {
+		t.Fatalf("Reconnect = %v", err)
+	}
+	u, err := url.Parse(to)
+	if err != nil || to == "" {
+		t.Fatalf("Reconnect URL = %q, %v", to, err)
+	}
+	return to, u.Query()
+}
+
+func TestReconnect(t *testing.T) {
+	m, st, user, events := testManager(t)
+	f := newFake(t)
+	c := connect(t, m, f, user, "s1")
+	ctx := context.Background()
+
+	if _, err := m.Reconnect(ctx, user+1, "s1", c.ID, redirect); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another user reconnected it: %v", err)
+	}
+	if _, err := m.Reconnect(ctx, 0, "s1", c.ID, redirect); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no user reconnected it: %v", err)
+	}
+	if _, err := m.Reconnect(ctx, user, "", c.ID, redirect); err == nil {
+		t.Fatal("reconnected without a browser session")
+	}
+
+	// The same redirect URI: the client Dash registered is used again.
+	clients := len(f.clients)
+	_, q := reconnect(t, m, user, c.ID, redirect)
+	if q.Get("client_id") != c.Meta.ClientID || q.Get("redirect_uri") != redirect {
+		t.Fatalf("Reconnect on the same host: %v, want client %q", q, c.Meta.ClientID)
+	}
+	if len(f.clients) != clients {
+		t.Fatalf("registered again on the same host: %v", f.clients)
+	}
+
+	// Another host: a client Dash registered is registered again for it.
+	to, q := reconnect(t, m, user, c.ID, redirect2)
+	id := q.Get("client_id")
+	if id == c.Meta.ClientID || f.clients[id] != redirect2 || q.Get("redirect_uri") != redirect2 || len(f.clients) != clients+1 {
+		t.Fatalf("Reconnect on another host: %v, clients %v", q, f.clients)
+	}
+	got, _ := st.MCPConnection(c.ID)
+	if got.Meta.ClientID != id || !got.Meta.Registered || got.Meta.RedirectURI != redirect2 || got.Meta.Org != 1 {
+		t.Fatalf("after Reconnect: %+v", got.Meta)
+	}
+
+	// Its sign-in finishes as a first one does, in the org it was made in.
+	got, err := m.Finish(ctx, nil, user, "s1", signIn(t, to))
+	if err != nil || got.Status != store.MCPConnected || got.AccessToken == "" || got.AccessToken == c.AccessToken {
+		t.Fatalf("Finish after Reconnect = %+v, %v", got, err)
+	}
+	if got.Meta.Org != 1 || got.Meta.ClientID != id {
+		t.Fatalf("after the new sign-in: %+v", got.Meta)
+	}
+	if last := (*events)[len(*events)-1]; last.Kind != "mcp.connect" || last.OrgID != 1 {
+		t.Errorf("audit = %+v", *events)
+	}
+}
+
+func TestReconnectUserClient(t *testing.T) {
+	m, st, user, _ := testManager(t)
+	f := newFake(t)
+	f.noRegister = true
+	f.clients["mine"] = redirect
+	ctx := context.Background()
+	c, to, err := m.Connect(ctx, nil, ConnectRequest{User: user, Org: 1, Session: "s1", URL: f.mcpURL(), RedirectURI: redirect, ClientID: "mine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Finish(ctx, nil, user, "s1", signIn(t, to)); err != nil {
+		t.Fatal(err)
+	}
+	// A client id the user gave is kept on another host too (it can't be
+	// registered again), with Dash's callback there.
+	_, q := reconnect(t, m, user, c.ID, redirect2)
+	if q.Get("client_id") != "mine" || q.Get("redirect_uri") != redirect2 || len(f.clients) != 1 {
+		t.Fatalf("Reconnect = %v, clients %v", q, f.clients)
+	}
+	got, _ := st.MCPConnection(c.ID)
+	if got.Meta.ClientID != "mine" || got.Meta.Registered || got.Meta.RedirectURI != redirect2 || got.Meta.Org != 1 {
+		t.Fatalf("after Reconnect: %+v", got.Meta)
+	}
+}
+
+func TestReconnectNoAuthNeeded(t *testing.T) {
+	m, st, user, _ := testManager(t)
+	f := newFake(t)
+	c := connect(t, m, f, user, "s1")
+	c.Status, c.Error = store.MCPSignIn, "Its access token expired."
+	if _, err := st.SaveMCPConnection(c); err != nil {
+		t.Fatal(err)
+	}
+	// The server now answers without a sign-in: it is connected at once.
+	f.mu.Lock()
+	f.open = true
+	f.mu.Unlock()
+	to, err := m.Reconnect(context.Background(), user, "s1", c.ID, redirect)
+	if err != nil || to != "" {
+		t.Fatalf("Reconnect = %q, %v", to, err)
+	}
+	got, _ := st.MCPConnection(c.ID)
+	if got.Status != store.MCPConnected || got.Error != "" || got.Meta.Org != 1 {
+		t.Fatalf("after Reconnect: %+v", got)
+	}
+}
+
 func TestServersNames(t *testing.T) {
 	m, _, user, _ := testManager(t)
 	f := newFake(t)

@@ -34,6 +34,7 @@ type fakeServer struct {
 	noPRM       bool              // no protected-resource metadata at all
 	headerPRM   bool              // the 401 names the metadata (else only the well-known place)
 	failRefresh bool              // refresh_token grants get invalid_grant
+	open        bool              // the MCP endpoint answers without a token
 	clients     map[string]string // client id → redirect URI
 	codes       map[string]fakeCode
 	access      map[string]bool
@@ -138,7 +139,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	case "/mcp", "/other":
 		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		f.seen = append(f.seen, r.Header.Get("Authorization"))
-		if !f.access[tok] {
+		if !f.open && !f.access[tok] {
 			if f.headerPRM {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="fake", resource_metadata="`+f.URL+`/.well-known/oauth-protected-resource/mcp"`)
 			} else {
