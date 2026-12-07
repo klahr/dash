@@ -421,7 +421,7 @@ func (n *Notifier) goal(ctx context.Context, ev model.Event) {
 	if !ok {
 		return
 	}
-	note.Goal = &GoalRef{ID: g.ID, Title: g.Title, Status: g.Status, URL: n.goalURL(g.ProjectID, g.ID)}
+	note.Goal = &GoalRef{ID: g.ID, Title: g.Title, Status: g.Status, URL: n.link(g.ProjectID, applink.Goal(g.ProjectID, g.ID))}
 	note.Message = g.Note
 	if seen == goalBlocked {
 		note.Goal.Blocked, note.Message = g.Blocked, g.Blocked
@@ -450,7 +450,7 @@ func (n *Notifier) issue(ctx context.Context, t model.Todo) {
 	if !ok {
 		return
 	}
-	note.Issue = &IssueRef{ID: t.ID, Title: TaskTitle(t), Severity: t.Finding.Severity(), URL: n.taskURL(t.ProjectID, t.ID)}
+	note.Issue = &IssueRef{ID: t.ID, Title: TaskTitle(t), Severity: t.Finding.Severity(), URL: n.link(t.ProjectID, applink.Task(t.ProjectID, t.ID))}
 	if loc := is.Location(); loc != "" {
 		note.Message = loc
 	}
@@ -515,7 +515,7 @@ func (n *Notifier) deploy(ctx context.Context, ev model.Event) {
 	if !ok {
 		return
 	}
-	note.Deploy = &DeployRef{ID: d.ID, Environment: d.Environment, Commit: d.Commit, Rollback: d.Rollback, URL: n.deployURL(d.ProjectID, d.ID)}
+	note.Deploy = &DeployRef{ID: d.ID, Environment: d.Environment, Commit: d.Commit, Rollback: d.Rollback, URL: n.link(d.ProjectID, applink.Deploy(d.ProjectID, d.ID))}
 	note.Message = d.Error
 	n.record(note, 0)
 	n.push(ctx, note)
@@ -577,104 +577,126 @@ func (n *Notifier) record(note Notification, user int64) {
 	}
 }
 
+// moment is what classify found to notify of, before the notification about
+// it is built.
+type moment struct {
+	kind    model.NotifyEvent
+	todoID  string
+	message string
+	perm    *PermissionRef
+	build   *BuildRef
+}
+
 // classify reports whether ev is a moment to notify of, as the web app
 // decides it (web/static/app/events.js onEvent): a task's status changing to
 // review, failed or merged; a new permission request; a build turning
 // failing.
 func (n *Notifier) classify(ev model.Event) (Notification, bool) {
-	var kind model.NotifyEvent
-	var todoID, message string
-	var permRef *PermissionRef
-	var build *BuildRef
+	var m moment
+	var ok bool
 	switch ev.Type {
 	case model.EvTodoDeleted:
 		delete(n.status, ev.TodoID)
-		return Notification{}, false
 	case model.EvTodoUpdated:
-		t, ok := ev.Data.(model.Todo)
-		if !ok {
-			return Notification{}, false
+		if t, isTodo := ev.Data.(model.Todo); isTodo {
+			m, ok = n.classifyTodo(t)
 		}
-		if t.IsParent() {
-			return Notification{}, false // a parent closing on its own isn't news: its tasks were
-		}
-		prev, known := n.status[t.ID]
-		n.status[t.ID] = t.Status
-		if !known || prev == t.Status {
-			return Notification{}, false
-		}
-		switch t.Status {
-		case model.StatusReview:
-			kind = model.NotifyReview
-			if a := t.AutoApproval; a != nil && !a.Approved && a.Failed != "" {
-				message = "Not approved automatically: " + a.Failed
-			}
-		case model.StatusFailed:
-			kind, message = model.NotifyFailed, t.Error
-		case model.StatusMerged:
-			kind = model.NotifyMerged
-			if t.NoChanges && t.MergedCommit == "" {
-				message = ClosedNoChanges
-			} else if a := t.AutoApproval; a != nil && a.Approved {
-				message = AutoApproved
-			}
-		default:
-			return Notification{}, false
-		}
-		todoID = t.ID
 	case model.EvPermission:
-		r, ok := ev.Data.(perm.Request)
-		if !ok || r.Decision != "" {
-			return Notification{}, false
-		}
-		kind, todoID = model.NotifyPermission, r.TodoID
-		permRef = &PermissionRef{ID: r.ID, Tool: r.Tool}
-		message = "Claude wants to use " + r.Tool
-		if r.Tool == perm.AskTool {
-			message = "Claude asks you a question"
-			if qs := perm.Questions(r.Input); len(qs) > 0 && qs[0].Question != "" {
-				message = "Claude asks: " + textutil.OneLine(qs[0].Question, 200)
-			}
+		if r, isReq := ev.Data.(perm.Request); isReq {
+			m, ok = classifyPermission(r)
 		}
 	case model.EvCI:
-		st, ok := ev.Data.(ci.Status)
-		if !ok {
-			return Notification{}, false
-		}
-		prev, known := n.ci[st.ProjectID]
-		n.ci[st.ProjectID] = st.State
-		if st.State != "failing" || !known || prev == "failing" {
-			return Notification{}, false
-		}
-		kind, todoID = model.NotifyBuild, st.TodoID
-		build = &BuildRef{Branch: st.Branch, SHA: st.SHA}
-		for _, r := range st.Runs {
-			if r.Failed() {
-				build.URL = r.URL
-				break
-			}
-		}
-		if todoID != "" {
-			message = "Claude is investigating"
+		if st, isCI := ev.Data.(ci.Status); isCI {
+			m, ok = n.classifyCI(st)
 		}
 	case model.EvCheckouts:
-		cs, ok := ev.Data.([]model.Checkout)
-		if !ok {
-			return Notification{}, false
+		if cs, isCs := ev.Data.([]model.Checkout); isCs {
+			m.kind, m.message = model.NotifyBehind, n.newlyStuck(ev.ProjectID, cs)
+			ok = m.message != ""
 		}
-		if message = n.newlyStuck(ev.ProjectID, cs); message == "" {
-			return Notification{}, false
-		}
-		kind = model.NotifyBehind
-	default:
+	}
+	if !ok {
 		return Notification{}, false
 	}
-	note, ok := n.build(kind, ev.ProjectID, todoID)
+	note, ok := n.build(m.kind, ev.ProjectID, m.todoID)
 	if !ok {
 		return note, false
 	}
-	note.Message, note.Permission, note.Build = message, permRef, build
+	note.Message, note.Permission, note.Build = m.message, m.perm, m.build
 	return note, true
+}
+
+// classifyTodo notes t's status and reports a change to review, failed or
+// merged.
+func (n *Notifier) classifyTodo(t model.Todo) (moment, bool) {
+	if t.IsParent() {
+		return moment{}, false // a parent closing on its own isn't news: its tasks were
+	}
+	prev, known := n.status[t.ID]
+	n.status[t.ID] = t.Status
+	if !known || prev == t.Status {
+		return moment{}, false
+	}
+	m := moment{todoID: t.ID}
+	switch t.Status {
+	case model.StatusReview:
+		m.kind = model.NotifyReview
+		if a := t.AutoApproval; a != nil && !a.Approved && a.Failed != "" {
+			m.message = "Not approved automatically: " + a.Failed
+		}
+	case model.StatusFailed:
+		m.kind, m.message = model.NotifyFailed, t.Error
+	case model.StatusMerged:
+		m.kind = model.NotifyMerged
+		if t.NoChanges && t.MergedCommit == "" {
+			m.message = ClosedNoChanges
+		} else if a := t.AutoApproval; a != nil && a.Approved {
+			m.message = AutoApproved
+		}
+	default:
+		return moment{}, false
+	}
+	return m, true
+}
+
+// classifyPermission reports an undecided permission request.
+func classifyPermission(r perm.Request) (moment, bool) {
+	if r.Decision != "" {
+		return moment{}, false
+	}
+	m := moment{
+		kind:    model.NotifyPermission,
+		todoID:  r.TodoID,
+		perm:    &PermissionRef{ID: r.ID, Tool: r.Tool},
+		message: "Claude wants to use " + r.Tool,
+	}
+	if r.Tool == perm.AskTool {
+		m.message = "Claude asks you a question"
+		if qs := perm.Questions(r.Input); len(qs) > 0 && qs[0].Question != "" {
+			m.message = "Claude asks: " + textutil.OneLine(qs[0].Question, 200)
+		}
+	}
+	return m, true
+}
+
+// classifyCI notes the project's build state and reports it turning failing.
+func (n *Notifier) classifyCI(st ci.Status) (moment, bool) {
+	prev, known := n.ci[st.ProjectID]
+	n.ci[st.ProjectID] = st.State
+	if st.State != "failing" || !known || prev == "failing" {
+		return moment{}, false
+	}
+	m := moment{kind: model.NotifyBuild, todoID: st.TodoID, build: &BuildRef{Branch: st.Branch, SHA: st.SHA}}
+	for _, r := range st.Runs {
+		if r.Failed() {
+			m.build.URL = r.URL
+			break
+		}
+	}
+	if m.todoID != "" {
+		m.message = "Claude is investigating"
+	}
+	return m, true
 }
 
 // newlyStuck notes which runners' checkouts of project pid are left behind
@@ -723,7 +745,7 @@ func (n *Notifier) build(kind model.NotifyEvent, projectID, todoID string) (Noti
 	if todoID != "" {
 		if t, err := n.Store.GetTodo(todoID); err == nil {
 			projectID = t.ProjectID
-			note.Task = &TaskRef{ID: t.ID, Title: TaskTitle(t), Status: t.Status, URL: n.taskURL(t.ProjectID, t.ID)}
+			note.Task = &TaskRef{ID: t.ID, Title: TaskTitle(t), Status: t.Status, URL: n.link(t.ProjectID, applink.Task(t.ProjectID, t.ID))}
 			note.creator = t.CreatedBy
 		}
 	}
@@ -745,31 +767,14 @@ func (n *Notifier) origin(projectID string) string {
 	return strings.TrimRight(n.Origin(projectID), "/")
 }
 
-// goalURL opens the goal in Dash's web app.
-func (n *Notifier) goalURL(projectID, goalID string) string {
+// link is path (an applink path) in Dash's web app for the project, or ""
+// when there is no origin to link to.
+func (n *Notifier) link(projectID, path string) string {
 	o := n.origin(projectID)
 	if o == "" {
 		return ""
 	}
-	return o + applink.Goal(projectID, goalID)
-}
-
-// deployURL opens the deploy over the project's pipeline on Releases.
-func (n *Notifier) deployURL(projectID, deployID string) string {
-	o := n.origin(projectID)
-	if o == "" {
-		return ""
-	}
-	return o + applink.Deploy(projectID, deployID)
-}
-
-// taskURL opens the task in Dash's web app.
-func (n *Notifier) taskURL(projectID, todoID string) string {
-	o := n.origin(projectID)
-	if o == "" {
-		return ""
-	}
-	return o + applink.Task(projectID, todoID)
+	return o + path
 }
 
 // TaskTitle is how a task is named: its title, else its prompt's first line.

@@ -900,71 +900,20 @@ export function startAdd(plan = null) {
   const f = $("#new-project"), r = sheetRunner(), mode = plan?.mode || hubMode();
   if (np.run || !r || !newProjectReady(mode).ready) return false;
   const body = Object.fromEntries(new FormData(f));
-  // The deploy command is a script: its lines as the textarea has them.
-  const commands = { run_command: body.run_command, test_command: body.test_command, deploy_command: f.deploy_command.value };
+  // The project's settings both kinds send: the agent (Claude Code is the
+  // default: a project on it names none) and the commands. The deploy
+  // command is a script: its lines as the textarea has them.
+  const fields = { agent: body.agent && body.agent !== "claude" ? body.agent : "",
+    run_command: body.run_command, test_command: body.test_command, deploy_command: f.deploy_command.value };
   const run = { mode, r, name: (body.name || "").trim(), remote: "", project: null, made: null, done: false, steps: [], plan };
-  // Claude Code is the default: a project on it names none.
-  const agent = body.agent && body.agent !== "claude" ? body.agent : "";
   const id = encodeURIComponent(r.id);
   const step = (label, fn) => run.steps.push({ label, fn, state: "wait", detail: "", actions: null });
   if (mode === "local") {
-    run.title = `Creating ${run.name}`;
-    step(`Creating the repository on ${r.name}`, async (s) => {
-      run.project = await api("POST", `/api/runners/${id}/projects`, { name: run.name, agent, ...commands });
-      s.label = `Created ${run.project.name} on ${r.name}, local only`;
-    });
+    localSteps(run, step, id, fields);
   } else {
-    if (mode === "gh") {
-      run.remote = `https://github.com/${ghState.pick.nameWithOwner}.git`;
-      run.name ||= ghState.pick.name;
-      run.title = `Adding ${ghState.pick.nameWithOwner}`;
-    } else if (mode === "url") {
-      run.remote = body.remote_url.trim();
-      run.name ||= fromURL(run.remote);
-      run.title = `Adding ${fromURL(run.remote)}`;
-    } else {
-      // owner/name: the owner is part of what was created, so a try with
-      // another owner creates that one.
-      const want = { runner: r.id, name: newRepo().full, public: !!body.github_public };
-      run.title = `Creating ${want.name}`;
-      step("Creating GitHub repository", async (s) => {
-        // Created already, by a try that failed later on: not again.
-        const same = np.created && np.created.runner === want.runner && np.created.name === want.name;
-        const repo = same ? np.created.repo : await api("POST", `/api/runners/${id}/github-repos`, { name: want.name, public: want.public });
-        np.created = { ...want, repo };
-        ghState.cache.delete(r.id);
-        run.remote = `https://github.com/${repo.name}.git`;
-        run.name ||= repo.name.split("/").pop();
-        s.label = `Created ${repo.name} on GitHub`;
-      });
-    }
-    step("Adding project", async (s) => {
-      const runsOn = parseLabels(body.runs_on);
-      run.project = await api("POST", "/api/projects", { name: run.name, remote_url: run.remote, clone_url: (body.clone_url || "").trim(),
-        runs_on: runsOn.length ? runsOn : defaultRunsOn(r), deploy_runs_on: parseLabels(body.deploy_runs_on), agent, ...commands }, "");
-      np.created = null;
-      s.label = `Added ${run.project.name}`;
-    });
-    step(`${r.name} cloning`, async (s) => {
-      if (!servesProject(r, run.project)) {
-        s.state = "note";
-        s.label = `${r.name} lacks the labels ${run.project.name} runs on: a runner with them clones it when it first gets work`;
-        return;
-      }
-      const call = api("POST", `/api/runners/${id}/links`, { project_id: run.project.id });
-      call.catch(() => {});
-      let res;
-      try {
-        res = await Promise.race([call, new Promise((ok) => setTimeout(() => ok(null), CLONE_WAIT_MS))]);
-      } catch (e) {
-        if (![403, 404, 405].includes(e.status)) throw e;
-        res = null; // can't ask: it clones when it first gets work
-      }
-      if (res?.clone_error) throw new Error(res.clone_error);
-      if (res?.cloned) { s.label = `Cloned on ${r.name}`; return; }
-      s.state = "note";
-      s.label = res ? `${r.name} is offline: it clones the project when it is back` : `Clone started on ${r.name}`;
-    });
+    remoteSourceSteps(run, step, id, body);
+    addProjectStep(run, step, body, fields);
+    cloneStep(run, step, id);
   }
   if (plan) planSteps(run, step);
   np.run = run;
@@ -973,6 +922,85 @@ export function startAdd(plan = null) {
   $("#new-project-progress-title").focus(); // the button that had it is gone
   runAdd(run).catch(fail);
   return true;
+}
+
+// localSteps creates a local-only project on the runner itself.
+function localSteps(run, step, id, fields) {
+  const { r } = run;
+  run.title = `Creating ${run.name}`;
+  step(`Creating the repository on ${r.name}`, async (s) => {
+    run.project = await api("POST", `/api/runners/${id}/projects`, { name: run.name, ...fields });
+    s.label = `Created ${run.project.name} on ${r.name}, local only`;
+  });
+}
+
+// remoteSourceSteps sets the remote the project is added from: the GitHub
+// repository picked, the URL typed, or (a step) a new GitHub repository.
+function remoteSourceSteps(run, step, id, body) {
+  const { mode, r } = run;
+  if (mode === "gh") {
+    run.remote = `https://github.com/${ghState.pick.nameWithOwner}.git`;
+    run.name ||= ghState.pick.name;
+    run.title = `Adding ${ghState.pick.nameWithOwner}`;
+    return;
+  }
+  if (mode === "url") {
+    run.remote = body.remote_url.trim();
+    run.name ||= fromURL(run.remote);
+    run.title = `Adding ${fromURL(run.remote)}`;
+    return;
+  }
+  // owner/name: the owner is part of what was created, so a try with
+  // another owner creates that one.
+  const want = { runner: r.id, name: newRepo().full, public: !!body.github_public };
+  run.title = `Creating ${want.name}`;
+  step("Creating GitHub repository", async (s) => {
+    // Created already, by a try that failed later on: not again.
+    const same = np.created && np.created.runner === want.runner && np.created.name === want.name;
+    const repo = same ? np.created.repo : await api("POST", `/api/runners/${id}/github-repos`, { name: want.name, public: want.public });
+    np.created = { ...want, repo };
+    ghState.cache.delete(r.id);
+    run.remote = `https://github.com/${repo.name}.git`;
+    run.name ||= repo.name.split("/").pop();
+    s.label = `Created ${repo.name} on GitHub`;
+  });
+}
+
+// addProjectStep adds the project on the hub, from run.remote.
+function addProjectStep(run, step, body, fields) {
+  step("Adding project", async (s) => {
+    const runsOn = parseLabels(body.runs_on);
+    run.project = await api("POST", "/api/projects", { name: run.name, remote_url: run.remote, clone_url: (body.clone_url || "").trim(),
+      runs_on: runsOn.length ? runsOn : defaultRunsOn(run.r), deploy_runs_on: parseLabels(body.deploy_runs_on), ...fields }, "");
+    np.created = null;
+    s.label = `Added ${run.project.name}`;
+  });
+}
+
+// cloneStep has the runner clone the new project at once, waiting up to
+// CLONE_WAIT_MS for it.
+function cloneStep(run, step, id) {
+  const { r } = run;
+  step(`${r.name} cloning`, async (s) => {
+    if (!servesProject(r, run.project)) {
+      s.state = "note";
+      s.label = `${r.name} lacks the labels ${run.project.name} runs on: a runner with them clones it when it first gets work`;
+      return;
+    }
+    const call = api("POST", `/api/runners/${id}/links`, { project_id: run.project.id });
+    call.catch(() => {});
+    let res;
+    try {
+      res = await Promise.race([call, new Promise((ok) => setTimeout(() => ok(null), CLONE_WAIT_MS))]);
+    } catch (e) {
+      if (![403, 404, 405].includes(e.status)) throw e;
+      res = null; // can't ask: it clones when it first gets work
+    }
+    if (res?.clone_error) throw new Error(res.clone_error);
+    if (res?.cloned) { s.label = `Cloned on ${r.name}`; return; }
+    s.state = "note";
+    s.label = res ? `${r.name} is offline: it clones the project when it is back` : `Clone started on ${r.name}`;
+  });
 }
 
 // planSteps adds a plan's steps after the project's: BRIEF.md and CLAUDE.md

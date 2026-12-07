@@ -139,6 +139,22 @@ func (s *Server) runScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+// scanUpdate is what updateScan is sent: each field set changes the scan's
+// setting, the others are kept.
+type scanUpdate struct {
+	Enabled         *bool     `json:"enabled"`
+	Schedule        *string   `json:"schedule"`
+	Reset           bool      `json:"reset"`
+	ApproveTools    *[]string `json:"approve_tools"`
+	ApproveSchedule *string   `json:"approve_schedule"`
+	Early           *struct {
+		On          *bool   `json:"on"`
+		When        *string `json:"when"`
+		LeadMinutes *int    `json:"lead_minutes"`
+		MaxPercent  *int    `json:"max_percent"`
+	} `json:"early"`
+}
+
 // updateScan turns a scan's schedule on or off or changes its expression;
 // reset goes back to the template's. For a repository template it also
 // approves the tools and schedule the template asks for: approve_tools and
@@ -151,20 +167,8 @@ func (s *Server) updateScan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Enabled         *bool     `json:"enabled"`
-		Schedule        *string   `json:"schedule"`
-		Reset           bool      `json:"reset"`
-		ApproveTools    *[]string `json:"approve_tools"`
-		ApproveSchedule *string   `json:"approve_schedule"`
-		Early           *struct {
-			On          *bool   `json:"on"`
-			When        *string `json:"when"`
-			LeadMinutes *int    `json:"lead_minutes"`
-			MaxPercent  *int    `json:"max_percent"`
-		} `json:"early"`
-	}
-	if err := decode(r, &req); err != nil {
+	var u scanUpdate
+	if err := decode(r, &u); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -173,99 +177,119 @@ func (s *Server) updateScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, fmt.Errorf("%w %q", scan.ErrNoScan, r.PathValue("name")))
 		return
 	}
-	trusted := t.Trusted()
-	if req.ApproveTools != nil && len(*req.ApproveTools) > 0 && !slices.Equal(*req.ApproveTools, t.Tools) {
-		writeErr(w, fmt.Errorf("%w: scan %q asks for other tools by now (%s); reload and approve again", errBadRequest, t.Name, strings.Join(t.Tools, ", ")))
+	if err := u.check(t); err != nil {
+		writeErr(w, err)
 		return
 	}
-	if req.ApproveSchedule != nil && (trusted || *req.ApproveSchedule == "" || *req.ApproveSchedule != t.Schedule) {
-		writeErr(w, fmt.Errorf("%w: scan %q has another schedule by now (%q); reload and approve again", errBadRequest, t.Name, t.Schedule))
-		return
-	}
-	if req.Schedule != nil {
-		*req.Schedule = strings.TrimSpace(*req.Schedule)
-		if *req.Schedule != "" {
-			if _, err := scan.ParseCron(*req.Schedule); err != nil {
-				writeErr(w, fmt.Errorf("%w: %w", errBadRequest, err))
-				return
-			}
-		}
-	}
-	apply := func(st *model.ScanSetting) {
-		if req.Reset {
-			st.Enabled, st.Schedule, st.ApprovedSchedule, st.Early = nil, "", "", nil
-		}
-		if req.Schedule != nil {
-			st.Schedule = *req.Schedule
-			if st.Schedule == t.Schedule {
-				// The template's: for a repository template, typing it in
-				// approves it.
-				st.Schedule = ""
-				if !trusted && t.Schedule != "" {
-					st.ApprovedSchedule = t.Schedule
-				}
-			}
-		}
-		if req.ApproveSchedule != nil {
-			st.Schedule, st.ApprovedSchedule = "", *req.ApproveSchedule
-			on := true
-			st.Enabled = &on
-		}
-		if req.Enabled != nil {
-			st.Enabled = req.Enabled
-			// Turning on a repository template's schedule that was never
-			// approved approves the one shown, the template's.
-			if *req.Enabled && !trusted && st.Schedule == "" && st.ApprovedSchedule == "" {
-				st.ApprovedSchedule = t.Schedule
-			}
-		}
-		if req.ApproveTools != nil {
-			st.ApprovedTools = slices.Clone(*req.ApproveTools)
-		}
-		if e := req.Early; e != nil {
-			var x model.EarlyRun
-			if st.Early != nil {
-				x = *st.Early
-			}
-			set(&x.On, e.On)
-			set(&x.When, e.When)
-			set(&x.LeadMinutes, e.LeadMinutes)
-			set(&x.MaxPercent, e.MaxPercent)
-			st.Early = &x
-			if *st.Early == (model.EarlyRun{}) {
-				st.Early = nil
-			}
-			if st.ScheduledBy == 0 {
-				st.ScheduledBy = sv.c.User
-			}
-		}
-		if req.Reset || req.Schedule != nil || req.ApproveSchedule != nil || (req.Enabled != nil && *req.Enabled) {
-			// Its scheduled runs are theirs: on a hub, on their runners.
-			st.ScheduledBy = sv.c.User
-		}
-	}
+	user := sv.c.User
+	apply := func(st *model.ScanSetting) { u.apply(st, t, user) }
 	// Check the outcome before saving it.
 	next, _ := sv.data.ScanSetting(p.ID, t.Name)
 	apply(&next)
-	if req.Enabled != nil && *req.Enabled && !scan.Effective(t, next, true).Enabled {
-		writeErr(w, fmt.Errorf("%w: scan %q has no schedule; set one first", errBadRequest, t.Name))
+	if err := validScanOutcome(t, next, &u); err != nil {
+		writeErr(w, err)
 		return
-	}
-	if next.Early != nil {
-		if err := scan.ValidEarly(*next.Early); err != nil {
-			writeErr(w, fmt.Errorf("%w: early: %w", errBadRequest, err))
-			return
-		}
-		if req.Early != nil && next.Early.On && scan.Effective(t, next, true).Cron == "" {
-			writeErr(w, fmt.Errorf("%w: scan %q has no schedule; set one before it can run early", errBadRequest, t.Name))
-			return
-		}
 	}
 	if _, err := sv.data.SetScanSetting(p.ID, t.Name, apply); err != nil {
 		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, sv.scanInfo(p.ID, t))
+}
+
+// check refuses approvals of tools or a schedule template t no longer asks
+// for, and a schedule that doesn't parse. It trims the schedule.
+func (u *scanUpdate) check(t scan.Template) error {
+	if u.ApproveTools != nil && len(*u.ApproveTools) > 0 && !slices.Equal(*u.ApproveTools, t.Tools) {
+		return fmt.Errorf("%w: scan %q asks for other tools by now (%s); reload and approve again", errBadRequest, t.Name, strings.Join(t.Tools, ", "))
+	}
+	if u.ApproveSchedule != nil && (t.Trusted() || *u.ApproveSchedule == "" || *u.ApproveSchedule != t.Schedule) {
+		return fmt.Errorf("%w: scan %q has another schedule by now (%q); reload and approve again", errBadRequest, t.Name, t.Schedule)
+	}
+	if u.Schedule != nil {
+		*u.Schedule = strings.TrimSpace(*u.Schedule)
+		if *u.Schedule != "" {
+			if _, err := scan.ParseCron(*u.Schedule); err != nil {
+				return fmt.Errorf("%w: %w", errBadRequest, err)
+			}
+		}
+	}
+	return nil
+}
+
+// apply changes st, the setting of template t, as u asks; user is who asks,
+// and whose the scan's scheduled runs become.
+func (u *scanUpdate) apply(st *model.ScanSetting, t scan.Template, user int64) {
+	trusted := t.Trusted()
+	if u.Reset {
+		st.Enabled, st.Schedule, st.ApprovedSchedule, st.Early = nil, "", "", nil
+	}
+	if u.Schedule != nil {
+		st.Schedule = *u.Schedule
+		if st.Schedule == t.Schedule {
+			// The template's: for a repository template, typing it in
+			// approves it.
+			st.Schedule = ""
+			if !trusted && t.Schedule != "" {
+				st.ApprovedSchedule = t.Schedule
+			}
+		}
+	}
+	if u.ApproveSchedule != nil {
+		st.Schedule, st.ApprovedSchedule = "", *u.ApproveSchedule
+		on := true
+		st.Enabled = &on
+	}
+	if u.Enabled != nil {
+		st.Enabled = u.Enabled
+		// Turning on a repository template's schedule that was never
+		// approved approves the one shown, the template's.
+		if *u.Enabled && !trusted && st.Schedule == "" && st.ApprovedSchedule == "" {
+			st.ApprovedSchedule = t.Schedule
+		}
+	}
+	if u.ApproveTools != nil {
+		st.ApprovedTools = slices.Clone(*u.ApproveTools)
+	}
+	if e := u.Early; e != nil {
+		var x model.EarlyRun
+		if st.Early != nil {
+			x = *st.Early
+		}
+		set(&x.On, e.On)
+		set(&x.When, e.When)
+		set(&x.LeadMinutes, e.LeadMinutes)
+		set(&x.MaxPercent, e.MaxPercent)
+		st.Early = &x
+		if *st.Early == (model.EarlyRun{}) {
+			st.Early = nil
+		}
+		if st.ScheduledBy == 0 {
+			st.ScheduledBy = user
+		}
+	}
+	if u.Reset || u.Schedule != nil || u.ApproveSchedule != nil || (u.Enabled != nil && *u.Enabled) {
+		// Its scheduled runs are theirs: on a hub, on their runners.
+		st.ScheduledBy = user
+	}
+}
+
+// validScanOutcome refuses next, template t's setting after u, when it turns
+// on a scan with no schedule or its run-early settings don't hold.
+func validScanOutcome(t scan.Template, next model.ScanSetting, u *scanUpdate) error {
+	if u.Enabled != nil && *u.Enabled && !scan.Effective(t, next, true).Enabled {
+		return fmt.Errorf("%w: scan %q has no schedule; set one first", errBadRequest, t.Name)
+	}
+	if next.Early == nil {
+		return nil
+	}
+	if err := scan.ValidEarly(*next.Early); err != nil {
+		return fmt.Errorf("%w: early: %w", errBadRequest, err)
+	}
+	if u.Early != nil && next.Early.On && scan.Effective(t, next, true).Cron == "" {
+		return fmt.Errorf("%w: scan %q has no schedule; set one before it can run early", errBadRequest, t.Name)
+	}
+	return nil
 }
 
 // scanRequest is a Dash scan as the editor sends it.

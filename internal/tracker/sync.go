@@ -393,15 +393,7 @@ func (w *worker) inbound(ctx context.Context, it Item) error {
 		return err
 	}
 	if it.Deleted {
-		// The todo stays, Dash-only: a detached link keeps it from getting
-		// a new card.
-		delete(w.byExt, l.Ref.ID)
-		l.Ref = Ref{Provider: l.Ref.Provider}
-		if err := w.save(l); err != nil {
-			return err
-		}
-		_, err := w.m.Store.SetExternalRef(id, nil)
-		return err
+		return w.detachDeleted(id, l)
 	}
 	ef := w.extFields(it)
 	st := &l.st
@@ -420,6 +412,45 @@ func (w *worker) inbound(ctx context.Context, it Item) error {
 	dashAt := t.UpdatedAt
 	dashWins := func(dashChanged bool) bool { return dashChanged && dashAt.After(it.UpdatedAt) }
 
+	notes, err := w.applyCardEdits(&t, l, ef, df, dashWins)
+	if err != nil {
+		return err
+	}
+	if err := w.applyCardDeps(&t, l, ef, df, dashWins); err != nil {
+		return err
+	}
+	if ef.Column != st.Ext.Column {
+		col, note, err := w.moveFromTracker(ctx, &t, l, ef.Column, dashWins(df.Column != st.Dash.Column))
+		if err != nil {
+			return err
+		}
+		st.Ext.Column = col
+		if note != "" {
+			notes = append(notes, note)
+		}
+	}
+	l.ExtVersion = it.Version
+	return w.postNotes(ctx, l, notes)
+}
+
+// detachDeleted handles a card deleted in the tracker: the todo stays,
+// Dash-only, and a detached link keeps it from getting a new card.
+func (w *worker) detachDeleted(id string, l *link) error {
+	delete(w.byExt, l.Ref.ID)
+	l.Ref = Ref{Provider: l.Ref.Provider}
+	if err := w.save(l); err != nil {
+		return err
+	}
+	_, err := w.m.Store.SetExternalRef(id, nil)
+	return err
+}
+
+// applyCardEdits applies the card's title, priority and description to *t,
+// each unless Dash changed it after the tracker did, and notes them in l as
+// synced. It returns notes to post on the card: a description that waits for
+// the task to be queued again.
+func (w *worker) applyCardEdits(t *model.Todo, l *link, ef, df fields, dashWins func(bool) bool) ([]string, error) {
+	st := &l.st
 	var title, prompt *string
 	var prio **int
 	var notes []string
@@ -449,69 +480,72 @@ func (w *worker) inbound(ctx context.Context, it Item) error {
 		}
 		st.Ext.Body = ef.Body
 	}
-	if title != nil || prompt != nil || prio != nil {
-		nt, err := w.m.Store.UpdateTodo(id, func(x *model.Todo) error {
-			if title != nil {
-				x.Title = *title
-			}
-			if prio != nil {
-				x.Priority = *prio
-			}
-			if prompt != nil && PromptEditable(x.Status) {
-				x.Prompt = *prompt
-				if x.SessionID != "" {
-					x.Feedback = append(x.Feedback, descriptionNote(w.be.Name(), *prompt))
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		t = nt
+	if title == nil && prompt == nil && prio == nil {
+		return notes, nil
+	}
+	nt, err := w.m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 		if title != nil {
-			st.Dash.Title = t.Title
+			x.Title = *title
 		}
 		if prio != nil {
-			st.Dash.Priority = t.Priority
+			x.Priority = *prio
 		}
-		if prompt != nil && t.Prompt == *prompt {
-			st.Dash.Body = t.Prompt
-		}
-	}
-	if !slices.Equal(ef.Deps, st.Ext.Deps) {
-		if !dashWins(!slices.Equal(df.Deps, st.Dash.Deps)) {
-			deps := w.todoIDs(ef.Deps)
-			nt, err := w.m.Store.UpdateTodo(id, func(x *model.Todo) error {
-				// Keep dependencies on Dash-only todos the card can't name.
-				for _, d := range x.DependsOn {
-					if l, ok := w.links[d]; !ok || l.Ref.ID == "" {
-						deps = append(deps, d)
-					}
-				}
-				x.DependsOn = deps
-				return nil
-			})
-			if err == nil {
-				t = nt
-				st.Dash.Deps = w.dashFields(t).Deps
-			} else if !errors.Is(err, store.ErrBadDependency) {
-				return err
+		if prompt != nil && PromptEditable(x.Status) {
+			x.Prompt = *prompt
+			if x.SessionID != "" {
+				x.Feedback = append(x.Feedback, descriptionNote(w.be.Name(), *prompt))
 			}
 		}
-		st.Ext.Deps = ef.Deps
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	if ef.Column != st.Ext.Column {
-		col, note, err := w.moveFromTracker(ctx, &t, l, ef.Column, dashWins(df.Column != st.Dash.Column))
-		if err != nil {
+	*t = nt
+	if title != nil {
+		st.Dash.Title = t.Title
+	}
+	if prio != nil {
+		st.Dash.Priority = t.Priority
+	}
+	if prompt != nil && t.Prompt == *prompt {
+		st.Dash.Body = t.Prompt
+	}
+	return notes, nil
+}
+
+// applyCardDeps applies the card's dependencies to *t, unless Dash changed
+// them after the tracker did, keeping those on Dash-only todos the card can't
+// name. Dependencies the store refuses (a cycle) are left as they are.
+func (w *worker) applyCardDeps(t *model.Todo, l *link, ef, df fields, dashWins func(bool) bool) error {
+	st := &l.st
+	if slices.Equal(ef.Deps, st.Ext.Deps) {
+		return nil
+	}
+	if !dashWins(!slices.Equal(df.Deps, st.Dash.Deps)) {
+		deps := w.todoIDs(ef.Deps)
+		nt, err := w.m.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+			for _, d := range x.DependsOn {
+				if l, ok := w.links[d]; !ok || l.Ref.ID == "" {
+					deps = append(deps, d)
+				}
+			}
+			x.DependsOn = deps
+			return nil
+		})
+		if err == nil {
+			*t = nt
+			st.Dash.Deps = w.dashFields(nt).Deps
+		} else if !errors.Is(err, store.ErrBadDependency) {
 			return err
 		}
-		st.Ext.Column = col
-		if note != "" {
-			notes = append(notes, note)
-		}
 	}
-	l.ExtVersion = it.Version
+	st.Ext.Deps = ef.Deps
+	return nil
+}
+
+// postNotes posts notes on the card and saves l.
+func (w *worker) postNotes(ctx context.Context, l *link, notes []string) error {
 	for _, n := range notes {
 		if err := w.comment(ctx, l, n); err != nil {
 			_ = w.save(l)

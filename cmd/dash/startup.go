@@ -904,93 +904,18 @@ func (a *app) configureServer() {
 // setupHub wires the hub: billing, notifications, external boards, and the
 // runners it dispatches tasks to.
 func (a *app) setupHub() {
-	o, st, events, ctx, apiSrv, authn, todos := a.o, a.st, a.events, a.ctx, a.apiSrv, a.authn, a.todos
-	apiSrv.Billing = configureBilling(st.Accounts(), billing.Config{
-		SecretKey:         o.stripeKey,
-		WebhookSecret:     o.stripeWebhook,
-		PriceID:           o.stripePrice,
-		IndividualPriceID: o.stripeIndividual,
-		IndividualPrice:   apiSrv.Brand.IndividualPrice,
-		TrialDays:         o.trialDays,
-		Grace:             o.billingGrace,
-		PublicURL:         o.publicURL,
-		TermsURL:          absURL(o.publicURL, apiSrv.Brand.TermsURL),
-		PrivacyURL:        absURL(o.publicURL, apiSrv.Brand.PrivacyURL),
-	})
-	if missing := apiSrv.Brand.MissingLegal(); apiSrv.Billing != nil && len(missing) > 0 {
-		slog.Warn("billing on without terms, privacy policy or contact: publish them before you take payments (docs/privacy.md)",
-			"missing", strings.Join(missing, ", "))
-	}
-	if b := apiSrv.Billing; b != nil {
-		authn.OnMembersChanged, authn.InviteNotice = b.MembersChanged, b.InviteNotice
-		todos.Hold, a.scheduler.Hold = b.Hold, b.Hold
-		b.OnChange = func(int64) { todos.Kick() }
-	}
-	// Outgoing notification webhooks; a runner's hub sends its own.
-	// Strangers may create webhooks when billing is on or signup is
-	// open, and anyone who takes over an account can on an
-	// internet-facing hub: none of them may reach this hub's network by
-	// default.
-	public := apiSrv.Billing != nil || authn.SignupOpen() || a.exposed.Public()
-	wp := o.webhookPrivate
-	allowPrivate, err := webhookPrivateAllowed(wp, public)
-	if err != nil {
-		fatal("-webhook-private", "err", err)
-	}
-	if allowPrivate && a.exposed.Public() {
-		slog.Warn("UNSAFE: notification webhooks of this internet-facing hub may reach private, loopback and link-local addresses " +
-			"(-webhook-private=" + wp + "): whoever takes over an account can probe this hub's network")
-	}
-	notifier := a.newNotifier(allowPrivate)
-	// Admin notifications: email too when SMTP is set up, and new
-	// accounts from signup, invitations and Google sign-in.
-	notifier.Mail, notifier.Brand = authn.Mailer(), apiSrv.Brand.Name
-	authn.OnSignup = func(u store.User, org, via string) {
-		notifier.Signup(notify.AccountRef{ID: u.ID, Username: u.Username, Email: u.Email, Org: org, Via: via})
-	}
-	events.Observe = notifier.Observe
-	notifier.Start(ctx)
-	apiSrv.Notify = notifier
-	// Users' remote MCP servers: the hub signs in to them and proxies its
-	// runners' calls, so their tokens stay here.
-	mcpPrivate, err := webhookPrivateAllowed(o.mcpPrivate, true)
-	if err != nil {
-		fatal("-mcp-private", "err", err)
-	}
-	apiSrv.MCPExt = &mcpext.Manager{Store: st, AllowPrivate: mcpPrivate, Audit: authn.Audit}
-	go apiSrv.MCPExt.Run(ctx)
-	// Users' daily or weekly summaries, by email (when SMTP is set up)
-	// and to their personal webhooks: sent from here, never by runners.
-	if key, err := st.NotifyKey(notify.NewSummaryKey); err != nil {
-		slog.Warn("summaries off: key", "err", err)
-	} else if k, err := notify.ParseSummaryKey(key); err != nil {
-		slog.Warn("summaries off: key", "err", err)
-	} else {
-		apiSrv.Summaries = &notify.Summaries{Store: st, Notifier: notifier, Mail: authn.Mailer(), Key: k, Brand: apiSrv.Brand}
-		go apiSrv.Summaries.Run(ctx)
-	}
+	a.setupBilling()
+	notifier := a.setupNotifications()
+	a.setupMCPExt()
+	a.startSummaries(notifier)
+	a.apiSrv.ClaudeStatus, a.boards = a.startClaudeStatusAndBoards()
+	a.apiSrv.Trackers = a.boards
 
-	apiSrv.ClaudeStatus, a.boards = a.startClaudeStatusAndBoards()
-	apiSrv.Trackers = a.boards
-	if !allowPrivate {
-		slog.Info("notification webhooks may not reach private addresses (-webhook-private=on allows them)")
-	}
-
-	// Runners update themselves to the hub's release (none from source).
-	runners := &tunnel.Hub{Pub: events, Taken: apiSrv.Peers.Taken, PreviewURL: a.previews.URLTemplate, Accounts: st.Accounts(),
-		Release: runnerctl.ReleaseVersion(buildinfo.Version)}
-	apiSrv.Peers.Runners = runners
-	a.previews.Remote = runners // runners' previews, served here
-	if err := runners.Keep(filepath.Join(o.dataDir, "runners.json")); err != nil {
-		slog.Warn("read runners", "err", err)
-	}
-	// Projects that named their runners run on labels now, and none on
-	// the old label self-hosted.
-	dispatch.MigrateRunnerLinks(st, runners)
+	runners := a.newRunnersHub()
 	// Tasks of projects linked to runners go to them; the hub only
 	// coordinates.
 	d := a.newDispatcher(runners)
-	todos.Remote, apiSrv.Dispatch = d, d
+	a.todos.Remote, a.apiSrv.Dispatch = d, d
 	// While the hub doesn't run Claude, scans run their Claude part on
 	// a runner linked to the project (the hub keeps the runs and issues).
 	a.scans.Remote = d
@@ -1002,26 +927,143 @@ func (a *app) setupHub() {
 	// files, releases and commands are forwarded to its runners,
 	// GitHub's builds read with their gh. localrun refuses whatever
 	// would still try to run here.
-	a.builds.Git = api.RunnerGitHub{S: apiSrv}
-	// GitHub tells a hub GitHub can reach of its projects' builds with a
-	// webhook on each repository, registered with a runner's gh; builds
-	// are then polled only as a safety net. Without a public URL, or where
-	// a webhook can't be registered, Dash polls as before.
-	if o.publicURL != "" {
-		hooks := &ci.Hooks{Store: st, API: api.RunnerGitHub{S: apiSrv}, PublicURL: o.publicURL, Watcher: a.builds}
-		a.builds.Hooks, apiSrv.GitHubHooks = hooks, hooks
-		a.storeEvents.chain(hooks.Observe)
-		go hooks.Run(ctx)
-		slog.Info("github webhooks on", "url", strings.TrimRight(o.publicURL, "/")+ci.HookPath)
-	} else {
-		slog.Info("github webhooks off (no -public-url): builds are polled")
-	}
+	a.builds.Git = api.RunnerGitHub{S: a.apiSrv}
+	a.setupGitHubHooks()
 	a.merges.CleanupEvery, a.merges.PRPoll = 0, 0 // the runners clean up and follow pull requests
 	slog.Info("this hub runs nothing itself: tasks, scans, chats, git and project commands run on runners. Start `dash runner` on a computer with git and Claude Code (account menu → Runners → Add a runner)")
-	warnUnlinked(st.ListProjects())
+	warnUnlinked(a.st.ListProjects())
 	d.Start()
 	// Runners in maintenance update once the hub's tasks on them are done.
-	go runners.RunUpdates(ctx, 5*time.Second, d.Working)
+	go runners.RunUpdates(a.ctx, 5*time.Second, d.Working)
+}
+
+// setupBilling turns billing on when Stripe is configured, and has it hold
+// tasks and scans of accounts that aren't paid up.
+func (a *app) setupBilling() {
+	o, apiSrv := a.o, a.apiSrv
+	apiSrv.Billing = configureBilling(a.st.Accounts(), billing.Config{
+		SecretKey:         o.stripeKey,
+		WebhookSecret:     o.stripeWebhook,
+		PriceID:           o.stripePrice,
+		IndividualPriceID: o.stripeIndividual,
+		IndividualPrice:   apiSrv.Brand.IndividualPrice,
+		TrialDays:         o.trialDays,
+		Grace:             o.billingGrace,
+		PublicURL:         o.publicURL,
+		TermsURL:          absURL(o.publicURL, apiSrv.Brand.TermsURL),
+		PrivacyURL:        absURL(o.publicURL, apiSrv.Brand.PrivacyURL),
+	})
+	b := apiSrv.Billing
+	if b == nil {
+		return
+	}
+	if missing := apiSrv.Brand.MissingLegal(); len(missing) > 0 {
+		slog.Warn("billing on without terms, privacy policy or contact: publish them before you take payments (docs/privacy.md)",
+			"missing", strings.Join(missing, ", "))
+	}
+	a.authn.OnMembersChanged, a.authn.InviteNotice = b.MembersChanged, b.InviteNotice
+	a.todos.Hold, a.scheduler.Hold = b.Hold, b.Hold
+	todos := a.todos
+	b.OnChange = func(int64) { todos.Kick() }
+}
+
+// setupNotifications starts the hub's notifier (outgoing webhooks, admin
+// notifications and Web Push) on its events. Call it after setupBilling:
+// billing being on makes the hub public to webhooks.
+func (a *app) setupNotifications() *notify.Notifier {
+	authn, apiSrv := a.authn, a.apiSrv
+	// Outgoing notification webhooks; a runner's hub sends its own.
+	// Strangers may create webhooks when billing is on or signup is
+	// open, and anyone who takes over an account can on an
+	// internet-facing hub: none of them may reach this hub's network by
+	// default.
+	public := apiSrv.Billing != nil || authn.SignupOpen() || a.exposed.Public()
+	wp := a.o.webhookPrivate
+	allowPrivate, err := webhookPrivateAllowed(wp, public)
+	if err != nil {
+		fatal("-webhook-private", "err", err)
+	}
+	if allowPrivate && a.exposed.Public() {
+		slog.Warn("UNSAFE: notification webhooks of this internet-facing hub may reach private, loopback and link-local addresses " +
+			"(-webhook-private=" + wp + "): whoever takes over an account can probe this hub's network")
+	}
+	if !allowPrivate {
+		slog.Info("notification webhooks may not reach private addresses (-webhook-private=on allows them)")
+	}
+	notifier := a.newNotifier(allowPrivate)
+	// Admin notifications: email too when SMTP is set up, and new
+	// accounts from signup, invitations and Google sign-in.
+	notifier.Mail, notifier.Brand = authn.Mailer(), apiSrv.Brand.Name
+	authn.OnSignup = func(u store.User, org, via string) {
+		notifier.Signup(notify.AccountRef{ID: u.ID, Username: u.Username, Email: u.Email, Org: org, Via: via})
+	}
+	a.events.Observe = notifier.Observe
+	notifier.Start(a.ctx)
+	apiSrv.Notify = notifier
+	return notifier
+}
+
+// setupMCPExt runs users' remote MCP servers: the hub signs in to them and
+// proxies its runners' calls, so their tokens stay here.
+func (a *app) setupMCPExt() {
+	mcpPrivate, err := webhookPrivateAllowed(a.o.mcpPrivate, true)
+	if err != nil {
+		fatal("-mcp-private", "err", err)
+	}
+	a.apiSrv.MCPExt = &mcpext.Manager{Store: a.st, AllowPrivate: mcpPrivate, Audit: a.authn.Audit}
+	go a.apiSrv.MCPExt.Run(a.ctx)
+}
+
+// startSummaries sends users' daily or weekly summaries, by email (when SMTP
+// is set up) and to their personal webhooks: sent from here, never by
+// runners. Without the summaries' key they are off.
+func (a *app) startSummaries(notifier *notify.Notifier) {
+	key, err := a.st.NotifyKey(notify.NewSummaryKey)
+	if err != nil {
+		slog.Warn("summaries off: key", "err", err)
+		return
+	}
+	k, err := notify.ParseSummaryKey(key)
+	if err != nil {
+		slog.Warn("summaries off: key", "err", err)
+		return
+	}
+	a.apiSrv.Summaries = &notify.Summaries{Store: a.st, Notifier: notifier, Mail: a.authn.Mailer(), Key: k, Brand: a.apiSrv.Brand}
+	go a.apiSrv.Summaries.Run(a.ctx)
+}
+
+// newRunnersHub makes the hub's side of its runners' tunnels, with the
+// runners it knew from last time, and moves projects onto runner labels.
+func (a *app) newRunnersHub() *tunnel.Hub {
+	// Runners update themselves to the hub's release (none from source).
+	runners := &tunnel.Hub{Pub: a.events, Taken: a.apiSrv.Peers.Taken, PreviewURL: a.previews.URLTemplate, Accounts: a.st.Accounts(),
+		Release: runnerctl.ReleaseVersion(buildinfo.Version)}
+	a.apiSrv.Peers.Runners = runners
+	a.previews.Remote = runners // runners' previews, served here
+	if err := runners.Keep(filepath.Join(a.o.dataDir, "runners.json")); err != nil {
+		slog.Warn("read runners", "err", err)
+	}
+	// Projects that named their runners run on labels now, and none on
+	// the old label self-hosted.
+	dispatch.MigrateRunnerLinks(a.st, runners)
+	return runners
+}
+
+// setupGitHubHooks has GitHub tell a hub GitHub can reach of its projects'
+// builds with a webhook on each repository, registered with a runner's gh;
+// builds are then polled only as a safety net. Without a public URL, or where
+// a webhook can't be registered, Dash polls as before.
+func (a *app) setupGitHubHooks() {
+	o := a.o
+	if o.publicURL == "" {
+		slog.Info("github webhooks off (no -public-url): builds are polled")
+		return
+	}
+	hooks := &ci.Hooks{Store: a.st, API: api.RunnerGitHub{S: a.apiSrv}, PublicURL: o.publicURL, Watcher: a.builds}
+	a.builds.Hooks, a.apiSrv.GitHubHooks = hooks, hooks
+	a.storeEvents.chain(hooks.Observe)
+	go hooks.Run(a.ctx)
+	slog.Info("github webhooks on", "url", strings.TrimRight(o.publicURL, "/")+ci.HookPath)
 }
 
 // newNotifier makes the hub's notifier: outgoing webhooks (to private
