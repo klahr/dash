@@ -433,7 +433,6 @@ func hubCanTag(body []byte, denied error) []byte {
 // forwarded is a runner's answer to a forwarded request, with the runner's
 // project id replaced by the hub's.
 type forwarded struct {
-	runner tunnel.Runner
 	code   int
 	header http.Header
 	body   []byte
@@ -541,7 +540,7 @@ func (s *Server) forwardTo(r *http.Request, run tunnel.Runner, path string, body
 	}
 	rec := &recorder{header: http.Header{}, code: http.StatusOK}
 	px.ServeHTTP(rec, out)
-	res := forwarded{runner: run, code: rec.code, header: rec.header, body: rec.buf.Bytes()}
+	res := forwarded{code: rec.code, header: rec.header, body: rec.buf.Bytes()}
 	if from != "" && strings.Contains(res.header.Get("Content-Type"), "json") {
 		res.body = bytes.ReplaceAll(res.body, []byte(`"`+from+`"`), []byte(`"`+to+`"`))
 	}
