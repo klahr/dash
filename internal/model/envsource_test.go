@@ -112,7 +112,7 @@ func TestLegacySettingsRead(t *testing.T) {
 	if envs[0].DeployCommand != MergeBuildCommand("make", "./s") {
 		t.Errorf("build not merged on reading: %q", envs[0].DeployCommand)
 	}
-	if _, ok := envs[3].Legacy(); ok {
+	if envs[3].legacy != nil {
 		t.Error("an environment with a source kept old settings")
 	}
 	clean, err := CleanEnvironments(envs)
@@ -128,7 +128,7 @@ func TestLegacySettingsRead(t *testing.T) {
 		if e.Source != w.source || e.PromoteFrom != w.from || e.IncludePrereleases != w.pre || e.AutoDeploy != w.auto || e.RequireTests != w.tests {
 			t.Errorf("%s: %+v", e.Name, e)
 		}
-		if _, ok := e.Legacy(); ok {
+		if e.legacy != nil {
 			t.Errorf("%s: old settings kept after cleaning", e.Name)
 		}
 	}
@@ -139,7 +139,7 @@ func TestLegacySettingsRead(t *testing.T) {
 		}
 	}
 	// The caller's environments are left as they were.
-	if _, ok := envs[1].Legacy(); !ok {
+	if envs[1].legacy == nil {
 		t.Error("CleanEnvironments changed its argument")
 	}
 }

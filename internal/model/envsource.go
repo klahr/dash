@@ -167,14 +167,6 @@ func (l LegacyEnvSettings) trigger() string {
 	return legacyManual
 }
 
-// Legacy is the old settings e was read with, if any.
-func (e Environment) Legacy() (LegacyEnvSettings, bool) {
-	if e.legacy == nil {
-		return LegacyEnvSettings{}, false
-	}
-	return *e.legacy, true
-}
-
 // UnmarshalJSON reads an environment, old settings included: a build
 // command goes into the deploy command at once (MergeBuildCommand), the
 // rest is kept for UpgradeLegacy unless the JSON has a source.
