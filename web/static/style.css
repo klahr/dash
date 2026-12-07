@@ -2533,6 +2533,26 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
 .todo-float > .todo:has(> .node) > .todo-side { margin-left: -47px; padding-left: 47px; } /* and the dot's column */
 .todo-float > .todo.cursor > .todo-side { background: inherit; }
 
+/* ---------- off-screen list items ----------
+   The long lists' items (board and Planning cards, chat messages, History's commits, CI runs)
+   skip their layout and paint while they are off screen, so resizing the window doesn't lay out
+   every one of them again. Until an item has been on screen it takes its list's typical height
+   (contain-intrinsic-block-size: the content's, without padding and borders); after that, its
+   own (auto). The board keeps each card's height
+   across a re-render too (app/branches.js: keepCardSizes).
+   An item also clips what it paints outside its box (paint containment): overflow-clip-margin
+   keeps room for its children's focus rings, the chat actions row's -6px and the graph's lines.
+   Left out: the hover copy and the drag ghosts (one each, always on screen); a chat's last
+   messages, so going to the end lands at the end (the ones above, placeholders until shown,
+   are kept in place by scroll anchoring); the bubble with the pencil beside it, outside its box. */
+.todo, .msg, #graph li, .run-row { content-visibility: auto; }
+.todo { contain-intrinsic-block-size: auto 72px; overflow-clip-margin: 6px; }
+.cards > li.child-item > .todo, .todo.parent-card { contain-intrinsic-block-size: auto 36px; }
+.msg { contain-intrinsic-block-size: auto 160px; overflow-clip-margin: 10px; }
+#graph li { contain-intrinsic-block-size: auto 27px; overflow-clip-margin: 4px; }
+.run-row { contain-intrinsic-block-size: auto 52px; overflow-clip-margin: 4px; }
+.todo-float > .todo, .drag-ghost, .pl-ghost .todo, .msg:nth-last-child(-n+12), .msg.user:has(> .msg-edit) { content-visibility: visible; }
+
 .drop-bar {
   position: fixed; left: 12px; right: 12px; bottom: calc(var(--nav-h) + var(--safe-b) + 12px); z-index: 90;
   display: flex; flex-direction: column; gap: 8px; animation: sheet-up .2s var(--ease);

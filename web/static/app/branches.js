@@ -378,7 +378,7 @@ function renderBoardNow() {
     state.lane = ["review", "in_progress", "queued", "draft"].find((k) => items[k].length) || "queued";
   }
   const board = $("#board");
-  const scrolled = colScrolls(board);
+  const scrolled = colScrolls(board), sizes = cardSizes(board);
   const anchor = pageAnchor(board);
   board.classList.toggle("swim", grouping());
   if (grouping()) {
@@ -402,6 +402,7 @@ function renderBoardNow() {
     // name and count (.col-strip), which expands it again.
     keepFocus(board, boardKey, () => board.replaceChildren(...LANES.map((l, li) => laneColumn(l, li, items[l.key]))), boardFallback);
   }
+  keepCardSizes(board, sizes);
   restoreColScrolls(board, scrolled);
   showLaneTab($(".lane-tab[aria-selected=true]"));
   keepPageAnchor(board, anchor);
@@ -453,6 +454,32 @@ function restoreColScrolls(board, m) {
   for (const [id, top] of m) {
     const b = board.querySelector(`#${CSS.escape(id)} > .col-body`);
     if (b) b.scrollTop = top;
+  }
+}
+
+// cardSizes is each card's height before a redraw, by flipKey. A card off
+// screen isn't laid out (content-visibility, style.css): until it has been
+// shown it is as tall as a typical card, and a redraw makes every card anew.
+// keepCardSizes gives each new card its old one's height for that, so the
+// columns keep their heights and restoreColScrolls the cards in view. The
+// height kept is the content's (contain-intrinsic-size's box), without the
+// padding and borders.
+function cardSizes(board) {
+  const m = new Map();
+  for (const el of board.querySelectorAll(".todo[data-id]")) {
+    const hgt = el.getBoundingClientRect().height; // not offsetHeight: rounded, many cards add up
+    if (!hgt) continue; // in a hidden lane (mobile)
+    const cs = getComputedStyle(el);
+    const box = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    m.set(flipKey(el), Math.max(0, hgt - box));
+  }
+  return m;
+}
+function keepCardSizes(board, m) {
+  if (!m.size) return;
+  for (const el of board.querySelectorAll(".todo[data-id]")) {
+    const hgt = m.get(flipKey(el));
+    if (hgt != null) el.style.containIntrinsicBlockSize = `auto ${hgt}px`;
   }
 }
 
