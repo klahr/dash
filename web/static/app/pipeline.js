@@ -157,7 +157,7 @@ function renderProgress(bar, r, list = ciHistory()) {
   const label = bar.closest(".run")?.querySelector(".run-label");
   if (!p) return;
   bar.classList.toggle("over", p.over);
-  bar.firstChild.style.width = `${Math.round(p.frac * 100)}%`;
+  bar.firstChild.style.setProperty("--p", String(Math.round(p.frac * 100) / 100));
   bar.setAttribute("role", "progressbar");
   bar.setAttribute("aria-valuemin", "0");
   bar.setAttribute("aria-valuemax", "100");

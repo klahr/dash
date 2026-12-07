@@ -381,7 +381,7 @@ export const progressText = (p) => `${p.n} of ${plural(p.of, "file")} viewed`;
 export function progressBar(p, where) {
   const text = progressText(p), pct = Math.round(p.frac * 100);
   const bar = h("span", { class: "review-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct), "aria-valuetext": text, "aria-label": "Review progress" },
-    h("span", { class: "review-fill", style: `width:${p.frac * 100}%` }));
+    h("span", { class: "review-fill", style: `--p:${p.frac}` }));
   if (where === "card") {
     bar.classList.add("card-review-bar");
     bar.title = text;

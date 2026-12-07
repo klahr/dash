@@ -196,7 +196,7 @@ const planWaits = (g) => (g.waiting_for === "plan" ? g.plan || [] : []);
 function progress(g) {
   const ts = goalTasks(g), n = ts.length + planWaits(g).length, m = merged(ts);
   if (!n) return null;
-  const bar = h("span", { style: `width:${Math.round(100 * m / n)}%` });
+  const bar = h("span", { style: `--p:${Math.round(100 * m / n) / 100}` });
   return h("div", { class: `cl-progress goal-progress${m === n ? " complete" : ""}` },
     h("div", { class: "cl-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(n), "aria-valuenow": String(m), "aria-label": "Tasks merged" }, bar),
     h("span", { class: "cl-count" }, `${m} of ${n} merged`));
@@ -774,7 +774,7 @@ function renderBudget(g) {
     h("span", { class: "goal-meter-label" }, label),
     h("div", { class: `cl-progress${used >= max ? " over" : ""}` },
       h("div", { class: "cl-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": String(max), "aria-valuenow": String(Math.min(used, max)) },
-        h("span", { style: `width:${Math.min(100, Math.round(100 * used / max))}%` })),
+        h("span", { style: `--p:${Math.min(100, Math.round(100 * used / max)) / 100}` })),
       h("span", { class: "cl-count" }, text)));
   const row = (label, text) => h("div", { class: "goal-meter" }, h("span", { class: "goal-meter-label" }, label), h("span", { class: "cl-count" }, text));
   const weekly = !b.weekly_share ? null
