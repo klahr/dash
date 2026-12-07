@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -71,9 +72,11 @@ func TestDeleteUser(t *testing.T) {
 	if err := s.StarProject(admin.ID, def.ID, p.ID, now); err != nil {
 		t.Fatal(err)
 	}
+	bob := addMember(t, acc, admin.ID, def.ID, "bob", RoleMember)
 	for _, e := range []AuthEvent{
 		{OrgID: def.ID, UserID: ann, Actor: ann, Kind: "google.linked", Detail: "ann@example.com", IP: "192.0.2.7"},
 		{OrgID: def.ID, UserID: admin.ID, Actor: ann, Kind: "member.signed_out", Detail: "admin", IP: "192.0.2.7"},
+		{OrgID: def.ID, UserID: bob, Actor: ann, Kind: "admin.x", IP: "192.0.2.7"},
 	} {
 		if err := acc.Audit(e); err != nil {
 			t.Fatal(err)
@@ -88,8 +91,19 @@ func TestDeleteUser(t *testing.T) {
 	if x.Account.Username != "ann" || len(x.Organizations) != 2 || len(x.Tokens) != 1 || len(x.Tasks) != 1 || x.Tasks[0].Title != "Ann's task" {
 		t.Fatalf("export: %+v", x)
 	}
-	if len(x.Messages) != 3 || len(x.AuthEvents) != 2 || x.AuthEvents[0].IP != "192.0.2.7" {
+	if len(x.Messages) != 3 || len(x.AuthEvents) != 3 || x.AuthEvents[0].IP != "192.0.2.7" {
 		t.Fatalf("export messages %+v, log %+v", x.Messages, x.AuthEvents)
+	}
+	// The other side of an entry is someone else's: no usernames in the log.
+	for i, e := range x.AuthEvents {
+		if e.User != "" || e.ActorN != "" {
+			t.Fatalf("auth event %d has usernames: %+v", i, e)
+		}
+	}
+	if b, err := json.Marshal(x); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(b), "bob") {
+		t.Fatalf("export names bob: %s", b)
 	}
 	if i := slices.IndexFunc(x.Messages, func(m ExportMessage) bool { return m.Conversation == "project" }); i < 0 ||
 		x.Messages[i].Content != "ann's project question" || x.Messages[i].Of != p.ID || x.Messages[i].OrgID != def.ID {
