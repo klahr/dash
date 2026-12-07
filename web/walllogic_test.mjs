@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   age, isStale, staleText, progress, stuckText, nextCompact, drift, DRIFT_MS, workHours, offHours, quiet, weekText,
-  deltaText, oneDecimal, headline, fullText, hhmm, setText,
+  deltaText, oneDecimal, headline, fullText, hhmm, setText, runningSplit,
 } from "./static/walllogic.js";
 
 const MIN = 60000, HOUR = 60 * MIN;
@@ -141,4 +141,12 @@ test("a usage window heading for 100% before it resets", () => {
   assert.equal(fullText({ runs_out: true, full_at: new Date(40 * MIN).toISOString() }, now, true), "100% in ~40m");
   assert.equal(fullText({ runs_out: false, full_at: new Date(HOUR).toISOString() }, now), "");
   assert.equal(fullText({ runs_out: true, full_at: new Date(0).toISOString() }, now), "at the limit");
+});
+
+test("runningSplit splits the running count when some tasks run their checks or a limit is known", () => {
+  assert.equal(runningSplit({ running: 5, working: 5, checking: 0 }), "");
+  assert.equal(runningSplit({ running: 7, working: 5, checking: 2 }), "5 working · 2 checking");
+  assert.equal(runningSplit({ running: 5, working: 5, checking: 0, limit: 5 }), "5/5 working");
+  assert.equal(runningSplit({ running: 7, working: 5, checking: 2, limit: 5 }), "5/5 working · 2 checking");
+  assert.equal(runningSplit({ running: 3 }), "", "an older server without the split");
 });

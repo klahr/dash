@@ -107,6 +107,10 @@ type wallTask struct {
 	Parent string    `json:"parent,omitempty"` // the parent task it is grouped under on the Board
 	Goal   string    `json:"goal,omitempty"`   // the goal that made it
 	Run    int       `json:"run,omitempty"`    // its run: the one going on while it runs, else the last one
+	// Checking: running, with its Claude session done, while Dash runs the
+	// project's checks (model.Todo.Checking). State stays running. Also in
+	// public mode: it says nothing about the code.
+	Checking bool `json:"checking,omitempty"`
 }
 
 // wallProject is a project in wallData.Projects.
@@ -115,6 +119,12 @@ type wallProject struct {
 	Name  string `json:"name"` // "Project A"… in public mode
 	Color string `json:"color,omitempty"`
 	Icon  string `json:"icon,omitempty"` // GET /api/wall/icon; empty in public mode
+	// Limit is the project's Max parallel (0: none of its own); Working are
+	// its running tasks that take a place in it, Checking those running
+	// their checks, which don't (model.Todo.Checking).
+	Limit    int `json:"limit,omitempty"`
+	Working  int `json:"working,omitempty"`
+	Checking int `json:"checking,omitempty"`
 }
 
 // wallStatus is the wall's one overall state, from the rest of its data
@@ -183,22 +193,27 @@ type wallAccount struct {
 }
 
 type wallStage struct {
-	Queued        int        `json:"queued"`
-	Blocked       int        `json:"blocked"`        // waiting on dependencies
-	WaitingRunner int        `json:"waiting_runner"` // no runner can take them
-	Paused        int        `json:"paused"`
-	Running       int        `json:"running"`
-	RunningAvgS   int        `json:"running_avg_s"`
-	Review        int        `json:"review"`
-	ReviewGitHub  int        `json:"review_github"` // of Review: pull requests waiting on GitHub, Claude or checks, not a person
-	ReviewOldest  *time.Time `json:"review_oldest,omitempty"`
-	Merging       int        `json:"merging"`
-	MergingPR     int        `json:"merging_pr"` // waiting on a pull request's checks
-	MergedToday   int        `json:"merged_today"`
-	MergedAdd     int        `json:"merged_add"`
-	MergedDel     int        `json:"merged_del"`
-	Failed        int        `json:"failed"`
-	Resumable     int        `json:"resumable"`
+	Queued        int `json:"queued"`
+	Blocked       int `json:"blocked"`        // waiting on dependencies
+	WaitingRunner int `json:"waiting_runner"` // no runner can take them
+	Paused        int `json:"paused"`
+	Running       int `json:"running"`
+	Working       int `json:"working"`  // of Running: with Claude at work
+	Checking      int `json:"checking"` // of Running: running their checks (model.Todo.Checking)
+	// Limit is the project's Max parallel, when the wall shows one project
+	// that has one: Working counts toward it, Checking doesn't.
+	Limit        int        `json:"limit,omitempty"`
+	RunningAvgS  int        `json:"running_avg_s"`
+	Review       int        `json:"review"`
+	ReviewGitHub int        `json:"review_github"` // of Review: pull requests waiting on GitHub, Claude or checks, not a person
+	ReviewOldest *time.Time `json:"review_oldest,omitempty"`
+	Merging      int        `json:"merging"`
+	MergingPR    int        `json:"merging_pr"` // waiting on a pull request's checks
+	MergedToday  int        `json:"merged_today"`
+	MergedAdd    int        `json:"merged_add"`
+	MergedDel    int        `json:"merged_del"`
+	Failed       int        `json:"failed"`
+	Resumable    int        `json:"resumable"`
 }
 
 type wallRun struct {
@@ -222,6 +237,9 @@ type wallRun struct {
 	// ActivityAt is when the agent's latest tool call came.
 	ActivityAt *time.Time `json:"activity_at,omitempty"`
 	SentBack   string     `json:"sent_back,omitempty"`
+	// Checking: Claude is done and Dash runs the project's checks
+	// (model.Todo.Checking); also in public mode.
+	Checking bool `json:"checking,omitempty"`
 	// Took is how long comparable runs took, in seconds, newest first: the
 	// project's other first runs for a task's first run, its later runs
 	// (rework, retries) for a later one. The wall takes their median
@@ -454,8 +472,14 @@ func (s *Server) wall(c Caller, project string, o wallOpts, now time.Time) (wall
 		v.task(t)
 	}
 	v.finish(&d)
+	if project != "" && projects[0].MaxParallel > 0 {
+		d.Stages.Limit = projects[0].MaxParallel
+	}
 	for _, p := range projects {
-		wp := wallProject{ID: p.ID, Name: byProject[p.ID].Name, Color: p.Color}
+		wp := wallProject{ID: p.ID, Name: byProject[p.ID].Name, Color: p.Color, Limit: p.MaxParallel}
+		if n := v.running[p.ID]; n != nil {
+			wp.Working, wp.Checking = n[0], n[1]
+		}
 		if !privacy {
 			wp.Icon = wallIconURL(p)
 		}
@@ -525,6 +549,7 @@ type wallTally struct {
 	people       map[int64]store.Member // the org's members, by id; nil in public mode
 	took         map[wallRunKind][]int  // wallRunTimes
 	runningTotal time.Duration
+	running      map[string]*[2]int // running tasks by project: working, checking
 	spend        float64
 	firstTry     int
 
@@ -542,7 +567,7 @@ type wallTally struct {
 func newWallTally(s *Server, now time.Time, privacy bool, byProject map[string]model.Project, byID map[string]model.Todo, runners []tunnel.Runner) *wallTally {
 	y, m, dd := now.Date()
 	v := &wallTally{s: s, now: now, midnight: time.Date(y, m, dd, 0, 0, 0, 0, now.Location()), privacy: privacy,
-		byProject: byProject, byID: byID, runners: runners,
+		byProject: byProject, byID: byID, runners: runners, running: map[string]*[2]int{},
 		runnerAlias: wallAliases(runners, func(r tunnel.Runner) (string, time.Time) { return r.ID, r.Created }, "Runner ")}
 	sinceMidnight := now.Sub(v.midnight)
 	for i := range v.days {
@@ -684,7 +709,19 @@ func (v *wallTally) card(d *wallData, t model.Todo) {
 		}
 	case model.StatusInProgress:
 		d.Stages.Running++
-		d.Running = append(d.Running, v.running(t))
+		n := v.running[t.ProjectID]
+		if n == nil {
+			n = &[2]int{}
+			v.running[t.ProjectID] = n
+		}
+		if t.Checking {
+			d.Stages.Checking++
+			n[1]++
+		} else {
+			d.Stages.Working++
+			n[0]++
+		}
+		d.Running = append(d.Running, v.runningCard(t))
 	case model.StatusReview:
 		v.review(d, t)
 	case model.StatusMerging:
@@ -720,11 +757,11 @@ func (v *wallTally) card(d *wallData, t model.Todo) {
 	}
 }
 
-// running is in-progress task t on the wall.
-func (v *wallTally) running(t model.Todo) wallRun {
+// runningCard is in-progress task t on the wall.
+func (v *wallTally) runningCard(t model.Todo) wallRun {
 	p := v.byProject[t.ProjectID]
 	run := wallRun{ID: t.ID, Title: v.title(t), Project: p.Name, Color: p.Color, Runner: v.runnerName(t.Runner), Run: t.Runs + 1,
-		StartedAt: t.StartedAt, Add: t.DiffAdd, Del: t.DiffDel, Files: t.DiffFiles, SentBack: v.sentBack(t.SentBack),
+		StartedAt: t.StartedAt, Add: t.DiffAdd, Del: t.DiffDel, Files: t.DiffFiles, SentBack: v.sentBack(t.SentBack), Checking: t.Checking,
 		Took: v.took[wallRunKind{t.ProjectID, t.Runs > 0}]}
 	if !v.privacy {
 		run.Icon = wallIconURL(p)
@@ -851,7 +888,8 @@ func (v *wallTally) task(t model.Todo) {
 	}
 	p := v.byProject[t.ProjectID]
 	v.tasks = append(v.tasks, wallTask{ID: t.ID, Project: p.Name, ProjectID: t.ProjectID, Color: p.Color, State: state, Since: since,
-		Title: v.title(t), Add: t.DiffAdd, Del: t.DiffDel, Parent: t.ParentID, Goal: t.GoalID, Run: run})
+		Title: v.title(t), Add: t.DiffAdd, Del: t.DiffDel, Parent: t.ParentID, Goal: t.GoalID, Run: run,
+		Checking: t.Status == model.StatusInProgress && t.Checking})
 }
 
 // wallTaskRank orders the per-task list's states, and which it keeps when

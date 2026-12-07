@@ -1019,3 +1019,76 @@ func TestWallTasksCap(t *testing.T) {
 		t.Errorf("no tasks_cut in %s", b)
 	}
 }
+
+// A task running its checks (model.Todo.Checking) stays running on the
+// wall, flagged, and the running count splits into working and checking,
+// with the project's limit when the wall shows one project. The flag and
+// the counts show in public mode too.
+func TestWallChecking(t *testing.T) {
+	parallel(t)
+
+	s, web := wallServer(t)
+	h := loginAs(t, s.Routes(), "u", "p")
+	if _, err := raw(s).UpdateProject(web.ID, func(p *model.Project) error { p.MaxParallel = 2; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	working := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.StartedAt = "working", model.StatusInProgress, at(-time.Minute)
+	})
+	setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.StartedAt = "working too", model.StatusInProgress, at(-2*time.Minute)
+	})
+	checking := setTodo(t, s, web, func(x *model.Todo) {
+		x.Title, x.Status, x.StartedAt, x.Checking = "checking", model.StatusInProgress, at(-3*time.Minute), true
+	})
+
+	for _, url := range []string{"/api/wall", "/api/wall?privacy=1"} {
+		d, code := getWallJSON(t, h, url)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s: %d", url, code)
+		}
+		if d.Stages.Running != 3 || d.Stages.Working != 2 || d.Stages.Checking != 1 || d.Stages.Limit != 0 {
+			t.Errorf("%s: stages %+v", url, d.Stages)
+		}
+		for _, r := range d.Running {
+			if r.Checking != (r.ID == checking.ID) {
+				t.Errorf("%s: running card %+v", url, r)
+			}
+		}
+		for _, x := range d.Tasks {
+			if x.State != "running" || x.Checking != (x.ID == checking.ID) {
+				t.Errorf("%s: task %+v", url, x)
+			}
+		}
+		for _, p := range d.Projects {
+			if p.ID == web.ID && (p.Limit != 2 || p.Working != 2 || p.Checking != 1) {
+				t.Errorf("%s: project %+v", url, p)
+			}
+		}
+	}
+
+	// One project: its limit, so a view can say "2/2".
+	d, _ := getWallJSON(t, h, "/api/wall?project="+web.ID)
+	if d.Stages.Limit != 2 || d.Stages.Working != 2 || d.Stages.Checking != 1 {
+		t.Errorf("one project: stages %+v", d.Stages)
+	}
+
+	// Once its checks end it is back to plain running.
+	if _, err := raw(s).UpdateTodo(checking.ID, func(x *model.Todo) error { x.Checking = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = getWallJSON(t, h, "/api/wall")
+	if d.Stages.Working != 3 || d.Stages.Checking != 0 {
+		t.Errorf("after checks: stages %+v", d.Stages)
+	}
+	// A checking flag on a task that isn't running (cleared late) isn't sent.
+	if _, err := raw(s).UpdateTodo(working.ID, func(x *model.Todo) error { x.Status, x.Checking = model.StatusReview, true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = getWallJSON(t, h, "/api/wall")
+	for _, x := range d.Tasks {
+		if x.ID == working.ID && x.Checking {
+			t.Errorf("review task flagged checking: %+v", x)
+		}
+	}
+}

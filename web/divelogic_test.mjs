@@ -4,7 +4,7 @@ import {
   BAG, BOAT, CHEST, LADDER, chestHeight, chestOf, chestWords, dropAt, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   FLEET, diveLines, fleet, ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
-  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf, weatherOf,
+  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf, stateWord, STATE_WORDS, weatherOf,
 } from "./static/wallviews/divelogic.js";
 
 const projects = (n) => Array.from({ length: n }, (_, i) => ({ id: "p" + String(i).padStart(3, "0"), name: "Project " + i, color: "" }));
@@ -418,4 +418,29 @@ test("a merged diver drops its catch at the top of the ladder", () => {
   assert.equal(dropAt(planPath(m, "merged", v)), -1, "no drop going down");
   // The merged divers' seats leave the stern to the chest.
   assert.ok(m.x < CHEST.x - (CHEST.w / 2 + 0.07) * CHEST.scale - 0.25);
+});
+
+test("a diver whose checks run holds a slate at its spot, shows a flask, and counts apart", () => {
+  const pois = layoutPOIs(projects(1));
+  const tasks = [task("w", "running"), task("c", "running", { checking: true })];
+  const tg = targets(tasks, pois);
+  assert.equal(tg.get("w").pose, POSE.work);
+  assert.equal(tg.get("c").pose, POSE.check);
+  assert.equal(tg.get("c").state, "running", "still running: it stays at its project");
+  const solo = targets([task("c", "running", { checking: true })], pois).get("c");
+  const plain = targets([task("c", "running")], pois).get("c");
+  assert.deepEqual([solo.x, solo.y, solo.z], [plain.x, plain.y, plain.z], "the same spot as when it worked: it doesn't swim off");
+
+  const c = counts({ tasks: [...tasks, task("r", "review")] });
+  assert.deepEqual([c.water, c.working, c.checking, c.stop], [3, 1, 1, 1]);
+
+  const at = "2026-12-04T10:00:00Z", t0 = Date.parse(at);
+  const sp = speechOf(task("c", "running", { checking: true }), { id: "c", activity_kind: "edit", activity_at: at }, t0 + 10 * SAY_MS);
+  assert.deepEqual(sp, { kind: "test", at: t0, checking: true }, "a flask, for as long as the checks run");
+  assert.equal(speechOf(task("c", "running", { checking: true }), null, t0)?.kind, "test", "without a running entry too");
+  assert.equal(speechOf(task("c", "review", { checking: true }), null, t0), null, "only while running");
+
+  assert.equal(stateWord(task("c", "running", { checking: true })), STATE_WORDS.checking);
+  assert.equal(stateWord(task("w", "running")), STATE_WORDS.running);
+  assert.equal(stateWord(task("x", "odd")), "odd");
 });

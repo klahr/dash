@@ -79,6 +79,18 @@ export function stuckText(activity, at, now) {
   return "Stuck on " + activity + " for " + durationText(ms);
 }
 
+// runningSplit words the running count when it says more than the count:
+// "5 working · 2 checking" when some tasks run their checks (Claude is done,
+// so they don't take a place in the project's Max parallel), "5/5 working"
+// when the wall shows one project with a limit; else "".
+export function runningSplit(s) {
+  const working = s.working ?? s.running ?? 0, checking = s.checking || 0;
+  if (!checking && !s.limit) return "";
+  const parts = [(s.limit ? working + "/" + s.limit : working) + " working"];
+  if (checking) parts.push(checking + " checking");
+  return parts.join(" · ");
+}
+
 // nextCompact says whether the running list should be compact rows: when
 // more tasks run than full cards fit (fits), and back to cards only once
 // one fewer than that runs, so a count going up and down by one doesn't

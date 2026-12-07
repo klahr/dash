@@ -7,7 +7,7 @@
 // which, like this file, a TV with a wall token and no session may load.
 import { clockText, resetText } from "../time.js";
 import {
-  age, hhmm, setText, progress, stuckText, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
+  age, hhmm, setText, progress, stuckText, runningSplit, nextCompact, drift, workHours, offHours, quiet as boardQuiet, weekText,
   deltaText, oneDecimal, headline, fullText,
 } from "../walllogic.js";
 import { runnerMark, runnerState } from "../runnerstate.js";
@@ -327,7 +327,7 @@ function renderPipeline(d, now) {
       s.blocked && s.blocked + " waiting on dependencies",
       s.waiting_runner && s.waiting_runner + " waiting for a runner",
       s.paused && s.paused + " paused") || (s.queued ? "Ready to start" : "Nothing waiting")],
-    ["Running", "var(--run)", s.running, s.running ? "Avg " + age(s.running_avg_s * 1000, { long: true }) + " so far" : "Idle"],
+    ["Running", "var(--run)", s.running, runningSplit(s) || (s.running ? "Avg " + age(s.running_avg_s * 1000, { long: true }) + " so far" : "Idle")],
     ["Review", "var(--rev)", s.review, [
       s.review_oldest ? "Oldest " + age(now - new Date(s.review_oldest), { long: true }) : s.review_github ? "" : "All reviewed",
       s.review_github ? s.review_github + " on GitHub" : "",
@@ -398,6 +398,11 @@ function projectIcon(r, privacy) {
   return icon;
 }
 
+// checkingChip marks a running task whose Claude run is done and whose
+// checks (the project's Test command) run now: it no longer takes a place
+// in its project's Max parallel.
+const checkingChip = (r) => r.checking && h("span", { class: "tag checks" }, "Running checks");
+
 // The running list: a card per task while they fit, else compact rows
 // (nextCompact). fits is how many cards fitted when last measured.
 let compact = false;
@@ -405,9 +410,13 @@ let fits = Infinity;
 
 function renderRunning(d) {
   $("running-dot").classList.toggle("pulse", d.running.length > 0);
+  const checking = d.stages.checking || 0;
+  setText($("running-count"), d.running.length ? String(d.stages.running) : "");
+  setText($("running-checking"), checking ? "(" + checking + " checking)" : "");
   const now = dataNow();
   // What a card shows that changes with time: whether its activity is stuck.
-  const stuck = d.running.map((r) => stuckText(r.activity, r.activity_at, now));
+  // A task running its checks isn't: Claude is done, so its line is quiet.
+  const stuck = d.running.map((r) => r.checking ? "" : stuckText(r.activity, r.activity_at, now));
   if (!changed("running", [d.running, d.privacy, d.queue.paused, stuck, compact])) return false;
   const list = $("running");
   const before = snapshot(list);
@@ -467,7 +476,8 @@ function drawRunning(d, list, before, stuck) {
       const { clock, t } = timer(r, "crow");
       const row = t?.prog || h("div", { class: "crow" }, h("div", { class: "pbar", style: "visibility:hidden" }), h("span", { class: "ptext" }));
       row.dataset.key = r.id;
-      row.prepend(h("div", { class: "t" }, projectIcon(r, d.privacy), r.title));
+      if (r.checking) row.classList.add("checking");
+      row.prepend(h("div", { class: "t" }, projectIcon(r, d.privacy), checkingChip(r), r.title));
       row.append(clock);
       return row;
     }
@@ -485,9 +495,10 @@ function drawRunning(d, list, before, stuck) {
     // In a card that stays, a changed diff fades in.
     const old = !first && moving() && before.get(r.id)?.el;
     if (old && old.querySelector(".diff")?.textContent !== diff.textContent) diff.classList.add("fresh");
-    return h("div", { class: "card", "data-key": r.id },
+    return h("div", { class: "card" + (r.checking ? " checking" : ""), "data-key": r.id },
       h("div", {},
-        h("div", { class: "t" }, projectIcon(r, d.privacy), r.title, r.sent_back && h("span", { class: "tag" }, "Sent back: " + r.sent_back)),
+        h("div", { class: "t" }, projectIcon(r, d.privacy), checkingChip(r), r.title,
+          r.sent_back && h("span", { class: "tag" }, "Sent back: " + r.sent_back)),
         h("div", { class: "meta" }, meta.map((m) => h("span", {}, m)))),
       h("div", { class: "right" }, clock, diff),
       t?.prog, live);
@@ -805,7 +816,8 @@ const MARKUP = `
 
   <main>
     <section class="panel">
-      <h2><span class="dot run" id="running-dot"></span>Running now</h2>
+      <h2><span class="dot run" id="running-dot"></span>Running now <span class="count num" id="running-count"></span>
+        <span class="hnote" id="running-checking"></span></h2>
       <div class="running" id="running"></div>
     </section>
     <section class="panel" id="needs-panel">

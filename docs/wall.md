@@ -40,6 +40,14 @@ A card shows the task, its project, the run (only from the second run), lines ch
 elapsed time and the tool call it is making. When that tool call hasn't changed for 3 minutes,
 the line says so: "Stuck on go test ./... for 6m".
 
+A task whose Claude run is done and whose checks (the project's test command) run now has a
+**Running checks** chip, and its bar is striped and dimmed. It no longer takes a place in its
+project's **Max parallel**, so a project can show more tasks running than its limit. Its
+activity line is never flagged as stuck: Claude is done, so a quiet line is expected. The
+**Running now** heading says how many run their checks, e.g. "7 (2 checking)", and the Running
+stage says "5 working · 2 checking". With `?project=`, for a project with a limit, it says
+"5/5 working".
+
 A bar compares the elapsed time with the typical time of the project's earlier runs of the same
 kind (first runs, or later runs such as rework): the median of the last 10, as the build and
 deploy estimates take it. It reads e.g. "8m / ~12m", turns amber with "over usual" past the
@@ -165,7 +173,7 @@ the wall, so treat it like a password; add `&privacy=1` where visitors walk past
 ## The public view
 
 The public view shows only what anyone may see: the overall status, the counts in each stage,
-timers and typical times, lines changed, runner slots, Claude usage, merges and the week's summary.
+timers and typical times, which tasks run their checks, lines changed, runner slots, Claude usage, merges and the week's summary.
 It hides task titles and prompts (in Just landed too), project names (they become "Project A", "Project B"…, lettered by when the
 project was made) and icons, runner names ("Runner A"…), why a task failed, why it was sent back
 (only "merge conflict" or "failing tests"), activity lines, issue titles, who should act on a
@@ -209,6 +217,7 @@ place on every reload. Each task is a diver with a stripe in its project's colou
 | Floating near the surface by the line | Queued |
 | Holding on to the line | Blocked |
 | At its project's place on the wreck, torch on | Running. The project's label lists them |
+| At its project's place, upright, holding up a slate with a ✓ | Running its checks: Claude is done |
 | Hanging at the safety stop (5 m) | In review |
 | Hanging at the safety stop, at the ladder's end of the bar | Merging |
 | Sitting on deck, then fading out | Merged (in the last hour) |
@@ -217,7 +226,8 @@ place on every reload. Each task is a diver with a stripe in its project's colou
 A working diver shows a speech bubble with an icon for what its agent is doing: a pencil
 (editing), an eye (reading), a magnifier (searching), a flask (running tests or checks), a gear
 (building), a prompt (another shell command), a branch (git), a globe (the web), a thought cloud
-(planning) or two people (a helper agent). The bubble pops up when this changes and fades after
+(planning) or two people (a helper agent). A diver running its checks shows the flask for as long
+as they run. The bubble pops up when this changes and fades after
 15 seconds without a tool call. Bubbles move aside, or hide, rather than cover a label or each
 other. They show only an icon, so the public view shows them too.
 
@@ -267,7 +277,9 @@ rolls off the boat too, and a running one goes down the line to its project. A t
 the board swims out of view.
 
 The box at the bottom left has the organization, the clock, the overall status, the weather and the counts:
-divers in the water, working, at the safety stop, and back on board today (today's merges).
+divers in the water, working, checking (running their checks), at the safety stop, and back on
+board today (today's merges). A project's label says how many of its divers work and how many
+check.
 Tap or click a diver to see its title, its state and its diff.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
@@ -359,9 +371,13 @@ A task:
 | `parent` | The parent task it is grouped under on the Board, if any |
 | `goal` | The goal that made it, if any |
 | `run` | Its run: the one going on while it runs, else its last one |
+| `checking` | `true` while it runs and its checks run (Claude is done). `state` stays `running` |
 
-A project has `id`, `name`, `color` and `icon` (a URL for `ctx.withToken`; missing when it has
-none).
+A project has `id`, `name`, `color`, `icon` (a URL for `ctx.withToken`; missing when it has
+none), `limit` (its **Max parallel**; missing when it has none), and `working` and `checking`:
+its running tasks with Claude at work, and those running their checks, which don't count toward
+`limit`. `stages` has the same split for the whole wall (`running`, `working`, `checking`), and
+`limit` when the wall shows one project.
 
 The public view applies here too: titles are "Task in Project A", project names are
 "Project A"…, and there are no project icons. No entry names a person.

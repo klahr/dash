@@ -144,6 +144,9 @@ export const POSE = {
   hold: "hold", // upright, holding the line
   swim: "swim", // flat, kicking
   work: "work", // head down at its point of interest
+  // Upright at its point of interest, still, holding up a slate with a ✓:
+  // its Claude run is done and the project's checks run (task.checking).
+  check: "check",
   limp: "limp", // on its back, still
   climb: "climb", // on the ladder
   roll: "roll", // the backward roll off the boat
@@ -343,7 +346,7 @@ export function targets(tasks, pois) {
           const r = 1.7 + ring * 1.2;
           const x = poi.x + Math.cos(a) * r, z = poi.z + Math.sin(a) * r;
           // Facing the point of interest.
-          put(t, { x, y: poi.y + 0.6 + ring * 0.8, z, yaw: Math.atan2(poi.x - x, poi.z - z) }, POSE.work);
+          put(t, { x, y: poi.y + 0.6 + ring * 0.8, z, yaw: Math.atan2(poi.x - x, poi.z - z) }, t.checking ? POSE.check : POSE.work);
           break;
         }
         case "stop": {
@@ -512,8 +515,13 @@ export const SAY_MS = 15 * 1000;
 
 // speechOf is what a running task's diver says: { kind, at (ms) }, or null
 // when it isn't running, its agent's kind is unknown, or nothing happened
-// for SAY_MS. run is the task's running[] entry.
+// for SAY_MS. run is the task's running[] entry. A diver whose checks run
+// (task.checking) shows a flask for as long as they do, with checking set:
+// its agent is quiet, but Dash is at work.
 export function speechOf(task, run, now) {
+  if (task?.state === "running" && task.checking) {
+    return { kind: "test", at: Date.parse(run?.activity_at) || Date.parse(task.since) || now, checking: true };
+  }
   if (task?.state !== "running" || !run || !SAY_KINDS.includes(run.activity_kind)) return null;
   const at = Date.parse(run.activity_at);
   if (!at || now - at > SAY_MS) return null;
@@ -759,23 +767,28 @@ export const STATE_WORDS = {
   queued: "In the water, waiting (queued)",
   blocked: "Holding the line (blocked)",
   running: "Working (running)",
+  checking: "Checking its work (running checks)",
   review: "At the safety stop (review)",
   merging: "At the safety stop (merging)",
   merged: "Back on board (merged)",
   failed: "Needs help (failed)",
 };
 
-// counts are the HUD's numbers: divers in the water, working, at the safety
-// stop (review and merging) and back on board today (merges today, from the
+// stateWord is how a tapped diver's card names task t's state.
+export const stateWord = (t) => (t.state === "running" && t.checking ? STATE_WORDS.checking : STATE_WORDS[t.state] || t.state);
+
+// counts are the HUD's numbers: divers in the water, working, checking
+// (running, their checks running: task.checking), at the safety stop
+// (review and merging) and back on board today (merges today, from the
 // stage counts, as the tasks list holds only the last hour's).
 export function counts(data) {
-  const c = { water: 0, working: 0, stop: 0, board: data?.stages?.merged_today || 0, drafts: 0, merged: 0, failed: 0 };
+  const c = { water: 0, working: 0, checking: 0, stop: 0, board: data?.stages?.merged_today || 0, drafts: 0, merged: 0, failed: 0 };
   for (const t of data?.tasks || []) {
     if (t.state === "draft") c.drafts++;
     else if (t.state === "merged") c.merged++;
     else {
       c.water++;
-      if (t.state === "running") c.working++;
+      if (t.state === "running") c[t.checking ? "checking" : "working"]++;
       if (t.state === "review" || t.state === "merging") c.stop++;
       if (t.state === "failed") c.failed++;
     }

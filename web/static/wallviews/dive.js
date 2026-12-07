@@ -19,7 +19,7 @@
 import { createScene } from "./divescene.js";
 import { TENDER } from "./divemodels.js";
 import {
-  BAR, BOAT, CHEST, FLEET, chestOf, chestWords, dropAt, diveLines, fleet, POSE, STATE_WORDS, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, weatherOf,
+  BAR, BOAT, CHEST, FLEET, chestOf, chestWords, dropAt, diveLines, fleet, POSE, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, stateWord, weatherOf,
   entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age, hhmm, setText } from "../walllogic.js";
@@ -74,6 +74,8 @@ const POSES = {
   hold: { pitch: 0.12, leg: 0.1, kick: 0.15, rate: 1.6, bob: 0.08 },
   swim: { pitch: 1.45, leg: 0.05, kick: 0.45, rate: 6, bob: 0 },
   work: { pitch: 1.05, leg: 0.25, kick: 0.2, rate: 3, bob: 0.12 },
+  // Upright and still, a slate held up: barely finning, a slow bob.
+  check: { pitch: 0.2, leg: 0.1, kick: 0.06, rate: 1, bob: 0.05 },
   limp: { pitch: -1.3, leg: 0.15, kick: 0, rate: 0, bob: 0.1 },
   climb: { pitch: -0.05, leg: 0, kick: 0.5, rate: 5, bob: 0 },
   roll: { pitch: 0, leg: -0.9, kick: 0, rate: 0, bob: 0 },
@@ -223,18 +225,22 @@ function frame() {
 
     const kick = still ? 0 : Math.sin(t * P.rate + d.look.phase) * P.kick;
     const working = !moving && d.state === "running";
+    // A diver whose checks run has stopped work: no torch, a slate, slow
+    // breaths. It still says what goes on (a flask).
+    const checking = working && pose === POSE.check;
+    const busy = working && !checking;
     if (!d.leaving) d.drawn = { x: d.pos.x, y: y + 0.25, z: d.pos.z, fade };
     scene.divers.draw({
       id: d.id, x: d.pos.x, y, z: d.pos.z, yaw: d.yaw, pitch: d.pitch, scale: d.look.scale,
       legs: [P.leg + kick, P.leg - kick], fade, look: d.look, color: d.color, t,
-      beam: working, bag: d.state === "failed" && !d.leaving && (!moving || d.pos.y > -4),
+      beam: busy, slate: checking, bag: d.state === "failed" && !d.leaving && (!moving || d.pos.y > -4),
       catch: catchAt(d, pose, y, still, ease),
     });
 
     // Bubbles from the regulator, quicker while working.
     if (!still && d.pos.y < -0.8 && pose !== POSE.limp && t >= d.bubbleAt) {
-      scene.bubbles.emit(d.pos.x + Math.sin(d.yaw) * 0.25, y + 1.2, d.pos.z + Math.cos(d.yaw) * 0.25, working ? 3 : 1 + (Math.random() < 0.4 ? 1 : 0));
-      d.bubbleAt = t + (working ? 0.5 + Math.random() * 0.5 : 1.4 + Math.random() * 1.6);
+      scene.bubbles.emit(d.pos.x + Math.sin(d.yaw) * 0.25, y + 1.2, d.pos.z + Math.cos(d.yaw) * 0.25, busy ? 3 : 1 + (Math.random() < 0.4 ? 1 : 0));
+      d.bubbleAt = t + (busy ? 0.5 + Math.random() * 0.5 : 1.4 + Math.random() * 1.6);
     }
     placeTag(d, y, fade);
     if (working && !d.leaving) placeSay(d, y, nowMs);
@@ -638,7 +644,8 @@ function setWork(data) {
     const list = byProject.get(pl.poi.id) || [];
     const shown = list.slice(0, lines).map((t) => labelText(t.title, 30));
     if (list.length > lines) shown.push(`+${list.length - lines} more`);
-    const where = pl.poi.place + (list.length ? ` · ${list.length} working` : "");
+    const checking = list.filter((t) => t.checking).length, working = list.length - checking;
+    const where = pl.poi.place + (working ? ` · ${working} working` : "") + (checking ? ` · ${checking} checking` : "");
     const key = where + "|" + shown.join("|");
     pl.rank = list.length ? ALWAYS + list.length : 1;
     pl.el.classList.toggle("busy", list.length > 0);
@@ -670,11 +677,12 @@ function buildHUD() {
     h("div", { class: "status" }, h("span", { class: "sym" }), h("span", { class: "txt" }, "Loading…")),
     h("div", { class: "weather", hidden: "" }),
     h("div", { class: "counts" },
-      count("water", "in the water"), count("working", "working"), count("stop", "at the safety stop"), count("board", "back on board today")),
+      count("water", "in the water"), count("working", "working"), count("checking", "checking"), count("stop", "at the safety stop"), count("board", "back on board today")),
     h("div", { class: "legend" },
     h("div", {}, h("b", {}, "Boat"), " drafts kitting up, and merged tasks back aboard"),
     h("div", {}, h("b", {}, "By the line"), " queued; holding it: blocked"),
     h("div", {}, h("b", {}, "At the wreck"), " running, at its project's light"),
+    h("div", {}, h("b", {}, "Holding a slate ✓"), " running checks: Claude is done"),
     h("div", {}, h("b", {}, "Safety stop"), " in review and merging, until merged"),
     h("div", {}, h("b", {}, "Treasure chest"), " today's merges; dashed: a usual day by now"),
     h("div", {}, h("b", {}, "Small boats"), " runners: a light per slot, lit while busy"),
@@ -737,8 +745,8 @@ function showCard(id, x, y) {
   card.replaceChildren(
     h("div", { class: "title" }, String(t.title || "").trim() || "Task"),
     h("div", { class: "meta" }, h("span", { class: "dot", style: `background:#${d.color.toString(16).padStart(6, "0")}` }), t.project || "Project"),
-    h("div", { class: "meta" }, (STATE_WORDS[t.state] || t.state) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")),
-    ...(sp ? [h("div", { class: "meta" }, SAY_NAMES[sp.kind])] : []),
+    h("div", { class: "meta" }, stateWord(t) + (t.since ? " · " + age(ctx.now() - Date.parse(t.since)) : "")),
+    ...(sp ? [h("div", { class: "meta" }, sp.checking ? "Claude is done; the project's checks run" : SAY_NAMES[sp.kind])] : []),
     // Only the count: a team's goal or parent may not be named here.
     ...(teams.get(teamOf(t)) > 1 ? [h("div", { class: "meta" }, `Buddy team of ${teams.get(teamOf(t))}`)] : []),
     ...(d.catch ? [h("div", { class: "meta" }, "Catch: " + catchWords(d.catch))] : []));

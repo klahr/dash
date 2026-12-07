@@ -213,8 +213,10 @@ class Divers {
     this.bags = instanced(M.liftBag(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a1500 }), CAP);
     // The catch bags, and the items in them (green added, red removed).
     this.nets = instanced(M.catchBag(), lambert(), CAP, { fade: true });
+    // The slates of divers whose checks run.
+    this.slates = instanced(M.slate(), lambert(), CAP, { fade: true });
     this.items = instanced(M.catchItem(), fading(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x161616 })), CAP * CATCH_SLOTS.length, { fade: true });
-    for (const m of [...this.body, ...this.legs, this.beams, this.bags, this.nets, this.items]) scene.add(m);
+    for (const m of [...this.body, ...this.legs, this.beams, this.bags, this.nets, this.items, this.slates]) scene.add(m);
     this.ids = [];
     this.m = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
@@ -233,12 +235,13 @@ class Divers {
     this.ng = 0;
     this.nc = 0;
     this.ni = 0;
+    this.ns = 0;
     this.ids.length = 0;
   }
 
   // draw adds a diver: d has x, y, z, yaw, pitch, scale, legs [a, b]
   // (radians), fade, look (divelogic diverLook), color (its project's),
-  // beam and bag (bool), id, and catch: its catch bag, or null ({ x, y, z
+  // beam, bag and slate (bool), id, and catch: its catch bag, or null ({ x, y, z
   // (where it hangs from), yaw, size, items, green, sway (bool) }).
   draw(d) {
     if (this.n >= CAP) return;
@@ -274,6 +277,15 @@ class Divers {
       this.q.setFromEuler(this.e);
       this.tmp.compose(this.v.set(d.x + 0.4, -0.55 + Math.sin(d.t * 1.1 + d.x) * 0.06, d.z), this.q, this.s.set(1.2, 1.2, 1.2));
       this.bags.setMatrixAt(this.ng++, this.tmp);
+    }
+    if (d.slate) {
+      // Raised over its head, a little forward and tilted back, so it shows
+      // above the diver from either side (it has a ✓ on both faces).
+      this.part.makeRotationX(-0.25).scale(this.s.set(1.5, 1.5, 1.5)).setPosition(0.12, 1.5, 0.3);
+      this.tmp.multiplyMatrices(this.m, this.part);
+      const k = this.ns++;
+      this.slates.setMatrixAt(k, this.tmp);
+      this.slates.geometry.attributes.fade.array[k] = d.fade;
     }
     if (d.catch) this.drawCatch(d.catch, d.fade, d.t);
   }
@@ -320,6 +332,9 @@ class Divers {
     this.bags.instanceMatrix.needsUpdate = true;
     this.nets.count = this.nc;
     this.items.count = this.ni;
+    this.slates.count = this.ns;
+    this.slates.instanceMatrix.needsUpdate = true;
+    this.slates.geometry.attributes.fade.needsUpdate = true;
     for (const mesh of [this.nets, this.items]) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.geometry.attributes.fade.needsUpdate = true;

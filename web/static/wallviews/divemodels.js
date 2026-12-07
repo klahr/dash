@@ -525,6 +525,20 @@ export function torchBeam() {
   return g;
 }
 
+// slate is the dive slate a diver whose checks run holds up: a pale board
+// in a dark frame, a green ✓ on both faces so it reads from either side,
+// centred on the origin and facing ±z.
+export function slate() {
+  const v = new Voxels()
+    .span(-0.27, -0.2, -0.025, 0.27, 0.2, 0.025, 0x16181d) // the frame
+    .span(-0.24, -0.17, -0.032, 0.24, 0.17, 0.032, 0xf2efe2); // the board
+  for (const z of [-0.04, 0.04]) {
+    v.box(-0.08, -0.03, z, 0.06, 0.17, 0.012, 0x2fbf5a, { rz: 0.75 }) // the ✓'s short stroke
+      .box(0.05, 0.02, z, 0.06, 0.32, 0.012, 0x2fbf5a, { rz: -0.6 }); // and its long one
+  }
+  return v.geometry();
+}
+
 // liftBag is a failed diver's orange marker buoy and its line down.
 export function liftBag() {
   return new Voxels()
