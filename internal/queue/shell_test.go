@@ -104,10 +104,12 @@ func (c *expiringCtx) Err() error {
 }
 
 // A setup or test command runs at low priority (-low-priority), and what it
-// starts too: `nice` in a subshell prints the niceness it inherited.
+// starts too: ps prints the shell's niceness, and a shell it starts prints
+// the niceness it inherited. (Not `nice` alone: the BSD nice of macOS needs a
+// command to run and doesn't print the niceness.)
 func TestRunShellLowPriority(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("needs bash and nice")
+		t.Skip("needs bash and ps")
 	}
 	t.Parallel()
 	run := func(cmd string) string {
@@ -118,11 +120,11 @@ func TestRunShellLowPriority(t *testing.T) {
 		}
 		return strings.TrimSpace(tail)
 	}
-	got := run("nice")
+	got := run("ps -o nice= -p $$")
 	if n, err := strconv.Atoi(got); err != nil || n < localrun.LowNice {
 		t.Errorf("runShell ran at niceness %q, want at least %d", got, localrun.LowNice)
 	}
-	if sub := run("(nice)"); sub != got {
-		t.Errorf("a subshell's niceness = %q, want %s", sub, got)
+	if sub := run("sh -c 'ps -o nice= -p $$'"); sub != got {
+		t.Errorf("a child shell's niceness = %q, want %s", sub, got)
 	}
 }
