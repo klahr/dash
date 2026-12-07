@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/klahr/dash/internal/buildinfo"
 	"github.com/klahr/dash/internal/fsutil"
 )
 
@@ -120,7 +121,7 @@ func (u Updater) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the downloaded Dash %s doesn't run here: %w", u.Version, err)
 	}
-	if got := strings.TrimSpace(string(out)); bare(strings.TrimPrefix(got, "dash ")) != bare(u.Version) {
+	if got := strings.TrimSpace(string(out)); !buildinfo.SameVersion(strings.TrimPrefix(got, "dash "), u.Version) {
 		return fmt.Errorf("the downloaded Dash says it is %q, not %s", got, u.Version)
 	}
 	prev := u.Bin + ".prev"
@@ -379,11 +380,6 @@ func backup(bin, prev string) error {
 	return dst.Close()
 }
 
-func bare(v string) string { return strings.TrimPrefix(strings.TrimSpace(v), "v") }
-
-// SameVersion compares two versions, ignoring a leading "v" on either.
-func SameVersion(a, b string) bool { return bare(a) == bare(b) }
-
 // ---- the new binary's trial ----
 
 // TrialTimeout is how long a just-updated runner has to reach its hub
@@ -436,7 +432,7 @@ func BeginTrial(data, version string) (*Trial, error) {
 	if err == nil {
 		err = json.Unmarshal(b, &t)
 	}
-	if err != nil || !SameVersion(t.To, version) {
+	if err != nil || !buildinfo.SameVersion(t.To, version) {
 		// Unreadable, or the update didn't take (the old binary runs).
 		os.Remove(p)
 		return nil, nil

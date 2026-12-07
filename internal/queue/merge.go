@@ -694,18 +694,13 @@ func (e *originMoved) Error() string { return "origin's " + e.branch + " moved o
 // moved returns *originMoved (nothing changed; merge again on top of it),
 // any other failure a *syncError.
 func (m *MergeQueue) landPushed(ctx context.Context, p model.Project, fn func(dir string) (string, error)) (string, error) {
-	unlock, err := m.Remote.Lock(ctx, p.ID)
+	// A dirty checkout stops it before the push: nothing changes until its
+	// changes are committed.
+	old, unlock, err := m.lockedLanding(ctx, p)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	if err := m.checkoutClean(ctx, p); err != nil {
-		return "", err // before the push: nothing changes until they're committed
-	}
-	old, err := m.Git.Head(ctx, p.ID, p.Path, p.Base())
-	if err != nil {
-		return "", err
-	}
 	dir := m.landingDir(p)
 	if err := m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, old); err != nil {
 		return "", err
@@ -717,12 +712,43 @@ func (m *MergeQueue) landPushed(ctx context.Context, p model.Project, fn func(di
 	if m.beforePush != nil {
 		m.beforePush()
 	}
-	if err := m.Git.PushHead(ctx, p.ID, dir, p.Base()); err != nil {
+	if err := m.pushAndAdvance(ctx, p, old, sha, func() error { return m.Git.PushHead(ctx, p.ID, dir, p.Base()) }); err != nil {
+		return "", err
+	}
+	return sha, nil
+}
+
+// lockedLanding starts landing on p's default branch: it takes the
+// project's remote lock, checks that the branch checked out in the
+// project's folder may move (checkoutClean) and returns the branch's
+// commit, old. The caller calls unlock when done; after an error nothing
+// is held.
+func (m *MergeQueue) lockedLanding(ctx context.Context, p model.Project) (old string, unlock func(), err error) {
+	unlock, err = m.Remote.Lock(ctx, p.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	if err = m.checkoutClean(ctx, p); err == nil {
+		old, err = m.Git.Head(ctx, p.ID, p.Path, p.Base())
+	}
+	if err != nil {
+		unlock()
+		return "", nil, err
+	}
+	return old, unlock, nil
+}
+
+// pushAndAdvance lands sha, a commit on top of old, in a project shared
+// through origin: push sends it to origin's default branch, then the branch
+// here moves to it. A push rejected because origin moved returns
+// *originMoved (nothing changed), any other failure a *syncError.
+func (m *MergeQueue) pushAndAdvance(ctx context.Context, p model.Project, old, sha string, push func() error) error {
+	if err := push(); err != nil {
 		if m.originMovedFrom(ctx, p, old) {
-			return "", &originMoved{branch: p.Base()}
+			return &originMoved{branch: p.Base()}
 		}
 		m.setSyncError(p.ID, err)
-		return "", &syncError{fmt.Errorf("can't push %s to GitHub: %w", p.Base(), err)}
+		return &syncError{fmt.Errorf("can't push %s to GitHub: %w", p.Base(), err)}
 	}
 	m.setSyncError(p.ID, nil)
 	m.pushed(p, p.Base(), sha)
@@ -733,7 +759,7 @@ func (m *MergeQueue) landPushed(ctx context.Context, p model.Project, fn func(di
 		slog.Warn("move the default branch after pushing", "project", p.Name, "err", err)
 	}
 	m.Remote.recount(ctx, p)
-	return sha, nil
+	return nil
 }
 
 // originMovedFrom fetches origin's branch and reports whether it has
@@ -905,18 +931,11 @@ func (m *MergeQueue) refreshRemote(ctx context.Context, p model.Project) model.P
 // It holds the project's remote lock, so a background fetch or a new todo's
 // fast-forward never runs at the same time.
 func (m *MergeQueue) land(ctx context.Context, p model.Project, fn func(dir string) error) (string, error) {
-	unlock, err := m.Remote.Lock(ctx, p.ID)
+	old, unlock, err := m.lockedLanding(ctx, p)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	if err := m.checkoutClean(ctx, p); err != nil {
-		return "", err
-	}
-	old, err := m.Git.Head(ctx, p.ID, p.Path, p.Base())
-	if err != nil {
-		return "", err
-	}
 	dir := m.landingDir(p)
 	if err := m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, old); err != nil {
 		return "", err

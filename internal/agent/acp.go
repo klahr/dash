@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -30,12 +29,13 @@ type ACPProfile struct {
 	// Install and Login say how to install the CLI and sign it in, for
 	// error messages.
 	Install, Login string
-	// KeyEnv is the API key a run for another member than the runner's
-	// owner must use (ExecRequest.Shared). KeyAuthMethod is the agent's
-	// authenticate method that signs in with it ("": the agent reads
-	// KeyEnv itself). HomeEnv, if set, is the variable that moves the
-	// CLI's config folder: such a run gets one of its own.
-	KeyEnv, KeyAuthMethod, HomeEnv string
+	// sharedLogin is how a run for another member than the runner's owner
+	// (ExecRequest.Shared) signs in: its KeyEnv is also the key any run
+	// signs in with when it is set.
+	sharedLogin
+	// KeyAuthMethod is the agent's authenticate method that signs in with
+	// KeyEnv ("": the agent reads KeyEnv itself).
+	KeyAuthMethod string
 	// TaskMode is the session mode of a task run, UnattendedMode of a run
 	// nobody watches, ChatMode of a chat turn ("": the agent's default).
 	// Whatever mode, Dash answers each permission request the agent sends.
@@ -56,9 +56,6 @@ type ACPProfile struct {
 	// "toolName" is already Claude Code's name for the tool (an adapter
 	// for Claude Code says it so): it wins over Tools.
 	ToolNameMeta string
-	// LoginEnv are the variables that hold the runner owner's login: a
-	// run for another member goes without them.
-	LoginEnv []string
 	// SignIn, if set, checks the sign-in the agent can't report over ACP
 	// (an adapter that signs in with another CLI's login), after the
 	// check's test session: loggedOut, and a warning for **Runners**.
@@ -102,14 +99,6 @@ func (p *ACPProfile) model(m string) string {
 }
 
 func (p *ACPProfile) warnPrefix() string { return "⚠ " + p.Title + ": " }
-
-// key is the API key in the profile's KeyEnv, "" for none.
-func (p *ACPProfile) key() string {
-	if p.KeyEnv == "" {
-		return ""
-	}
-	return strings.TrimSpace(os.Getenv(p.KeyEnv))
-}
 
 // RegisterACPProfile registers an ACP provider for p under p.Name.
 func RegisterACPProfile(p *ACPProfile) {
@@ -273,27 +262,6 @@ func (a ACP) runExtra(req ExecRequest) []string {
 	return extra
 }
 
-// sharedEnv is the environment of work for another member: the runner's
-// API key, and a config folder of the agent's own when the profile can
-// move it.
-func (a ACP) sharedEnv(dir string) (env []string, key string, err error) {
-	p := a.Profile
-	if p.KeyEnv == "" {
-		return nil, "", fmt.Errorf("stopped: this run is for another member than the runner's owner, and the %s has no API key setting for that", p.Title)
-	}
-	key = p.key()
-	if key == "" {
-		return nil, "", fmt.Errorf("stopped: this run is for another member than the runner's owner, so it must use the runner's API key (%s), which isn't set", p.KeyEnv)
-	}
-	if p.HomeEnv != "" {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, "", err
-		}
-		env = append(env, p.HomeEnv+"="+dir)
-	}
-	return env, key, nil
-}
-
 // Run runs one task turn: a session (new, or continued from req.Resume),
 // one prompt, the updates as events.
 func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)) (ExecResult, error) {
@@ -384,29 +352,16 @@ func (a ACP) Run(ctx context.Context, req ExecRequest, emit func(model.RunEvent)
 // another member the runner's key, without the owner's login.
 func (a ACP) taskEnv(req ExecRequest) (env []string, key string, err error) {
 	p := a.Profile
-	env = slices.Clone(req.Env)
-	key = p.key()
+	env = localrun.Environ(req.Env...)
 	if req.Shared != "" {
-		senv, k, err := a.sharedEnv(req.Shared)
-		if err != nil {
+		if p.KeyEnv == "" {
+			return nil, "", fmt.Errorf("stopped: this run is for another member than the runner's owner, and the %s has no API key setting for that", p.Title)
+		}
+		if env, err = p.env(env, req.Shared); err != nil {
 			return nil, "", err
 		}
-		env, key = append(env, senv...), k
 	}
-	env = localrun.Environ(env...)
-	if req.Shared != "" && len(p.LoginEnv) > 0 {
-		// Without the owner's login; the config folder of its own, if
-		// that is one of them, was set last and stays.
-		home := ""
-		if p.HomeEnv != "" {
-			home = p.HomeEnv + "=" + req.Shared
-		}
-		env = slices.DeleteFunc(env, func(kv string) bool {
-			k, _, _ := strings.Cut(kv, "=")
-			return slices.Contains(p.LoginEnv, k) && kv != home
-		})
-	}
-	return agentEnv(env, a.Sandbox, req.Dir), key, nil
+	return agentEnv(env, a.Sandbox, req.Dir), p.key(), nil
 }
 
 // openSession opens the run's session on proc: a new one, or req.Resume

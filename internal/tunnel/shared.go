@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/klahr/dash/internal/buildinfo"
 	"github.com/klahr/dash/internal/claudecli"
 )
 
@@ -112,7 +113,7 @@ func (r Runner) CanShare(release string) string {
 		if r.Reported == nil || r.Reported.Claude == nil {
 			why = "it hasn't said how Claude is signed in on it yet"
 		}
-		if r.Version != "" && release != "" && !sameVersion(r.Version, release) {
+		if r.Version != "" && release != "" && !buildinfo.SameVersion(r.Version, release) {
 			why += "; it runs Dash " + r.Version + " and the hub " + release + ": update it"
 		}
 	}

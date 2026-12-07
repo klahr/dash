@@ -582,3 +582,34 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("proxied initialize = %s %s", res.Status, b)
 	}
 }
+
+// A token endpoint that moves with a 307 or 308 gets the form again, and a
+// revocation sends Accept: application/json as a token request does.
+func TestPostFormRedirect(t *testing.T) {
+	var accept string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new", http.StatusTemporaryRedirect)
+	})
+	mux.HandleFunc("/new", func(w http.ResponseWriter, r *http.Request) {
+		accept = r.Header.Get("Accept")
+		if err := r.ParseForm(); err != nil || r.PostForm.Get("refresh_token") != "r1" && r.PostForm.Get("token") != "t1" {
+			http.Error(w, `{"error":"invalid_request"}`, http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, `{"access_token":"a2","token_type":"Bearer"}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	m := store.MCPMeta{ClientID: "c1", TokenURL: srv.URL + "/old", RevokeURL: srv.URL + "/old"}
+	tok, err := Refresh(context.Background(), srv.Client(), m, "", "r1", time.Now())
+	if err != nil || tok.Access != "a2" || tok.Refresh != "r1" {
+		t.Fatalf("Refresh = %+v, %v", tok, err)
+	}
+	if err := Revoke(context.Background(), srv.Client(), m, "", "t1", "access_token"); err != nil {
+		t.Fatalf("Revoke = %v", err)
+	}
+	if accept != "application/json" {
+		t.Errorf("Revoke's Accept = %q", accept)
+	}
+}

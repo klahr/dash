@@ -46,9 +46,7 @@ var ClaudeACP = &ACPProfile{
 	Install: "install the ACP translator with `npm install -g @agentclientprotocol/claude-agent-acp`, " +
 		"and Claude Code with `npm install -g @anthropic-ai/claude-code`",
 	Login:          "claude",
-	KeyEnv:         claudecli.KeyEnv,
-	HomeEnv:        "CLAUDE_CONFIG_DIR",
-	LoginEnv:       claudecli.LoginEnv,
+	sharedLogin:    claudeShared,
 	TaskMode:       "acceptEdits",
 	UnattendedMode: "default",
 	ChatMode:       "default",

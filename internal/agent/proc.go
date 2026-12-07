@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -104,6 +105,53 @@ func tail(lines []string) string {
 	return " (stderr: " + strings.Join(lines, "; ") + ")"
 }
 
+// sharedLogin is how an agent CLI signs in for work for another member
+// than the runner's owner (ExecRequest.Shared): with the runner's API key
+// only, never the owner's login.
+type sharedLogin struct {
+	// KeyEnv is the API key such a run must use. HomeEnv, if set, is the
+	// variable that moves the CLI's config folder: such a run gets one of
+	// its own.
+	KeyEnv, HomeEnv string
+	// LoginEnv are the variables that hold the runner owner's login: such
+	// a run goes without them.
+	LoginEnv []string
+}
+
+// key is the API key in KeyEnv, "" for none.
+func (s sharedLogin) key() string {
+	if s.KeyEnv == "" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(s.KeyEnv))
+}
+
+// mustUseKey starts the error of a run for another member that can't sign
+// in with the runner's API key in keyEnv.
+func mustUseKey(keyEnv string) string {
+	return "stopped: this run is for another member than the runner's owner, so it must use the runner's API key (" + keyEnv + ")"
+}
+
+// env is base, a whole environment, for work for another member: without
+// LoginEnv, and with dir as the CLI's config folder (HomeEnv), which it
+// makes. It fails, making nothing, when KeyEnv isn't set.
+func (s sharedLogin) env(base []string, dir string) ([]string, error) {
+	if s.key() == "" {
+		return nil, errors.New(mustUseKey(s.KeyEnv) + ", which isn't set")
+	}
+	out := slices.DeleteFunc(slices.Clone(base), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(s.LoginEnv, k) || s.HomeEnv != "" && k == s.HomeEnv
+	})
+	if s.HomeEnv == "" {
+		return out, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	return append(out, s.HomeEnv+"="+dir), nil
+}
+
 // agentStart is how to start an agent's process for a task run.
 type agentStart struct {
 	Bin  string
@@ -128,17 +176,11 @@ type agentProc struct {
 
 // startAgent starts an agent for req, in the worktree (req.Dir), with the
 // prompt on its stdin, in its own process group so that ending ctx stops
-// it and everything it spawned. It runs it in s.Sandbox, if set, and
-// makes the member's config folder (req.Shared), if set. Each non-blank
-// stderr line goes to emit, and the last few are kept for wait.
+// it and everything it spawned. It runs it in s.Sandbox, if set. Each
+// non-blank stderr line goes to emit, and the last few are kept for wait.
 func startAgent(ctx context.Context, s agentStart, req ExecRequest, emit func(model.RunEvent)) (*agentProc, error) {
 	if err := checkLocal(); err != nil {
 		return nil, err
-	}
-	if req.Shared != "" {
-		if err := os.MkdirAll(req.Shared, 0o700); err != nil {
-			return nil, err
-		}
 	}
 	name, args := sandboxed(s.Sandbox, s.Bin, s.Args)
 	cmd := exec.CommandContext(ctx, name, args...)

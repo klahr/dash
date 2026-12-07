@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	dashagent "github.com/klahr/dash/internal/agent"
+	"github.com/klahr/dash/internal/buildinfo"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -435,7 +436,7 @@ func (c *CLI) update(ctx context.Context, args []string) error {
 			return fmt.Errorf("the hub runs %s, a build from source with no release to install: pass --version", v)
 		}
 	}
-	if SameVersion(*version, c.Version) {
+	if buildinfo.SameVersion(*version, c.Version) {
 		fmt.Fprintf(c.Out, "Dash %s is installed already.\n", c.Version)
 		return nil
 	}

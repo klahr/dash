@@ -96,6 +96,38 @@ func TestSharedRunStopsWithoutTheKey(t *testing.T) {
 	}
 }
 
+// sharedLogin.env keeps the key, drops the owner's login and config folder,
+// and makes the run's own folder; without the key it fails and makes none.
+func TestSharedLoginEnv(t *testing.T) {
+	s := sharedLogin{KeyEnv: "DASH_TEST_SHARED_KEY", HomeEnv: "DASH_TEST_HOME", LoginEnv: []string{"DASH_TEST_LOGIN"}}
+	base := []string{"PATH=/bin", "DASH_TEST_SHARED_KEY=k", "DASH_TEST_LOGIN=owner", "DASH_TEST_HOME=/home/owner"}
+	dir := filepath.Join(t.TempDir(), "shared")
+
+	t.Setenv("DASH_TEST_SHARED_KEY", " ")
+	if _, err := s.env(base, dir); err == nil || !strings.Contains(err.Error(), "must use the runner's API key (DASH_TEST_SHARED_KEY)") {
+		t.Errorf("err = %v, want it stopped for the key", err)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("the config folder was made for a run that stopped")
+	}
+
+	t.Setenv("DASH_TEST_SHARED_KEY", "k")
+	env, err := s.env(base, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PATH=/bin", "DASH_TEST_SHARED_KEY=k", "DASH_TEST_HOME=" + dir}
+	if strings.Join(env, "\n") != strings.Join(want, "\n") {
+		t.Errorf("env = %q, want %q", env, want)
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		t.Errorf("the config folder wasn't made: %v", err)
+	}
+	if base[2] != "DASH_TEST_LOGIN=owner" {
+		t.Error("env changed its base")
+	}
+}
+
 func readEnv(t *testing.T, dir string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, "env"))

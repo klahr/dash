@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
 )
@@ -168,37 +169,46 @@ func Refresh(ctx context.Context, client *http.Client, m store.MCPMeta, secret, 
 	return t, err
 }
 
-// clientAuth adds m's client authentication to a token or revocation request.
-func clientAuth(req *http.Request, form url.Values, m store.MCPMeta, secret string) {
-	if secret != "" && m.AuthMethod == "client_secret_basic" {
+// postForm posts form to a token or revocation endpoint with m's client
+// authentication, and reads the answer: its response (body closed) and body.
+func postForm(ctx context.Context, client *http.Client, endpoint string, form url.Values, m store.MCPMeta, secret string) (*http.Response, []byte, error) {
+	basic := secret != "" && m.AuthMethod == "client_secret_basic"
+	if !basic {
+		form.Set("client_id", m.ClientID)
+		if secret != "" {
+			form.Set("client_secret", secret)
+		}
+	}
+	// A strings.Reader body lets a 307 or 308 redirect send it again.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if basic {
 		req.SetBasicAuth(url.QueryEscape(m.ClientID), url.QueryEscape(secret))
-		return
 	}
-	form.Set("client_id", m.ClientID)
-	if secret != "" {
-		form.Set("client_secret", secret)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, nil, err
 	}
+	defer res.Body.Close()
+	body, err := httpjson.ReadBody(res.Body, maxMetadata)
+	if err != nil {
+		return nil, nil, err
+	}
+	return res, body, nil
 }
 
 func tokenRequest(ctx context.Context, client *http.Client, m store.MCPMeta, secret string, form url.Values, now time.Time) (Token, error) {
 	if m.Resource != "" {
 		form.Set("resource", m.Resource)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.TokenURL, nil)
+	res, body, err := postForm(ctx, client, m.TokenURL, form, m, secret)
 	if err != nil {
 		return Token{}, err
 	}
-	clientAuth(req, form, m, secret)
-	req.Body = io.NopCloser(strings.NewReader(form.Encode()))
-	req.ContentLength = int64(len(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	res, err := client.Do(req)
-	if err != nil {
-		return Token{}, err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, maxMetadata))
 	if res.StatusCode != http.StatusOK {
 		return Token{}, &TokenError{Status: res.StatusCode, Text: oauthErrText(res.Status, body)}
 	}
@@ -228,20 +238,10 @@ func Revoke(ctx context.Context, client *http.Client, m store.MCPMeta, secret, t
 		return nil
 	}
 	form := url.Values{"token": {token}, "token_type_hint": {hint}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.RevokeURL, nil)
+	res, body, err := postForm(ctx, client, m.RevokeURL, form, m, secret)
 	if err != nil {
 		return err
 	}
-	clientAuth(req, form, m, secret)
-	req.Body = io.NopCloser(strings.NewReader(form.Encode()))
-	req.ContentLength = int64(len(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode != http.StatusOK {
 		return errors.New(oauthErrText(res.Status, body))
 	}

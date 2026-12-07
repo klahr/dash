@@ -97,7 +97,7 @@ func (u *selfUpdate) Update(ctx context.Context, version string) error {
 	if u.bin == "" {
 		return errors.New("this runner can't tell where its binary is")
 	}
-	if runnerctl.SameVersion(version, buildinfo.Version) {
+	if buildinfo.SameVersion(version, buildinfo.Version) {
 		return fmt.Errorf("it runs %s already", version)
 	}
 	slog.Info("runner: updating", "from", buildinfo.Version, "to", version, "bin", u.bin)

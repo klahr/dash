@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -27,6 +26,10 @@ const codexBin = "codex"
 // CodexKeyEnv is the API key a Codex run for another member than the
 // runner's owner must use (see ExecRequest.Shared).
 const CodexKeyEnv = "CODEX_API_KEY"
+
+// codexShared is how Codex runs work for another member: with the runner's
+// API key, from a config folder of its own (its login is in CODEX_HOME).
+var codexShared = sharedLogin{KeyEnv: CodexKeyEnv, HomeEnv: "CODEX_HOME"}
 
 func init() {
 	RegisterProvider(CodexProvider, func(cfg Config) Provider {
@@ -325,16 +328,14 @@ func (c Codex) Run(ctx context.Context, req ExecRequest, emit func(model.RunEven
 		return ExecResult{}, err
 	}
 	args, env := c.RunArgs(req)
-	env = append(slices.Clone(req.Env), env...)
+	env = localrun.Environ(append(slices.Clone(req.Env), env...)...)
 	if req.Shared != "" {
-		// Work for another member: Codex signs in with the runner's API key
-		// only, from a config folder of its own, never the owner's login.
-		if strings.TrimSpace(os.Getenv(CodexKeyEnv)) == "" {
-			return ExecResult{}, fmt.Errorf("stopped: this run is for another member than the runner's owner, so it must use the runner's API key (%s), which isn't set", CodexKeyEnv)
+		var err error
+		if env, err = codexShared.env(env, req.Shared); err != nil {
+			return ExecResult{}, err
 		}
-		env = append(env, "CODEX_HOME="+req.Shared)
 	}
-	proc, err := startAgent(ctx, agentStart{Bin: c.bin(), Args: args, Env: localrun.Environ(env...), Sandbox: c.Sandbox}, req, emit)
+	proc, err := startAgent(ctx, agentStart{Bin: c.bin(), Args: args, Env: env, Sandbox: c.Sandbox}, req, emit)
 	if err != nil {
 		return ExecResult{}, err
 	}

@@ -58,18 +58,11 @@ func (m *MergeQueue) commitFile(ctx context.Context, p model.Project, path, blob
 // landFile commits path on top of the default branch and moves the branch
 // there (pushing it first in a project shared through origin).
 func (m *MergeQueue) landFile(ctx context.Context, p model.Project, path, blob, content, msg string) (string, string, error) {
-	unlock, err := m.Remote.Lock(ctx, p.ID)
+	old, unlock, err := m.lockedLanding(ctx, p)
 	if err != nil {
 		return "", "", err
 	}
 	defer unlock()
-	if err := m.checkoutClean(ctx, p); err != nil {
-		return "", "", err
-	}
-	old, err := m.Git.Head(ctx, p.ID, p.Path, p.Base())
-	if err != nil {
-		return "", "", err
-	}
 	if cur, _ := m.Git.Blob(ctx, p.ID, p.Path, old, path); cur != blob {
 		return "", "", fmt.Errorf("%s %w", path, ErrFileChanged)
 	}
@@ -78,19 +71,12 @@ func (m *MergeQueue) landFile(ctx context.Context, p model.Project, path, blob, 
 		return "", "", err
 	}
 	if p.LandsOnOrigin() {
-		if err := m.Git.PushCommit(ctx, p.ID, p.Path, sha, p.Base()); err != nil {
-			if m.originMovedFrom(ctx, p, old) {
-				return "", "", &originMoved{branch: p.Base()}
-			}
-			m.setSyncError(p.ID, err)
-			return "", "", &syncError{fmt.Errorf("can't push %s to GitHub: %w", p.Base(), err)}
+		if err := m.pushAndAdvance(ctx, p, old, sha, func() error { return m.Git.PushCommit(ctx, p.ID, p.Path, sha, p.Base()) }); err != nil {
+			return "", "", err
 		}
-		m.setSyncError(p.ID, nil)
-		m.pushed(p, p.Base(), sha)
-		if err := m.Git.Advance(ctx, p.ID, p.Path, p.Base(), old, sha); err != nil {
-			slog.Warn("move the default branch after pushing", "project", p.Name, "err", err)
-		}
-	} else if err := m.Git.Advance(ctx, p.ID, p.Path, p.Base(), old, sha); err != nil {
+		return sha, nb, nil
+	}
+	if err := m.Git.Advance(ctx, p.ID, p.Path, p.Base(), old, sha); err != nil {
 		var dirty *gitops.ErrDirtyCheckout
 		if errors.As(err, &dirty) {
 			return "", "", fmt.Errorf("commit or stash your changes to %s in %s first: %w", path, p.Path, err)

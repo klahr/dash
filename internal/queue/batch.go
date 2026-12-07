@@ -442,20 +442,28 @@ func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip s
 		m.step(b.t.ID, model.MergeStepLanding)
 	}
 	batchMoved := fmt.Errorf("%s moved during the batch", p.Base())
+	// toTip moves the landing checkout in dir from base to tip
+	// (errBatchMoved: it isn't at base).
+	toTip := func(dir string) error {
+		old, err := m.Git.Head(ctx, p.ID, dir, "HEAD")
+		if err != nil {
+			return err
+		}
+		if old != base {
+			return errBatchMoved
+		}
+		return m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, tip)
+	}
 	if tip != base && p.LandsOnOrigin() {
 		// Pushed to origin, all of it in one push, before it counts.
 		for _, b := range passed {
 			m.step(b.t.ID, model.MergeStepPushing)
 		}
 		_, err := m.landPushed(ctx, p, func(dir string) (string, error) {
-			old, err := m.Git.Head(ctx, p.ID, dir, "HEAD")
-			if err != nil {
+			if err := toTip(dir); err != nil {
 				return "", err
 			}
-			if old != base {
-				return "", errBatchMoved
-			}
-			return tip, m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, tip)
+			return tip, nil
 		})
 		var om *originMoved
 		switch {
@@ -470,16 +478,7 @@ func (m *MergeQueue) landBatch(ctx context.Context, p model.Project, base, tip s
 			m.Log.Line(b.t, "⇡ pushed "+p.Base())
 		}
 	} else if tip != base {
-		_, err := m.land(ctx, p, func(dir string) error {
-			old, err := m.Git.Head(ctx, p.ID, dir, "HEAD")
-			if err != nil {
-				return err
-			}
-			if old != base {
-				return errBatchMoved
-			}
-			return m.Git.LandingCheckout(ctx, p.ID, p.Path, dir, tip)
-		})
+		_, err := m.land(ctx, p, toTip)
 		if errors.Is(err, errBatchMoved) {
 			return batchMoved, nil
 		}

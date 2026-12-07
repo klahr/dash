@@ -17,9 +17,11 @@ import (
 type errNotAPIKey struct{ source string }
 
 func (e errNotAPIKey) Error() string {
-	return "stopped: this run is for another member than the runner's owner, so it must use the runner's API key (" + claudecli.KeyEnv +
-		"), but Claude Code signed in with " + e.source
+	return mustUseKey(claudecli.KeyEnv) + ", but Claude Code signed in with " + e.source
 }
+
+// claudeShared is how Claude Code runs work for another member.
+var claudeShared = sharedLogin{KeyEnv: claudecli.KeyEnv, HomeEnv: "CLAUDE_CONFIG_DIR", LoginEnv: claudecli.LoginEnv}
 
 // ClaudeCode is the Claude Code provider (registered as "claude"): it runs
 // `claude -p` with stream-json output in the worktree. Claude Code supplies
@@ -55,15 +57,15 @@ func (c ClaudeCode) Run(ctx context.Context, req ExecRequest, emit func(model.Ru
 	if err := checkLocal(); err != nil {
 		return ExecResult{}, err
 	}
-	if req.Shared != "" && !claudecli.HasKey() {
-		return ExecResult{}, errNotAPIKey{source: "no API key: " + claudecli.KeyEnv + " isn't set"}
+	env := localrun.Environ(runEnv(req)...)
+	if req.Shared != "" {
+		var err error
+		if env, err = claudeShared.env(env, req.Shared); err != nil {
+			return ExecResult{}, err
+		}
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	env := localrun.Environ(runEnv(req)...)
-	if req.Shared != "" {
-		env = claudecli.SharedEnv(env, req.Shared)
-	}
 	var res ExecResult
 	proc, err := startAgent(ctx, agentStart{
 		Bin: c.bin(), Args: c.RunArgs(req), Env: env, Sandbox: c.Sandbox,

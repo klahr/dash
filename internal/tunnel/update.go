@@ -7,8 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/buildinfo"
 )
 
 // A runner updates itself when its owner or an org admin asks (or by
@@ -53,7 +54,7 @@ type UpdateResult struct {
 // held says whether auto-update leaves the runner alone for release: its
 // update to it failed or was cancelled.
 func (u *UpdateResult) held(release string) bool {
-	return u != nil && (u.Error != "" || u.Cancelled) && sameVersion(u.Target, release)
+	return u != nil && (u.Error != "" || u.Cancelled) && buildinfo.SameVersion(u.Target, release)
 }
 
 // Errors of StartUpdate and CancelUpdate.
@@ -64,9 +65,9 @@ var (
 	ErrUpdating  = errors.New("the runner is updating now; it can't be cancelled any more")
 )
 
-func sameVersion(a, b string) bool {
-	return strings.TrimPrefix(a, "v") == strings.TrimPrefix(b, "v")
-}
+// errAlready is StartUpdate's own: the runner is waiting to update
+// already, so nothing changes.
+var errAlready = errors.New("the runner is waiting to update already")
 
 // recordLocked is runner id's record, nil when it isn't registered. h.mu
 // must be held.
@@ -81,27 +82,22 @@ func (h *Hub) recordLocked(id string) *record {
 // StartUpdate puts runner id in maintenance mode to update it to the hub's
 // release once its tasks are done. Asking again while it waits is fine.
 func (h *Hub) StartUpdate(id string) error {
-	h.mu.Lock()
-	r := h.recordLocked(id)
-	switch {
-	case r == nil:
-		h.mu.Unlock()
-		return ErrUnknownName
-	case h.Release == "":
-		h.mu.Unlock()
-		return ErrNoRelease
-	case r.Update != nil:
-		h.mu.Unlock()
+	err := h.updateRunner(id, func(r *record) error {
+		switch {
+		case h.Release == "":
+			return ErrNoRelease
+		case r.Update != nil:
+			return errAlready
+		case r.Version != "" && buildinfo.SameVersion(r.Version, h.Release):
+			return ErrUpToDate
+		}
+		h.startUpdateLocked(r, false)
 		return nil
-	case r.Version != "" && sameVersion(r.Version, h.Release):
-		h.mu.Unlock()
-		return ErrUpToDate
+	})
+	if errors.Is(err, errAlready) {
+		return nil
 	}
-	h.startUpdateLocked(r, false)
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return err
 }
 
 func (h *Hub) startUpdateLocked(r *record, auto bool) {
@@ -113,45 +109,30 @@ func (h *Hub) startUpdateLocked(r *record, auto bool) {
 // CancelUpdate takes runner id out of maintenance mode while it is still
 // waiting for its tasks to finish.
 func (h *Hub) CancelUpdate(id string) error {
-	h.mu.Lock()
-	r := h.recordLocked(id)
-	switch {
-	case r == nil:
-		h.mu.Unlock()
-		return ErrUnknownName
-	case r.Update == nil:
-		h.mu.Unlock()
-		return ErrNoUpdate
-	case r.Update.Phase != UpdateWaiting:
-		h.mu.Unlock()
-		return ErrUpdating
-	}
-	// Cancelled by hand: auto-update doesn't start it again for this release.
-	r.LastUpdate = &UpdateResult{Target: r.Update.Target, Cancelled: true, At: h.clock()}
-	r.Update = nil
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return h.updateRunner(id, func(r *record) error {
+		switch {
+		case r.Update == nil:
+			return ErrNoUpdate
+		case r.Update.Phase != UpdateWaiting:
+			return ErrUpdating
+		}
+		// Cancelled by hand: auto-update doesn't start it again for this release.
+		r.LastUpdate = &UpdateResult{Target: r.Update.Target, Cancelled: true, At: h.clock()}
+		r.Update = nil
+		return nil
+	})
 }
 
 // SetAutoUpdate turns runner id's auto-update on or off. Turned on for a
 // runner on another version than the hub's, its update starts.
 func (h *Hub) SetAutoUpdate(id string, on bool) error {
-	h.mu.Lock()
-	r := h.recordLocked(id)
-	if r == nil {
-		h.mu.Unlock()
-		return ErrUnknownName
-	}
-	r.AutoUpdate = on
-	if on && r.Update == nil && r.Version != "" && h.Release != "" && !sameVersion(r.Version, h.Release) {
-		h.startUpdateLocked(r, true)
-	}
-	h.saveLocked()
-	h.mu.Unlock()
-	h.changed()
-	return nil
+	return h.updateRunner(id, func(r *record) error {
+		r.AutoUpdate = on
+		if on && r.Update == nil && r.Version != "" && h.Release != "" && !buildinfo.SameVersion(r.Version, h.Release) {
+			h.startUpdateLocked(r, true)
+		}
+		return nil
+	})
 }
 
 // connectedLocked settles runner r's update now that it connected running
@@ -163,7 +144,7 @@ func (h *Hub) connectedLocked(r *record, version string) {
 	now := h.clock()
 	if u := r.Update; u != nil {
 		switch {
-		case sameVersion(version, u.Target):
+		case buildinfo.SameVersion(version, u.Target):
 			slog.Info("runner: updated", "name", r.Name, "version", version)
 			r.Update, r.LastUpdate = nil, &UpdateResult{Target: u.Target, At: now}
 		case u.Phase == UpdateUpdating:
@@ -176,10 +157,10 @@ func (h *Hub) connectedLocked(r *record, version string) {
 			u.Target = h.Release // the hub was upgraded meanwhile
 		}
 	}
-	if r.Update == nil && h.Release != "" && sameVersion(version, h.Release) && r.LastUpdate != nil && r.LastUpdate.Error != "" {
+	if r.Update == nil && h.Release != "" && buildinfo.SameVersion(version, h.Release) && r.LastUpdate != nil && r.LastUpdate.Error != "" {
 		r.LastUpdate = nil // updated some other way: the failure is past
 	}
-	if r.Update == nil && r.AutoUpdate && h.Release != "" && !sameVersion(version, h.Release) && !r.LastUpdate.held(h.Release) {
+	if r.Update == nil && r.AutoUpdate && h.Release != "" && !buildinfo.SameVersion(version, h.Release) && !r.LastUpdate.held(h.Release) {
 		h.startUpdateLocked(r, true)
 	}
 }
