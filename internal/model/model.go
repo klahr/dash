@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -366,8 +367,13 @@ const (
 	DefaultMaxAutoFixes  = 2
 	DefaultMaxRunMinutes = 60
 	// DefaultTestTimeoutMinutes is a run of the Test command's time limit
-	// when Project.TestTimeoutMinutes is 0; MaxTestTimeoutMinutes bounds it.
+	// when Project.TestTimeoutMinutes is 0, and WindowsTestTimeoutMinutes
+	// is that on Windows; MaxTestTimeoutMinutes bounds it. Tests that start
+	// many processes (git, servers, browsers) run several times slower on
+	// Windows, and slower again while other tasks run their tests beside
+	// them: a suite that takes 7 minutes alone took over 20 there.
 	DefaultTestTimeoutMinutes = 20
+	WindowsTestTimeoutMinutes = 40
 	MaxTestTimeoutMinutes     = 24 * 60
 	// DefaultMaxParallel is a new project's Project.MaxParallel.
 	DefaultMaxParallel = 5
@@ -521,11 +527,19 @@ func (p Project) RunMinutes() int {
 	return DefaultMaxRunMinutes
 }
 
-// TestTimeout is the time limit for one run of the Test command.
+// TestTimeout is the time limit for one run of the Test command on this
+// machine (the default depends on the OS the tests run on).
 func (p Project) TestTimeout() time.Duration {
+	return p.testTimeout(runtime.GOOS)
+}
+
+func (p Project) testTimeout(goos string) time.Duration {
 	m := p.TestTimeoutMinutes
 	if m <= 0 {
 		m = DefaultTestTimeoutMinutes
+		if goos == "windows" {
+			m = WindowsTestTimeoutMinutes
+		}
 	}
 	return time.Duration(min(m, MaxTestTimeoutMinutes)) * time.Minute
 }

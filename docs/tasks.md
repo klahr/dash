@@ -38,7 +38,8 @@ tests), so a red build never reaches the default branch. On macOS and Linux, wha
 starts in the background (`./server &`) gets `SIGTERM` when it ends, and `SIGKILL` 5 seconds later
 if still running.
 
-A run of the Test command that takes more than 20 minutes is stopped and counts as failed. If your
+A run of the Test command that takes more than 20 minutes (40 on Windows, where tests that start
+many processes run slower) is stopped and counts as failed. If your
 tests take longer, for example on a runner busy with many tasks at once, raise **Project settings →
 Commands → Test time limit**. On runners, the hub's setting applies. On macOS and Linux, a run
 that hits the limit gets `SIGQUIT` first and is killed 10 seconds later. A hung `go test` then

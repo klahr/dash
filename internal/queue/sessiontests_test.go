@@ -157,7 +157,7 @@ func TestTestTimeout(t *testing.T) {
 		override time.Duration
 		want     time.Duration
 	}{
-		{0, 0, 20 * time.Minute},
+		{0, 0, model.Project{}.TestTimeout()}, // the OS's default
 		{60, 0, time.Hour},
 		{60, time.Second, time.Second},
 		{1 << 20, 0, 24 * time.Hour},
