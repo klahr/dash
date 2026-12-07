@@ -312,7 +312,11 @@ func TestHubOpensTerminalsOnlyForTheRunnersOwner(t *testing.T) {
 	read := func(ws *websocket.Conn, want string) string {
 		t.Helper()
 		var out strings.Builder
-		_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+		// A real shell answers: Git Bash starting under ConPTY, through the
+		// runner, its tunnel and the hub. Alone that takes about a second,
+		// but in a full run on a busy Windows machine it has taken over 10,
+		// so the bound is waitTimeout's: a passing test never waits for it.
+		_ = ws.SetReadDeadline(time.Now().Add(waitTimeout))
 		for !strings.Contains(out.String(), want) {
 			_, b, err := ws.ReadMessage()
 			if err != nil {
