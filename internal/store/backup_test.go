@@ -173,18 +173,28 @@ func TestScheduleBackupsMetrics(t *testing.T) {
 		}
 		reports <- err
 	}
+	// ScheduleBackups reports a backup after it has counted it, so wait for
+	// the report, not a fixed time: a loaded machine can take many seconds.
+	waitReport := func() error {
+		t.Helper()
+		select {
+		case err := <-reports:
+			return err
+		case <-time.After(2 * time.Minute):
+			cancel()
+			<-done
+			t.Fatal("no backup reported after 2 minutes")
+			return nil
+		}
+	}
 	go func() { defer close(done); ScheduleBackups(ctx, src, backups, time.Hour, 3, report) }()
-	deadline := time.Now().Add(10 * time.Second)
-	for metrics.Backups.Value("ok") == ok && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	if err := waitReport(); err != nil {
+		t.Errorf("reported %v for a backup that worked", err)
 	}
 	cancel()
 	<-done
 	if got := metrics.Backups.Value("ok"); got != ok+1 {
 		t.Fatalf("ok backups = %v, want %v", got, ok+1)
-	}
-	if err := <-reports; err != nil {
-		t.Errorf("reported %v for a backup that worked", err)
 	}
 	var out strings.Builder
 	metrics.Default.Write(&out)
@@ -199,16 +209,12 @@ func TestScheduleBackupsMetrics(t *testing.T) {
 		defer close(done)
 		ScheduleBackups(ctx, filepath.Join(dir, "missing.db"), t.TempDir(), time.Hour, 3, report)
 	}()
-	deadline = time.Now().Add(10 * time.Second)
-	for metrics.Backups.Value("failed") == failed && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	if err := waitReport(); err == nil {
+		t.Error("a failed backup was reported as written")
 	}
 	cancel()
 	<-done
 	if got := metrics.Backups.Value("failed"); got != failed+1 {
 		t.Errorf("failed backups = %v, want %v", got, failed+1)
-	}
-	if err := <-reports; err == nil {
-		t.Error("a failed backup was reported as written")
 	}
 }
