@@ -60,6 +60,11 @@ func pr(n int, login string, bot, draft bool, head string) string {
 		`"additions":3,"deletions":1,"changedFiles":2}`
 }
 
+// fork marks pull request js (from pr) as one from a fork.
+func fork(js string) string {
+	return strings.Replace(js, `"isCrossRepository":false`, `"isCrossRepository":true`, 1)
+}
+
 func prs(ps ...string) string { return "[" + strings.Join(ps, ",") + "]" }
 
 // drafts are the project's draft tasks' titles, sorted.
@@ -129,6 +134,49 @@ func TestPullRequestsAreDraftedOnce(t *testing.T) {
 	}
 	if x, _ := w.Store.GetProject(p.ID); !slices.Equal(x.PRsDrafted, []int{4}) {
 		t.Fatalf("PRsDrafted = %v", x.PRsDrafted)
+	}
+}
+
+// A fork's pull request on a dash/ branch is someone else's, not Dash's own.
+func TestForkPullRequestOnADashBranchIsDrafted(t *testing.T) {
+	w, p, setPRs := newPRWatcher(t, model.DraftPRsBoth)
+	setPRs(prs(
+		fork(pr(7, "carol", false, false, "dash/feature")),
+		pr(6, "dash-bot", false, false, "dash/todo-abc"), // Dash's own
+	))
+	if _, err := w.Refresh(context.Background(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := drafts(w, p), []string{"Review PR #7: PR 7 `@someone`"}; !slices.Equal(got, want) {
+		t.Fatalf("drafts = %q, want %q", got, want)
+	}
+	td := w.Store.ListTodos(p.ID, model.StatusDraft)[0]
+	if !strings.Contains(td.Prompt, "(from a fork)") {
+		t.Errorf("prompt doesn't say it is from a fork: %s", td.Prompt)
+	}
+}
+
+// When the list is cut at prListLimit, the drafted marks of older pull
+// requests, which weren't listed, are kept.
+func TestPullRequestMarksBeyondTheListLimitAreKept(t *testing.T) {
+	w, p, setPRs := newPRWatcher(t, model.DraftPRsBoth)
+	p, err := w.Store.UpdateProject(p.ID, func(x *model.Project) error {
+		x.PRsDrafted = []int{1}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for n := prListLimit + 1; n >= 2; n-- { // newest first, as gh lists them
+		list = append(list, pr(n, "alice", false, true, "wip")) // drafts: none is drafted yet
+	}
+	setPRs(prs(list...))
+	if _, err := w.Refresh(context.Background(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := w.Store.GetProject(p.ID); !slices.Equal(x.PRsDrafted, []int{1}) {
+		t.Fatalf("PRsDrafted = %v, want [1]", x.PRsDrafted)
 	}
 }
 
