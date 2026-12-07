@@ -7,6 +7,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@elevenlabs/elevenlabs-js": "^2.79.0"
+    "@elevenlabs/elevenlabs-js": "^2.81.0"
   }
 }
