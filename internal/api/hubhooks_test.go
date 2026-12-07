@@ -141,6 +141,42 @@ esac
 	}
 }
 
+// The hub lists a repository's open pull requests through a runner's gh
+// (RunnerGitHub.OpenPRs): the limit reaches gh, and a link that isn't a page
+// on GitHub is dropped on the hub, since the runner isn't trusted.
+func TestRunnerGitHubOpenPRsDropsLinksOffGitHub(t *testing.T) {
+	parallel(t)
+	needGit(t)
+
+	ghDir := t.TempDir()
+	calls := filepath.Join(ghDir, "calls")
+	gh := filepath.Join(ghDir, "gh")
+	testbin.Write(t, gh, `#!/bin/sh
+echo "$*" >> `+calls+`
+case "$*" in
+"pr list --state open --limit 10 --json "*) echo '[{"number":1,"title":"Good","url":"https://github.com/o/r/pull/1"},{"number":2,"title":"Bad","url":"javascript:alert(1)"}]' ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`)
+	runner, runnerAPI, remote := runnerSide(t, 0)
+	runner.Git.GhBin = gh
+	hub, p := hubToRunner(t, runnerAPI, remote, func(c tunnel.Credentials) {
+		runner.HubOrg, runner.HubUser = c.OrgID, c.UserID
+	})
+
+	prs, err := (RunnerGitHub{S: hub}).OpenPRs(context.Background(), p.ID, "", 10)
+	if err != nil || len(prs) != 2 {
+		b, _ := os.ReadFile(calls)
+		t.Fatalf("OpenPRs: %+v, %v\ngh calls:\n%s", prs, err, b)
+	}
+	if prs[0].Number != 1 || prs[0].URL != "https://github.com/o/r/pull/1" {
+		t.Errorf("a pull request on GitHub lost its link: %+v", prs[0])
+	}
+	if prs[1].Number != 2 || prs[1].Title != "Bad" || prs[1].URL != "" {
+		t.Errorf("a link off GitHub wasn't dropped: %+v", prs[1])
+	}
+}
+
 // A runner that answers a run op without a run is an error on the hub, not
 // a zero run.
 func TestRunnerGitHubRunByIDWithoutRun(t *testing.T) {
