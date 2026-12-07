@@ -1073,6 +1073,19 @@ or was merged, before the hub sent it back, the board follows: a merged task sho
 its commit, and isn't sent again. A runner that can't reach
 the hub for its `-offline-grace` stops its tasks itself (below).
 
+### How the hub follows a runner's tasks
+
+A runner reports its tasks to the hub every 30 seconds, and soon after one changes. Each task in a
+report carries a revision that rises with every change of the task on the runner. The hub ignores
+a report older than one it already applied, and one built before the runner took a change the hub
+asked for (**Approve**, sending a task back to Claude, stopping it). So a card doesn't jump back
+to **Review** for a moment after you approve it.
+
+The revision is stored with the task and starts from the runner's clock, so it keeps rising when
+the runner restarts. A runner whose database was restored from an older backup can send lower
+revisions: the hub ignores those reports until the task changes there again. A runner older than
+this sends no revision; the hub then applies its reports as they come, as before.
+
 ### What a runner accepts from the hub
 
 A runner takes work only for projects its hub linked to it, of the organization it was registered

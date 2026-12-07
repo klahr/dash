@@ -2,7 +2,7 @@ import { $, h, ib, ico, plural } from "./dom.js";
 import * as store from "./store.js";
 import { api, coalesce } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
-import { LANES, state } from "./state.js";
+import { LANES, state, TodoMap } from "./state.js";
 import { latest } from "./events.js";
 import { renderBoard } from "./branches.js";
 import { laneCount } from "./parents.js";
@@ -94,7 +94,7 @@ async function readAll(machine = "") {
     if (answers[0].e) toast(`Couldn't read ${machine}'s tasks: ${answers[0].e.message}`, { tone: "error" });
     return;
   }
-  const todos = machine ? new Map([...state.todos].filter(([, t]) => !on(t, machine))) : new Map();
+  const todos = machine ? new TodoMap([...state.todos].filter(([, t]) => !on(t, machine))) : new TodoMap();
   let perms = machine ? state.perms.filter((x) => !on(x, machine)) : [];
   if (!machine) all.leftOut.clear();
   for (const { m, d, e } of answers) {
@@ -120,6 +120,7 @@ async function readAll(machine = "") {
     }
   }
   if (state.todosOf !== ALL_KEY) state.lane = null; // the first load: a phone opens on what needs attention
+  else todos.keepNewer(state.todos); // a save's reply that came while the lists were read is newer
   state.todos = todos;
   state.todosOf = ALL_KEY;
   state.perms = perms;

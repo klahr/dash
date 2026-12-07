@@ -13,6 +13,7 @@ import (
 // A command started at low priority, in its group and job, is in the
 // below-normal priority class, and cancelling it still kills its group.
 func TestLowPriorityWindows(t *testing.T) {
+	// Group sets cmd.Cancel, which exec allows only on a CommandContext.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "cmd", "/c", "ping -n 30 127.0.0.1 >NUL")

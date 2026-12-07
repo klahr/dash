@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/klahr/dash/internal/model"
 
@@ -388,7 +389,12 @@ func putProject(tx *sql.Tx, p *model.Project) error {
 		" ON CONFLICT (id) DO UPDATE SET data = excluded.data", p, p.ID, nullID(p.OrgID))
 }
 
+// putTodo writes t, raising its Rev first (model.NextRev): every write of a
+// todo goes through here, so every change of it has a higher Rev. t is the
+// store's own copy (or the one that becomes it), so the events and answers
+// made from it after the write carry the new Rev.
 func putTodo(tx *sql.Tx, t *model.Todo) error {
+	t.Rev = model.NextRev(t.Revision(), time.Now())
 	return put(tx, "INSERT INTO todos (id, project_id, org_id, data) VALUES (?, ?, "+projectOrg+", ?)"+
 		" ON CONFLICT (id) DO UPDATE SET project_id = excluded.project_id, org_id = excluded.org_id, data = excluded.data",
 		t, t.ID, t.ProjectID, t.ProjectID)

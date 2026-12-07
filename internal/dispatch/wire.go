@@ -261,6 +261,18 @@ type Accepted struct {
 	// to a hub without Task.TakesDone) answer a merged task with a 400
 	// error ending in AlreadyMerged instead.
 	Done *TaskState `json:"done,omitempty"`
+	// Rev is the runner's copy's model.Todo.Rev once it took the task: the
+	// hub ignores reports of it with a lower Rev (TaskState.Rev). 0 from an
+	// older runner.
+	Rev int64 `json:"rev,omitempty"`
+}
+
+// Ack is a runner's answer to a change the hub asks of one of its tasks
+// (approve, cancel): its copy's model.Todo.Rev once it made the change, so
+// the hub ignores reports built before (TaskState.Rev). An older runner
+// answers without it (or with no body), which leaves Rev 0.
+type Ack struct {
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // AlreadyMerged ends an older runner's error (400 Bad Request) for a task
@@ -430,6 +442,12 @@ type TaskState struct {
 	// its project has a place (only for a hub that sent Task.Retries).
 	Retry     bool      `json:"retry,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Rev is the runner's model.Todo.Rev of its copy: it rises with every
+	// change there. The hub ignores a report of the task with a lower Rev
+	// than it applied or than the runner answered a change of the hub's with
+	// (model.Todo.RunnerRev): that report was built before. 0 from a runner
+	// older than this field: the hub applies its reports as they come.
+	Rev int64 `json:"rev,omitempty"`
 	// Output is the task's latest progress line and Events its worker's
 	// events since the runner's last report, for the hub's dashboards.
 	Output string           `json:"output,omitempty"`
@@ -443,7 +461,7 @@ func StateOf(t model.Todo) TaskState {
 		DiffFiles: t.DiffFiles, DiffAdd: t.DiffAdd, DiffDel: t.DiffDel, NoChanges: t.NoChanges, CostUSD: t.CostUSD, CapHit: t.CapHit, Runs: t.Runs, RunStats: t.RunStats,
 		Checks: t.Checks, PR: t.PR, MergeStep: t.MergeStep, AutoApproval: t.AutoApproval, Screenshots: t.Screenshots.Clone(), MergedCommit: t.MergedCommit, Revert: t.Revert, RevertConflict: t.RevertConflict,
 		Conflicts: t.Conflicts, Links: t.Links, Session: t.Worktree != nil && t.SessionID != "", UpdatedAt: t.UpdatedAt,
-		Checking: t.Checking, Retry: t.Retry,
+		Checking: t.Checking, Retry: t.Retry, Rev: t.Revision(),
 	}
 	if t.Worktree != nil {
 		s.Branch = t.Worktree.Branch

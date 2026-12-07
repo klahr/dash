@@ -1,7 +1,7 @@
 import { $, ib, plural } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, busy, fail, toast } from "./dialogs.js";
-import { state } from "./state.js";
+import { state, TodoMap } from "./state.js";
 import { baseBranch, eventFor, latest, projectKey } from "./events.js";
 import { renderBoard } from "./branches.js";
 import { renderDetail } from "./detail.js";
@@ -21,12 +21,14 @@ export async function loadTodos() {
   // A newer load, another project's by now, or All projects (which opening a
   // task there doesn't leave, though it sets state.project).
   if (seq !== todosSeq || state.all || projectKey(state.project) !== projectKey(p)) return;
-  const todos = new Map(list.map((t) => [t.id, t]));
+  const todos = new TodoMap(list.map((t) => [t.id, t]));
   for (const { ev, m } of seen) {
     if (!eventFor(p, ev, m)) continue;
     if (ev.type === "todo.updated") todos.set(ev.todo_id, ev.data);
     else if (ev.type === "todo.deleted") todos.delete(ev.todo_id);
   }
+  // A save's reply that came while the list was read is newer than the list.
+  if (state.todosOf === projectKey(p)) todos.keepNewer(state.todos);
   state.todos = todos;
   state.todosOf = projectKey(p); // loaded: an empty Map is a project with no tasks (firstTaskScreen)
   renderBoard();

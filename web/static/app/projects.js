@@ -8,7 +8,7 @@ import { api, coalesce, on } from "./api.js";
 import { changed, findProject, initial } from "./routes.js";
 import { start as startRouter } from "./router.js";
 import { attempt, busy, fail, railOf, reduceMotion, toast } from "./dialogs.js";
-import { projectFirst, state } from "./state.js";
+import { projectFirst, state, TodoMap } from "./state.js";
 import { projectView, showView } from "./nav.js";
 import { baseBranch, eventFor, latest, multi, projectKey, projectStatus, refreshLive } from "./events.js";
 import { loadTodos } from "./board.js";
@@ -130,7 +130,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   const fromAll = state.all;
   state.all = false; // before closeDetail, which would let go of the open task's project
   state.project = p;
-  state.todos = new Map();
+  state.todos = new TodoMap();
   state.lastLine.clear(); // the last project's tasks' live lines
   state.todosOf = null;
   state.goals = new Map();
@@ -190,7 +190,7 @@ export async function selectAll({ show = true } = {}) {
   if (state.project && !state.all) store.set("dash.lastProject", projectKey(state.project));
   state.all = true;
   state.project = null;
-  state.todos = new Map();
+  state.todos = new TodoMap();
   state.lastLine.clear();
   state.todosOf = null;
   state.goals = new Map();

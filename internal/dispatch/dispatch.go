@@ -318,7 +318,15 @@ func (d *Dispatcher) send(ctx context.Context, p model.Project, t model.Todo, r 
 		return "", "", d.settle(r, t, ts)
 	}
 	if d.Store != nil {
-		if _, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error { x.RunWith(runWith); return nil }); err != nil {
+		if _, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+			x.RunWith(runWith)
+			// Reports of it built before r took it (in review, say, before it
+			// was sent back to Claude) are old news. Set, not raised: a fresh
+			// copy, or another runner, counts its revisions anew (0 from an
+			// older runner, whose reports apply as they come).
+			x.RunnerRev = acc.Rev
+			return nil
+		}); err != nil {
 			slog.Warn("dispatch: recording the task's agent", "todo", t.ID, "err", err)
 		}
 	}
@@ -1058,11 +1066,17 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 			now := time.Now()
 			x.Runner, x.Waiting, x.Paused = r.ID, "", false
 			x.StartedAt, x.FinishedAt = &now, nil
+			x.RunnerRev = 0 // another runner's revisions, if any, say nothing of this one's
 		}
 		if x.Runner != r.ID || (x.RemoteID != "" && x.RemoteID != ts.ID) {
 			return store.ErrSkip // sent elsewhere since, or never sent to this runner
 		}
 		ours = *x
+		if ts.Rev > 0 && ts.Rev < x.RunnerRev {
+			// Built before a newer report, or before the runner made a change
+			// the hub asked for (approve, send back): old news.
+			return store.ErrSkip
+		}
 		switch x.Status {
 		case model.StatusQueued, model.StatusDraft:
 			switch {
@@ -1099,6 +1113,9 @@ func (d *Dispatcher) applyTask(r tunnel.Runner, ts TaskState, answer bool) error
 		copyReport(x, ts, next, r.Name)
 		if next == model.StatusQueued && x.Paused {
 			x.Rejoin = false // the runner stopped it: it isn't still running there
+		}
+		if ts.Rev > x.RunnerRev {
+			x.RunnerRev = ts.Rev // reports built before this one are old news now
 		}
 		if reflect.DeepEqual(before, *x) {
 			return store.ErrSkip
@@ -1653,7 +1670,38 @@ func taskPath(t model.Todo, rest string) string {
 // Approve asks t's runner to land it: push it to origin's default branch
 // (or open a pull request, in "pr" mode).
 func (d *Dispatcher) Approve(ctx context.Context, t model.Todo) error {
-	return d.Fleet.Call(ctx, t.Runner, http.MethodPost, taskPath(t, "/approve"), struct{}{}, nil)
+	return d.ackedCall(ctx, t, taskPath(t, "/approve"))
+}
+
+// ackedCall asks t's runner for a change of t at path, and records the
+// revision the runner made it at (Ack), so reports built before it don't
+// undo what the hub makes of it (Approve moves t to merging, say).
+func (d *Dispatcher) ackedCall(ctx context.Context, t model.Todo, path string) error {
+	var ack Ack
+	if err := d.Fleet.Call(ctx, t.Runner, http.MethodPost, path, struct{}{}, &ack); err != nil {
+		return err
+	}
+	d.acked(t, ack.Rev)
+	return nil
+}
+
+// acked records that t's runner made a change the hub asked of it at its
+// revision rev (0: an older runner, which doesn't say): reports of t with a
+// lower Rev were built before and are ignored (see applyTask).
+func (d *Dispatcher) acked(t model.Todo, rev int64) {
+	if rev <= 0 || d.Store == nil {
+		return
+	}
+	_, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+		if x.Runner != t.Runner || rev <= x.RunnerRev {
+			return store.ErrSkip
+		}
+		x.RunnerRev = rev
+		return nil
+	})
+	if err != nil && !errors.Is(err, store.ErrSkip) && !errors.Is(err, store.ErrNotFound) {
+		slog.Warn("dispatch: recording a runner's answer", "todo", t.ID, "err", err)
+	}
 }
 
 // Revert asks the runner that landed t to undo it, the way it landed.
@@ -1685,7 +1733,7 @@ func (d *Dispatcher) GitHub(ctx context.Context, id, projectID string, call GitH
 
 // Cancel asks t's runner to stop it.
 func (d *Dispatcher) Cancel(ctx context.Context, t model.Todo) error {
-	return d.Fleet.Call(ctx, t.Runner, http.MethodPost, taskPath(t, "/cancel"), struct{}{}, nil)
+	return d.ackedCall(ctx, t, taskPath(t, "/cancel"))
 }
 
 // Forget tells t's runner the hub deleted it (best effort).

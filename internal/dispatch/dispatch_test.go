@@ -32,6 +32,8 @@ type fakeFleet struct {
 	answer func(runner string, t Task, a *Accepted) error
 	// linked, if set, is called once a runner has a link, before it answers.
 	linked func(l Link)
+	// ackRev is the revision runners answer a change of a task with (Ack).
+	ackRev int64
 }
 
 func (f *fakeFleet) Get(id string) (tunnel.Runner, bool) {
@@ -122,6 +124,11 @@ func (f *fakeFleet) Call(_ context.Context, id, method, path string, in, out any
 			}
 			a.ID = "remote-" + t.HubTodoID
 		}
+	}
+	if a, ok := out.(*Ack); ok {
+		f.mu.Lock()
+		a.Rev = f.ackRev
+		f.mu.Unlock()
 	}
 	return nil
 }

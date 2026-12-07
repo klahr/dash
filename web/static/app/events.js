@@ -4,7 +4,7 @@ import { wsURL } from "./viewport.js";
 import { api, here, on } from "./api.js";
 import { liveSocket, onReturn, stale } from "./livesocket.js";
 import { fail, toast } from "./dialogs.js";
-import { state } from "./state.js";
+import { staleTodo, state } from "./state.js";
 import { grouped, loadProjects, projectWhere, refreshProject, renderSideProjects, selectProject } from "./projects.js";
 import { loadUnpushed } from "./board.js";
 import { closedNoChanges, renderBoard, scheduleBoard, setMergePending, title, updateLiveLine } from "./branches.js";
@@ -234,6 +234,7 @@ function onProjectUpdated() {
 function onTodoUpdated({ ev, cards, where }) {
   if (!cards) return;
   const t = ev.data, prev = state.todos.get(ev.todo_id);
+  if (staleTodo(prev, t)) return; // the board has a newer copy already (a save's reply)
   const moved = prev?.status !== t.status;
   state.todos.set(ev.todo_id, t);
   // Drop an activity whose end we missed: nothing runs for a task in drafts, the queue or merged, and Claude's command is over once the task is in review, failed or merging. Dash's own phases (tests) stay.

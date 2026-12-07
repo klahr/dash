@@ -142,6 +142,10 @@ func TestImportStateJSON(t *testing.T) {
 				}
 				got.Finding, got.Tags = nil, nil
 			}
+			if got.Rev <= 0 {
+				t.Errorf("todo %s imported without a rev", id)
+			}
+			got.Rev = 0 // stamped as it is written
 			sameJSON(t, "todo "+id, got, td)
 		}
 		r1, _ := s.GetScanRun("r1")

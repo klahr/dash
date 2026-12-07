@@ -1022,6 +1022,7 @@ func (s *Server) hubApprove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	// Its Rev is dispatch.Ack's: the hub ignores reports built before.
 	writeJSON(w, http.StatusAccepted, dispatch.StateOf(t))
 }
 
@@ -1067,7 +1068,13 @@ func (s *Server) hubCancel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusAccepted)
+	// The task's revision once canceled (or stopping): the hub ignores
+	// reports built before (dispatch.Ack).
+	ack := dispatch.Ack{Rev: t.Revision()}
+	if now, err := sv.data.GetTodo(t.ID); err == nil {
+		ack.Rev = now.Revision()
+	}
+	writeJSON(w, http.StatusAccepted, ack)
 }
 
 // hubForget handles DELETE /api/hub/tasks/{htid}: the hub forgot the task.

@@ -772,6 +772,12 @@ type Todo struct {
 	// runner's, as it reports them; Worktree.Path is empty, the files being on the runner.
 	Runner   string `json:"runner,omitempty"`
 	RemoteID string `json:"remote_id,omitempty"`
+	// RunnerRev is, on a hub, the runner's Rev of its copy that the hub has
+	// applied or that the runner acknowledged a change of the hub's at
+	// (approve, send back, stop): a report of the task with a lower Rev was
+	// built before that and is ignored, so a stale report doesn't move the
+	// task back. 0: none known (an older runner sends no Rev).
+	RunnerRev int64 `json:"runner_rev,omitempty"`
 	// RunOn is, on a hub, the id of the one runner of the project the task
 	// must run on (empty: any of them, the least busy). It waits queued
 	// while that runner can't take it.
@@ -850,6 +856,29 @@ type Todo struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// Rev is the todo's revision: the store raises it on every write of the
+	// todo (NextRev), so of two copies the one with the higher Rev is newer.
+	// The board keeps the newer copy by it, and a runner reports it with the
+	// hub's tasks (dispatch.TaskState.Rev). It is seeded from the clock in
+	// microseconds (exact in a browser's numbers) and stored with the todo,
+	// so it keeps rising across restarts and when a task is made again.
+	Rev int64 `json:"rev,omitempty"`
+}
+
+// NextRev is the revision after prev, written at now: now in microseconds
+// since 1970, or prev+1 if that isn't higher (two writes in the same
+// microsecond, or the clock went back).
+func NextRev(prev int64, now time.Time) int64 {
+	return max(now.UnixMicro(), prev+1)
+}
+
+// Revision is t's Rev, or for a todo last written before Rev existed, its
+// UpdatedAt in microseconds (which NextRev passes on its next write).
+func (t Todo) Revision() int64 {
+	if t.Rev != 0 || t.UpdatedAt.IsZero() {
+		return t.Rev
+	}
+	return t.UpdatedAt.UnixMicro()
 }
 
 // Conflict is what a task's branch would conflict with: another task's

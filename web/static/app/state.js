@@ -1,4 +1,5 @@
 import * as store from "./store.js";
+import { staleTodo, TodoMap } from "../todorev.js";
 
 
 // ------------------------------------------------------------------ state
@@ -27,6 +28,9 @@ export const tryState = {
   ws: null, proc: null, refused: null,
   pending: null, // { ref, runner }: a commit picked before the Shell page showed it
 };
+// The board's tasks are a TodoMap, which keeps the newer copy of each.
+export { staleTodo, TodoMap };
+
 export const state = {
   // revealed: parent tasks opened for the moment (a scan run's drafts picked), not remembered (parents.js).
   revealed: new Set(),
@@ -36,7 +40,7 @@ export const state = {
   // all: the board shows every project's tasks (allboard.js). project is
   // then the open task's project while its pane is open, else null.
   all: false,
-  todos: new Map(),
+  todos: new TodoMap(), // always a TodoMap: it keeps the newer copy of a task
   todosOf: null, // the project whose todos are loaded (app/board.js)
   goals: new Map(),   // the project's goals by id, for their tasks' chips
   goalFilter: null,   // the board shows only this goal's tasks (null: every task)
