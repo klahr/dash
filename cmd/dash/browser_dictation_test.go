@@ -68,7 +68,7 @@ func TestBrowserDictation(t *testing.T) {
 	// The task form: the words go in after what is there, with a space.
 	b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
 	b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Fix the bug")
-	b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
+	b.moreOptions("open the full form")
 	prompt := `document.querySelector("#todo-form").prompt.value`
 	b.waitJS("the mic button", shown("#todo-form .dictate-btn"))
 	b.do("the cursor at the end", chromedp.Click(chromedp.CSS(`#todo-form .cm-content`)), chromedp.KeyEvent(kb.End, chromedp.KeyModifiers(chromedp.ModifierCtrl)))

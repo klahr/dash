@@ -33,7 +33,8 @@ import (
 // for.
 //
 // It needs Chrome or Chromium: $DASH_TEST_CHROME, or one chromedp finds on
-// $PATH. Without one it is skipped, unless $DASH_TEST_BROWSER=require (as
+// $PATH. Without one, or with one that can't start for a missing system
+// library (newBrowser), it is skipped, unless $DASH_TEST_BROWSER=require (as
 // in CI), when it fails instead.
 func TestBrowserMainFlows(t *testing.T) {
 	endToEnd(t)
@@ -217,7 +218,7 @@ func TestBrowserSplitTask(t *testing.T) {
 
 	b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
 	b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Add accounts")
-	b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
+	b.moreOptions("open the full form")
 	b.waitJS("the instructions carried over", `document.querySelector("#todo-form").prompt.value === "Add accounts"`)
 	b.until("split it", `document.querySelector("#split-sheet").open`, chromedp.Click(chromedp.CSS(`#todo-split:not(:disabled)`)))
 	b.waitJS("Claude's two tasks", `document.querySelectorAll("#split-parts .split-part").length === 2 &&
@@ -700,10 +701,8 @@ func TestBrowserChatTabs(t *testing.T) {
 	b := newBrowser(t, chrome)
 	// Stale tabs from an older version (a shared list) and junk don't break the pane.
 	b.do("open the hub", chromedp.Navigate(h.base+"/"))
-	if _, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`localStorage.setItem("dash.chatTabs", '["laptop/x"]');
-		localStorage.setItem("dash.chatPane", '{"open":false,"tab":"laptop/x","tabs":["laptop/x"],"projectTabs":{"a":"nope","b":[1,null,"b"],"c":["laptop/x"]}}'); true`)); err != nil {
-		t.Fatal(err)
-	}
+	b.run("store old tabs", `localStorage.setItem("dash.chatTabs", '["laptop/x"]');
+		localStorage.setItem("dash.chatPane", '{"open":false,"tab":"laptop/x","tabs":["laptop/x"],"projectTabs":{"a":"nope","b":[1,null,"b"],"c":["laptop/x"]}}'); true`)
 	b.signIn(h)
 	const peer = "/peer/laptop"
 	for _, name := range []string{"lib", "web"} {
@@ -720,9 +719,7 @@ func TestBrowserChatTabs(t *testing.T) {
 	options := `[...document.querySelectorAll("#chat-tab-options button .project-name")].map((n) => n.textContent).join(",")`
 	b.topMenu("pc-open", `!document.querySelector("#chat-pane").hidden`)
 	tabs("app,General")
-	if stored, _ := chromedp.Run(b.ctx, chromedp.Evaluate[string](`localStorage.getItem("dash.chatPane")`)); strings.Contains(stored, `"tabs"`) || strings.Contains(stored, "nope") {
-		t.Fatalf("the old tabs are still stored: %s", stored)
-	}
+	b.waitJS("the old tabs no longer stored", `!/"tabs"|nope/.test(localStorage.getItem("dash.chatPane") ?? "")`)
 
 	// + lists the other projects, filters them, and adds the pick as a tab.
 	b.until("open the + picker", `!document.querySelector("#chat-tab-picker").hidden`, chromedp.Click(chromedp.ID("chat-tab-add")))
@@ -1040,6 +1037,11 @@ func newBrowser(t *testing.T, chrome string, extra ...chromedp.ExecAllocatorOpti
 	b := &browser{t: t, ctx: ctx, dir: dir}
 	// The first Run starts the browser for the life of ctx (no timeout here).
 	if err := chromedp.Do(ctx, chromedp.Navigate("about:blank")); err != nil {
+		// Installed but not runnable here (a system library it needs is
+		// missing, say libpango): as good as no Chrome, unless one is required.
+		if strings.Contains(err.Error(), "error while loading shared libraries") && os.Getenv("DASH_TEST_BROWSER") != "require" {
+			t.Skipf("needs a Chrome or Chromium that can start: %s: %v", chrome, err)
+		}
 		t.Fatalf("start %s: %v", chrome, err)
 	}
 	// The client sizes its views with dvh units (Chrome 108): in an older
@@ -1106,7 +1108,7 @@ func (b *browser) until(what, expr string, step chromedp.Action[chromedp.Void]) 
 			last = err
 		}
 		for range 20 {
-			if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`)); err == nil && ok {
+			if b.check(expr) {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
@@ -1117,6 +1119,89 @@ func (b *browser) until(what, expr string, step chromedp.Action[chromedp.Void]) 
 		err = fmt.Errorf("%w (the last failed try: %v)", err, last)
 	}
 	b.fail(what, err)
+}
+
+// check reports whether a JavaScript expression is true now. It gives the
+// page a few seconds (more on a loaded machine) to answer: an evaluation
+// with no deadline that Chrome never answers (one lost under load, or sent
+// while a page loads) would hang the test until go test's own timeout, with
+// no word of what it waited for. A check that times out is false, and the
+// caller's next check asks again.
+func (b *browser) check(expr string) bool {
+	ctx, cancel := context.WithTimeout(b.ctx, slow(5*time.Second))
+	defer cancel()
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`))
+	return err == nil && ok
+}
+
+// toggle clicks a button that flips something (Run and Terminate) until a
+// JavaScript expression is true, as until does, but gives each click a
+// minute (more on a loaded machine) to show before it clicks again: until
+// clicks again after a second, and on a toggle whose first click took but
+// hasn't shown yet, that second click flips it back (Terminate right after
+// Run, or a new run after Terminate).
+func (b *browser) toggle(what, expr string, step chromedp.Action[chromedp.Void]) {
+	b.t.Helper()
+	start := time.Now()
+	var last error
+	for range 3 {
+		if err := b.try(what, 10*time.Second, step); err != nil {
+			last = err
+		}
+		for t0 := time.Now(); time.Since(t0) < slow(time.Minute); time.Sleep(100 * time.Millisecond) {
+			if b.check(expr) {
+				return
+			}
+		}
+	}
+	err := fmt.Errorf("still false after %s: %s", time.Since(start).Round(time.Second), expr)
+	if last != nil {
+		err = fmt.Errorf("%w (the last failed try: %v)", err, last)
+	}
+	b.fail(what, err)
+}
+
+// clickSettled clicks the element sel once the dialog it is in (if any) has
+// finished sliding in or out. A sheet slides up as it opens (.sheet's
+// transition in style.css): Click takes the element's place, then the mouse
+// goes there, and on a loaded machine the sheet has moved in between, so the
+// click lands beside the element: on the button below it (Save draft), or
+// outside the sheet, on its backdrop, which closes it.
+func clickSettled(sel string) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		settle := fmt.Sprintf(`(async () => {
+			const d = document.querySelector(%q)?.closest("dialog");
+			if (d) await Promise.allSettled(d.getAnimations().map((a) => a.finished));
+			return true;
+		})()`, sel)
+		if _, err := chromedp.Evaluate[bool](settle, chromedp.EvalAwaitPromise)(ctx, t); err != nil {
+			return err
+		}
+		_, err := chromedp.Click(chromedp.CSS(sel))(ctx, t)
+		return err
+	})
+}
+
+// moreOptions opens the full task form with the quick sheet's More options…
+// (the quick sheet open, its text typed). Each try waits for the quick sheet
+// to settle first (see clickSettled), and a try that finds it closed (a
+// click that landed on its backdrop) opens it again: its text is kept as a
+// draft, and comes back with it.
+func (b *browser) moreOptions(what string) {
+	b.t.Helper()
+	b.until(what, `document.querySelector("#todo-sheet").open`, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		open, err := chromedp.Evaluate[bool](`document.querySelector("#quick-sheet").open`)(ctx, t)
+		if err != nil {
+			return err
+		}
+		if !open {
+			if _, err := chromedp.Click(chromedp.ID("new-todo"))(ctx, t); err != nil {
+				return err
+			}
+		}
+		_, err = clickSettled("#quick-more")(ctx, t)
+		return err
+	}))
 }
 
 // typeInto types text into an empty input or textarea until the field holds
@@ -1244,7 +1329,7 @@ func (b *browser) clickTextUntil(sel, text, expr string) {
 			b.waitJS(fmt.Sprintf("%q in %s", text, sel), markText(sel, text))
 		} else {
 			b.waitJS(fmt.Sprintf("%q in %s, or done", text, sel), `!!(`+expr+`) || `+markText(sel, text))
-			if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`)); err == nil && ok {
+			if b.check(expr) {
 				return
 			}
 		}
@@ -1252,14 +1337,12 @@ func (b *browser) clickTextUntil(sel, text, expr string) {
 		// replaced it, and waiting won't bring it back; mark the new one.
 		b.try("click "+text, 3*time.Second, chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
 		for start, i := time.Now(), 0; time.Since(start) < slow(time.Minute); i++ {
-			if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`)); err == nil && ok {
+			if b.check(expr) {
 				return
 			}
-			if i >= 20 {
-				// Still there: the click may not have taken, so click again.
-				if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](present)); err != nil || ok {
-					break
-				}
+			// Still there: the click may not have taken, so click again.
+			if i >= 20 && b.check(present) {
+				break
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -1372,10 +1455,7 @@ func (b *browser) frames() {
 // The menu closes on a click, so each try opens it again.
 func (b *browser) topMenu(item, expr string) {
 	b.t.Helper()
-	isTrue := func(js string) bool {
-		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!(`+js+`)`))
-		return err == nil && ok
-	}
+	isTrue := b.check
 	const open = `document.querySelector("#project-menu").open`
 	for range 10 {
 		for range 20 {
@@ -2091,7 +2171,7 @@ func TestBrowserBuildOn(t *testing.T) {
 		b.until("open the new task sheet", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
 		b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Follow up "+size.name)
 		b.waitJS("the task written", `document.querySelector("#quick-rows .quick-row").value === "Follow up `+size.name+`"`)
-		b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
+		b.moreOptions("open the full form")
 		b.waitJS("Build on lists the merged task", fmt.Sprintf(`(() => {
 			const f = document.querySelector("#todo-buildon-field"), s = document.querySelector("#todo-form").builds_on;
 			return !f.hidden && f.getBoundingClientRect().width > 0 && s.options[0].value === "" &&

@@ -56,7 +56,7 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 
 	// ▶ Run: the preview in its window on the Preview page (the sidebar stays
 	// in view), starting; no History, no commit pane, no warning.
-	b.until("Run", `document.querySelector("#run-main").classList.contains("stop")`, chromedp.Click(chromedp.ID("run-main")))
+	b.toggle("Run", `document.querySelector("#run-main").classList.contains("stop")`, chromedp.Click(chromedp.ID("run-main")))
 	inPane := `(() => { const p = document.querySelector("#d-preview"); return !!p && !p.hidden && p.parentElement.id === "run-preview" && !document.querySelector("#run-preview").hidden
 		&& !!document.querySelector("#view-preview.active") && location.pathname.endsWith("/preview"); })()`
 	b.waitJS("the preview's window on the Preview page", `!document.querySelector("#view-history.active")
@@ -156,13 +156,13 @@ func TestBrowserWebRunPreviewsTheLatestCommit(t *testing.T) {
 
 	// ■ Terminate stops it: Preview stays in the nav, without its dot.
 	b.do("a wide screen", chromedp.EmulateViewport(1400, 900))
-	b.until("Terminate", `document.querySelector("#run-main").textContent === "Run"`, chromedp.Click(chromedp.ID("run-main")))
+	b.toggle("Terminate", `document.querySelector("#run-main").textContent === "Run"`, chromedp.Click(chromedp.ID("run-main")))
 	b.waitJS("Preview in the nav, no dot", `!document.querySelector("#nav-preview").hidden && document.querySelector("#nav-preview-dot").hidden`)
-	st.Session = nil
-	api.must("GET", "/api/projects/"+pid+"/try", nil, http.StatusOK, &st)
-	if st.Session != nil {
-		t.Fatalf("session after Terminate: %+v", st.Session)
-	}
+	waitFor(t, nil, "no session after Terminate", func() bool {
+		st.Session = nil
+		api.must("GET", "/api/projects/"+pid+"/try", nil, http.StatusOK, &st)
+		return st.Session == nil
+	})
 	// The Preview page with nothing running stays, and says what can run:
 	// the latest commit, the runner, the start server command and Run preview.
 	emptyPage := `!!document.querySelector("#view-preview.active") && location.pathname.endsWith("/preview") && document.querySelector("#run-preview").hidden`

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -17,7 +19,9 @@ const shown = (list) => [...list.children].filter((el) => el.offsetHeight > 0);`
 // run runs script in the page (in a block of its own), which must end true.
 func (b *browser) run(what, script string) {
 	b.t.Helper()
-	ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool]("{\n"+script+"\n}"))
+	ctx, cancel := context.WithTimeout(b.ctx, slow(30*time.Second))
+	defer cancel()
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool]("{\n"+script+"\n}"))
 	if err == nil && !ok {
 		err = fmt.Errorf("the script ended false")
 	}

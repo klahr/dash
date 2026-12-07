@@ -46,7 +46,7 @@ func TestBrowserNewTaskDialogs(t *testing.T) {
 		b.until("Esc closes the menu, not the sheet", `!document.querySelector(".pop-menu")`, chromedp.KeyEvent(kb.Escape))
 		b.waitJS("the sheet still open", `document.querySelector("#quick-sheet").open`)
 		b.typeInto("write the task", `#quick-sheet[open] #quick-rows .quick-row`, "Tidy the header #ui")
-		b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
+		b.moreOptions("open the full form")
 
 		// The full form: Instructions first and focused, then Title; the same buttons.
 		f := `document.querySelector("#todo-form")`
@@ -67,7 +67,14 @@ func TestBrowserNewTaskDialogs(t *testing.T) {
 
 		// Clear, then Undo: the instructions and tags come back.
 		b.waitJS("the text and tag carried over", f+`.prompt.value === "Tidy the header" && [...document.querySelectorAll("#todo-tags .tag-chip")].length === 1`)
-		b.until("clear the form", f+`.prompt.value === "" && !document.querySelector("#todo-tags .tag-chip")`, chromedp.Click(chromedp.ID("todo-clear")))
+		// The Undo toast goes after 7s, which on a loaded machine can pass
+		// before the test gets to click it, so the click on Clear pauses it at
+		// once, as a pointer over it does (toast in app/dialogs.js).
+		b.run("clear the form, holding its Undo toast", `document.querySelector("#todo-clear").click();
+			const undo = [...document.querySelectorAll("#toasts > .toast")].findLast((t) => t.querySelector(".toast-action")?.textContent === "Undo");
+			undo?.dispatchEvent(new PointerEvent("pointerenter"));
+			!!undo`)
+		b.waitJS("the form cleared", f+`.prompt.value === "" && !document.querySelector("#todo-tags .tag-chip")`)
 		b.clickTextUntil(".toast .toast-action", "Undo", f+`.prompt.value === "Tidy the header" && [...document.querySelectorAll("#todo-tags .tag-chip")].length === 1 && document.querySelector("#todo-sheet").open`)
 		// Clear again, so no draft is left for the next screen size.
 		b.until("clear it again", f+`.prompt.value === ""`, chromedp.Click(chromedp.ID("todo-clear")))

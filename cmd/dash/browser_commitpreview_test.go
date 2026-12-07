@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -97,7 +99,9 @@ func TestBrowserCommitPreview(t *testing.T) {
 // runJS evaluates expr (which ends in a value) in the page.
 func runJS(t *testing.T, b *browser, expr string) {
 	t.Helper()
-	if _, err := chromedp.Run(b.ctx, chromedp.Evaluate[any](expr)); err != nil {
+	ctx, cancel := context.WithTimeout(b.ctx, slow(30*time.Second))
+	defer cancel()
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[any](expr)); err != nil {
 		t.Fatalf("%s: %v", expr, err)
 	}
 }

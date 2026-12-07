@@ -63,7 +63,7 @@ func TestBrowserTaskTags(t *testing.T) {
 
 		// More options… carries the tags to the form; one more is typed there.
 		quickAdd("Restyle the header " + size.name + " #ui")
-		b.until("open the full form", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
+		b.moreOptions("open the full form")
 		b.waitJS("the tag and text carried over", chips("#todo-tags")+` === "ui" && document.querySelector("#todo-form").prompt.value === "Restyle the header `+size.name+`"`)
 		b.do("type a tag", chromedp.Click(chromedp.CSS(`#todo-tags .tag-input`)), chromedp.SendKeys(chromedp.CSS(`#todo-tags .tag-input`), "design\r"))
 		b.waitJS("the typed tag as a chip, the form still open", chips("#todo-tags")+` === "ui,design" && document.querySelector("#todo-sheet").open`)
@@ -79,7 +79,7 @@ func TestBrowserTaskTags(t *testing.T) {
 
 		// Opening the form again restores the draft, tags too.
 		b.until("open the new task sheet again", `document.querySelector("#quick-sheet").open`, chromedp.Click(chromedp.ID("new-todo")))
-		b.until("open the full form again", `document.querySelector("#todo-sheet").open`, chromedp.Click(chromedp.ID("quick-more")))
+		b.moreOptions("open the full form again")
 		b.waitJS("the draft restored with its tags", chips("#todo-tags")+` === "ui,design" && document.querySelector("#todo-form").prompt.value === "Restyle the header `+size.name+`"`)
 		b.do("scroll to the tags", chromedp.ScrollIntoView(chromedp.CSS(`#todo-tags`)))
 		shot("form-tags-" + size.name)
