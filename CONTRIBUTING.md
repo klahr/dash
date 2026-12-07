@@ -66,6 +66,14 @@ to the task.
 ./scripts/check.sh
 ```
 
+It gives each test package 15 minutes (30 on Windows), less than Dash's default **Test time
+limit**, so a hung test fails with every goroutine's stack and its name in the summary. If you
+raise the project's **Test time limit**, you can raise this one too with `DASH_TEST_TIMEOUT`:
+
+```sh
+DASH_TEST_TIMEOUT=25m ./scripts/check.sh
+```
+
 When the test setup itself fails in a task (a timeout, a flaky or slow test), the task reports it
 rather than changing `scripts/check.sh`; see
 [CLAUDE.md](CLAUDE.md#when-the-test-setup-fails).

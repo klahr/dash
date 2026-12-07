@@ -1,14 +1,17 @@
 package preview
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/runner"
+	"github.com/klahr/dash/internal/testbin"
 )
 
 func terminalProject(command string) model.Project {
@@ -59,8 +62,19 @@ func TestTerminalPreview(t *testing.T) {
 	t.Parallel()
 
 	m, procs, td := setup(t, "preview.dash.test")
+	// The build puts a tool in $DASH_BIN. It copies a stand-in (a link to
+	// testbin's shared launcher, and its script) rather than writing a new
+	// executable, which macOS would check on its first run: in a full test
+	// run that check can hold the tool back for minutes. (Windows has no
+	// stand-ins, nor that check.)
+	build := `printf '#!/bin/sh\necho tool-ran\n' > "$DASH_BIN/tool"; chmod +x "$DASH_BIN/tool"; echo built; exec bash --norc --noprofile`
+	if runtime.GOOS != "windows" {
+		stand := filepath.Join(t.TempDir(), "tool")
+		testbin.Write(t, stand, "#!/bin/sh\necho tool-ran\n")
+		build = fmt.Sprintf(`cp -P '%s' '%s.sh' "$DASH_BIN/"; echo built; exec bash --norc --noprofile`, stand, stand)
+	}
 	// No run_command needed; it goes live at once, with no port or URL.
-	p, err := m.Start(td, terminalProject(`printf '#!/bin/sh\necho tool-ran\n' > "$DASH_BIN/tool"; chmod +x "$DASH_BIN/tool"; echo built; exec bash --norc --noprofile`))
+	p, err := m.Start(td, terminalProject(build))
 	if err != nil {
 		t.Fatal(err)
 	}

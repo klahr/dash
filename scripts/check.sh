@@ -8,6 +8,9 @@
 # Set DASH_CHECK_SHORT=1 to run `go test -short` (skips the end-to-end tests)
 # and skip staticcheck. Dash sets it for the merge queue's run when the
 # project's Tests at merge is Short; CI runs the full checks.
+#
+# Set DASH_TEST_TIMEOUT (say 25m) to change go test's limit per package:
+# 15m, 30m on Windows. Keep it below the project's Test time limit.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -35,10 +38,22 @@ echo "== go test"
 # extension, and go re-checks every logged path (slowly, on Windows) before
 # it trusts a cached result. That took over 20 minutes; running afresh takes 3.
 nocache=
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) nocache=-count=1 ;; esac
-# internal/queue alone takes about 9 minutes on Windows, and longer while the
-# other packages run beside it, so go test's default 10 minute limit per
-# package is too tight there.
+# go test's limit per package. It must end before Dash's Test time limit
+# (20 minutes by default, 40 on Windows): then a package that hangs panics
+# with every goroutine's stack, which names the stuck test, rather than the
+# whole run being killed with no output (go test prints each package's
+# result in order, so one stuck package holds back the rest). The full suite
+# takes a few minutes; DASH_TEST_TIMEOUT overrides the limit.
+timeout=15m
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+	nocache=-count=1
+	# internal/queue alone takes about 9 minutes on Windows, and longer
+	# while the other packages run beside it.
+	timeout=30m
+	;;
+esac
+timeout=${DASH_TEST_TIMEOUT:-$timeout}
 short=
 if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then short=-short; fi
 # The tests' log output can bury a failing test's name, so the failures are
@@ -48,7 +63,7 @@ out=$(mktemp)
 status=$(mktemp)
 trap 'rm -f "$out" "$status"' EXIT
 {
-	if go test $nocache -timeout 30m $short ./... 2>&1; then
+	if go test $nocache -timeout "$timeout" $short ./... 2>&1; then
 		echo 0 >"$status"
 	else
 		echo $? >"$status"
@@ -56,7 +71,7 @@ trap 'rm -f "$out" "$status"' EXIT
 } | tee "$out"
 if [ "$(cat "$status")" != 0 ]; then
 	echo "== go test failed:"
-	grep -E -e '--- FAIL|^FAIL|^panic:' "$out" || true
+	grep -E -e '--- FAIL|^FAIL|^panic:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
 	exit 1
 fi
 

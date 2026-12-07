@@ -214,12 +214,30 @@ func runScript(t *testing.T, f *fakeRelease, version, home string, args ...strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	logf := filepath.Join(home, "calls.log")
 	// The script installs the fake dash by copying it, so it is a new
-	// executable, which macOS checks (syspolicyd) on its first launch; under
-	// load that can take minutes. Fail this run then, not the package's
-	// whole go test -timeout.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	// executable, which macOS checks (syspolicyd) on its first launch. That
+	// can't be avoided here: installing a new dash is what the script does.
+	// The check can be slow when many tests launch new programs, and it can
+	// be lost: syspolicyd sometimes crashes while it checks another program
+	// (a test binary), and a launch that was waiting on it then never starts.
+	// So a run that hangs after "Installed Dash" is killed and run again
+	// once; the second run finds dash installed and launches it afresh.
+	r, timedOut := runScriptOnce(script, home, args)
+	if timedOut && strings.Contains(r.out, "Installed Dash") {
+		t.Logf("the installed dash didn't start in %v (macOS's launch check?); running the script again:\n%s", scriptWait, r.out)
+		r, _ = runScriptOnce(script, home, args)
+	}
+	return r
+}
+
+// scriptWait is how long one run of the install script may take.
+const scriptWait = 2 * time.Minute
+
+// runScriptOnce runs the install script once, and says whether it was
+// killed for taking longer than scriptWait.
+func runScriptOnce(script []byte, home string, args []string) (scriptRun, bool) {
+	logf := filepath.Join(home, "calls.log")
+	ctx, cancel := context.WithTimeout(context.Background(), scriptWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", append([]string{"-s", "--"}, args...)...)
 	cmd.WaitDelay = 5 * time.Second
@@ -228,7 +246,7 @@ func runScript(t *testing.T, f *fakeRelease, version, home string, args ...strin
 	out, err := cmd.CombinedOutput()
 	log, _ := os.ReadFile(logf)
 	_ = os.Remove(logf)
-	return scriptRun{out: string(out), err: err, log: string(log), home: home}
+	return scriptRun{out: string(out), err: err, log: string(log), home: home}, ctx.Err() == context.DeadlineExceeded
 }
 
 func TestScriptInstallsAndRegisters(t *testing.T) {
