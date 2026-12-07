@@ -719,15 +719,7 @@ func (sv *service) messageGoal(id, text string) (model.Goal, error) {
 			return fmt.Errorf("%w: the goal is done", errBadRequest)
 		}
 		g.Pending = append(g.Pending, model.GoalWake{Event: model.GoalWakeMessage, Note: text, At: now()})
-		if g.WaitingFor == model.GoalWaitQuestion { // answered
-			g.WaitingFor, g.Note = "", ""
-			switch {
-			case g.Status == model.GoalWaiting:
-				g.Status = model.GoalWorking
-			case g.Status == model.GoalPaused && g.PausedFrom == model.GoalWaiting:
-				g.PausedFrom = model.GoalWorking
-			}
-		}
+		answerGoalQuestion(g)
 		g.AddLog(model.GoalLogEntry{Kind: model.GoalLogUser, Text: "You wrote to the coordinator: " + textutil.OneLine(text, 300)})
 		return nil
 	})
@@ -931,10 +923,9 @@ func (gb goalBoard) CreateTodo(projectID string, nt mcptools.NewTodo) (model.Tod
 	if why := sv.s.goalBudgetFor(sv, g, 1, enqueue); why != "" {
 		return model.Todo{}, errors.New(why)
 	}
-	t, err := sv.addTodo(model.Todo{
-		ProjectID: g.ProjectID, Title: nt.Title, Prompt: nt.Prompt, Priority: nt.Priority,
-		DependsOn: nt.DependsOn, BuildsOn: nt.BuildsOn, Model: nt.Model, RunOn: nt.RunOn, GoalID: g.ID, ParentID: nt.ParentID,
-	}, enqueue)
+	todo := newTodoFrom(g.ProjectID, nt)
+	todo.GoalID = g.ID
+	t, err := sv.addTodo(todo, enqueue)
 	if err != nil {
 		return t, err
 	}
@@ -1246,4 +1237,21 @@ func (b board) MessageGoal(id, text string) (mcptools.GoalView, error) {
 		return mcptools.GoalView{}, err
 	}
 	return b.view(b.sv.messageGoal(id, text))
+}
+
+// answerGoalQuestion marks the question g's coordinator asked as answered,
+// and reports whether it was waiting for one. A goal waiting for the answer
+// goes back to work; a paused goal stays paused, and resumes to work.
+func answerGoalQuestion(g *model.Goal) bool {
+	if g.WaitingFor != model.GoalWaitQuestion {
+		return false
+	}
+	g.WaitingFor, g.Note = "", ""
+	switch {
+	case g.Status == model.GoalWaiting:
+		g.Status = model.GoalWorking
+	case g.Status == model.GoalPaused && g.PausedFrom == model.GoalWaiting:
+		g.PausedFrom = model.GoalWorking
+	}
+	return true
 }

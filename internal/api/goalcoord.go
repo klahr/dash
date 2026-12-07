@@ -470,11 +470,9 @@ func (e *goalEngine) answered(data interface {
 	UpdateGoal(string, func(*model.Goal) error) (model.Goal, error)
 }, id string) {
 	_, _ = data.UpdateGoal(id, func(g *model.Goal) error {
-		if g.WaitingFor != model.GoalWaitQuestion {
+		if !answerGoalQuestion(g) {
 			return errNothingToDo
 		}
-		g.WaitingFor, g.Note = "", ""
-		g.Status = model.GoalWorking
 		return nil
 	})
 	e.refresh(id)

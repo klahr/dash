@@ -535,11 +535,17 @@ func (b board) CreateTodo(projectID string, t mcptools.NewTodo) (model.Todo, err
 	if err := b.sv.writable(); err != nil {
 		return model.Todo{}, err
 	}
-	return b.sv.addTodo(model.Todo{
-		ProjectID: projectID, Title: t.Title, Prompt: t.Prompt, Priority: t.Priority,
-		DependsOn: t.DependsOn, BuildsOn: t.BuildsOn, Model: t.Model, RunOn: t.RunOn, Tags: t.Tags, ParentID: t.ParentID,
-		Prefers: t.Prefers, PreferWait: t.PreferWait,
-	}, t.Enqueue)
+	return b.sv.addTodo(newTodoFrom(projectID, t), t.Enqueue)
+}
+
+// newTodoFrom is the task that create_todo's nt asks for in project
+// projectID. Both the board's and a goal coordinator's create_todo use it.
+func newTodoFrom(projectID string, nt mcptools.NewTodo) model.Todo {
+	return model.Todo{
+		ProjectID: projectID, Title: nt.Title, Prompt: nt.Prompt, Priority: nt.Priority,
+		DependsOn: nt.DependsOn, BuildsOn: nt.BuildsOn, Model: nt.Model, RunOn: nt.RunOn, Tags: nt.Tags, ParentID: nt.ParentID,
+		Prefers: nt.Prefers, PreferWait: nt.PreferWait,
+	}
 }
 
 func (b board) QueueTodo(id string) (model.Todo, error) {

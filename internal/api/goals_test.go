@@ -357,8 +357,14 @@ func TestGoalAskMode(t *testing.T) {
 	}
 
 	// Its budget is 3 tasks: one follow-up (a draft in ask mode), then no more.
-	if text, isErr := toolCall(s.Routes(), token, "create_todo", `{"title":"Docs","prompt":"Document search","draft":false}`); isErr || !strings.Contains(text, `"goal_id": "`+g.ID+`"`) || !strings.Contains(text, `"status": "draft"`) {
+	if text, isErr := toolCall(s.Routes(), token, "create_todo", `{"title":"Docs","prompt":"Document search","draft":false,"tags":["docs"],"prefers":["gpu"],"prefer_wait":15}`); isErr || !strings.Contains(text, `"goal_id": "`+g.ID+`"`) || !strings.Contains(text, `"status": "draft"`) {
 		t.Fatalf("follow-up: %s", text)
+	}
+	// Tags and the runner preference survive, as on the board's create_todo.
+	for _, td := range raw(s).ListTodos(p.ID) {
+		if td.Title == "Docs" && (!slices.Equal(td.Tags, []string{"docs"}) || !slices.Equal(td.Prefers, []string{"gpu"}) || td.PreferWait != 15) {
+			t.Fatalf("the follow-up lost its tags or preference: %+v", td)
+		}
 	}
 	if text, isErr := toolCall(s.Routes(), token, "create_todo", `{"title":"More"}`); !isErr || !strings.Contains(text, "budget is 3 tasks") {
 		t.Fatalf("over budget: %s", text)
@@ -813,5 +819,29 @@ func TestDeleteGoal(t *testing.T) {
 	settleGoals(s)
 	if fc.turnCount() != n {
 		t.Errorf("a deleted goal's coordinator was woken")
+	}
+}
+
+// Answering the coordinator's question puts a waiting goal back to work, and
+// leaves a paused one paused (it resumes to work), in its chat as through
+// message_goal.
+func TestAnswerGoalQuestion(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		g                  model.Goal
+		answered           bool
+		status, pausedFrom model.GoalStatus
+	}{
+		{"waiting", model.Goal{Status: model.GoalWaiting, WaitingFor: model.GoalWaitQuestion, Note: "Q?"}, true, model.GoalWorking, ""},
+		{"paused", model.Goal{Status: model.GoalPaused, PausedFrom: model.GoalWaiting, WaitingFor: model.GoalWaitQuestion, Note: "Q?"}, true, model.GoalPaused, model.GoalWorking},
+		{"no question", model.Goal{Status: model.GoalWaiting, WaitingFor: model.GoalWaitPlan, Note: "plan"}, false, model.GoalWaiting, ""},
+	} {
+		g := c.g
+		if got := answerGoalQuestion(&g); got != c.answered || g.Status != c.status || g.PausedFrom != c.pausedFrom {
+			t.Errorf("%s: answered %v, %+v", c.name, got, g)
+		}
+		if c.answered && (g.WaitingFor != "" || g.Note != "") {
+			t.Errorf("%s: still waiting %+v", c.name, g)
+		}
 	}
 }
