@@ -195,6 +195,56 @@ func TestOldDeploysGo(t *testing.T) {
 	}
 }
 
+// DeploysOfProjects groups the asked projects' deploys by project, newest
+// first, as ListDeploys lists each, and leaves the others out.
+func TestDeploysOfProjects(t *testing.T) {
+	t.Parallel()
+	s := openTest(t, filepath.Join(t.TempDir(), "dash.db"))
+	if err := s.Accounts().Bootstrap("admin", "s3cret-password"); err != nil {
+		t.Fatal(err)
+	}
+	def, _ := s.Accounts().DefaultOrg()
+	org := def.ID
+	envs := []model.Environment{{Name: "production", DeployCommand: "./d"}, {Name: "staging", DeployCommand: "./d"}}
+	var ps []model.Project
+	for _, name := range []string{"a", "b", "c"} {
+		p, err := s.ForOrg(org).CreateProject(model.Project{Name: name, Environments: envs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ps = append(ps, p)
+		for _, env := range []string{"production", "staging", "production"} {
+			if _, err := s.CreateDeploy(model.Deploy{ProjectID: p.ID, Environment: env}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got := s.DeploysOfProjects(map[string]bool{ps[0].ID: true, ps[1].ID: true, "nope": true})
+	if len(got) != 2 {
+		t.Fatalf("%d projects: %v", len(got), got)
+	}
+	for _, p := range ps[:2] {
+		want := s.ListDeploys(p.ID, "")
+		if len(got[p.ID]) != len(want) {
+			t.Fatalf("%s: %d deploys, want %d", p.Name, len(got[p.ID]), len(want))
+		}
+		for i := range want {
+			if got[p.ID][i].ID != want[i].ID {
+				t.Errorf("%s: deploy %d is %s, want %s", p.Name, i, got[p.ID][i].ID, want[i].ID)
+			}
+		}
+	}
+	if _, ok := got[ps[2].ID]; ok {
+		t.Error("a project not asked for")
+	}
+	if mine := s.ForOrg(org).DeploysOfProjects(map[string]bool{ps[0].ID: true}); len(mine[ps[0].ID]) != 3 {
+		t.Errorf("in its org: %v", mine)
+	}
+	if other := s.ForOrg(org + 1).DeploysOfProjects(map[string]bool{ps[0].ID: true}); len(other) != 0 {
+		t.Errorf("another org's: %v", other)
+	}
+}
+
 // A deploy waiting for its release build is created waiting, and still
 // waits after a restart (reopening the store).
 func TestWaitingDeploySurvivesReopening(t *testing.T) {

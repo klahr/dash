@@ -121,12 +121,38 @@ func (s *Store) ListDeploys(projectID, env string) []model.Deploy {
 			out = append(out, cloneDeploy(*d))
 		}
 	}
-	slices.SortFunc(out, func(a, b model.Deploy) int {
-		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
-			return c
+	slices.SortFunc(out, newestDeployFirst)
+	return out
+}
+
+// newestDeployFirst orders deploys newest first (the newer id first when
+// two were made at once).
+func newestDeployFirst(a, b model.Deploy) int {
+	if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+		return c
+	}
+	return strings.Compare(b.ID, a.ID)
+}
+
+// DeploysOfProjects returns the deploys of the projects in projects
+// (project id → true) by project, each project's newest first, without
+// their logs: one walk of the store for them all. A project without
+// deploys has no entry.
+func (s *Store) DeploysOfProjects(projects map[string]bool) map[string][]model.Deploy {
+	out := map[string][]model.Deploy{}
+	if len(projects) == 0 {
+		return out
+	}
+	s.mu.RLock()
+	for _, d := range s.data.Deploys {
+		if projects[d.ProjectID] {
+			out[d.ProjectID] = append(out[d.ProjectID], cloneDeploy(*d))
 		}
-		return strings.Compare(b.ID, a.ID)
-	})
+	}
+	s.mu.RUnlock()
+	for _, ds := range out {
+		slices.SortFunc(ds, newestDeployFirst)
+	}
 	return out
 }
 
@@ -142,12 +168,7 @@ func (s *Store) DeploysWithStatus(projects map[string]bool, status model.DeployS
 			out = append(out, cloneDeploy(*d))
 		}
 	}
-	slices.SortFunc(out, func(a, b model.Deploy) int {
-		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
-			return c
-		}
-		return strings.Compare(b.ID, a.ID)
-	})
+	slices.SortFunc(out, newestDeployFirst)
 	return out
 }
 
@@ -324,6 +345,18 @@ func (o *OrgStore) DeploysWithStatus(projects map[string]bool, status model.Depl
 		return []model.Deploy{}
 	}
 	return o.s.DeploysWithStatus(mine, status)
+}
+
+// DeploysOfProjects is the deploys of the org's projects in projects, by
+// project (Store.DeploysOfProjects).
+func (o *OrgStore) DeploysOfProjects(projects map[string]bool) map[string][]model.Deploy {
+	mine := map[string]bool{}
+	for id := range projects {
+		if o.ownsProject(id) {
+			mine[id] = true
+		}
+	}
+	return o.s.DeploysOfProjects(mine)
 }
 
 func (o *OrgStore) GetDeploy(id string) (model.Deploy, error) {

@@ -157,12 +157,20 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fromHub, now := auth.FromHub(r.Context()), time.Now()
-	out := releasesAnswer{Projects: []releaseSummary{}}
+	var projects []model.Project
+	ids := map[string]bool{}
 	for _, p := range sv.data.ListProjects() {
 		if fromHub && p.LinkedFromHub() || hide[p.ID] {
 			continue
 		}
-		if sum, ok := s.releaseSummaryOf(sv, p, now); ok {
+		projects = append(projects, p)
+		ids[p.ID] = true
+	}
+	// One walk of the store's deploys for every project, not one each.
+	deploys := sv.data.DeploysOfProjects(ids)
+	out := releasesAnswer{Projects: []releaseSummary{}}
+	for _, p := range projects {
+		if sum, ok := s.releaseSummaryOf(sv, p, deploys[p.ID], now); ok {
 			out.Projects = append(out.Projects, sum)
 		}
 	}
@@ -170,9 +178,10 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 }
 
 // releaseSummaryOf gathers p's summary for sv's caller from what Dash
-// keeps, and asks for its git counts in the background when they are
-// missing or old. False: p has neither builds nor environments.
-func (s *Server) releaseSummaryOf(sv *service, p model.Project, now time.Time) (releaseSummary, bool) {
+// keeps (deploys are p's, newest first), and asks for its git counts in
+// the background when they are missing or old. False: p has neither
+// builds nor environments.
+func (s *Server) releaseSummaryOf(sv *service, p model.Project, deploys []model.Deploy, now time.Time) (releaseSummary, bool) {
 	in := releaseInput{Project: p, Now: now, Deploys: map[string][]model.Deploy{}}
 	if s.CI != nil && s.CI.Watches(p) {
 		st := s.CI.Status(p.ID)
@@ -186,7 +195,7 @@ func (s *Server) releaseSummaryOf(sv *service, p model.Project, now time.Time) (
 	if in.CI == nil && len(p.Environments) == 0 {
 		return releaseSummary{}, false
 	}
-	for _, d := range sv.data.ListDeploys(p.ID, "") {
+	for _, d := range deploys {
 		in.Deploys[d.Environment] = append(in.Deploys[d.Environment], d)
 	}
 	in.MayApprove = func(d model.Deploy) bool {
