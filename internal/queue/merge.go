@@ -627,7 +627,7 @@ func (m *MergeQueue) testMerged(ctx context.Context, t model.Todo, p model.Proje
 		return t, false, nil
 	}
 	m.step(t.ID, model.MergeStepTesting)
-	checks := runChecks(ctx, m.Git, m.Log, m.Shared, t, p, wt.Path, "merge", m.TestTimeout)
+	checks := m.checker().run(ctx, t, p, wt.Path, "merge", nil)
 	if ctx.Err() != nil {
 		return t, true, ctx.Err() // tests cut off by a shutdown haven't failed
 	}

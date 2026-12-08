@@ -113,7 +113,7 @@ func TestSchedulerNoOverlap(t *testing.T) {
 		}
 	}
 	// A manual run doesn't overlap either.
-	if _, err := fx.runner.Start(fx.p.ID, "nightly", "manual"); err != ErrRunning {
+	if _, err := fx.runner.Start(fx.p.ID, "nightly", "manual", StartOpts{}); err != ErrRunning {
 		t.Fatalf("manual during scheduled: %v", err)
 	}
 	close(fx.exec.release)

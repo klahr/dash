@@ -547,7 +547,7 @@ func ptr[T any](v T) *T { return &v }
 // in p's checkout (dir), or on a hub on the caller's runner linked to p
 // (want, if set and online), in its clone, relaying through relay.
 func (s *Server) coordinatorChatter(ctx context.Context, sv *service, p model.Project, g model.Goal, want string, relay *chatRelay) (agent.Chatter, string, error) {
-	if s.projectChatOnRunner(p) {
+	if s.projectChatOnRunner() {
 		x, err := s.projectChatRunner(sv.c, p, want)
 		if err == nil {
 			err = sv.cloneForChat(ctx, x, p)

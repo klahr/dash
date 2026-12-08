@@ -28,11 +28,11 @@ func TestSharedWorkCommandsRunWithTheKeyAlone(t *testing.T) {
 	td := model.Todo{ID: "t1", ProjectID: p.ID, SharedWork: true}
 
 	// Not set up for others' work, or no longer allowed: the tests don't run.
-	if c := runChecks(context.Background(), g, l, nil, td, p, wt, "review", time.Minute); c.Passed || !strings.Contains(c.Output, "doesn't take other members' work") {
+	if c := (checker{g, l, nil, time.Minute}).run(context.Background(), td, p, wt, "review", nil); c.Passed || !strings.Contains(c.Output, "doesn't take other members' work") {
 		t.Errorf("no shared work: %+v", c)
 	}
 	sh := &SharedWork{Dir: t.TempDir(), Check: func() error { return errors.New("it uses a Claude Max subscription") }}
-	if c := runChecks(context.Background(), g, l, sh, td, p, wt, "review", time.Minute); c.Passed || !strings.Contains(c.Output, "Claude Max") {
+	if c := (checker{g, l, sh, time.Minute}).run(context.Background(), td, p, wt, "review", nil); c.Passed || !strings.Contains(c.Output, "Claude Max") {
 		t.Errorf("on a subscription: %+v", c)
 	}
 	if _, err := os.Stat(out); err == nil {
@@ -40,7 +40,7 @@ func TestSharedWorkCommandsRunWithTheKeyAlone(t *testing.T) {
 	}
 
 	sh.Check = func() error { return nil }
-	if c := runChecks(context.Background(), g, l, sh, td, p, wt, "review", time.Minute); !c.Passed {
+	if c := (checker{g, l, sh, time.Minute}).run(context.Background(), td, p, wt, "review", nil); !c.Passed {
 		t.Fatalf("shared runner: %+v", c)
 	}
 	env, _ := os.ReadFile(out)
@@ -50,7 +50,7 @@ func TestSharedWorkCommandsRunWithTheKeyAlone(t *testing.T) {
 	}
 
 	td.SharedWork = false
-	if c := runChecks(context.Background(), g, l, sh, td, p, wt, "review", time.Minute); !c.Passed {
+	if c := (checker{g, l, sh, time.Minute}).run(context.Background(), td, p, wt, "review", nil); !c.Passed {
 		t.Fatalf("owner's work: %+v", c)
 	}
 	if env, _ := os.ReadFile(out); !strings.Contains(string(env), "owner-oauth-secret") {

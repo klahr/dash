@@ -195,7 +195,7 @@ func TestRunDashScan(t *testing.T) {
 	if runs := fx.st.ListScanRuns(fx.p.ID, "mine"); len(runs) != 1 {
 		t.Fatalf("runs: %+v", runs)
 	}
-	if _, err := fx.runner.Start(fx.p.ID, "mine", "manual"); err == nil {
+	if _, err := fx.runner.Start(fx.p.ID, "mine", "manual", StartOpts{}); err == nil {
 		t.Fatal("deleted scan started")
 	}
 }

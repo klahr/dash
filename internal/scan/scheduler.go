@@ -27,7 +27,7 @@ type Scheduler struct {
 	// Spare, on a hub, lists the Claude accounts of the runners that could
 	// take a scan of p for the hub's user by now, with each one's usage: an
 	// early run weighs those, not Usage's, and runs on the account it found
-	// room on (Runner.StartOn). Nil: the scans run on this Dash's account.
+	// room on (StartOpts.Account). Nil: the scans run on this Dash's account.
 	Spare func(p model.Project, by int64) []Spare
 	// Hold, if set, is why an org's scheduled scans don't run now, or ""
 	// (billing: an unpaid org's).
@@ -262,7 +262,7 @@ func (s *Scheduler) Tick() []model.ScanRun {
 				}
 				trigger = model.TriggerEarly
 			}
-			run, err := s.Runner.StartOn(p.ID, t.Name, trigger, account)
+			run, err := s.Runner.Start(p.ID, t.Name, trigger, StartOpts{Account: account})
 			if errors.Is(err, ErrRunning) {
 				continue
 			}

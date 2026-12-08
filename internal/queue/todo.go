@@ -1236,7 +1236,7 @@ func (r *todoRun) runTests() (step, error) {
 	// may start. It stays Checking until it leaves in progress.
 	_ = r.update(func(x *model.Todo) { x.Checking = true })
 	e.Kick()
-	checks := e.runChecks(ctx, r.t, p, wt.Path, "review")
+	checks := e.checker().run(ctx, r.t, p, wt.Path, "review", nil)
 	_ = r.update(func(x *model.Todo) { x.Checks = &checks })
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
@@ -1819,7 +1819,7 @@ func (e *TodoEngine) RunTestsFor(todoID string, shared bool) error {
 			e.mu.Unlock()
 			e.Kick()
 		}()
-		checks := e.runChecks(ctx, t, p, t.Worktree.Path, "manual")
+		checks := e.checker().run(ctx, t, p, t.Worktree.Path, "manual", nil)
 		_, _ = e.Store.UpdateTodo(t.ID, func(x *model.Todo) error { x.Checks = &checks; return nil })
 	}()
 	return nil
@@ -1858,7 +1858,7 @@ func (e *TodoEngine) SessionTests(todoID string) (model.Checks, error) {
 		delete(e.sessionTests, t.ID)
 		e.mu.Unlock()
 	}()
-	checks := e.runChecks(ctx, t, p, t.Worktree.Path, "session")
+	checks := e.checker().run(ctx, t, p, t.Worktree.Path, "session", nil)
 	if ctx.Err() != nil {
 		return checks, errors.New("the task stopped while its tests ran")
 	}
@@ -1962,10 +1962,6 @@ func (e *TodoEngine) prepareWorktree(ctx context.Context, t model.Todo, p model.
 	return nil
 }
 
-func (e *TodoEngine) runChecks(ctx context.Context, t model.Todo, p model.Project, dir, stage string) model.Checks {
-	return runChecks(ctx, e.Git, e.Log, e.Shared, t, p, dir, stage, e.TestTimeout)
-}
-
 // testTimeout is the time limit for a run of p's Test command: override
 // when set, else the project's own.
 func testTimeout(p model.Project, override time.Duration) time.Duration {
@@ -1975,14 +1971,33 @@ func testTimeout(p model.Project, override time.Duration) time.Duration {
 	return p.TestTimeout()
 }
 
-func runChecks(ctx context.Context, g *gitops.Git, l *TodoLog, sh *SharedWork, t model.Todo, p model.Project, dir, stage string, timeout time.Duration) model.Checks {
-	return runChecksLog(ctx, g, func(s string) { l.Line(t, s) }, sh, t, p, dir, stage, timeout)
+// checker runs a project's Test command in a worktree, for the todo engine
+// and the merge queue alike, which hold the same four things it needs.
+type checker struct {
+	git    *gitops.Git
+	log    *TodoLog
+	shared *SharedWork
+	// timeout: as TodoEngine.TestTimeout.
+	timeout time.Duration
 }
 
-// runChecksLog is runChecks, with its progress and output going to line
-// (the merge queue's batch logs a run to each task in it).
-func runChecksLog(ctx context.Context, g *gitops.Git, line func(string), sh *SharedWork, t model.Todo, p model.Project, dir, stage string, timeout time.Duration) model.Checks {
-	timeout = testTimeout(p, timeout)
+func (e *TodoEngine) checker() checker {
+	return checker{git: e.Git, log: e.Log, shared: e.Shared, timeout: e.TestTimeout}
+}
+
+func (m *MergeQueue) checker() checker {
+	return checker{git: m.Git, log: m.Log, shared: m.Shared, timeout: m.TestTimeout}
+}
+
+// run runs p's Test command in dir for t and returns how it went. Its
+// progress and output go to line, or, if line is nil, to t's log (the merge
+// queue's batch logs a run to each task in it).
+func (k checker) run(ctx context.Context, t model.Todo, p model.Project, dir, stage string, line func(string)) model.Checks {
+	g, sh := k.git, k.shared
+	if line == nil {
+		line = func(s string) { k.log.Line(t, s) }
+	}
+	timeout := testTimeout(p, k.timeout)
 	if err := sh.ok(t); err != nil {
 		line("✖ tests not run: " + err.Error())
 		return model.Checks{Command: p.TestCommand, ExitCode: -1, Output: err.Error(), Stage: stage, At: time.Now()}

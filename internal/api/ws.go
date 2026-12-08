@@ -645,7 +645,7 @@ func (s *Server) resolveProjectChat(t *chatAsk, ct chatSetup) (chatSetup, error)
 	})
 	org, pid := sv.c.Org, p.ID
 	ct.running = func(delta int) { s.projectTurn(org, user, pid, delta) }
-	if s.projectChatOnRunner(p) {
+	if s.projectChatOnRunner() {
 		// Claude runs on the caller's runner, in its clone of the project.
 		x, err := s.projectChatRunner(sv.c, p, msg.Runner)
 		if err == nil {

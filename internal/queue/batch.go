@@ -350,7 +350,7 @@ func (m *MergeQueue) testBatch(ctx context.Context, p model.Project, dir string,
 			m.Log.Line(b.t, s)
 		}
 	}
-	checks := runChecksLog(ctx, m.Git, line, m.Shared, members[0].t, p, dir, "merge", m.TestTimeout)
+	checks := m.checker().run(ctx, members[0].t, p, dir, "merge", line)
 	if ctx.Err() != nil {
 		return checks, ctx.Err() // tests cut off by a shutdown haven't failed
 	}
@@ -399,7 +399,7 @@ func (m *MergeQueue) culprits(ctx context.Context, p model.Project, dir, base st
 		m.Log.Event(b.t, model.RunEvent{Kind: "status", Tasks: taskRefs(passed...),
 			Text: "▶ testing it on its own, on top of " + p.Base() + onTopOf(passed)})
 		m.step(b.t.ID, model.MergeStepTesting)
-		checks := runChecks(ctx, m.Git, m.Log, m.Shared, b.t, p, dir, "merge", m.TestTimeout)
+		checks := m.checker().run(ctx, b.t, p, dir, "merge", nil)
 		if ctx.Err() != nil {
 			return nil, nil, nil, "", ctx.Err()
 		}

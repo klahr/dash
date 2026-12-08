@@ -230,7 +230,7 @@ func TestEarlyRunAfterManualRun(t *testing.T) {
 
 	fx, s, c := earlyFixture(t, model.EarlyAnyTime, spare(0.1, "2026-11-08 03:00"))
 	c.t = at("2026-11-07 20:00")
-	if _, err := fx.runner.Start(fx.p.ID, "nightly", model.TriggerManual); err != nil {
+	if _, err := fx.runner.Start(fx.p.ID, "nightly", model.TriggerManual, StartOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	fx.runner.Wait()
@@ -268,7 +268,7 @@ func TestEarlyRunOff(t *testing.T) {
 	wantRuns(t, tickAt(t, fx, s, c, "2026-11-08 06:00"), model.TriggerSchedule)
 	// A manual run doesn't skip the cron time either, as before.
 	c.t = at("2026-11-08 20:00")
-	if _, err := fx.runner.Start(fx.p.ID, "nightly", model.TriggerManual); err != nil {
+	if _, err := fx.runner.Start(fx.p.ID, "nightly", model.TriggerManual, StartOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	fx.runner.Wait()

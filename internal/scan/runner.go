@@ -160,36 +160,27 @@ func (r *Runner) LogPath(runID string) string {
 	return filepath.Join(r.Root, "logs", runID+".log")
 }
 
+// StartOpts are the options of Runner.Start; the zero value is a plain run.
+type StartOpts struct {
+	// By is the hub's user who started it: on a hub, it runs on one of
+	// their runners, or a shared one (model.ScanRun.StartedBy). A scheduled
+	// run with none is for whoever last turned its schedule on or changed
+	// it (model.ScanSetting.ScheduledBy).
+	By int64
+	// Account, on a hub, is the Claude account whose runners may take it
+	// ("": any of them), as an early run picks one with spare usage.
+	Account string
+	// Full asks a since_last_scan scan for a full pass: it looks at
+	// everything, not only what changed since its last run.
+	Full bool
+	// From, if set, is the interrupted run it starts over, whose scope,
+	// path, base commit and user (in place of By) it keeps.
+	From *model.ScanRun
+}
+
 // Start begins a run of the project's scan and returns it while it runs.
-// A scheduled run is for whoever last turned its schedule on or changed it
-// (model.ScanSetting.ScheduledBy).
-func (r *Runner) Start(projectID, name, trigger string) (model.ScanRun, error) {
-	return r.start(projectID, name, trigger, nil, 0, "", false)
-}
-
-// StartFor is Start for the hub's user by, who started it: on a hub, it
-// runs on one of their runners, or a shared one (model.ScanRun.StartedBy).
-func (r *Runner) StartFor(projectID, name, trigger string, by int64) (model.ScanRun, error) {
-	return r.start(projectID, name, trigger, nil, by, "", false)
-}
-
-// StartFullFor is StartFor for a full pass: a since_last_scan scan looks
-// at everything, not only what changed since its last run.
-func (r *Runner) StartFullFor(projectID, name, trigger string, by int64) (model.ScanRun, error) {
-	return r.start(projectID, name, trigger, nil, by, "", true)
-}
-
-// StartOn is Start on a hub, on a runner logged in to the Claude account
-// account ("": any of them), as an early run picks one with spare usage.
-func (r *Runner) StartOn(projectID, name, trigger, account string) (model.ScanRun, error) {
-	return r.start(projectID, name, trigger, nil, 0, account, false)
-}
-
-// start begins a run for by; from, if set, is the interrupted run it starts
-// over, whose scope, path, base commit and user it keeps. account, on a
-// hub, is the Claude account whose runners may take it ("": any). full
-// asks a since_last_scan scan for a full pass.
-func (r *Runner) start(projectID, name, trigger string, from *model.ScanRun, by int64, account string, full bool) (model.ScanRun, error) {
+func (r *Runner) Start(projectID, name, trigger string, o StartOpts) (model.ScanRun, error) {
+	from, by, account, full := o.From, o.By, o.Account, o.Full
 	p, err := r.Store.GetProject(projectID)
 	if err != nil {
 		return model.ScanRun{}, err

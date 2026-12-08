@@ -315,10 +315,10 @@ func (s *Server) claudeInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// projectChatOnRunner reports whether p's chat runs on one of the caller's
-// runners rather than here: always on the hub, which doesn't run Claude; a
-// runner runs the chats it is asked for itself.
-func (s *Server) projectChatOnRunner(model.Project) bool { return s.hub() }
+// projectChatOnRunner reports whether a project's chat runs on one of the
+// caller's runners rather than here: on the hub, which doesn't run Claude,
+// whatever the project; a runner runs the chats it is asked for itself.
+func (s *Server) projectChatOnRunner() bool { return s.hub() }
 
 // projectChatRunner picks c's runner to run p's chat on (see
 // pickProjectChatRunner).
@@ -389,7 +389,7 @@ func (sv *service) cloneForChat(ctx context.Context, x tunnel.Runner, p model.Pr
 // runners rather than here: as p's chat does, and for a task that ran on a
 // runner, whose worktree is there.
 func (s *Server) todoChatOnRunner(p model.Project, t model.Todo) bool {
-	return s.projectChatOnRunner(p) || t.OnRunner()
+	return s.projectChatOnRunner() || t.OnRunner()
 }
 
 // todoChatRunner picks c's runner to run t's chat on: the one that ran t if

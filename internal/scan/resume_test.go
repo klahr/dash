@@ -46,7 +46,7 @@ func (fx *fixture) interrupt(t *testing.T, name, trigger string) model.ScanRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	fx.runner.Context = ctx
 	fx.block()
-	r, err := fx.runner.Start(fx.p.ID, name, trigger)
+	r, err := fx.runner.Start(fx.p.ID, name, trigger, StartOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestShutdownInterruptsUserCancelCancels(t *testing.T) {
 	defer cancel()
 	fx.runner.Context = ctx
 	fx.block()
-	r, _ = fx.runner.Start(fx.p.ID, "slow", "manual")
+	r, _ = fx.runner.Start(fx.p.ID, "slow", "manual", StartOpts{})
 	<-fx.exec.started
 	fx.runner.Cancel(r.ID)
 	fx.runner.Wait()

@@ -21,7 +21,7 @@ func TestShortChecksEnvOnlyAtMerge(t *testing.T) {
 	for _, mergeTests := range []string{model.MergeTestsFull, model.MergeTestsShort} {
 		p := model.Project{Name: "p", TestCommand: `echo "short=${DASH_CHECK_SHORT:-}"`, MergeTests: mergeTests}
 		for _, stage := range []string{"review", "manual", "session", "merge"} {
-			c := runChecksLog(context.Background(), nil, func(string) {}, nil, model.Todo{}, p, dir, stage, 0)
+			c := checker{}.run(context.Background(), model.Todo{}, p, dir, stage, func(string) {})
 			wantShort := stage == "merge" && mergeTests == model.MergeTestsShort
 			want := map[bool]string{true: "short=1", false: "short="}[wantShort]
 			if !c.Passed || strings.TrimSpace(c.Output) != want || c.Short != wantShort {

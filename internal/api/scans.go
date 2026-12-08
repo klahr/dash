@@ -127,11 +127,7 @@ func (s *Server) runScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	start := s.Scans.StartFor
-	if req.Full {
-		start = s.Scans.StartFullFor
-	}
-	run, err := start(r.PathValue("pid"), r.PathValue("name"), "manual", sv.c.User)
+	run, err := s.Scans.Start(r.PathValue("pid"), r.PathValue("name"), "manual", scan.StartOpts{By: sv.c.User, Full: req.Full})
 	if err != nil {
 		writeErr(w, err)
 		return

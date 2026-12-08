@@ -150,7 +150,7 @@ func writeTemplate(t *testing.T, fx *fixture, name, src string) {
 
 func (fx *fixture) run(t *testing.T, name string) model.ScanRun {
 	t.Helper()
-	r, err := fx.runner.Start(fx.p.ID, name, "manual")
+	r, err := fx.runner.Start(fx.p.ID, name, "manual", StartOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestRunPeriodicAndRequestedFullScan(t *testing.T) {
 		t.Fatalf("after a full pass, nothing new is skipped again: %+v", r)
 	}
 	// Asked for by hand: everything, though nothing changed.
-	r, err := fx.runner.StartFullFor(fx.p.ID, "daily", "manual", 0)
+	r, err := fx.runner.Start(fx.p.ID, "daily", "manual", StartOpts{Full: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,12 +392,12 @@ func TestRunNoOverlap(t *testing.T) {
 
 	fx := newFixture(t, "slow", "Go.")
 	fx.exec.release, fx.exec.started = make(chan struct{}), make(chan struct{}, 4)
-	r, err := fx.runner.Start(fx.p.ID, "slow", "manual")
+	r, err := fx.runner.Start(fx.p.ID, "slow", "manual", StartOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-fx.exec.started
-	if _, err := fx.runner.Start(fx.p.ID, "slow", "schedule"); !errors.Is(err, ErrRunning) {
+	if _, err := fx.runner.Start(fx.p.ID, "slow", "schedule", StartOpts{}); !errors.Is(err, ErrRunning) {
 		t.Fatalf("second copy: %v", err)
 	}
 	if id, ok := fx.runner.Running(fx.p.ID, "slow"); !ok || id != r.ID {
@@ -414,7 +414,7 @@ func TestRunNoOverlap(t *testing.T) {
 
 	// Cancel stops a run.
 	fx.exec.release = make(chan struct{})
-	r, _ = fx.runner.Start(fx.p.ID, "slow", "manual")
+	r, _ = fx.runner.Start(fx.p.ID, "slow", "manual", StartOpts{})
 	<-fx.exec.started
 	if !fx.runner.Cancel(r.ID) {
 		t.Fatal("cancel")
@@ -429,7 +429,7 @@ func TestRunUnknownScan(t *testing.T) {
 	t.Parallel()
 
 	fx := newFixture(t, "a", "Go.")
-	if _, err := fx.runner.Start(fx.p.ID, "nope", "manual"); !errors.Is(err, ErrNoScan) {
+	if _, err := fx.runner.Start(fx.p.ID, "nope", "manual", StartOpts{}); !errors.Is(err, ErrNoScan) {
 		t.Fatalf("unknown scan: %v", err)
 	}
 }
