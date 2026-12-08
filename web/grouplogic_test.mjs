@@ -75,10 +75,10 @@ test("every status a task can have has a segment", () => {
   assert.deepEqual(BAR.map((b) => b.status).sort(), [...statuses].sort());
 });
 
-test("a header is closed in Drafts and open elsewhere until it is opened or closed", () => {
+test("a header is closed in every column until it is opened", () => {
   assert.equal(foldOpen({}, "g1", "draft"), false);
-  assert.equal(foldOpen({}, "g1", "review"), true);
-  assert.equal(foldOpen(null, "g1", "queued"), true);
+  assert.equal(foldOpen({}, "g1", "review"), false);
+  assert.equal(foldOpen(null, "g1", "queued"), false);
   const fold = { [foldKey("g1", "draft")]: true, [foldKey("g1", "review")]: false };
   assert.equal(foldOpen(fold, "g1", "draft"), true);
   assert.equal(foldOpen(fold, "g1", "review"), false);

@@ -20,7 +20,7 @@ import { cap } from "../textcase.js";
 // Every task stays in its own column. The header's status bar has a segment
 // per status; a press on one shows the group's header in that column. A
 // press on the header opens or closes it in its column, remembered in this
-// browser per group and column: closed in Drafts at first, open elsewhere.
+// browser per group and column: closed at first.
 // A group with no tasks yet shows in Drafts.
 
 export const isParent = (t) => t?.kind === "parent";

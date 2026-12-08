@@ -102,23 +102,28 @@ func TestBrowserParentTasks(t *testing.T) {
 	}
 
 	// A child that leaves Drafts goes to its own column, under a header of
-	// its group there; the header in Drafts counts the one left.
+	// its group there, collapsed at first; the header in Drafts counts the
+	// one left.
 	api.must("POST", "/api/todos/"+b2+"/enqueue", nil, http.StatusOK, nil)
-	b.waitJS("Beta out of Drafts, under the group's header in its column", fmt.Sprintf(`(() => {
-		const kid = document.querySelector('#board .col:not([data-lane=draft]) li.child-item[data-parent=%q] .todo[data-id=%q]');
-		const col = kid?.closest(".col");
-		return !!col && col.querySelector('.parent-item[data-id=%q] .parent-of')?.textContent === "1 of 2" &&
+	b.waitJS("Beta out of Drafts, under the group's collapsed header in its column", fmt.Sprintf(`(() => {
+		const other = document.querySelector('#board .col:not([data-lane=draft]) .parent-item[data-id=%q] .parent-card');
+		return other?.matches(":not(.open)") && other.querySelector(".parent-of")?.textContent === "1 of 2" &&
+			!document.querySelector('#board .col:not([data-lane=draft]) .todo[data-id=%q]') &&
 			document.querySelector(%q + " .parent-of")?.textContent === "1 of 2" && /^1 draft, 1 (queued|running|in review)$/.test(%s);
-	})()`, parent.ID, b2, parent.ID, head("draft"), bar))
+	})()`, parent.ID, b2, head("draft"), bar))
 
 	// Queue all queues the rest; once the runner has run both, the group is
-	// in Review only, with both under its header there.
+	// in Review only, collapsed; opened, both are under its header there.
 	api.must("POST", "/api/todos/"+parent.ID+"/queue-all", nil, http.StatusOK, nil)
-	b.waitJS("the group in Review with its tasks", fmt.Sprintf(`(() => {
-		const kid = (id) => document.querySelector('#board .col[data-lane=review] li.child-item[data-parent=%q] .todo[data-id="' + id + '"]');
-		return !!kid(%q) && !!kid(%q) && document.querySelector(%q + " .parent-of")?.textContent === "2 of 2" &&
+	b.waitJS("the group in Review, collapsed", fmt.Sprintf(`(() => {
+		const p = document.querySelector(%q);
+		return p?.matches(":not(.open)") && p.querySelector(".parent-of")?.textContent === "2 of 2" &&
 			!document.querySelector(%q) && %s === "2 in review";
-	})()`, parent.ID, a, b2, head("review"), head("draft"), bar))
+	})()`, head("review"), head("draft"), bar))
+	b.until("open it in Review", fmt.Sprintf(`(() => {
+		const kid = (id) => document.querySelector('#board .col[data-lane=review] li.child-item[data-parent=%q] .todo[data-id="' + id + '"]');
+		return !!kid(%q) && !!kid(%q);
+	})()`, parent.ID, a, b2), chromedp.Click(chromedp.CSS(head("review")+" .parent-toggle")))
 	b.until("a segment of the bar shows the header in its column", fmt.Sprintf(`!!document.querySelector(%q + ".flash")`, head("review")),
 		chromedp.Click(chromedp.CSS(head("review")+" .group-seg.s-review")))
 

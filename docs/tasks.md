@@ -123,8 +123,7 @@ or review, only a title and an optional description.
   read the counts, e.g. "3 drafts, 1 running, 2 done". Click a part of the bar to go to the
   group's header in that status's column.
 - Click a header to collapse or expand the group in that column. Dash remembers this per group
-  and column on this device. A group starts collapsed in *Drafts* and expanded in the other
-  columns.
+  and column on this device. A group starts collapsed in every column.
 - Each task under a header works like any task: open, edit, queue, review, delete.
 - To queue all the group's drafts, use **⋯ → Queue all**, or press <kbd>s</kbd> on a header.
   Each task then moves on to its own column.

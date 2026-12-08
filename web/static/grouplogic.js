@@ -99,10 +99,6 @@ export const groupColor = (id) => `--group-color: var(--group-${groupHue(id)})`;
 export const foldKey = (id, lane) => `${id}:${lane}`;
 
 // foldOpen reports whether group id's header is open in column lane, as
-// fold remembers it (foldKey → true or false). Unset, it is closed in
-// Drafts, where a scan run's many drafts would fill the column, and open in
-// the others, so each task shows where it is.
-export function foldOpen(fold, id, lane) {
-  const v = fold?.[foldKey(id, lane)];
-  return typeof v === "boolean" ? v : lane !== "draft";
-}
+// fold remembers it (foldKey → true or false). Unset, it is closed in every
+// column, so a group takes one line until it is opened.
+export const foldOpen = (fold, id, lane) => fold?.[foldKey(id, lane)] === true;
