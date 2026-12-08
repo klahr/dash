@@ -1,7 +1,7 @@
 import { $, docsLink, fill, h, ib, ico, plural, rovingKey, sizeText } from "./dom.js";
 import { api } from "./api.js";
 import { cap, sentence } from "../textcase.js";
-import { art, ask, attempt, busy, fail, reduceMotion, toast } from "./dialogs.js";
+import { art, ask, attempt, busy, fail, railOf, reduceMotion, toast } from "./dialogs.js";
 import { checked, saveField } from "./autosave.js";
 import { changed } from "./routes.js";
 import { state } from "./state.js";
@@ -151,7 +151,13 @@ const mineToFix = (need) => need === "runner" || need === "your_labels";
 // theirs (not a planner's runner, which takes no tasks), or it takes other
 // members' tasks.
 const worksForMe = (r) => !!((r.mine && !r.claude_only) || r.takes_others);
-const openRunsOn = () => { openSettings(); $("#settings-runners-field")?.scrollIntoView({ block: "center" }); };
+// openRunsOn opens Project settings at Agent & runners, where the runs-on
+// labels are (the sheet opens on its first section otherwise).
+const openRunsOn = () => {
+  openSettings();
+  railOf("settings-sheet")?.show("claude");
+  $("#settings-runners-field")?.scrollIntoView({ block: "center" });
+};
 // renderRunnerStatus says when the open project's tasks by the viewer can't
 // run: on the board, in a banner, when no runner can ever take them (with
 // what to do), and in the status popover, also when none is online.
