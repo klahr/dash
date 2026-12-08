@@ -104,3 +104,19 @@ test("previewText reads a planning card's prose, without its headings", () => {
   assert.equal(previewText("#hashtag is not a heading"), "#hashtag is not a heading");
   assert.equal(previewText(""), "");
 });
+
+test("URLs in angle brackets or quotes are linked, and a quote after one stays out of its href", () => {
+  const link = (url, text = url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  assert.equal(renderMarkdown("See <https://example.com/a?b=1&c=2>."),
+    `<p>See ${link("https://example.com/a?b=1&amp;c=2")}.</p>`);
+  assert.equal(renderMarkdown("Mail <mailto:me@example.com>"), `<p>Mail ${link("mailto:me@example.com", "me@example.com")}</p>`);
+  assert.equal(renderMarkdown(`Open "https://example.com". Or 'https://example.dev'`),
+    `<p>Open &quot;${link("https://example.com")}&quot;. Or &#39;${link("https://example.dev")}&#39;</p>`);
+  assert.equal(renderMarkdown("x https://example.com/?a=1&b=2&"), `<p>x ${link("https://example.com/?a=1&amp;b=2")}&amp;</p>`);
+});
+
+test("a heading keeps a # that ends a word, and drops a closing run after a space", () => {
+  assert.equal(renderMarkdown("## Using C#"), "<h2>Using C#</h2>");
+  assert.equal(renderMarkdown("## Using F# ##  "), "<h2>Using F#</h2>");
+  assert.equal(plainText("## Using C#\n# Next #"), "Using C# Next");
+});

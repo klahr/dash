@@ -1,5 +1,5 @@
 import { shortSHA } from "../commitnav.js";
-import { $, $$, dateTimeText, debounce, factRow, fill, followTail, h, ib, ico, plural, setLabel } from "./dom.js";
+import { $, $$, dateTimeText, debounce, extLink, factRow, fill, followTail, h, ib, ico, plural, setLabel, webURL } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, copy, fail, openSheet, toast } from "./dialogs.js";
 import { detailPane } from "./detailpane.js";
@@ -234,7 +234,7 @@ function envCard(e) {
   return h("li", { class: `env-card${active ? " busy" : ""}`, "data-env": e.name },
     h("div", { class: "env-head" },
       h("h3", { class: "env-name" }, e.name),
-      url ? h("a", { class: "env-url", href: url, target: "_blank", rel: "noopener" }, url.replace(/^https?:\/\//, "")) : null,
+      url ? h("a", { class: "env-url", href: webURL(url) || null, target: "_blank", rel: "noopener" }, url.replace(/^https?:\/\//, "")) : null,
       ib({ type: "button", class: "btn small primary env-deploy", title: deployTitle, disabled: !pol.can_deploy || pol.frozen ? true : null,
         onclick: attempt(() => pickDeploy(e)) }, "rocket", "Deploy…")),
     live
@@ -396,7 +396,7 @@ export function buildFromRelease(b, commit, was = null) {
 export function buildBadge(build) {
   const state = build?.state || "unknown";
   const props = { class: `status tag-build b-${state}`, title: BUILD_TITLE[state] || "", "data-build": state };
-  return build?.url
+  return webURL(build?.url)
     ? h("a", { ...props, href: build.url, target: "_blank", rel: "noopener" }, BUILD_LABEL[state] || state)
     : h("span", props, BUILD_LABEL[state] || state);
 }
@@ -410,7 +410,7 @@ async function askAnyway(tag, build, env) {
   const body = h("div", { class: "build-ask" },
     h("p", {}, "Release build ", buildBadge(build)),
     h("p", {}, `The release workflows of ${what}${failedRuns.length ? ` (${failedRuns.join(", ")})` : ""} failed on GitHub Actions, so what it publishes (an image, a package) may be missing or broken. Deploy it to ${env} only if you mean to.`),
-    build?.url ? h("p", {}, h("a", { href: build.url, target: "_blank", rel: "noopener", class: "build-ask-runs" }, ico("external"), " Open the build on GitHub Actions")) : null);
+    webURL(build?.url) ? h("p", {}, h("a", { href: build.url, target: "_blank", rel: "noopener", class: "build-ask-runs" }, ico("external"), " Open the build on GitHub Actions")) : null);
   const footer = [h("button", { class: "btn", value: "cancel", formnovalidate: true }, "Don't deploy"),
     ib({ class: "btn danger", value: "anyway" }, "alert", "Deploy anyway")];
   const { dialog, closed } = openSheet({ title: `The release build of ${what} failed`, cls: "build-ask-sheet", body: [body], footer });
@@ -782,7 +782,7 @@ function renderDeploy() {
     prev ? factRow("Replaces", prev, d.commits ? h("span", { class: "hint" }, ` · ${plural(d.commits, "commit")} since`) : null) : null,
     d.version ? factRow("Version", h("code", {}, d.version)) : null,
     d.artifact ? factRow("Artifact", h("code", {}, d.artifact)) : null,
-    d.url ? factRow("URL", h("a", { href: d.url, target: "_blank", rel: "noopener" }, d.url)) : null,
+    d.url ? factRow("URL", extLink(d.url, d.url)) : null,
     d.runner ? factRow("Ran on", d.runner) : null,
     d.exit_code != null ? factRow("Exit code", String(d.exit_code)) : null,
     d.promoted_from ? factRow("Promoted from", d.promoted_env || "", " ", openLink(d.promoted_from)) : null,

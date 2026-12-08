@@ -24,7 +24,12 @@ function inlineHTML(s) {
     // put a whole <a …> (or <code>) inside this link's href and break out of
     // the attribute.
     .replace(/!?\[([^\]]*)\]\(([^)\s\u0000]+)(?:\s+&quot;[^)]*&quot;)?\)/g, (m, text, url) => (SAFE_URL.test(url) ? a(url, text || url) : m))
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+[^\s<).,:;!?'&\u0000])/g, (_, pre, url) => pre + a(url, url))
+    // <https://…> autolinks. The text is escaped by now, so the brackets
+    // are &lt; &gt;, and the only & a URL can hold is an escaped one (&amp;).
+    .replace(/&lt;((?:https?:\/\/|mailto:)(?:[^\s&\u0000]|&amp;)+)&gt;/gi, (_, url) => a(url, url.replace(/^mailto:/i, "")))
+    // A bare URL, after a space, a ( or a quote (escaped, so &quot; / &#39;).
+    // It stops at any & but &amp;, so a quote after it (&quot;) stays out.
+    .replace(/(^|[\s(]|&quot;|&#39;)(https?:\/\/(?:[^\s<)&\u0000]|&amp;)*[^\s<).,:;!?'&\u0000])/g, (_, pre, url) => pre + a(url, url))
     // ***x*** first, or the strong rule takes "*x" and the em rule pairs
     // the leftover * across </strong>.
     .replace(/(\*\*\*|___)([^\s*_]|[^\s*_][\s\S]*?[^\s*_])\1/g, "<strong><em>$2</em></strong>")
@@ -81,7 +86,7 @@ function blocks(lines) {
       out.push((closed && lang.toLowerCase() === "svg" && svgFigure(src, lang)) || codeBlock(src, lang, false, !closed));
       continue;
     }
-    if ((m = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/))) {
+    if ((m = line.match(/^\s{0,3}(#{1,6})\s+(.*?)(?:[ \t]+#+)?\s*$/))) {
       out.push(`<h${m[1].length}>${inlineHTML(m[2])}</h${m[1].length}>`);
       i++; continue;
     }
@@ -147,7 +152,7 @@ export function plainText(md) {
   return (md || "").replace(/\r\n?/g, "\n")
     .replace(/^\s*(```|~~~).*$/gm, "") // fences: the code inside stays
     .replace(/^\s{0,3}([-*_])(\s*\1){2,}\s*$/gm, "") // rules
-    .replace(/^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/gm, "$1") // headings
+    .replace(/^\s{0,3}#{1,6}\s+(.*?)(?:[ \t]+#+)?\s*$/gm, "$1") // headings; a closing # run needs a space before it ("C#")
     .replace(/^\s*(>\s?)+/gm, "") // quotes
     .replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/gm, "") // list items and task boxes
     .replace(/^\s*\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*$/gm, "") // a table's divider row
