@@ -553,8 +553,18 @@ func TestRunnerOnlyTakesWorkForLinkedProjects(t *testing.T) {
 	if td.ProjectID != p.ID || td.HubTodoID != "hub-t1" || td.Status != model.StatusQueued || td.CreatedBy != 0 {
 		t.Errorf("runner's copy %+v", td)
 	}
-	if w := task("hub-p1", "hub-t1"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"resumed":true`) {
+	// The answer carries the copy's revision, so the hub can tell reports
+	// built before the runner took the task (Accepted.Rev).
+	if acc.Rev == 0 || acc.Rev != td.Revision() {
+		t.Errorf("new copy's answer has Rev %d, the copy %d", acc.Rev, td.Revision())
+	}
+	w = task("hub-p1", "hub-t1")
+	var again dispatch.Accepted
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &again) != nil || !again.Resumed {
 		t.Errorf("same task again: %d %s", w.Code, w.Body)
+	}
+	if td, _ := raw(s).GetTodo(acc.ID); again.Rev <= acc.Rev || again.Rev != td.Revision() {
+		t.Errorf("resend's answer has Rev %d (first %d), the copy %d", again.Rev, acc.Rev, td.Revision())
 	}
 	if w := send(h, "GET", "/api/hub/tasks/hub-t1/log", ""); w.Code != http.StatusOK {
 		t.Errorf("log of the hub's task: %d %s", w.Code, w.Body)

@@ -885,7 +885,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Todos.Kick()
-		writeJSON(w, http.StatusCreated, dispatch.Accepted{ID: t.ID})
+		writeJSON(w, http.StatusCreated, dispatch.Accepted{ID: t.ID, Rev: t.Revision()})
 		return
 	}
 	var done *dispatch.TaskState // finished here: not started again
@@ -904,7 +904,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 	})
 	if done != nil {
 		slog.Info("runner: the hub sent a task finished here; told it where it stands", "task", req.HubTodoID, "status", done.Status)
-		writeJSON(w, http.StatusOK, dispatch.Accepted{ID: existing.ID, Resumed: true, Done: done})
+		writeJSON(w, http.StatusOK, dispatch.Accepted{ID: existing.ID, Resumed: true, Done: done, Rev: done.Rev})
 		return
 	}
 	if err != nil {
@@ -912,7 +912,7 @@ func (s *Server) hubTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Todos.Kick()
-	writeJSON(w, http.StatusOK, dispatch.Accepted{ID: t.ID, Resumed: true})
+	writeJSON(w, http.StatusOK, dispatch.Accepted{ID: t.ID, Resumed: true, Rev: t.Revision()})
 }
 
 // checkDiskRoom reports whether this runner has the disk space to start the
