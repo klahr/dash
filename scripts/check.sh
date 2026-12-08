@@ -61,17 +61,77 @@ if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then short=-short; fi
 # through a file.
 out=$(mktemp)
 status=$(mktemp)
-trap 'rm -f "$out" "$status"' EXIT
-{
-	if go test $nocache -timeout "$timeout" $short ./... 2>&1; then
+stuck=$(mktemp)
+# go test builds its test binaries in here, so the watchdog below knows
+# which processes are this run's.
+GOTMPDIR=$(mktemp -d)
+export GOTMPDIR
+trap 'rm -rf "$out" "$status" "$stuck" "$GOTMPDIR"' EXIT
+
+# On macOS, syspolicyd checks each new test binary before it starts, and it
+# sometimes crashes while doing so (several at once makes it likelier). The
+# binaries it was checking then never start: they wait at exec, before Go's
+# runtime, until go test kills them 1m after -timeout, and print no stack.
+# That outlasts the Test time limit. So this kills a test binary that is
+# still at exec (no CPU used, under 1 MB in memory) after 2 minutes, and the
+# packages it held are run once more below. A healthy check takes seconds.
+watch_exec() {
+	seen= # pid:checks for each binary found at exec so far
+	while sleep 20 >/dev/null 2>&1; do
+		now=
+		for pid in $(ps -A -o pid=,rss=,time=,command= | awk -v dir="$GOTMPDIR/" '
+			index($4, dir) == 1 && $4 ~ /\.test$/ && $2 < 1024 && $3 ~ /^0:00\.0/ { print $1 }'); do
+			n=$(printf '%s\n' $seen | awk -F : -v p="$pid" '$1 == p { n = $2 } END { print n + 1 }')
+			now="$now $pid:$n"
+			if [ "$n" -ge 6 ]; then
+				bin=$(ps -o command= -p "$pid" | awk '{ print $1 }')
+				kill -KILL "$pid" 2>/dev/null || continue
+				echo "== check.sh: $(basename "$bin") never started (stuck at exec for 2m, macOS's syspolicyd); killed it"
+				basename "$bin" .test >>"$stuck"
+			fi
+		done
+		seen=$now
+	done
+}
+
+# run_tests PACKAGE... runs go test and writes its exit status to $status.
+run_tests() {
+	watcher=
+	if [ "$(uname -s)" = Darwin ]; then
+		watch_exec </dev/null &
+		watcher=$!
+	fi
+	if go test $nocache -timeout "$timeout" $short "$@" 2>&1; then
 		echo 0 >"$status"
 	else
 		echo $? >"$status"
 	fi
-} | tee "$out"
+	if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
+}
+
+run_tests ./... | tee "$out"
+# When the only packages that failed are ones the watchdog killed, run
+# those again: they never got to run their tests.
+if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
+	failed=$(awk -F '\t' '$1 == "FAIL" && NF >= 2 { print $2 }' "$out" | sort -u)
+	rerun=
+	for pkg in $failed; do
+		if grep -qx "$(basename "$pkg")" "$stuck"; then
+			rerun="$rerun $pkg"
+		else
+			rerun=
+			break
+		fi
+	done
+	if [ -n "$rerun" ]; then
+		echo "== go test again:$rerun"
+		: >"$stuck"
+		run_tests $rerun | tee "$out"
+	fi
+fi
 if [ "$(cat "$status")" != 0 ]; then
 	echo "== go test failed:"
-	grep -E -e '--- FAIL|^FAIL|^panic:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
+	grep -E -e '--- FAIL|^FAIL|^panic:|^== check\.sh:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
 	exit 1
 fi
 

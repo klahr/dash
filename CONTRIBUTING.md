@@ -79,9 +79,11 @@ rather than changing `scripts/check.sh`; see
 [CLAUDE.md](CLAUDE.md#when-the-test-setup-fails).
 
 On macOS, Gatekeeper (`syspolicyd`) checks every newly built test binary before it starts. When
-several tasks test at once, that check can hold a binary back for minutes, and its tests time
-out with no output at all. Exempt the app that runs Dash or your tests: add it under **System
-Settings → Privacy & Security → Developer Tools**. If Terminal isn't listed there, run this once:
+many start at once, `syspolicyd` sometimes crashes, and the binaries it was checking never start.
+`scripts/check.sh` kills a test binary that is still waiting to start after 2 minutes, prints
+`never started (stuck at exec …)`, and runs those packages once more. To avoid the wait, exempt
+the app that runs your tests: add it under **System Settings → Privacy & Security → Developer
+Tools**. If Terminal isn't listed there, run this once:
 
 ```sh
 sudo spctl developer-mode enable-terminal
