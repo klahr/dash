@@ -458,14 +458,12 @@ async function startInterview() {
   if (!pl.cur.rounds.length) await interview({});
 }
 
-for (const el of ["#plan-idea", "#plan-name"]) {
-  $(el).addEventListener("input", keepTyped);
-  $(el).addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
-    e.preventDefault();
-    if (!$("#plan-next").disabled) $("#plan-next").click();
-  });
-}
+// Enter goes on to the interview; on a phone the idea takes line breaks
+// (Next is a button), the one-line name doesn't.
+const planNext = () => { if (!$("#plan-next").disabled) $("#plan-next").click(); };
+for (const el of ["#plan-idea", "#plan-name"]) $(el).addEventListener("input", keepTyped);
+enterSubmits($("#plan-idea"), planNext);
+enterSubmits($("#plan-name"), planNext, { oneLine: true });
 
 // ---- 2. the interview
 

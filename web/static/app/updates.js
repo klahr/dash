@@ -2,6 +2,7 @@ import { h, ib } from "./dom.js";
 import { api } from "./api.js";
 import { leave } from "./dialogs.js";
 import { draft } from "./todoform.js";
+import { everyWhileShown, onReturn } from "./livesocket.js";
 
 // ------------------------------------------------------------------ app updates
 // Installable (PWA), but never stuck on an old copy: the service worker
@@ -20,8 +21,8 @@ export async function checkForUpdate() {
     ib({ type: "button", class: "link inline", onclick: () => leave(bar, "leaving", () => bar.remove()) }, "clock", "Later"));
   document.body.append(bar);
 }
-setInterval(() => { if (!document.hidden) checkForUpdate(); }, 5 * 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+everyWhileShown(5 * 60000, checkForUpdate);
+onReturn(() => checkForUpdate());
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").then((reg) => {
     setInterval(() => reg.update().catch(() => {}), 30 * 60000);

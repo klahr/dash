@@ -14,7 +14,7 @@ import { activityNodes } from "./activity.js";
 import { canStartNow, closeDetail, goesAfter, openDetail, pacing, preferWaitText, prefersWait, renderActions, renderDetail, startNow } from "./detail.js";
 import { canPreview, previewOf, previewTag, previewTodo } from "./preview.js";
 import { shotThumb } from "./screenshots.js";
-import { reviewTodo } from "./drawmode.js";
+import { plusMinus, reviewTodo } from "./drawmode.js";
 import { cardProgress } from "./review.js";
 import { renderRunnerStatus, runnerName, welcomeScreen } from "./runners.js";
 import { updateNeedsYou } from "./notifications.js";
@@ -1215,7 +1215,7 @@ export function todoRow(t, li = -1, ri = -1) {
       t.attachments?.length ? h("span", { class: "attach-tag", title: `${t.attachments.length} attached` }, clip(), String(t.attachments.length)) : null,
       t.diff_files && ["review", "merging", "merged", "failed"].includes(t.status)
         ? h("span", { class: "diffsize", title: `${plural(t.diff_files, "file")} changed` },
-          h("span", { class: "plus" }, `+${t.diff_add || 0}`), " ", h("span", { class: "minus" }, `−${t.diff_del || 0}`))
+          ...plusMinus(t.diff_add, t.diff_del))
         : null,
       ["review", "merging", "merged", "failed"].includes(t.status) ? tokenTag(t) : null,
       t.status === "in_progress" && t.started_at ? runClock(t.started_at) : null,

@@ -13,7 +13,7 @@ import "./app/store.js";
 import "./app/dom.js";
 import "./app/viewport.js";
 import "./app/api.js";
-import "./app/livesocket.js"; // before events.js, which uses it as it loads
+import { everyWhileShown } from "./app/livesocket.js"; // before events.js, which uses it as it loads
 import { fail } from "./app/dialogs.js";
 import "./app/lightbox.js";
 import "./app/attachments.js";
@@ -119,14 +119,13 @@ import "./app/router.js";
 // ------------------------------------------------------------------ boot
 renderBoard();
 setMode();
-setInterval(() => { if (!document.hidden) renderBoard(); }, 30000); // keep "4m"/"2h" current
+everyWhileShown(30000, renderBoard); // keep "4m"/"2h" current
 // Keep the usage pace current; on a hub that doesn't run Claude, fetch your
 // runner's latest report too (runners report without an event).
-setInterval(() => {
-  if (document.hidden) return;
+everyWhileShown(60000, () => {
   if (chatRunner.info?.local === false) loadUsage().catch(() => renderUsage());
   else renderUsage();
-}, 60000);
+});
 connectAll().catch(fail);
 // Pick up computers that were offline at start (or came back) every minute.
-setInterval(() => { if (!document.hidden) connectAll().catch(() => {}); }, 60000);
+everyWhileShown(60000, () => connectAll().catch(() => {}));

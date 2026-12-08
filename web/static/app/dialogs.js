@@ -1,4 +1,4 @@
-import { $, h, ib, ico, rovingKey, setLabel } from "./dom.js";
+import { $, enterSubmits, h, ib, ico, rovingKey, setLabel } from "./dom.js";
 import { attachBox } from "./attachments.js";
 import { draftHash, sheetDraft } from "./sheetdraft.js";
 import { sentence } from "../textcase.js";
@@ -255,13 +255,7 @@ const askDraft = sheetDraft($("#ask-sheet"), { keep: true, extra: { read: () => 
 // breaks (pasted) become spaces. Otherwise Enter adds a line and Ctrl/⌘+Enter
 // answers.
 let askLine = false;
-$("#ask-input").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-  if (!askLine && !e.ctrlKey && !e.metaKey) return;
-  e.preventDefault();
-  if (askLine && (e.shiftKey || e.altKey)) return; // no line to add
-  $("#ask-ok").click();
-});
+enterSubmits($("#ask-input"), () => $("#ask-ok").click(), { modOnly: () => !askLine, oneLine: () => askLine });
 const oneLine = (s) => s.replace(/\s*[\r\n]+\s*/g, " ");
 export function ask({ title, body = "", input = false, line = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [], send = null }) {
   const d = $("#ask-sheet");

@@ -1,7 +1,7 @@
 import { h } from "./dom.js";
 import { here, on, request } from "./api.js";
 import { fail } from "./dialogs.js";
-import { extOf } from "./lightbox.js";
+import { extOf, isImage } from "./lightbox.js";
 
 // ------------------------------------------------------------------ attachments
 // Screenshots and files for Claude: an "Attach file" button, paste into the
@@ -21,15 +21,21 @@ export async function postFile(url, file) {
   return (await request("POST", path, { body: file, raw: true, prefix: "" })).data;
 }
 
-export function attachThumb(a, onRemove, prefix = here()) {
-  const isImg = a.type.startsWith("image/");
+// attachThumb is a file's chip: a picture's thumbnail or the file's
+// extension, opening its preview, with × (onRemove) when it can be taken off.
+// url is where the file is served (an upload on prefix's computer by
+// default); title is the link's tooltip, removeLabel and removeTitle the ×'s.
+export function attachThumb(a, onRemove, { prefix = here(), url = uploadURL(a, prefix), title = a.name, removeLabel = `Remove ${a.name}`, removeTitle } = {}) {
   return h("span", { class: "chip" },
-    h("a", { class: "chip-link", href: uploadURL(a, prefix), target: "_blank", rel: "noopener", title: a.name,
-      "data-preview": "", "data-name": a.name, "data-type": a.type, "data-size": a.size },
-      isImg ? h("img", { src: uploadURL(a, prefix), alt: "", loading: "lazy" }) : h("span", { class: "chip-icon" }, extOf(a.name)),
+    h("a", { class: "chip-link", href: url, target: "_blank", rel: "noopener", title,
+      "data-preview": "", "data-name": a.name, "data-type": a.type || "", "data-size": a.size },
+      isImage(a) ? h("img", { src: url, alt: "", loading: "lazy" }) : h("span", { class: "chip-icon" }, extOf(a.name)),
       h("span", { class: "chip-name" }, a.name)),
-    onRemove ? h("button", { type: "button", class: "chip-x", "aria-label": `Remove ${a.name}`, onclick: onRemove }, "×") : null);
+    onRemove ? h("button", { type: "button", class: "chip-x", "aria-label": removeLabel, title: removeTitle, onclick: onRemove }, "×") : null);
 }
+
+// uploadingChip says n files are on their way.
+export const uploadingChip = (n) => h("span", { class: "chip uploading" }, h("span", { class: "spinner", "aria-hidden": "true" }), `Uploading ${n}…`);
 
 // compact (the chat composers) drops the button and hides the row while it's
 // empty; files arrive by paste, drop onto zone or pick() (the composer's own
@@ -44,8 +50,8 @@ export function attachBox(el, textarea, onChange = () => {}, { zone = el.closest
   const render = () => {
     if (compact) el.hidden = !g.items.length && !g.pending;
     el.replaceChildren(
-      ...g.items.map((a) => attachThumb(a, () => { g.items = g.items.filter((x) => x !== a); render(); onChange(); }, prefix())),
-      ...(g.pending ? [h("span", { class: "chip uploading" }, h("span", { class: "spinner", "aria-hidden": "true" }), `Uploading ${g.pending}…`)] : []),
+      ...g.items.map((a) => attachThumb(a, () => { g.items = g.items.filter((x) => x !== a); render(); onChange(); }, { prefix: prefix() })),
+      ...(g.pending ? [uploadingChip(g.pending)] : []),
       ...(compact ? [] : [h("button", { type: "button", class: "btn small attach-btn", onclick: () => input.click() },
         clip(),
         "Attach file")]),

@@ -188,23 +188,33 @@ export function fitHeight(ta) {
   ta.style.height = "auto";
   ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
 }
-// enterSubmits makes Enter in input call submit; Shift+Enter (and Alt+Enter)
-// add a line, and Ctrl/⌘+Enter submits too. Enter that confirms an IME
-// composition (Japanese, Chinese, Korean) only confirms it. With touchNewline,
-// a plain Enter on a touch keyboard adds a line (the page has a Send button).
+// enterSubmits makes Enter in input call submit(e); Shift+Enter (and
+// Alt+Enter) add a line, and Ctrl/⌘+Enter submits too. Enter that confirms an
+// IME composition (Japanese, Chinese, Korean) only confirms it. With
+// touchNewline, a plain Enter on a touch keyboard adds a line (the page has a
+// Send button). modOnly: only Ctrl/⌘+Enter submits, a plain Enter adds a line.
+// oneLine: the text has no lines, so Shift/Alt+Enter add none and a plain
+// Enter submits even on a touch keyboard. Either may be a function, asked
+// on each key.
 // The Enter that submitted mustn't also add a line to the emptied box: an
 // Enter delivered as a key and a separate character (as automation and some
 // IMEs do) types its line break after the keydown's preventDefault. Add it
 // after any keydown handler of input's own that may take Enter first.
-export function enterSubmits(input, submit, { touchNewline = true } = {}) {
+export function enterSubmits(input, submit, { touchNewline = true, modOnly = false, oneLine = false } = {}) {
+  const now = (v) => (typeof v === "function" ? v() : v);
   let sentByEnter = false;
   input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.shiftKey || e.altKey) return;
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    const line = now(oneLine);
+    if (e.shiftKey || e.altKey) {
+      if (line) e.preventDefault(); // no line to add
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
-    if (!mod && touchNewline && matchMedia("(pointer: coarse)").matches) return;
+    if (!mod && !line && (now(modOnly) || (touchNewline && matchMedia("(pointer: coarse)").matches))) return;
     e.preventDefault();
     sentByEnter = true;
-    submit();
+    submit(e);
   });
   input.addEventListener("beforeinput", (e) => {
     if (sentByEnter && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) e.preventDefault();

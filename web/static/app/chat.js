@@ -161,7 +161,7 @@ function chatView(c, { log, empty, labels, actions, scroller, merge, tasks }) {
   const addShown = c.addShown = (el, a) => {
     const row = el.querySelector(isImage(a) ? ":scope > .msg-images" : ":scope > .msg-files");
     row.hidden = el.hidden = false;
-    const chip = attachThumb(a, null, prefixOf());
+    const chip = attachThumb(a, null, { prefix: prefixOf() });
     row.append(chip);
     return chip;
   };
@@ -181,7 +181,7 @@ function chatView(c, { log, empty, labels, actions, scroller, merge, tasks }) {
   };
   const user = c.user = (m) => {
     const el = m.action ? actionNote(m) : m.shell ? c.shell.block(m, labels && from("user")).el : h("div", { class: "msg user" }, from("user"), h("div", { class: "md", innerHTML: renderMarkdown(m.content || "") }),
-      m.attachments?.length ? h("div", { class: "msg-attach" }, ...m.attachments.map((a) => attachThumb(a, null, prefixOf()))) : null);
+      m.attachments?.length ? h("div", { class: "msg-attach" }, ...m.attachments.map((a) => attachThumb(a, null, { prefix: prefixOf() }))) : null);
     nodes.set(m, el);
     return el;
   };

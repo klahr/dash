@@ -8,7 +8,7 @@ import { detailPane } from "./detailpane.js";
 import { cp, hist, state, tryState } from "./state.js";
 import { baseBranch, projectKey } from "./events.js";
 import { detailBackground } from "./detail.js";
-import { diffImages, diffLines, isDiffImage, parseDiff } from "./drawmode.js";
+import { binaryNote, diffCounts, diffImages, diffLines, diffStat, isDiffImage, parseDiff } from "./drawmode.js";
 import { openRelease } from "./pipeline.js";
 import { DEPLOY_STATUS, dp, loadDeploys } from "./deploys.js";
 import { openPipeline } from "./releasesview.js";
@@ -390,9 +390,8 @@ function renderCommit() {
     fill($("#cd-files"), cp.error ? null : h("p", { class: "pane-empty" }, "Loading…"));
     return;
   }
-  const add = d.files.reduce((n, f) => n + f.add, 0), del = d.files.reduce((n, f) => n + f.del, 0);
   fill(head, `${plural(d.file_count, "file")} changed`,
-    d.files.length ? h("span", { class: "counts" }, " ", h("span", { class: "plus" }, `+${add}`), " ", h("span", { class: "minus" }, `−${del}`)) : null);
+    d.files.length ? h("span", { class: "counts" }, " ", ...diffStat(d.files)) : null);
   fill($("#cd-files"),
     !d.files.length ? h("p", { class: "pane-empty" }, d.parents.length > 1 ? "The merge brought no changes into this branch." : "No files changed.") : null,
     d.files.length ? (wide ? fileList(d.files) : d.files.map((f) => commitFile(f))) : null,
@@ -445,7 +444,7 @@ function commitFile(f) {
   h("summary", {},
     h("span", { class: `file-status st-${f.status}`, title: FILE_STATUS[f.status] || f.status }, f.status),
     h("span", { class: "path" }, f.old_path ? `${f.old_path} → ${f.path}` : f.path),
-    h("span", { class: "counts" }, f.binary ? "Binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
+    diffCounts(f)),
   body);
 }
 
@@ -456,7 +455,7 @@ async function diffNodes(f) {
     const url = (side, path) => `${commitAPI(state.project, cp.sha)}/image?side=${side}&path=${encodeURIComponent(path)}`;
     return [diffImages(f.status === "A" ? null : f.old_path || f.path, f.status === "D" ? null : f.path, url)];
   }
-  if (f.binary) return [h("div", { class: "meta" }, "Binary file: no text diff.")];
+  if (f.binary) return [binaryNote()];
   const p = state.project, sha = cp.sha, signal = cp.diffs.signal;
   let text = cp.texts.get(f.path);
   if (text == null) {
@@ -484,7 +483,6 @@ async function loadCommitFile(f, el) {
 
 // ------------------------------------------------------------------ desktop: file list beside the diff
 const fileId = (i) => `cd-file-${i}`;
-const fileCounts = (f) => h("span", { class: "counts" }, f.binary ? "Binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]);
 const fileStatus = (f) => h("span", { class: `file-status st-${f.status}`, title: FILE_STATUS[f.status] || f.status }, f.status);
 
 // A path as its directory (dimmed) and its name, which is what tells files apart.
@@ -503,7 +501,7 @@ function fileList(files) {
       id: fileId(i), role: "option", tabindex: "-1", "aria-selected": "false", "data-path": f.path,
       "aria-label": `${FILE_STATUS[f.status] || f.status} ${f.path}${f.binary ? ", binary" : `, ${f.add} added, ${f.del} removed`}`,
       onclick: () => pickFile(f.path),
-    }, fileStatus(f), filePath(f), fileCounts(f))));
+    }, fileStatus(f), filePath(f), diffCounts(f))));
 }
 
 // ↓/↑ (Home/End) move through the list while it has focus; the rest of the
@@ -558,7 +556,7 @@ async function showFileDiff(f) {
   const body = h("div", { class: "diff-lines" });
   panel.dataset.path = f.path;
   fill(panel,
-    h("header", { class: "commit-diff-head" }, fileStatus(f), filePath(f), fileCounts(f)),
+    h("header", { class: "commit-diff-head" }, fileStatus(f), filePath(f), diffCounts(f)),
     body);
   panel.scrollTop = 0;
   panel.scrollLeft = 0;

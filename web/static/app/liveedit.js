@@ -1,12 +1,13 @@
-import { $, h, ib, ico, isTyping, plural, whenText } from "./dom.js";
+import { $, enterSubmits, h, ib, ico, isTyping, plural, whenText } from "./dom.js";
 import { api } from "./api.js";
 import { ask, attempt, busy, fail, openSheet, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { desktop } from "./viewport.js";
 import { pv, previewOf, shownPreview } from "./preview.js";
-import { cappedLines, lazyFile, parseDiff } from "./drawmode.js";
+import { diffFileFold, parseDiff } from "./drawmode.js";
 import { attachThumb } from "./attachments.js";
 import { openDetail } from "./detail.js";
+import { onReturn } from "./livesocket.js";
 
 // ------------------------------------------------------------------ live edits
 // Change… in the preview's bar (and Change it live in Draw): the user says
@@ -43,7 +44,7 @@ const running = () => !!lv.st?.running;
 
 // load reads the shown preview's live edits, then looks again: often while
 // an edit runs, now and then otherwise (another tab may edit too). Not
-// while the page is hidden: it reads again when it shows (visibilitychange).
+// while the page is hidden: it reads again when it shows (onReturn).
 async function load() {
   clearTimeout(lv.timer);
   const src = source();
@@ -319,13 +320,9 @@ async function loadDiff() {
   }
   // Files open as before (all, the first time); each one's rows are built when it is opened.
   const was = new Map([...body.querySelectorAll(".diff-file")].map((d) => [d.dataset.path, d.open]));
-  body.replaceChildren(...fs.map((f) => {
-    const lines = f.binary ? null : h("div", { class: "diff-lines" });
-    const d = h("details", { class: "diff-file", "data-path": f.path, open: was.get(f.path) ?? true },
-      h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)])),
-      lines || h("p", { class: "hint" }, "A binary file."));
-    return lines ? lazyFile(d, () => lines.replaceChildren(...cappedLines(f))) : d;
-  }));
+  // Live edits aren't committed, so the server has no image of them to show:
+  // a binary file says so (no imageURL).
+  body.replaceChildren(...fs.map((f) => diffFileFold(f, { attrs: { open: was.get(f.path) ?? true } })));
 }
 
 export function closeDiff() {
@@ -371,9 +368,10 @@ $("#pv-ask-close").addEventListener("click", closeAsk);
 $("#pv-ask").addEventListener("submit", attempt(async (e) => { e.preventDefault(); await send(); }));
 $("#pv-ask-text").addEventListener("input", fitText);
 $("#pv-ask-text").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) $("#pv-ask").requestSubmit(); }
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeAsk(); $("#pv-ask-btn").focus(); }
 });
+// Enter sends (the phone's keyboard shows Send: enterkeyhint); Shift+Enter adds a line.
+enterSubmits($("#pv-ask-text"), (e) => { if (!e.repeat) $("#pv-ask").requestSubmit(); }, { touchNewline: false });
 $("#pv-diff-close").addEventListener("click", () => { closeDiff(); });
 // Esc closes the diff first (before the pane, the task or the commit), but
 // not from a text field or editor outside the diff: that Esc is the field's.
@@ -390,4 +388,4 @@ addEventListener("keydown", (e) => {
   if (isTyping(e.target) || document.querySelector("dialog[open], .pop-menu, #draw-bar:not([hidden])")) return;
   if (openAsk()) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && lv.key) load(); });
+onReturn(() => { if (lv.key) load(); });

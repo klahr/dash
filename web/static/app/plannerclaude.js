@@ -14,6 +14,7 @@ import { wsURL } from "./viewport.js";
 import { renderMarkdown } from "../editor.js";
 import { runnerMark } from "../runnerstate.js";
 import { applyChatDelta, backInComposer, cancelTurn, chatCloseReason, endPending, isClearCommand, pendingReply, sendStopButton, sendWhenOpen, stopPressed, stoppedNote } from "./chatparts.js";
+import { onReturn } from "./livesocket.js";
 
 const call = (method, path, body) => api(method, path, body, "");
 // onPage: this is planning.html. The app (app.js) imports this module too,
@@ -72,7 +73,7 @@ function keepWatching() {
     keepWatching();
   }, ms);
 }
-if (onPage) document.addEventListener("visibilitychange", () => { if (!document.hidden) loadClaude().catch(() => {}); });
+if (onPage) onReturn(() => loadClaude().catch(() => {}));
 
 // ---- the Runners sheet
 

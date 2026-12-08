@@ -17,6 +17,7 @@ import { decide, deployIn, deploysPane, dp, loadDeploys } from "./deploys.js";
 import { hidePipeline, onPipelineEvent, pipelineCI, reloadPipelineCI, showPipeline } from "./pipeline.js";
 import { projectKey } from "./events.js";
 import { sentence } from "../textcase.js";
+import { onReturn } from "./livesocket.js";
 
 // ------------------------------------------------------------------ releases
 // The Releases page: a row per project with its default branch's build, the
@@ -109,9 +110,7 @@ export function onReleasesEvent(ev, m) {
   onPipelineEvent(ev, m);
   if (rl().loaded && RELOAD_ON.has(ev.type)) reloadSoon();
 }
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && rl().stale) loadReleases().catch(() => {});
-});
+onReturn(() => { if (rl().stale) loadReleases().catch(() => {}); });
 
 // ---- the top bar's builds: how many fail or run, across projects
 

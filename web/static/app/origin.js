@@ -5,6 +5,7 @@ import { state } from "./state.js";
 import { projectKey } from "./events.js";
 import { agoText } from "../time.js";
 import { setStatus } from "./status.js";
+import { everyWhileShown, onReturn } from "./livesocket.js";
 
 // ------------------------------------------------------------------ origin (background fetch)
 // Dash fetches origin's default branch when a project is selected and every
@@ -87,5 +88,5 @@ export function renderCheckouts() {
 }
 
 // Keep the open project marked as selected so the server keeps fetching it.
-setInterval(() => { if (!document.hidden) loadRemote(false).catch(() => {}); }, 4 * 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) loadRemote(true).catch(() => {}); });
+everyWhileShown(4 * 60000, () => loadRemote(false).catch(() => {}));
+onReturn(() => loadRemote(true).catch(() => {}));

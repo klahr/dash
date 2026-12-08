@@ -98,7 +98,14 @@ func (g *Git) buildRepoTemplate(ctx context.Context, branch string) ([]templateF
 	}
 	gitDir := filepath.Join(repo, ".git")
 	files := []templateFile{{rel: ".", dir: true}}
+	// The commit may leave git's auto maintenance running, detached
+	// (maintenance.autoDetach): it takes a lock file in .git for a moment
+	// and finds nothing to do in a one-commit repository. A lock isn't part
+	// of the repository, and a file gone by the time it is read was one.
 	err = filepath.WalkDir(gitDir, func(p string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && p != gitDir {
+			return nil
+		}
 		if err != nil || p == gitDir {
 			return err
 		}
@@ -111,10 +118,13 @@ func (g *Git) buildRepoTemplate(ctx context.Context, branch string) ([]templateF
 			files = append(files, templateFile{rel: rel, dir: true})
 			return nil
 		}
-		if strings.HasPrefix(rel, "hooks/") {
-			return nil // git's samples: nothing runs them
+		if strings.HasPrefix(rel, "hooks/") || strings.HasSuffix(rel, ".lock") {
+			return nil // git's samples (nothing runs them), and locks
 		}
 		data, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		files = append(files, templateFile{rel: rel, data: data})
 		return err
 	})

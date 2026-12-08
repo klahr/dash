@@ -11,7 +11,7 @@
 // its Planning view.
 import { $, $$, h, isTyping } from "./app/dom.js";
 import { api } from "./app/api.js";
-import { liveSocket, retryDelay } from "./app/livesocket.js";
+import { liveSocket, onReturn, retryDelay } from "./app/livesocket.js";
 import { attempt, fail, toast } from "./app/dialogs.js";
 import * as store from "./app/store.js";
 import { state } from "./app/state.js";
@@ -265,4 +265,4 @@ function connect() {
     onDown: () => { live(false); },
   });
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPlanning().catch(() => {}); });
+onReturn(() => loadPlanning().catch(() => {}));

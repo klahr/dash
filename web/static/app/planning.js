@@ -11,8 +11,8 @@ import { desktop } from "./viewport.js";
 import { wireLaneSwipe } from "./swipe.js";
 import { dropBefore } from "./glide.js";
 import { makeCardDrag } from "./carddrag.js";
-import { ACCEPT, clip, postFile } from "./attachments.js";
-import { extOf, isImage } from "./lightbox.js";
+import { ACCEPT, attachThumb, clip, postFile, uploadingChip } from "./attachments.js";
+import { isImage } from "./lightbox.js";
 import { dictation } from "./dictation.js";
 
 // ------------------------------------------------------------------ Planning
@@ -1265,17 +1265,11 @@ function filesSection(c) {
   return h("section", { class: "pl-section", "aria-labelledby": "pd-files" },
     h("h3", { id: "pd-files" }, "Files"),
     h("div", { class: "attach pl-files", "data-preview-group": "" },
-      ...files.map((f) => h("span", { class: "chip" },
-        h("a", { class: "chip-link", href: fileURL(c, f), target: "_blank", rel: "noopener", title: `${f.name} (${sizeText(f.size)})`,
-          "data-preview": "", "data-name": f.name, "data-type": f.type, "data-size": f.size },
-        isImage(f) ? h("img", { src: fileURL(c, f), alt: "", loading: "lazy" }) : h("span", { class: "chip-icon" }, extOf(f.name)),
-        h("span", { class: "chip-name" }, f.name)),
-        h("button", { type: "button", class: "chip-x", "aria-label": `Delete ${f.name}`, title: "Delete",
-          onclick: attempt(async () => {
-            if (!await ask({ title: `Delete ${f.name}?`, body: "It is deleted from the card. Tasks already started from the card keep it.", ok: "Delete", danger: true })) return;
-            applyCard(await call("DELETE", cardAPI(c.id, `/files/${encodeURIComponent(f.id)}`)));
-          }) }, "×"))),
-      n ? h("span", { class: "chip uploading" }, h("span", { class: "spinner", "aria-hidden": "true" }), `Uploading ${n}…`) : null));
+      ...files.map((f) => attachThumb(f, attempt(async () => {
+        if (!await ask({ title: `Delete ${f.name}?`, body: "It is deleted from the card. Tasks already started from the card keep it.", ok: "Delete", danger: true })) return;
+        applyCard(await call("DELETE", cardAPI(c.id, `/files/${encodeURIComponent(f.id)}`)));
+      }), { url: fileURL(c, f), title: `${f.name} (${sizeText(f.size)})`, removeLabel: `Delete ${f.name}`, removeTitle: "Delete" })),
+      n ? uploadingChip(n) : null));
 }
 
 // addRow is the small Add actions for what the card has none of yet, or

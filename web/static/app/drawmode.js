@@ -801,9 +801,7 @@ const fileOpen = (path, viewed, commented) => state.diffOpen.has(path) || (comme
 
 function renderDiff(text) {
   const files = parsedDiff(text);
-  const add = files.reduce((n, f) => n + f.add, 0);
-  const del = files.reduce((n, f) => n + f.del, 0);
-  $("#d-diffstat").replaceChildren(...(files.length ? [h("span", { class: "plus" }, `+${add}`), " ", h("span", { class: "minus" }, `−${del}`)] : []));
+  $("#d-diffstat").replaceChildren(...(files.length ? diffStat(files) : []));
 
   const t = state.todos.get(state.detail);
   drawn = { todo: t?.id ?? null, text, key: diffKey(t) };
@@ -827,37 +825,32 @@ function renderDiff(text) {
   // the diff was drawn again (Viewed folds a file the moment it is checked).
   const keep = (path, open) => state.diffOpen[open ? "add" : "delete"](path);
   const fileEls = files.map((f) => {
-    const images = f.binary && (isDiffImage(f.path) || isDiffImage(f.to));
-    const body = images
-      ? diffImages(f.added ? null : f.path, f.deleted ? null : f.to,
-        (side, path) => `/api/todos/${t.id}/image?side=${side}&path=${encodeURIComponent(path)}&v=${f.blobs?.[side === "old" ? 0 : 1] || ""}`)
-      : h("div", { class: "diff-lines" });
-    const d = h("details", {
-      class: `diff-file${viewed.has(f.path) ? " viewed" : ""}`, "data-path": f.path,
-      open: fileOpen(f.path, viewed, commented),
-      onclick: (e) => {
-        const d = e.currentTarget;
-        if (e.target.closest("summary")?.parentElement === d && !e.target.closest("label, button")) keep(f.path, !d.open);
+    // A file opened later gets its rows then, and the comments being typed on them back.
+    let later = false;
+    const d = diffFileFold(f, {
+      imageURL: todoImageURL(t.id),
+      attrs: {
+        class: viewed.has(f.path) ? "viewed" : "",
+        open: fileOpen(f.path, viewed, commented),
+        onclick: (e) => {
+          const d = e.currentTarget;
+          if (e.target.closest("summary")?.parentElement === d && !e.target.closest("label, button")) keep(f.path, !d.open);
+        },
+        ontoggle: (e) => { if (e.target.isConnected) keep(f.path, e.target.open); },
       },
-      ontoggle: (e) => { if (e.target.isConnected) keep(f.path, e.target.open); },
-    },
-      h("summary", {}, h("span", { class: "path" }, f.path), h("span", { class: "counts" }, f.binary ? "Binary" : [h("span", { class: "plus" }, `+${f.add}`), " ", h("span", { class: "minus" }, `−${f.del}`)]),
+      extra: [
         viewedBox(t, f.path, viewed.has(f.path)),
         editable && !f.deleted && !f.binary ? ib({
           type: "button", class: "btn small diff-edit", title: `Edit ${f.to} before approving`, "aria-label": `Edit ${f.to}`,
           onclick: (e) => { e.preventDefault(); e.stopPropagation(); openDiffEdit(t.id, f.to).catch(fail); },
-        }, "edit", "Edit") : null),
-      body);
-    if (images) return d;
-    // A file opened later gets its rows then, and the comments being typed on them back.
-    let later = false;
-    lazyFile(d, () => {
-      body.replaceChildren(...diffLines(f, {
+        }, "edit", "Edit") : null,
+      ],
+      fill: () => diffLines(f, {
         comments: comments.filter((c) => c.file === f.path),
         commentable,
         sent: sent.filter((c) => c.file === f.path),
-      }));
-      if (later) restoreDrafts(f.path);
+      }),
+      filled: () => { if (later) restoreDrafts(f.path); },
     });
     later = true;
     return d;
@@ -899,6 +892,36 @@ export function renderViewed() {
 // Images a diff shows instead of "Binary files … differ" (the server's
 // diffImageTypes).
 export const isDiffImage = (path) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path || "");
+
+// plusMinus is a change's lines added and removed, as "+add −del".
+export const plusMinus = (add, del) => [h("span", { class: "plus" }, `+${add || 0}`), " ", h("span", { class: "minus" }, `−${del || 0}`)];
+// diffStat is the lines added and removed over files (each with add and del).
+export const diffStat = (files) => plusMinus(files.reduce((n, f) => n + f.add, 0), files.reduce((n, f) => n + f.del, 0));
+// diffCounts is a file's counts in its fold's summary: "Binary" for a binary file.
+export const diffCounts = (f) => h("span", { class: "counts" }, f.binary ? "Binary" : plusMinus(f.add, f.del));
+// binaryNote is the body of a binary file with no image to show.
+export const binaryNote = () => h("div", { class: "meta" }, "Binary file: no text diff.");
+
+// todoImageURL is where the server serves the images in task id's diff, for
+// diffFileFold's imageURL.
+export const todoImageURL = (id) => (side, path, f) =>
+  `/api/todos/${id}/image?side=${side}&path=${encodeURIComponent(path)}&v=${f.blobs?.[side === "old" ? 0 : 1] || ""}`;
+
+// diffFileFold is file f of a parsed diff (parseDiff) as a fold: its path and
+// counts in the summary, then extra; its rows, fill(f) (cappedLines by
+// default), are built when it first opens, and filled() called after. A
+// changed image shows as it was and as it is instead, from
+// imageURL(side, path, f), when there is one; another binary file says so.
+// attrs go on the details (class adds to diff-file).
+export function diffFileFold(f, { imageURL = null, attrs = {}, extra = [], fill = cappedLines, filled = null } = {}) {
+  const images = !!imageURL && f.binary && (isDiffImage(f.path) || isDiffImage(f.to));
+  const lines = !f.binary;
+  const body = images ? diffImages(f.added ? null : f.path, f.deleted ? null : f.to, (side, path) => imageURL(side, path, f))
+    : lines ? h("div", { class: "diff-lines" }) : binaryNote();
+  const d = h("details", { ...attrs, class: `diff-file${attrs.class ? ` ${attrs.class}` : ""}`, "data-path": f.path },
+    h("summary", {}, h("span", { class: "path" }, f.path), diffCounts(f), ...extra), body);
+  return lines ? lazyFile(d, () => { body.replaceChildren(...fill(f)); filled?.(); }) : d;
+}
 
 // A changed image as it was and as it is: before and after are the paths
 // on each side (null where the file didn't exist), url(side, path) where

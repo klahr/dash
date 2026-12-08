@@ -30,6 +30,10 @@ export function onReturn(fn) {
   return () => returns.delete(fn);
 }
 
+// everyWhileShown calls fn every ms while the page shows (a hidden page skips
+// its turns; onReturn catches up). It returns the interval's id.
+export const everyWhileShown = (ms, fn) => setInterval(() => { if (!document.hidden) fn(); }, ms);
+
 // stale reports whether socket ws should be connected again on return after
 // away ms: it's closing or closed, or it was away long enough that an open one
 // can't be trusted.

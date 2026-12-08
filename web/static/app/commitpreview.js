@@ -13,6 +13,7 @@ import { byTime } from "../time.js";
 import { sentence } from "../textcase.js"; // the server's reasons start in lower case, for joining to its error
 import { keepLiveEdits } from "./liveedit.js";
 import { projectView, showView } from "./nav.js";
+import { onReturn } from "./livesocket.js";
 
 // ------------------------------------------------------------------ commit preview
 // History's Preview: a web project's app as it was at a commit of the default
@@ -545,5 +546,5 @@ export function commitPreviewState(sha) {
 }
 
 // Back on a page that was hidden: poll stopped meanwhile, so it looks again.
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+onReturn(() => poll());
 $("#rp-close").addEventListener("click", hideCommitPreview);
