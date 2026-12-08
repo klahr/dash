@@ -166,8 +166,11 @@ type Server struct {
 	// DiskRoom, on a runner, is nil when it has the disk space to start a
 	// task under the hub's thresholds s (nil: the runner's last ones), or
 	// why it hasn't (disk.Monitor.CanStart; nil: not checked).
-	DiskRoom  func(s *disk.Settings) error
-	Static    fs.FS  // frontend assets
+	DiskRoom func(s *disk.Settings) error
+	Static   fs.FS // frontend assets
+	// gzipped holds static files' gzip, by name, made on a file's first
+	// request (gzipFile): Static never changes while Dash runs.
+	gzipped   sync.Map
 	PublicURL string // -public-url: the hub's address runners are told (optional; else the request's)
 	// MetricsToken, if set, serves /metrics on this listener to callers
 	// with it as their bearer token (empty: /metrics isn't served here).

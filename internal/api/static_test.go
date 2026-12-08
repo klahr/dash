@@ -1,10 +1,14 @@
 package api
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/klahr/dash/internal/branding"
 )
@@ -89,6 +93,68 @@ func TestAppPathPlanner(t *testing.T) {
 	} {
 		if w := do(t, ph, "GET", p, ""); w.Code != http.StatusFound || w.Header().Get("Location") != want {
 			t.Errorf("a planner's %s: %d %q, want %q", p, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+}
+
+// A text file goes gzipped to a browser that takes gzip, with its own ETag
+// (a reload revalidates it to a 304), and plain to one that doesn't, to a
+// Range request and for an image or a tiny file.
+func TestStaticGzip(t *testing.T) {
+	big := strings.Repeat("export const x = 1;\n", 500)
+	s := &Server{Static: fstest.MapFS{"app.js": {Data: []byte(big)}, "tiny.js": {Data: []byte("1")}, "logo.png": {Data: []byte(big)}}}
+	h := s.static()
+	serve := func(path string, header ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		for i := 0; i+1 < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	w := serve("/app.js", "Accept-Encoding", "gzip, deflate, br")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Vary") != "Accept-Encoding" ||
+		!strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") {
+		t.Fatalf("gzip: %d %q %q %q", w.Code, w.Header().Get("Content-Encoding"), w.Header().Get("Vary"), w.Header().Get("Content-Type"))
+	}
+	zr, err := gzip.NewReader(w.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(zr); err != nil || string(b) != big {
+		t.Fatalf("gunzipped: %v, same: %v", err, string(b) == big)
+	}
+	etag := w.Header().Get("ETag")
+	if etag != `"`+s.version()+`-gzip"` {
+		t.Errorf("gzip ETag %q", etag)
+	}
+	if w := serve("/app.js", "Accept-Encoding", "gzip", "If-None-Match", etag); w.Code != http.StatusNotModified {
+		t.Errorf("revalidated: %d, want 304", w.Code)
+	}
+
+	for _, c := range []struct{ path, accept, rng string }{
+		{"/app.js", "", ""}, {"/app.js", "gzip;q=0, br", ""}, {"/app.js", "*;q=0", ""}, {"/app.js", "gzip", "bytes=0-9"},
+		{"/tiny.js", "gzip", ""}, {"/logo.png", "gzip", ""},
+	} {
+		w := serve(c.path, "Accept-Encoding", c.accept, "Range", c.rng)
+		if w.Code/100 != 2 || w.Header().Get("Content-Encoding") != "" || w.Header().Get("ETag") != `"`+s.version()+`"` {
+			t.Errorf("%s %q %q: %d %q %q, want plain", c.path, c.accept, c.rng, w.Code, w.Header().Get("Content-Encoding"), w.Header().Get("ETag"))
+		}
+	}
+	if w := serve("/nope.js", "Accept-Encoding", "gzip"); w.Code != http.StatusNotFound {
+		t.Errorf("/nope.js: %d", w.Code)
+	}
+}
+
+func TestAcceptsGzip(t *testing.T) {
+	for v, want := range map[string]bool{
+		"gzip": true, "gzip, deflate, br": true, "br;q=1.0, GZIP;q=0.5": true, "*": true, "x-gzip": true,
+		"": false, "br": false, "identity": false, "gzip;q=0": false, "gzip; q=0.000": false, "*;q=0": false, "*, gzip;q=0": false,
+	} {
+		if got := acceptsGzip([]string{v}); got != want {
+			t.Errorf("%q: %v, want %v", v, got, want)
 		}
 	}
 }

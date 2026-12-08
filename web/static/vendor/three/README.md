@@ -1,8 +1,15 @@
 # Three.js r187
 
-`three.module.js` and `three.core.js` (which it imports) are the ES module build of
-[Three.js](https://threejs.org) 0.187.0, copied unchanged from the npm package's `build/`
-folder. `LICENSE` is its MIT license. The wall's Dive view (`wallviews/dive*.js`) uses it.
+`three.min.js` is [Three.js](https://threejs.org) 0.187.0 as one minified ES module: the npm
+package's `build/three.module.js` and the `three.core.js` it imports, bundled with esbuild.
+`LICENSE` is its MIT license. The wall's Dive view (`wallviews/dive*.js`) uses it.
 
-To update, copy the same two files and `LICENSE` from a newer `three` package
-(`npm pack three@<version>`), and change the version here.
+To update, unpack a newer `three` package and bundle it again from that folder:
+
+```sh
+npm pack three@<version>
+tar xzf three-<version>.tgz
+npx esbuild@0.28.2 package/build/three.module.js --bundle --format=esm --minify --legal-comments=inline --outfile=three.min.js
+```
+
+Copy `three.min.js` and `package/LICENSE` here, and change the version in this file.

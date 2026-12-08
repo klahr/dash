@@ -4,7 +4,7 @@
 // runners' boats and the dive lines up to them, and the chest of today's
 // merges on the boat, drawn instanced from what dive.js says each frame. No shadows and two lights, so a modest TV box
 // keeps 60 fps at 1080p.
-import * as THREE from "../vendor/three/three.module.js";
+import * as THREE from "../vendor/three/three.min.js";
 import * as M from "./divemodels.js";
 import { CHEST, FLEET, SEABED_Y } from "./divelogic.js";
 

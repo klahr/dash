@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,8 +10,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -112,7 +115,8 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 }
 
 // static serves the frontend. Everything is revalidated on every load
-// (no-cache), and index.html gets the build version stamped in.
+// (no-cache), index.html gets the build version stamped in, and text files
+// go gzipped (serveGzip).
 func (s *Server) static() http.Handler {
 	files := http.FileServerFS(s.Static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +167,90 @@ func (s *Server) static() http.Handler {
 		// Any change to the frontend changes the version, so it validates
 		// every file: a revalidation is a 304, not the whole (large) bundle.
 		w.Header().Set("ETag", `"`+s.version()+`"`)
+		// Text goes gzipped to a browser that takes it (the Dive view's
+		// Three.js is 750 KB plain, under 200 KB gzipped).
+		if s.serveGzip(w, r) {
+			return
+		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+// gzipTypes are the static files worth compressing, by extension: text.
+// Images and fonts are compressed already.
+var gzipTypes = map[string]bool{".js": true, ".mjs": true, ".css": true, ".html": true, ".json": true, ".svg": true, ".txt": true, ".map": true}
+
+// gzipMin is the size under which a file isn't worth compressing.
+const gzipMin = 1024
+
+// serveGzip answers r with the gzip of the static file it asks for when the
+// browser accepts gzip and the file is text, and reports whether it did. A
+// Range request gets the plain file. The file's ETag (already set) gets a
+// suffix, so a cache never takes one encoding for the other.
+func (s *Server) serveGzip(w http.ResponseWriter, r *http.Request) bool {
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if !gzipTypes[path.Ext(name)] {
+		return false
+	}
+	w.Header().Add("Vary", "Accept-Encoding")
+	if r.Header.Get("Range") != "" || !acceptsGzip(r.Header.Values("Accept-Encoding")) {
+		return false
+	}
+	gz := s.gzipFile(name)
+	if gz == nil {
+		return false
+	}
+	h := w.Header()
+	h.Set("Content-Encoding", "gzip")
+	h.Set("ETag", `"`+s.version()+`-gzip"`)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(gz))
+	return true
+}
+
+// gzipFile is the gzip of static file name, or nil when it is missing, a
+// folder, too small or doesn't get smaller.
+func (s *Server) gzipFile(name string) []byte {
+	if v, ok := s.gzipped.Load(name); ok {
+		return v.([]byte)
+	}
+	var out []byte
+	if b, err := fs.ReadFile(s.Static, name); err == nil && len(b) >= gzipMin {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		_, _ = zw.Write(b)
+		if zw.Close() == nil && buf.Len() < len(b) {
+			out = buf.Bytes()
+		}
+	}
+	v, _ := s.gzipped.LoadOrStore(name, out)
+	return v.([]byte)
+}
+
+// acceptsGzip reports whether Accept-Encoding values vs allow gzip: named,
+// or covered by "*", with a q above 0.
+func acceptsGzip(vs []string) bool {
+	gzipQ, starQ := -1.0, -1.0
+	for _, v := range vs {
+		for _, part := range strings.Split(v, ",") {
+			coding, params, _ := strings.Cut(part, ";")
+			q := 1.0
+			if k, val, ok := strings.Cut(strings.TrimSpace(params), "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				f, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+				if err != nil {
+					continue
+				}
+				q = f
+			}
+			switch strings.ToLower(strings.TrimSpace(coding)) {
+			case "gzip", "x-gzip":
+				gzipQ = q
+			case "*":
+				starQ = q
+			}
+		}
+	}
+	if gzipQ >= 0 {
+		return gzipQ > 0
+	}
+	return starQ > 0
 }

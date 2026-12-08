@@ -5,7 +5,7 @@
 // divescene.js).
 // The positions come from divelogic.js, so the points of interest sit on
 // the wreck's parts.
-import * as THREE from "../vendor/three/three.module.js";
+import * as THREE from "../vendor/three/three.min.js";
 import { BAR, BOAT, CHEST, LADDER, LINE, MAST, SEABED_Y, WRECK, WRECK_SLOTS, hash } from "./divelogic.js";
 
 // ---- building with boxes ----
