@@ -31,34 +31,20 @@ func (s *Server) AutoReview(ctx context.Context, t model.Todo, p model.Project) 
 	asked := agent.ChatMessage{Role: "user", Content: model.AutoReviewPrompt(p), At: ptr(now())}
 	prompt := withTodoContext(t, diff, []agent.ChatMessage{asked})
 	ctx = agent.WithProject(agent.ReadOnly(ctx), p.ID)
-	var reply strings.Builder
-	var usage *model.ChatUsage
-	var failed error
-	started := now()
-	err = chatter.Stream(ctx, t.Worktree.Path, prompt, func(d agent.ChatDelta) {
-		switch d.Kind {
-		case "text":
-			reply.WriteString(d.Text)
-		case "usage":
-			usage = d.Usage
-		case "error":
-			failed = errors.New(d.Text)
-		}
-	})
-	if err == nil {
-		err = failed
-	}
+	// Files it shows are stored in the task's organization, with its chat.
+	org, inOrg := s.Store.TodoOrg(t.ID)
+	reply, err := s.collectReply(ctx, Caller{Org: org}, chatter, t.Worktree.Path, prompt)
 	if err != nil {
 		return "", err
 	}
-	answer := reply.String()
+	answer := reply.Content
 	if strings.TrimSpace(answer) == "" {
 		return "", errors.New("the review came back empty")
 	}
-	if org, ok := s.Store.TodoOrg(t.ID); ok {
+	if inOrg {
 		data := s.Store.ForOrg(org)
 		prev, _ := data.TodoChat(t.ID)
-		msgs := append(prev, asked, model.ChatMessage{Role: "assistant", Content: answer, At: &started, Usage: usage})
+		msgs := append(prev, asked, reply)
 		if err := data.SetTodoChat(t.ID, msgs); err != nil {
 			slog.Warn("auto-approve review: keep it in the task's chat", "todo", t.ID, "err", err)
 		}

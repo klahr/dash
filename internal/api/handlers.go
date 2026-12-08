@@ -1769,6 +1769,11 @@ func (s *Server) listProcesses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nonNil(s.Procs.List(r.PathValue("pid"))))
 }
 
+// errDeployProcess refuses to start the deploy preset as a process, here
+// or on a runner: a deploy is a deploy record now (deploys.go), to one of
+// the environments.
+var errDeployProcess = fmt.Errorf("%w: deploy to an environment from the Deploys page (POST /api/projects/{id}/deploys)", errBadRequest)
+
 // startProcess launches a web server, a one-off task, or a PTY. With todo_id
 // it runs inside that todo's worktree, so changes can be tried before merging.
 func (s *Server) startProcess(w http.ResponseWriter, r *http.Request) {
@@ -1807,8 +1812,7 @@ func (s *Server) startProcess(w http.ResponseWriter, r *http.Request) {
 	o := runner.Origin{Main: req.TodoID == ""}
 	if req.Command == "" {
 		if req.Preset == model.CmdDeploy {
-			// A deploy is a deploy record now, to one of the environments.
-			writeErr(w, fmt.Errorf("%w: deploy to an environment from the Deploys page (POST /api/projects/{id}/deploys)", errBadRequest))
+			writeErr(w, errDeployProcess)
 			return
 		}
 		if why := p.Held(req.Preset); why != "" {

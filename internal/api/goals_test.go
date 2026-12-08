@@ -84,6 +84,10 @@ type fakeCoordinator struct {
 	// hold, when set, runs at the end of each turn with the turn's context,
 	// as a long turn of Claude's would (until it is stopped).
 	hold func(ctx context.Context)
+	// deltas, when set, are streamed before the turn's "Done.", which
+	// silent leaves out.
+	deltas []agent.ChatDelta
+	silent bool
 }
 
 func (f *fakeCoordinator) Stream(ctx context.Context, dir string, history []agent.ChatMessage, emit func(agent.ChatDelta)) error {
@@ -103,7 +107,7 @@ func (f *fakeCoordinator) Stream(ctx context.Context, dir string, history []agen
 		return err
 	}
 	f.turns, f.dirs = append(f.turns, msg), append(f.dirs, dir)
-	act, hold := f.act, f.hold
+	act, hold, deltas, silent := f.act, f.hold, f.deltas, f.silent
 	f.mu.Unlock()
 	if act != nil {
 		act(msg, func(tool, args string) (string, bool) { return toolCall(f.h, token, tool, args) })
@@ -114,7 +118,12 @@ func (f *fakeCoordinator) Stream(ctx context.Context, dir string, history []agen
 			return err
 		}
 	}
-	emit(agent.ChatDelta{Kind: "text", Text: "Done."})
+	for _, d := range deltas {
+		emit(d)
+	}
+	if !silent {
+		emit(agent.ChatDelta{Kind: "text", Text: "Done."})
+	}
 	emit(agent.ChatDelta{Kind: "done"})
 	return nil
 }
@@ -506,6 +515,42 @@ func TestGoalBlocked(t *testing.T) {
 	}
 	if w := do(t, h, "POST", "/api/goals/"+g.ID+"/resume", ""); w.Code != http.StatusBadRequest {
 		t.Fatalf("resume a goal that runs: %d %s", w.Code, w.Body)
+	}
+}
+
+// A wake-up's reply is saved in the goal's chat as a turn the user started
+// is: with the tasks it made and its tool calls. A reply that says and does
+// nothing is not saved, and the wake-up waits for the next turn.
+func TestGoalWakeReplyKeepsTasks(t *testing.T) {
+	s, p, fc := goalServer(t)
+	fc.mu.Lock()
+	fc.deltas = []agent.ChatDelta{
+		{Kind: "tool_use", ID: "t1", Tool: "mcp__dash__create_todo", Input: json.RawMessage(`{"title":"Draft"}`)},
+		{Kind: "tool_result", ID: "t1", Text: "made it", Task: &model.ChatTask{ID: "abc", Title: "Draft"}},
+	}
+	fc.mu.Unlock()
+	g, err := s.as(ownerCaller(t, s)).createGoal(goalRequest{Project: p.ID, Description: ptr("Ship it")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settleGoals(s)
+	chat := raw(s).GoalChat(g.ID)
+	if len(chat) != 2 {
+		t.Fatalf("goal chat %+v", chat)
+	}
+	a := chat[1]
+	if a.Role != "assistant" || a.Content != "Done." || len(a.Tasks) != 1 || a.Tasks[0].ID != "abc" || len(a.Tools) != 1 || a.Tools[0].ID != "t1" {
+		t.Fatalf("reply %+v", a)
+	}
+
+	fc.mu.Lock()
+	fc.deltas, fc.silent = nil, true
+	fc.mu.Unlock()
+	if err := s.coordinatorTurn(context.Background(), g, wakeMessage(nil)); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty reply: %v", err)
+	}
+	if chat := raw(s).GoalChat(g.ID); len(chat) != 2 {
+		t.Fatalf("an empty reply was saved: %+v", chat)
 	}
 }
 

@@ -1138,44 +1138,107 @@ export function autoTag(t) {
   return null;
 }
 
+// subLine is the line under a task card's title and its class: the first of
+// these that applies, most pressing first. c holds what todoRow worked out
+// (see cardState). A failed task's error keeps the look of the line it
+// replaces, with " err" added.
+function subLine(t, c) {
+  if (c.preferring) return { sub: h("span", { title: `${preferWaitText(t)}; then it runs on any runner. Start now runs it now.` }, preferWaitText(t, true)), cls: "todo-sub waiting-runner" };
+  if (c.paced) return { sub: "Waiting for weekly pace", cls: "todo-sub waiting-runner" };
+  if (c.wait) return { sub: depLine(c.wait), cls: `todo-sub deps${c.wait.failed.length ? " failed" : ""}` };
+  if (c.asks.length) return { sub: c.asks.every(isQuestion) ? "Waiting for your answer" : "Waiting for your approval", cls: "todo-sub waiting" };
+  if (t.reviewing) return { sub: "Claude is reviewing…", cls: "todo-sub progress" };
+  if (t.error) return { sub: t.error, cls: `${runLine(t, c).cls} err` };
+  return runLine(t, c);
+}
+
+// runLine is subLine for a task nothing more pressing is said about: what
+// it waits for, or where its run is. Paused keeps the look of the line it
+// replaces.
+function runLine(t, c) {
+  if (waitsOnGitHub(t)) { const sub = prStatus(t.pr); return { sub, cls: `todo-sub pr-status ${prTone(sub)}` }; }
+  if (t.waiting && t.status === "queued" && !t.paused) return { sub: cap(t.waiting), cls: "todo-sub waiting-runner" };
+  const line = workLine(t, c);
+  return t.paused ? { sub: t.status === "in_progress" ? "Pausing…" : "Paused", cls: line.cls } : line;
+}
+
+// workLine is runLine's last resort: its merge step, the tests or setup
+// running (in any state but draft), Claude's latest line, why it was sent
+// back, what Claude did once it has run (its answer, for a task with no
+// changes, so it can be closed unopened), else its prompt.
+function workLine(t, c) {
+  if (c.step) return { sub: c.step.parts, cls: `todo-sub ${c.step.cls}` };
+  if (c.act && t.status !== "draft") return { sub: activityNodes(c.act), cls: "todo-sub progress activity" };
+  if (t.status === "in_progress") return { sub: state.lastLine.get(t.id) || "Working…", cls: "todo-sub progress" };
+  if (c.fixing && t.status === "queued") return { sub: `${/^review /.test(c.fixing) ? "Sent back from GitHub" : "Sent back from merge"}: ${c.fixing}`, cls: "todo-sub" };
+  if (t.summary && ["review", "merging", "merged"].includes(t.status)) return { sub: plainText(t.summary), cls: "todo-sub" };
+  return { sub: plainText(t.prompt), cls: "todo-sub" };
+}
+
+// cardState is what a task card's line and tags are worked out from.
+function cardState(t) {
+  const act = state.activity.get(t.id); // tests or setup running
+  const fixing = t.sent_back && ["queued", "in_progress"].includes(t.status) ? t.sent_back : "";
+  // Null, not false, when nothing is shown: sideTags reads wait?.drafts.
+  const wait = !t.paused && !t.error ? depWait(t) : null;
+  const asks = state.perms.filter((p) => p.todo_id === t.id);
+  // Start now would run it: it waits only on something Start now skips.
+  const startable = canStartNow(t) && !t.error && !wait;
+  return {
+    act, fixing, wait, asks,
+    // Its place in the merge queue, when its tests' output isn't showing.
+    step: !act ? mergeStepLine(t) : null,
+    // Held back only by the weekly pace.
+    paced: startable && pacing(t) && (!t.waiting || /to stay on pace/.test(t.waiting)) && !asks.length,
+    // Waits for a task naming the same files to go first.
+    after: startable && goesAfter(t),
+    // Waits for a free runner with the labels it prefers: Start now runs it on any.
+    preferring: startable && prefersWait(t),
+  };
+}
+
+// sideTags are the tags down a task card's right side, and its Queue
+// dependencies and Start now chips.
+function sideTags(t, c) {
+  const finished = ["review", "merging", "merged", "failed"].includes(t.status);
+  return [
+    t.checks && ["review", "merging", "failed"].includes(t.status)
+      ? h("span", { class: `check-tag ${t.checks.passed ? "pass" : "fail"}` }, t.checks.passed ? "Tests pass" : "Tests fail")
+      : null,
+    t.status === "failed" ? h("span", { class: "failed-tag" }, "Failed") : null,
+    t.no_changes && t.status === "review" ? h("span", { class: "nochange-tag" }, "No changes") : null,
+    closedNoChanges(t) ? h("span", { class: "nochange-tag" }, "Closed · no changes") : null,
+    t.paused ? h("span", { class: "paused-tag" }, "Paused") : null,
+    needsOwnRunnerTag(t),
+    t.runner && ["in_progress", "review", "merging", "failed"].includes(t.status) && severalRunners(t) ? h("span", { class: "runner-tag" }, runnerName(t.runner)) : null,
+    t.reviewing ? h("span", { class: "reviewing-tag" }, "Reviewing") : null,
+    t.pr && t.status !== "merged" ? prTag(t.pr) : null,
+    waitsOnGitHub(t) ? prReviewTag(t.pr) : null,
+    t.revert ? h("span", { class: "revert-tag" }, "Reverted") : null,
+    autoTag(t),
+    t.ci_run ? h("span", { class: "ci-tag" }, "Build fix") : null,
+    c.fixing ? h("span", { class: "sentback-tag", title: `Sent back: ${c.fixing}` }, /^review /.test(c.fixing) ? "Review comments" : /conflict/.test(c.fixing) ? "Merge conflict" : "Failing checks") : null,
+    t.attachments?.length ? h("span", { class: "attach-tag", title: `${t.attachments.length} attached` }, clip(), String(t.attachments.length)) : null,
+    t.diff_files && finished
+      ? h("span", { class: "diffsize", title: `${plural(t.diff_files, "file")} changed` }, ...plusMinus(t.diff_add, t.diff_del))
+      : null,
+    finished ? tokenTag(t) : null,
+    t.status === "in_progress" && t.started_at ? runClock(t.started_at) : null,
+    previewTag(t),
+    shotThumb(t),
+    t.status === "merged" && doneAt(t) ? h("span", { class: "done-ago", title: `${closedNoChanges(t) ? "Closed" : "Merged"} ${dateTimeText(doneAt(t))}` }, agoText(doneAt(t))) : null,
+    unpushed(t) ? h("span", { class: "unpushed-tag" }, "Not pushed") : null,
+    t.status === "review" && t.finished_at ? h("span", { class: "card-ago", title: dateTimeText(t.finished_at) }, agoText(t.finished_at)) : null,
+    creatorEl(t),
+    c.wait?.drafts?.length && !c.wait.failed?.length ? h("span", { class: "card-actions" }, queueDepsChip(c.wait.drafts)) : null,
+    c.paced || c.after || c.preferring ? h("span", { class: "card-actions" }, startNowChip(t)) : null,
+  ];
+}
+
 export function todoRow(t, li = -1, ri = -1) {
   const atCursor = keys.active && keys.cur.lane === li && keys.cur.row === ri;
-  let sub = plainText(t.prompt);
-  let subClass = "todo-sub";
-  // Once Claude has run: what it did (its answer, for a task with no changes,
-  // so it can be closed unopened), not the prompt.
-  if (t.summary && ["review", "merging", "merged"].includes(t.status)) sub = plainText(t.summary);
-  const fixing = t.sent_back && ["queued", "in_progress"].includes(t.status) ? t.sent_back : "";
-  if (fixing && t.status === "queued") sub = `${/^review /.test(fixing) ? "Sent back from GitHub" : "Sent back from merge"}: ${fixing}`;
-  if (t.status === "in_progress") { sub = state.lastLine.get(t.id) || "Working…"; subClass += " progress"; }
-  // Tests or setup running, in any state (a manual test run on a task in review, the merge queue's tests).
-  const act = state.activity.get(t.id);
-  if (act && t.status !== "draft") { sub = activityNodes(act); subClass = "todo-sub progress activity"; }
-  // Its place in the merge queue, when its tests' output isn't showing.
-  const step = !act ? mergeStepLine(t) : null;
-  if (step) { sub = step.parts; subClass = `todo-sub ${step.cls}`; }
-  if (t.paused) sub = t.status === "in_progress" ? "Pausing…" : "Paused";
-  if (t.waiting && t.status === "queued" && !t.paused) { sub = cap(t.waiting); subClass = "todo-sub waiting-runner"; }
-  if (waitsOnGitHub(t)) { sub = prStatus(t.pr); subClass = `todo-sub pr-status ${prTone(sub)}`; }
-  if (t.error) { sub = t.error; subClass += " err"; }
-  if (t.reviewing) { sub = "Claude is reviewing…"; subClass = "todo-sub progress"; }
-  const asks = state.perms.filter((p) => p.todo_id === t.id);
-  if (asks.length) { sub = asks.every(isQuestion) ? "Waiting for your answer" : "Waiting for your approval"; subClass = "todo-sub waiting"; }
-  // Null, not false, when nothing is shown: the row below reads wait?.drafts.
-  const wait = !t.paused && !t.error ? depWait(t) : null;
-  if (wait) { sub = depLine(wait); subClass = `todo-sub deps${wait.failed.length ? " failed" : ""}`; }
-  // Held back only by the weekly pace: it says so, with Start now beside it.
-  const paced = canStartNow(t) && !t.error && !wait && pacing(t) && (!t.waiting || /to stay on pace/.test(t.waiting))
-    && !state.perms.some((p) => p.todo_id === t.id);
-  if (paced) { sub = "Waiting for weekly pace"; subClass = "todo-sub waiting-runner"; }
-  // Waits for a task naming the same files to go first: Start now runs it anyway.
-  const after = canStartNow(t) && !t.error && !wait && goesAfter(t);
-  // Waits for a free runner with the labels it prefers: since when, and Start now runs it on any.
-  const preferring = canStartNow(t) && !t.error && !wait && prefersWait(t);
-  if (preferring) { sub = h("span", { title: `${preferWaitText(t)}; then it runs on any runner. Start now runs it now.` }, preferWaitText(t, true)); subClass = "todo-sub waiting-runner"; }
-  const checkTag = t.checks && ["review", "merging", "failed"].includes(t.status)
-    ? h("span", { class: `check-tag ${t.checks.passed ? "pass" : "fail"}` }, t.checks.passed ? "Tests pass" : "Tests fail")
-    : null;
+  const c = cardState(t);
+  const { sub, cls } = subLine(t, c);
   // The card is a container, not a button: its title is the button that opens
   // the task, and its actions (chips, PR link, dependency links) are sibling
   // controls, so each is focusable and announced on its own. A press anywhere
@@ -1191,42 +1254,13 @@ export function todoRow(t, li = -1, ri = -1) {
     h("span", { class: "todo-main" },
       projectHead(t),
       h("button", { type: "button", class: "todo-open" }, h("span", { class: "todo-title" }, title(t)), projectLabel(t)),
-      h("span", { class: subClass }, sub),
+      h("span", { class: cls }, sub),
       linkRow(t),
       tagRow(t, [prioChip(t), t.model ? h("span", { class: "meta-chip model-chip" }, t.model) : null, t.run_on ? runOnChip(t.run_on) : null, t.prefers?.length ? preferChip(t.prefers) : null]),
       goalChip(t)),
     // A draft's Queue and pick box: on hover or focus, the box on every draft while picking.
     t.status === "draft" ? h("span", { class: "card-actions draft-actions" }, enqueueChip(t), state.all ? null : pickBox(t)) : null,
-    h("span", { class: "todo-side" },
-      checkTag,
-      t.status === "failed" ? h("span", { class: "failed-tag" }, "Failed") : null,
-      t.no_changes && t.status === "review" ? h("span", { class: "nochange-tag" }, "No changes") : null,
-      closedNoChanges(t) ? h("span", { class: "nochange-tag" }, "Closed · no changes") : null,
-      t.paused ? h("span", { class: "paused-tag" }, "Paused") : null,
-      needsOwnRunnerTag(t),
-      t.runner && ["in_progress", "review", "merging", "failed"].includes(t.status) && severalRunners(t) ? h("span", { class: "runner-tag" }, runnerName(t.runner)) : null,
-      t.reviewing ? h("span", { class: "reviewing-tag" }, "Reviewing") : null,
-      t.pr && t.status !== "merged" ? prTag(t.pr) : null,
-      waitsOnGitHub(t) ? prReviewTag(t.pr) : null,
-      t.revert ? h("span", { class: "revert-tag" }, "Reverted") : null,
-      autoTag(t),
-      t.ci_run ? h("span", { class: "ci-tag" }, "Build fix") : null,
-      fixing ? h("span", { class: "sentback-tag", title: `Sent back: ${fixing}` }, /^review /.test(fixing) ? "Review comments" : /conflict/.test(fixing) ? "Merge conflict" : "Failing checks") : null,
-      t.attachments?.length ? h("span", { class: "attach-tag", title: `${t.attachments.length} attached` }, clip(), String(t.attachments.length)) : null,
-      t.diff_files && ["review", "merging", "merged", "failed"].includes(t.status)
-        ? h("span", { class: "diffsize", title: `${plural(t.diff_files, "file")} changed` },
-          ...plusMinus(t.diff_add, t.diff_del))
-        : null,
-      ["review", "merging", "merged", "failed"].includes(t.status) ? tokenTag(t) : null,
-      t.status === "in_progress" && t.started_at ? runClock(t.started_at) : null,
-      previewTag(t),
-      shotThumb(t),
-      t.status === "merged" && doneAt(t) ? h("span", { class: "done-ago", title: `${closedNoChanges(t) ? "Closed" : "Merged"} ${dateTimeText(doneAt(t))}` }, agoText(doneAt(t))) : null,
-      unpushed(t) ? h("span", { class: "unpushed-tag" }, "Not pushed") : null,
-      t.status === "review" && t.finished_at ? h("span", { class: "card-ago", title: dateTimeText(t.finished_at) }, agoText(t.finished_at)) : null,
-      creatorEl(t),
-      wait?.drafts?.length && !wait.failed?.length ? h("span", { class: "card-actions" }, queueDepsChip(wait.drafts)) : null,
-      paced || after || preferring ? h("span", { class: "card-actions" }, startNowChip(t)) : null),
+    h("span", { class: "todo-side" }, ...sideTags(t, c)),
     t.status === "review" && !t.reviewing ? reviewActions(t) : null,
     // In Review: how much of its changes the user has viewed, along the bottom edge.
     cardProgress(t));

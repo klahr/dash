@@ -1072,10 +1072,44 @@ func (t *claudeTurn) onDelta(d *agent.ChatDelta) {
 // text: tasks or files.
 func (t *claudeTurn) kept() bool { return len(t.tasks) > 0 || len(t.images) > 0 }
 
+// message is the reply so far, as it is saved.
+func (t *claudeTurn) message() agent.ChatMessage {
+	return agent.ChatMessage{Role: "assistant", Content: t.reply.String(), At: &t.started, Usage: t.usage, Tasks: t.tasks, Attachments: t.images, Tools: t.calls.saved()}
+}
+
 // answered is the conversation with the reply so far.
 func (t *claudeTurn) answered() []agent.ChatMessage {
 	h := t.ct.history
-	return append(h[:len(h):len(h)], agent.ChatMessage{Role: "assistant", Content: t.reply.String(), At: &t.started, Usage: t.usage, Tasks: t.tasks, Attachments: t.images, Tools: t.calls.saved()})
+	return append(h[:len(h):len(h)], t.message())
+}
+
+// collectReply runs one chat turn of chatter in dir with prompt, with
+// nobody watching it stream, and returns the whole reply as runClaudeTurn
+// saves it: its text and usage, the tasks it made, the files it showed
+// (stored as c's uploads) and its tool calls. An error the reply streams
+// is returned as the error.
+func (s *Server) collectReply(ctx context.Context, c Caller, chatter agent.Chatter, dir string, prompt []agent.ChatMessage) (agent.ChatMessage, error) {
+	t := &claudeTurn{s: s, c: c, ended: func() {}, started: now(), tools: map[string]string{}}
+	var failed error
+	err := chatter.Stream(ctx, dir, prompt, func(d agent.ChatDelta) {
+		if d.Kind == "error" {
+			failed = errors.New(d.Text)
+		}
+		t.onDelta(&d)
+	})
+	if err == nil {
+		err = failed
+	}
+	if err != nil {
+		return agent.ChatMessage{}, err
+	}
+	return t.message(), nil
+}
+
+// emptyReply reports whether reply, as collectReply returns it, said and
+// did nothing.
+func emptyReply(reply agent.ChatMessage) bool {
+	return strings.TrimSpace(reply.Content) == "" && len(reply.Tasks) == 0 && len(reply.Attachments) == 0 && len(reply.Tools) == 0
 }
 
 // saveOnce saves the conversation with the reply and marks the turn over,

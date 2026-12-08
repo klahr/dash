@@ -517,27 +517,13 @@ func (s *Server) coordinatorTurn(ctx context.Context, g model.Goal, asked agent.
 	ctx = agent.AsCoordinator(ctx)
 	history, _ := sv.data.GoalChat(g.ID)
 	prompt := s.coordinatorPrompt(sv, g, history, asked)
-	var reply strings.Builder
-	var usage *model.ChatUsage
-	var failed error
-	started := now()
-	err = chatter.Stream(ctx, dir, prompt, func(d agent.ChatDelta) {
-		switch d.Kind {
-		case "text":
-			reply.WriteString(d.Text)
-		case "usage":
-			usage = d.Usage
-		case "error":
-			failed = errors.New(d.Text)
-		}
-	})
-	if err == nil {
-		err = failed
-	}
+	answer, err := s.collectReply(ctx, sv.c, chatter, dir, prompt)
 	if err != nil {
 		return err
 	}
-	answer := agent.ChatMessage{Role: "assistant", Content: reply.String(), At: &started, Usage: usage}
+	if emptyReply(answer) {
+		return errors.New("the coordinator's reply came back empty")
+	}
 	return sv.data.AppendGoalChat(g.ID, asked, answer)
 }
 

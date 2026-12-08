@@ -683,7 +683,7 @@ func (s *Server) startProcessOnRunner(w http.ResponseWriter, r *http.Request, sv
 	// project's own (a preset): a shell's, so the runner's owner's alone.
 	cmd, _ := req["command"].(string)
 	pty := req["kind"] == string(model.ProcPTY) || cmd != ""
-	prefer := ""
+	prefer, changed := "", false
 	if tid, _ := req["todo_id"].(string); tid != "" {
 		t, err := sv.data.GetTodo(tid)
 		if err != nil {
@@ -694,20 +694,23 @@ func (s *Server) startProcessOnRunner(w http.ResponseWriter, r *http.Request, sv
 			writeErr(w, fmt.Errorf("%w: task has no worktree on a runner", errBadRequest))
 			return
 		}
-		prefer, req["todo_id"] = t.Runner, t.RemoteID
+		prefer, req["todo_id"], changed = t.Runner, t.RemoteID, true
+	}
+	rid, _ := req["runner_id"].(string)
+	if rid != "" {
+		// The runner the caller picked for a terminal (the Shell view's
+		// runner menu): one of theirs that works on p. The runner isn't told.
+		delete(req, "runner_id")
+		changed = true
+	}
+	if changed {
+		// The body forwarded, with the task's id on its runner.
 		if body, err = json.Marshal(req); err != nil {
 			writeErr(w, err)
 			return
 		}
 	}
-	if rid, _ := req["runner_id"].(string); rid != "" {
-		// The runner the caller picked for a terminal (the Shell view's
-		// runner menu): one of theirs that works on p.
-		delete(req, "runner_id")
-		if body, err = json.Marshal(req); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if rid != "" {
 		if pty && prefer == "" {
 			if prefer, err = shellRunner(s.projectRunners(p), sv.c, rid); err != nil {
 				writeErr(w, err)
@@ -734,8 +737,7 @@ func (s *Server) startProcessOnRunner(w http.ResponseWriter, r *http.Request, sv
 		}
 	}
 	if preset, _ := req["preset"].(string); preset == model.CmdDeploy && !pty {
-		// A deploy is a deploy record now (deploys.go), never a process.
-		writeErr(w, fmt.Errorf("%w: deploy to an environment from the Deploys page (POST /api/projects/{id}/deploys)", errBadRequest))
+		writeErr(w, errDeployProcess)
 		return
 	}
 	run, rpid, err := sv.projectRunnerFor(r.Context(), p, prefer, users)
