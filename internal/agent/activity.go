@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 )
 
@@ -56,8 +57,7 @@ func ActivityKind(e model.RunEvent) string {
 	case "TodoWrite", "EnterPlanMode", "ExitPlanMode":
 		return ActThink
 	}
-	if rest, ok := strings.CutPrefix(e.Tool, "mcp__"); ok {
-		server, tool, _ := strings.Cut(rest, "__")
+	if server, tool, ok := mcptools.SplitToolName(e.Tool); ok {
 		switch {
 		case strings.Contains(tool, "test"):
 			return ActTest

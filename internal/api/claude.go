@@ -18,6 +18,7 @@ import (
 	"github.com/klahr/dash/internal/agent"
 	"github.com/klahr/dash/internal/auth"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/textutil"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -152,29 +153,13 @@ func (sv *service) title(ctx context.Context, prompt string) string {
 	return title
 }
 
-// maxPlainTitle is how long a title made from the instructions may be, in runes.
-const maxPlainTitle = 60
+// maxPlainTitle is how long a title made from the instructions may be, in
+// runes, its "…" included.
+const maxPlainTitle = 61
 
 // plainTitle is a title without Claude: the instructions' first non-empty
 // line, without Markdown heading or list marks, cut at a word.
-func plainTitle(prompt string) string {
-	var line string
-	for l := range strings.SplitSeq(prompt, "\n") {
-		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#>*-+ ")); l != "" {
-			line = l
-			break
-		}
-	}
-	line = strings.Join(strings.Fields(line), " ")
-	if r := []rune(line); len(r) > maxPlainTitle {
-		cut := string(r[:maxPlainTitle])
-		if i := strings.LastIndexByte(cut, ' '); i > maxPlainTitle/2 {
-			cut = cut[:i]
-		}
-		line = strings.TrimRight(cut, " ,.;:") + "…"
-	}
-	return line
-}
+func plainTitle(prompt string) string { return textutil.TitleLine(prompt, maxPlainTitle) }
 
 // refine cleans up instructions here or on the caller's runner.
 func (sv *service) refine(ctx context.Context, prompt string) (string, error) {

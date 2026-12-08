@@ -63,7 +63,7 @@ func ExtTool(tool string) bool {
 // ExtToolName is how Claude Code names tool of the run's MCP server named
 // server, the way the hub compares it with a permission request's tool.
 func ExtToolName(server, tool string) string {
-	return normalTool("mcp__" + server + "__" + tool)
+	return normalTool(mcptools.ToolName(server, tool))
 }
 
 // normalTool is tool with any character outside [A-Za-z0-9_-] as "_", as

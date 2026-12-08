@@ -3,11 +3,10 @@
 package dashclient
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -88,39 +87,28 @@ func (c *Client) do(method, path string, body, out any) error {
 	return c.doRaw(method, c.at(path), body, out)
 }
 
+// doRaw sends body as JSON to path and reads the answer into out. The
+// client's MCP tools pass no context, so the http client's timeout is what
+// ends a call that hangs.
 func (c *Client) doRaw(method, path string, body, out any) error {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequest(method, c.base.String()+path, rd)
+	req, err := httpjson.NewRequest(context.Background(), method, c.base.String()+path, body)
 	if err != nil {
 		return err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := c.http.Do(req)
-	if err != nil {
+	res, err := httpjson.Do(c.http, req, maxReply, out)
+	if res == nil {
 		return err
-	}
-	defer res.Body.Close()
-	data, err := httpjson.ReadBody(res.Body, maxReply)
-	if err != nil {
-		return fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	if res.StatusCode == http.StatusUnauthorized && path != "/api/login" {
 		return ErrUnauthorized
 	}
-	err = httpjson.Decode(res.StatusCode, data, out)
 	if re := (*httpjson.ReplyError)(nil); errors.As(err, &re) && re.Message == "" {
 		return fmt.Errorf("%s %s: %s", method, path, res.Status)
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	return nil
 }
 
 // maxReply is the most of an answer the client reads.

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/klahr/dash/internal/textutil"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -27,7 +28,7 @@ var scriptSrc string
 // The templates are parsed with LF line endings whatever the checkout has: Git
 // on Windows (core.autocrlf) writes them with CRLF, and sh reads a "\r" at the
 // end of each line as part of the command.
-var scriptTmpl = template.Must(template.New("install.sh").Funcs(template.FuncMap{"sq": ShellQuote}).Parse(lf(scriptSrc)))
+var scriptTmpl = template.Must(template.New("install.sh").Funcs(template.FuncMap{"sq": textutil.ShellQuote}).Parse(lf(scriptSrc)))
 
 //go:embed install.ps1.tmpl
 var psScriptSrc string
@@ -91,7 +92,7 @@ func render(tmpl *template.Template, p ScriptParams) ([]byte, error) {
 // ErrorScript is a script that only prints msg and fails, served when the
 // hub can't make a working one (e.g. it is reached over plain HTTP).
 func ErrorScript(msg string) []byte {
-	return []byte("#!/bin/sh\nprintf '%s\\n' " + ShellQuote("dash install: "+msg) + " >&2\nexit 1\n")
+	return []byte("#!/bin/sh\nprintf '%s\\n' " + textutil.ShellQuote("dash install: "+msg) + " >&2\nexit 1\n")
 }
 
 // PowerShellErrorScript is ErrorScript for PowerShell.
@@ -113,16 +114,6 @@ func PowerShellQuote(s string) string {
 	}
 	b.WriteByte('\'')
 	return b.String()
-}
-
-// ShellQuote quotes s as one POSIX shell word.
-func ShellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=@%+,", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // hostRe is what a Host header may hold for the hub URL baked into a script.

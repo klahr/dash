@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // Planning is the org's plan, for a product owner: cards in fixed columns,
@@ -183,13 +185,13 @@ type CardLink struct {
 // returns it with the rest of the text. A line too long for the title stays
 // in the text, as the title holds only its start.
 func titleFromText(text string, max int) (title, rest string) {
-	title = firstLine(text, max)
-	if title == "" || title != firstLine(text, len(text)) {
+	title = textutil.TitleLine(text, max)
+	if title == "" || title != textutil.TitleLine(text, len(text)) {
 		return title, text // cut short: the text keeps the whole line
 	}
 	lines := strings.Split(text, "\n")
 	for i, l := range lines {
-		if firstLine(l, len(l)) != "" {
+		if textutil.TitleLine(l, len(l)) != "" {
 			return title, strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
 		}
 	}

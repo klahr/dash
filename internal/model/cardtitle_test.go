@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/klahr/dash/internal/textutil"
 )
 
 func TestCleanCardTitleFromText(t *testing.T) {
@@ -12,7 +14,7 @@ func TestCleanCardTitleFromText(t *testing.T) {
 		{"\n\n# Waitlist\n\nPatients join.\nThen wait.", "Waitlist", "Patients join.\nThen wait."},
 		{"Just a title", "Just a title", ""},
 		// A first line too long for the title stays in the description.
-		{long + "\nMore.", firstLine(long, 80), strings.TrimSpace(long) + " \nMore."},
+		{long + "\nMore.", textutil.TitleLine(long, 80), strings.TrimSpace(long) + " \nMore."},
 	} {
 		c := Card{Description: tc.desc}
 		if err := CleanCard(&c); err != nil {

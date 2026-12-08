@@ -136,6 +136,30 @@ func TestOneLine(t *testing.T) {
 	}
 }
 
+func TestTitleLine(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"", 10, ""},
+		{"Fix the bug", 20, "Fix the bug"},
+		{"\n\n## Heading  here\nbody", 20, "Heading here"},
+		{"- a list item\n- another", 20, "a list item"},
+		{"> quoted\n", 20, "quoted"},
+		{"#\n\n  * \nReal line", 20, "Real line"},
+		{"make the search much faster", 12, "make the…"},
+		{"make the search, much faster", 17, "make the search…"},
+		{"abcdefghij", 5, "abcd…"},
+		{"Ünïcödé " + strings.Repeat("ä", 70), 61, "Ünïcödé " + strings.Repeat("ä", 52) + "…"},
+		{"abc", 0, ""},
+	} {
+		if got := TitleLine(c.s, c.n); got != c.want {
+			t.Errorf("TitleLine(%q, %d) = %q, want %q", c.s, c.n, got, c.want)
+		}
+	}
+}
+
 func TestCount(t *testing.T) {
 	for _, c := range []struct {
 		n    int

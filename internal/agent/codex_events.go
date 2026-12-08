@@ -268,14 +268,7 @@ func (t *codexTranslator) item(phase string, it codexItem) []ChatDelta {
 			}
 		}
 		d := ChatDelta{Kind: "tool_result", ID: it.ID, Text: clipToolOutput(text), IsError: failed}
-		if !failed && it.Server == mcptools.ServerName && (it.Tool == mcptools.ShowImageTool || it.Tool == mcptools.ShowFileTool) {
-			d.File = ShownFile(it.Tool, input)
-		}
-		// The task create_todo made, read from the whole result (the
-		// chat's copy may be cut short).
-		if !failed && it.Server == mcptools.ServerName && it.Tool == "create_todo" {
-			d.Task = CreatedTask(text)
-		}
+		boardResult(&d, it.Server, it.Tool, input, text)
 		return append(out, d)
 	case "web_search":
 		if !done {
@@ -289,22 +282,16 @@ func (t *codexTranslator) item(phase string, it codexItem) []ChatDelta {
 		if done && t.plans > 0 {
 			return nil
 		}
-		type todo struct {
-			Content string `json:"content"`
-			Status  string `json:"status"`
-		}
-		todos := []todo{}
+		todos := []planItem{}
 		for _, x := range it.Items {
 			st := "pending"
 			if x.Completed {
 				st = "completed"
 			}
-			todos = append(todos, todo{x.Text, st})
+			todos = append(todos, planItem{x.Text, st})
 		}
-		input, _ := json.Marshal(map[string]any{"todos": todos})
 		t.plans++
-		id := fmt.Sprintf("%s#plan%d", it.ID, t.plans)
-		return append(t.use(id, "TodoWrite", input), ChatDelta{Kind: "tool_result", ID: id})
+		return todoWriteDeltas(fmt.Sprintf("%s#plan%d", it.ID, t.plans), todos)
 	case "collab_tool_call":
 		input, _ := json.Marshal(map[string]string{"description": it.Tool, "prompt": it.Prompt})
 		out := t.use(it.ID, "Task", input)

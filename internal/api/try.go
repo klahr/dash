@@ -49,6 +49,7 @@ import (
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/preview"
 	"github.com/klahr/dash/internal/store"
+	"github.com/klahr/dash/internal/textutil"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -878,7 +879,7 @@ func copyTryFiles(p model.Project, dir string) []string {
 // announced in the log the UI shows while it starts. It gets $PORT.
 func tryWebScript(p model.Project, notes []string) string {
 	var b strings.Builder
-	say := func(line string) { b.WriteString(`printf '%s\n' ` + shellWord(line) + "\n") }
+	say := func(line string) { b.WriteString(`printf '%s\n' ` + textutil.ShellQuote(line) + "\n") }
 	for _, n := range notes {
 		say(n)
 	}
@@ -890,9 +891,6 @@ func tryWebScript(p model.Project, notes []string) string {
 	b.WriteString(p.RunCommand + "\n")
 	return b.String()
 }
-
-// shellWord quotes s as one word for bash.
-func shellWord(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // hubTryStop handles DELETE /api/hub/projects/{hpid}/try.
 func (s *Server) hubTryStop(w http.ResponseWriter, r *http.Request) {

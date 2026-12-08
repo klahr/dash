@@ -1,6 +1,8 @@
 package httpjson
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -62,4 +64,48 @@ func Decode(status int, body []byte, out any) error {
 		return json.Unmarshal(body, out)
 	}
 	return nil
+}
+
+// NewRequest is a request of method to url with in as its body: nil sends
+// none, an io.Reader is sent as it is (the caller sets its Content-Type),
+// and anything else is sent as JSON, with Content-Type application/json.
+func NewRequest(ctx context.Context, method, url string, in any) (*http.Request, error) {
+	var body io.Reader
+	isJSON := false
+	switch v := in.(type) {
+	case nil:
+	case io.Reader:
+		body = v
+	default:
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		body, isJSON = bytes.NewReader(b), true
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	if isJSON {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req, nil
+}
+
+// Do sends req with c and reads the answer, at most limit bytes of it, into
+// out as Decode does: outside 2xx the error is a *ReplyError. The answer is
+// returned, its body closed, for its status and headers; it is nil only
+// when c couldn't send req, and the error is then c's.
+func Do(c *http.Client, req *http.Request, limit int64, out any) (*http.Response, error) {
+	res, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, err := ReadBody(res.Body, limit)
+	if err != nil {
+		return res, err
+	}
+	return res, Decode(res.StatusCode, b, out)
 }

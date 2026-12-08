@@ -214,7 +214,7 @@ func CleanGoal(g *Goal) error {
 		return fmt.Errorf("the description is longer than %d characters", MaxGoalDescription)
 	}
 	if g.Title == "" {
-		g.Title = firstLine(g.Description, 80)
+		g.Title = textutil.TitleLine(g.Description, 80)
 	}
 	switch g.Mode {
 	case "":
@@ -268,16 +268,6 @@ func CleanPlan(items []GoalPlanItem) ([]GoalPlanItem, error) {
 		out = append(out, it)
 	}
 	return out, nil
-}
-
-// firstLine is s's first non-empty line, cut at max runes.
-func firstLine(s string, max int) string {
-	for l := range strings.SplitSeq(s, "\n") {
-		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#>*-+ ")); l != "" {
-			return textutil.OneLine(l, max)
-		}
-	}
-	return ""
 }
 
 // GoalTimeline is the prefix of the notes a coordinator leaves on its

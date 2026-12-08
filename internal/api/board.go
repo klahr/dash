@@ -454,24 +454,13 @@ type peerAPI struct {
 var errReadOnly = errors.New("this connection is read-only: its token doesn't have the write scope")
 
 func (a peerAPI) Call(method, path string, body, out any) error {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	r, err := http.NewRequestWithContext(ctx, method, "http://dash/peer/"+a.name+path, rd)
+	r, err := httpjson.NewRequest(ctx, method, "http://dash/peer/"+a.name+path, body)
 	if err != nil {
 		return err
 	}
 	r.SetPathValue("name", a.name)
-	if body != nil {
-		r.Header.Set("Content-Type", "application/json")
-	}
 	w := httptest.NewRecorder()
 	a.s.Peers.ServeHTTP(w, r)
 	err = httpjson.Decode(w.Code, w.Body.Bytes(), out)

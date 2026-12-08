@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // TodoStatus is the lifecycle state of a Todo.
@@ -930,7 +932,7 @@ func (t Todo) Name(n int) string {
 	if strings.TrimSpace(t.Title) != "" {
 		return t.Title
 	}
-	return firstLine(t.Prompt, n)
+	return textutil.TitleLine(t.Prompt, n)
 }
 
 // WorkFor are the users a run of t is for: its creator, and whoever started

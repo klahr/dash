@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/textutil"
 )
 
@@ -169,10 +170,8 @@ func SuggestTranscript(history []ChatMessage, done ...string) string {
 // is its name, as Claude Code reports it ("mcp__dash_board__queue_todo" or
 // "Edit"). "" for a tool that only reads or isn't known.
 func ActionNote(tool string) string {
-	if strings.HasPrefix(tool, "mcp__") {
-		if i := strings.LastIndex(tool, "__"); i >= 0 {
-			tool = tool[i+2:]
-		}
+	if _, t, ok := mcptools.SplitToolName(tool); ok {
+		tool = t
 	}
 	return actionNotes[tool]
 }

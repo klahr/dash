@@ -15,6 +15,7 @@ import (
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/perm"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // Chatter streams one assistant reply to a conversation. dir is the working
@@ -387,20 +388,13 @@ func (s *chatStreamState) message(content []contentBlock) {
 		}
 		if b.Type == "tool_use" {
 			s.tools[b.ID] = b.Name
-			if shownTool(b.Name) != "" {
+			if server, tool := claudeTool(b.Name); boardTool(server) && (tool == mcptools.ShowImageTool || tool == mcptools.ShowFileTool) {
 				s.inputs[b.ID] = b.Input
 			}
 		}
 		if b.Type == "tool_result" && !b.IsError {
-			tool := s.tools[b.ToolUseID]
-			// The task create_todo made, read from its whole result
-			// (the chat's copy may be cut short).
-			if createTodoTool(tool) {
-				d.Task = CreatedTask(b.resultText())
-			}
-			if t := shownTool(tool); t != "" {
-				d.File = ShownFile(t, s.inputs[b.ToolUseID])
-			}
+			server, tool := claudeTool(s.tools[b.ToolUseID])
+			boardResult(&d, server, tool, s.inputs[b.ToolUseID], b.resultText())
 		}
 		s.emit(d)
 	}
@@ -502,22 +496,52 @@ func (b contentBlock) resultText() string {
 	return sb.String()
 }
 
-// createTodoTool reports whether tool (as Claude Code names it, e.g.
-// "mcp__dash_board__create_todo") is the Dash board's create_todo.
-func createTodoTool(tool string) bool {
-	return tool == "create_todo" || tool == mcptools.ToolName(mcptools.ServerName, "create_todo")
+// claudeTool is the MCP server and tool name names, as Claude Code names
+// it ("mcp__dash_board__show_file"); server is "" for a bare name
+// ("show_file").
+func claudeTool(name string) (server, tool string) {
+	if s, t, ok := mcptools.SplitToolName(name); ok {
+		return s, t
+	}
+	return "", name
 }
 
-// shownTool is mcptools.ShowImageTool or ShowFileTool when tool (as Claude
-// Code names it, e.g. "mcp__dash_board__show_file") is the Dash board's
-// show_image or show_file, else "".
-func shownTool(tool string) string {
-	for _, t := range []string{mcptools.ShowImageTool, mcptools.ShowFileTool} {
-		if tool == t || tool == mcptools.ToolName(mcptools.ServerName, t) {
-			return t
-		}
+// boardTool reports whether a tool of MCP server server is the Dash
+// board's: server is its name, or "" for a tool named without one.
+func boardTool(server string) bool { return server == "" || server == mcptools.ServerName }
+
+// boardResult adds to d, the result of a call of tool on MCP server server
+// (see boardTool) with input, what the Dash board's tools give the chat: the
+// file show_image or show_file showed, or the task create_todo made, read
+// from its whole result text (d's copy may be cut short). A failed call
+// gives nothing.
+func boardResult(d *ChatDelta, server, tool string, input json.RawMessage, text string) {
+	if d.IsError || !boardTool(server) {
+		return
 	}
-	return ""
+	switch tool {
+	case mcptools.ShowImageTool, mcptools.ShowFileTool:
+		d.File = ShownFile(tool, input)
+	case "create_todo":
+		d.Task = CreatedTask(text)
+	}
+}
+
+// planItem is an item of an agent's plan, as Claude Code's TodoWrite takes
+// it: Status is pending, in_progress or completed.
+type planItem struct {
+	Content string `json:"content"`
+	Status  string `json:"status"`
+}
+
+// todoWriteDeltas show a version of an agent's plan as Claude Code's would
+// be: a TodoWrite call with id, and its result.
+func todoWriteDeltas(id string, items []planItem) []ChatDelta {
+	if items == nil {
+		items = []planItem{}
+	}
+	input, _ := json.Marshal(map[string]any{"todos": items})
+	return []ChatDelta{{Kind: "tool_use", ID: id, Tool: "TodoWrite", Input: input}, {Kind: "tool_result", ID: id}}
 }
 
 // ShownFile is the file a call of tool (mcptools.ShowImageTool or
@@ -537,6 +561,10 @@ func ShownFile(tool string, input json.RawMessage) *mcptools.File {
 	return &f
 }
 
+// createdTitleLen is how long the title CreatedTask makes from an untitled
+// task's prompt may be, in runes.
+const createdTitleLen = 60
+
 // CreatedTask is the task a create_todo result (the task, as JSON) names,
 // or nil when it names none.
 func CreatedTask(result string) *model.ChatTask {
@@ -549,8 +577,8 @@ func CreatedTask(result string) *model.ChatTask {
 		return nil
 	}
 	title := t.Title
-	if title == "" {
-		title, _, _ = strings.Cut(t.Prompt, "\n")
+	if strings.TrimSpace(title) == "" {
+		title = textutil.TitleLine(t.Prompt, createdTitleLen)
 	}
 	return &model.ChatTask{ID: t.ID, Title: title}
 }

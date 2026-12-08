@@ -61,24 +61,14 @@ func CheckServer(raw string) (*url.URL, error) {
 // that gives up after 30 seconds). A 401 is ErrRevoked; any other answer is
 // the caller's, who closes its body.
 func hubDo(ctx context.Context, client *http.Client, server, token, method, path string, body io.Reader, hdr http.Header) (*http.Response, error) {
-	u, err := CheckServer(server)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String()+path, body)
+	req, err := hubRequest(ctx, server, token, method, path, body)
 	if err != nil {
 		return nil, err
 	}
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	res, err := client.Do(req)
+	res, err := hubClient(client).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +79,31 @@ func hubDo(ctx context.Context, client *http.Client, server, token, method, path
 	return res, nil
 }
 
+// hubRequest is a request of method to path on the hub at server, with in
+// as httpjson.NewRequest sends it and token (unless "") as its bearer token.
+func hubRequest(ctx context.Context, server, token, method, path string, in any) (*http.Request, error) {
+	u, err := CheckServer(server)
+	if err != nil {
+		return nil, err
+	}
+	req, err := httpjson.NewRequest(ctx, method, u.String()+path, in)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return req, nil
+}
+
+// hubClient is client, or with none one that gives up after 30 seconds.
+func hubClient(client *http.Client) *http.Client {
+	if client == nil {
+		return &http.Client{Timeout: 30 * time.Second}
+	}
+	return client
+}
+
 // HubJSON sends in (nil: no body) as JSON to path on the hub at server and
 // decodes the answer into out (nil: not read), reading at most limit bytes
 // of it (<= 0: 1 MiB). client nil is one that gives up after 30 seconds;
@@ -97,29 +112,21 @@ func hubDo(ctx context.Context, client *http.Client, server, token, method, path
 // body, leaves out as it is. The answer is returned, its body closed, for
 // its status and headers.
 func HubJSON(ctx context.Context, client *http.Client, server, token, method, path string, in, out any, limit int64) (*http.Response, error) {
-	var body io.Reader
-	hdr := http.Header{"Accept": {"application/json"}}
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(b)
-		hdr.Set("Content-Type", "application/json")
-	}
-	res, err := hubDo(ctx, client, server, token, method, path, body, hdr)
+	req, err := hubRequest(ctx, server, token, method, path, in)
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	req.Header.Set("Accept", "application/json")
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	b, err := httpjson.ReadBody(res.Body, limit)
-	if err != nil {
-		return res, fmt.Errorf("the hub's answer: %w", err)
+	res, err := httpjson.Do(hubClient(client), req, limit, out)
+	switch {
+	case res == nil:
+		return nil, err
+	case res.StatusCode == http.StatusUnauthorized:
+		return nil, ErrRevoked
 	}
-	err = httpjson.Decode(res.StatusCode, b, out)
 	var re *httpjson.ReplyError
 	switch {
 	case errors.As(err, &re):

@@ -230,7 +230,7 @@ func statusWord(t model.Todo) string {
 // when that is what t is named by (its title, or with none, that line).
 func intent(t model.Todo) string {
 	p := strings.TrimSpace(t.Prompt)
-	first := strings.TrimSpace(strings.TrimLeft(textutil.FirstLine(p), "#*- "))
+	first := textutil.TitleLine(p, len(p))
 	if strings.EqualFold(first, strings.TrimSpace(t.Name(len(first)+1))) {
 		_, p, _ = strings.Cut(p, "\n")
 	}

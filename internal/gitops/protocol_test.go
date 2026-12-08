@@ -317,11 +317,12 @@ func TestPickCloneRemote(t *testing.T) {
 }
 
 // gh becomes git's credential helper for github.com after the environment's
-// own GIT_CONFIG_COUNT entries, and its path is quoted for sh.
+// own GIT_CONFIG_COUNT entries, and its path is quoted for sh when it needs
+// to be.
 func TestGhCredentialEnv(t *testing.T) {
 	const helper = "credential.https://github.com.helper"
 	env := ghCredentialEnv([]string{"HOME=/h"}, "/usr/bin/gh")
-	want := []string{"HOME=/h", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=" + helper, "GIT_CONFIG_VALUE_0=!'/usr/bin/gh' auth git-credential"}
+	want := []string{"HOME=/h", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=" + helper, "GIT_CONFIG_VALUE_0=!/usr/bin/gh auth git-credential"}
 	if strings.Join(env, "\n") != strings.Join(want, "\n") {
 		t.Errorf("env = %q, want %q", env, want)
 	}

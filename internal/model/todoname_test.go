@@ -12,7 +12,7 @@ func TestTodoName(t *testing.T) {
 		{Todo{Title: "  ", Prompt: "Fix it"}, 10, "Fix it"},
 		{Todo{Prompt: "\n\n# Faster   search\nbody"}, 20, "Faster search"},
 		{Todo{Prompt: "- list item"}, 20, "list item"},
-		{Todo{Prompt: "make the search much faster"}, 12, "make the se…"},
+		{Todo{Prompt: "make the search much faster"}, 12, "make the…"},
 		{Todo{}, 10, ""},
 	} {
 		if got := c.t.Name(c.n); got != c.want {

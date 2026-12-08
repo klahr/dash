@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/klahr/dash/internal/doctor"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // The sandbox scripts are in deploy/sandbox, executable, and the release
@@ -178,7 +179,7 @@ func TestDoctorSandbox(t *testing.T) {
 	d := m.doctor(t, "linux")
 	d.Bin, d.Data, d.Service = bin, data, true
 	c := byName(d.Run(context.Background()))[doctor.CheckSandbox]
-	fix := "sudo apt install -y bubblewrap && " + setEnvLine(EnvPath(data), SandboxEnv, filepath.Join(dir, "claude-bwrap")) + " && dash runner install --data " + ShellQuote(data)
+	fix := "sudo apt install -y bubblewrap && " + setEnvLine(EnvPath(data), SandboxEnv, filepath.Join(dir, "claude-bwrap")) + " && dash runner install --data " + textutil.ShellQuote(data)
 	if c.Status != doctor.Warning || c.Group != doctor.GroupFeatures || !strings.HasPrefix(c.Message, "Claude runs unsandboxed") || c.Fix != fix {
 		t.Errorf("Linux without bubblewrap: %+v\nwant fix %s", c, fix)
 	}

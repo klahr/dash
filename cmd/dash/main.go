@@ -177,25 +177,40 @@ func printFlags(fs *flag.FlagSet, hide func(name string) bool) {
 // off, -hub-tasks=off): each takes its value and is ignored, with a warning.
 var removedFlags = []string{"hub-claude", "hub-tasks"}
 
-// envBool reports whether the variable name is set to 1, true, yes or on.
-func envBool(name string) bool {
-	switch strings.ToLower(os.Getenv(name)) {
+// parseOnOff reads an on-or-off setting's value v: false for 0, false, no
+// and off, true for 1, true, yes and on, in any case and with spaces around
+// it. set is false when v is empty or only spaces; any other value is an
+// error.
+func parseOnOff(v string) (val, set bool, err error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return false, false, nil
+	case "0", "false", "no", "off":
+		return false, true, nil
 	case "1", "true", "yes", "on":
-		return true
+		return true, true, nil
 	}
-	return false
+	return false, false, fmt.Errorf("want on or off, not %q", v)
 }
 
-// onOff is an on-or-off setting's value v: false for 0, false, no and off,
-// true for 1, true, yes and on, else (unset) def.
-func onOff(v string, def bool) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "0", "false", "no", "off":
-		return false
-	case "1", "true", "yes", "on":
-		return true
+// envBool reports whether the variable name is on (see parseOnOff). Unset,
+// or set to something else, which it warns about, it is off.
+func envBool(name string) bool {
+	return onOff(name, os.Getenv(name), false)
+}
+
+// onOff is the on-or-off setting what's value v (see parseOnOff): def when
+// v is empty, or when it isn't on or off, which it warns about.
+func onOff(what, v string, def bool) bool {
+	val, set, err := parseOnOff(v)
+	if err != nil {
+		slog.Warn("ignoring an on-or-off setting", "setting", what, "default", def, "err", err)
+		return def
 	}
-	return def
+	if !set {
+		return def
+	}
+	return val
 }
 
 // defaultAuthLogDays is how long the sign-in log keeps an entry without
@@ -442,15 +457,11 @@ func offlineWatch(grace time.Duration, todos *queue.TodoEngine) func(bool) {
 // private addresses. Unset, a private Dash (invite-only, no billing) allows
 // it and a public one (Stripe billing or open signup) doesn't.
 func webhookPrivateAllowed(v string, public bool) (bool, error) {
-	switch strings.ToLower(v) {
-	case "":
-		return !public, nil
-	case "1", "true", "yes", "on":
-		return true, nil
-	case "0", "false", "no", "off":
-		return false, nil
+	val, set, err := parseOnOff(v)
+	if err != nil || set {
+		return val, err
 	}
-	return false, fmt.Errorf("want on or off, not %q", v)
+	return !public, nil
 }
 
 // linkOrigin is where notifications link back to a project's tasks: its

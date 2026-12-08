@@ -351,7 +351,7 @@ func (g *Git) command(ctx context.Context, dir string, env []string, bin string,
 // Clone, fetch and push (and gh's own git) all run through command, so all
 // get it.
 func ghCredentialEnv(env []string, gh string) []string {
-	return gitConfigEnv(env, "credential.https://github.com.helper", "!"+shellQuote(gh)+" auth git-credential")
+	return gitConfigEnv(env, "credential.https://github.com.helper", "!"+textutil.ShellQuote(gh)+" auth git-credential")
 }
 
 // ghPathTTL is how long a found (or missing) gh is trusted before PATH is
@@ -432,11 +432,6 @@ func gitConfigEnv(env []string, kv ...string) []string {
 			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n+i/2, kv[i+1]))
 	}
 	return out
-}
-
-// shellQuote quotes s for sh, which runs a "!…" credential helper.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // stripNUL drops NUL bytes from args: no program can receive one (exec fails

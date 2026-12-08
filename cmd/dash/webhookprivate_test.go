@@ -14,6 +14,7 @@ func TestWebhookPrivateAllowed(t *testing.T) {
 		{"off", false, false},
 		{"TRUE", true, true},
 		{"0", false, false},
+		{" off ", false, false},
 	} {
 		got, err := webhookPrivateAllowed(c.v, c.public)
 		if err != nil || got != c.want {

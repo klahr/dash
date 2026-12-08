@@ -97,11 +97,13 @@ func TestOnOff(t *testing.T) {
 		{"False", true, false},
 		{"no", true, false},
 		{"on", false, true},
+		{" on ", false, true},
+		{"  ", true, true},
 		{"1", false, true},
 		{"maybe", true, true},
 		{"maybe", false, false},
 	} {
-		if got := onOff(c.v, c.def); got != c.out {
+		if got := onOff("-low-priority", c.v, c.def); got != c.out {
 			t.Errorf("onOff(%q, %v) = %v, want %v", c.v, c.def, got, c.out)
 		}
 	}

@@ -27,30 +27,6 @@ func haveSh() bool {
 	return err == nil
 }
 
-func TestShellQuote(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://dash.example.com": "https://dash.example.com",
-		"ABCD-EFGH":                "ABCD-EFGH",
-		"":                         "''",
-		"a b":                      "'a b'",
-		"it's":                     `'it'\''s'`,
-		"$(rm -rf ~)":              "'$(rm -rf ~)'",
-		"`x`;y":                    "'`x`;y'",
-	} {
-		if got := ShellQuote(in); got != want {
-			t.Errorf("ShellQuote(%q) = %s, want %s", in, got, want)
-		}
-		// And the shell reads it back as the same word.
-		if !haveSh() {
-			continue
-		}
-		out, err := exec.Command("sh", "-c", "printf '%s' "+ShellQuote(in)).Output()
-		if err != nil || string(out) != in {
-			t.Errorf("sh read %s as %q (%v), want %q", ShellQuote(in), out, err, in)
-		}
-	}
-}
-
 func TestScriptRendering(t *testing.T) {
 	b, err := Script(ScriptParams{Hub: "https://dash.example.com/", Version: "v1.2.0"})
 	if err != nil {

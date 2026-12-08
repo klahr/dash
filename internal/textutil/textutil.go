@@ -134,3 +134,49 @@ func Count(n int, one, many string) string {
 	}
 	return strconv.Itoa(n) + " " + many
 }
+
+// TitleLine is a title made from Markdown text s: its first line that says
+// something, without heading, quote or list marks, on one line, and cut at a
+// word (or, with no word break past the middle, mid-word) so that it, with
+// "…" added when anything was cut, is at most n characters long.
+func TitleLine(s string, n int) string {
+	var line string
+	for l := range strings.SplitSeq(s, "\n") {
+		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#>*-+ ")); l != "" {
+			line = strings.Join(strings.Fields(l), " ")
+			break
+		}
+	}
+	if utf8.RuneCountInString(line) <= n {
+		return line
+	}
+	if n < 1 {
+		return ""
+	}
+	r := []rune(line)[:n-1]
+	if i := lastSpace(r); i > (n-1)/2 {
+		r = r[:i]
+	}
+	return strings.TrimRight(string(r), " ,.;:") + "…"
+}
+
+// lastSpace is the index of r's last space, or -1.
+func lastSpace(r []rune) int {
+	for i := len(r) - 1; i >= 0; i-- {
+		if r[i] == ' ' {
+			return i
+		}
+	}
+	return -1
+}
+
+// ShellQuote quotes s as one POSIX shell word: as it is when it holds only
+// characters no shell treats specially, else in single quotes.
+func ShellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=@%+,", r))
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

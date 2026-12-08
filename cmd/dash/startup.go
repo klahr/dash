@@ -738,7 +738,7 @@ func (a *app) newQueue() {
 	}
 	if o.runnerMode {
 		setupTaskMemory(o.taskMemory)
-		low := onOff(o.lowPriority, true)
+		low := onOff("-low-priority", o.lowPriority, true)
 		localrun.SetLowPriority(low)
 		if !low {
 			slog.Info("tasks' agents and test commands run at normal priority (-low-priority off)")

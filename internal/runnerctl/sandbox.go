@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // SandboxScripts are the scripts in deploy/sandbox that run Claude for a
@@ -80,7 +82,7 @@ func SandboxCommand(script, data string, service bool) string {
 	}
 	cmd += " && dash runner install"
 	if home, err := os.UserHomeDir(); err != nil || filepath.Clean(data) != RunnerData(home) {
-		cmd += " --data " + ShellQuote(data)
+		cmd += " --data " + textutil.ShellQuote(data)
 	}
 	return cmd
 }
@@ -90,8 +92,8 @@ func SandboxCommand(script, data string, service bool) string {
 // using the first of them) and adds key=value at the end. The file keeps
 // mode 0600 (it may hold API keys); a missing one is made.
 func setEnvLine(path, key, value string) string {
-	tmp := ShellQuote(path + ".tmp")
-	return "(umask 077 && { grep -Ev " + ShellQuote(`^[[:space:]]*(export[[:space:]]+)?`+key+`[[:space:]]*=`) +
-		" " + ShellQuote(path) + " 2>/dev/null; echo " + ShellQuote(key+"="+value) + "; } > " + tmp +
-		") && mv " + tmp + " " + ShellQuote(path)
+	tmp := textutil.ShellQuote(path + ".tmp")
+	return "(umask 077 && { grep -Ev " + textutil.ShellQuote(`^[[:space:]]*(export[[:space:]]+)?`+key+`[[:space:]]*=`) +
+		" " + textutil.ShellQuote(path) + " 2>/dev/null; echo " + textutil.ShellQuote(key+"="+value) + "; } > " + tmp +
+		") && mv " + tmp + " " + textutil.ShellQuote(path)
 }

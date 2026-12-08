@@ -1,7 +1,6 @@
 package tunnel
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -1455,37 +1454,20 @@ func (h *Hub) Call(ctx context.Context, id, method, path string, in, out any) er
 	if err != nil {
 		return err
 	}
-	var body io.Reader
-	ctype := "application/json"
-	if r, ok := in.(io.Reader); ok {
-		body, ctype = r, "application/octet-stream"
-	} else if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+name+runnerHostLabel+path, body)
+	req, err := httpjson.NewRequest(ctx, method, "http://"+name+runnerHostLabel+path, in)
 	if err != nil {
 		return err
 	}
-	if in != nil {
-		req.Header.Set("Content-Type", ctype)
+	if _, ok := in.(io.Reader); ok {
+		req.Header.Set("Content-Type", "application/octet-stream")
 	}
 	if uid, ok := userFrom(ctx); ok {
 		req.Header.Set(UserHeader, strconv.FormatInt(uid, 10))
 	}
-	res, err := (&http.Client{Transport: h.idle()}).Do(req)
-	if err != nil {
+	res, err := httpjson.Do(&http.Client{Transport: h.idle()}, req, 32<<20, out)
+	if res == nil {
 		return h.dialErr(name, err)
 	}
-	defer res.Body.Close()
-	b, err := httpjson.ReadBody(res.Body, 32<<20)
-	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	err = httpjson.Decode(res.StatusCode, b, out)
 	var re *httpjson.ReplyError
 	switch {
 	case errors.As(err, &re):

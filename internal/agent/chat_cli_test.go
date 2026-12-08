@@ -276,6 +276,7 @@ func TestCreatedTask(t *testing.T) {
 		`{"id":"a1","title":"Fix login","status":"draft"}`:                 {ID: "a1", Title: "Fix login"},
 		`{"id":"a1","title":"","prompt":"Add a test\nfor the login page"}`: {ID: "a1", Title: "Add a test"},
 		`{"id":"a1","waiting":"pace","title":"Paced"}`:                     {ID: "a1", Title: "Paced"},
+		`{"id":"a1","prompt":"\n# Faster   search\nbody"}`:                 {ID: "a1", Title: "Faster search"},
 		`{"title":"no id"}`: nil,
 		`created task a1`:   nil,
 	} {

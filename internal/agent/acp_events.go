@@ -115,10 +115,8 @@ func (tc *acpToolCall) mcpTool() (server, tool string, ok bool) {
 		if v.MCP != nil && v.MCP.Server != "" && v.MCP.Tool != "" {
 			return v.MCP.Server, v.MCP.Tool, true
 		}
-		if rest, ok := strings.CutPrefix(v.ToolName, "mcp__"); ok {
-			if s, t, ok := strings.Cut(rest, "__"); ok && s != "" && t != "" {
-				return s, t, true
-			}
+		if s, t, ok := mcptools.SplitToolName(v.ToolName); ok {
+			return s, t, true
 		}
 	}
 	return "", "", false
@@ -270,28 +268,17 @@ func (t *acpTranslator) Translate(u acpUpdate) []ChatDelta {
 			text = rawOutputText(u.RawOutput)
 		}
 		d := ChatDelta{Kind: "tool_result", ID: tc.ID, Text: clipToolOutput(text), IsError: tc.Status == "failed"}
-		if s, tool, ok := tc.mcpTool(); ok && !d.IsError && s == mcptools.ServerName {
-			switch tool {
-			case mcptools.ShowImageTool, mcptools.ShowFileTool:
-				d.File = ShownFile(tool, tc.RawInput)
-			case "create_todo":
-				d.Task = CreatedTask(text)
-			}
+		if s, tool, ok := tc.mcpTool(); ok {
+			boardResult(&d, s, tool, tc.RawInput, text)
 		}
 		return append(out, d)
 	case "plan":
-		type todo struct {
-			Content string `json:"content"`
-			Status  string `json:"status"`
-		}
-		todos := []todo{}
+		todos := []planItem{}
 		for _, e := range u.Entries {
-			todos = append(todos, todo{e.Content, e.Status})
+			todos = append(todos, planItem{e.Content, e.Status})
 		}
-		input, _ := json.Marshal(map[string]any{"todos": todos})
 		t.plans++
-		id := fmt.Sprintf("plan#%d", t.plans)
-		return append(out, ChatDelta{Kind: "tool_use", ID: id, Tool: "TodoWrite", Input: input}, ChatDelta{Kind: "tool_result", ID: id})
+		return append(out, todoWriteDeltas(fmt.Sprintf("plan#%d", t.plans), todos)...)
 	case "usage_update":
 		if u.Cost != nil && (u.Cost.Currency == "" || strings.EqualFold(u.Cost.Currency, "USD")) {
 			t.Cost, t.HasCost = u.Cost.Amount, true
