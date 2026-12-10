@@ -1,7 +1,9 @@
 package store
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +58,57 @@ func TestTodoRevRisesOnEveryWrite(t *testing.T) {
 	td, err = s.SetStatus(td.ID, model.StatusMerging, "")
 	if err != nil || td.Rev <= last {
 		t.Fatalf("after a reopen: rev %d (%v), want above %d", td.Rev, err, last)
+	}
+}
+
+// A todo stored before Rev existed (no "rev" in its JSON) has its UpdatedAt
+// as its revision: its next write gets a Rev above that, even when the
+// UpdatedAt is ahead of the clock.
+func TestTodoRevFromUpdatedAtBeforeRev(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "dash.db")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.CreateProject(model.Project{Name: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	td, err := s.CreateTodo(model.Todo{ProjectID: p.ID, Title: "t", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Hour).Truncate(time.Microsecond).UTC()
+	old := td
+	old.Rev, old.UpdatedAt = 0, future
+	data, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"rev"`) {
+		t.Fatalf("JSON has a rev: %s", data)
+	}
+	if _, err := s.db.Exec("UPDATE todos SET data = ? WHERE id = ?", string(data), td.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err = Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, _ := s.GetTodo(td.ID); got.Revision() != future.UnixMicro() {
+		t.Fatalf("loaded revision %d, want %d", got.Revision(), future.UnixMicro())
+	}
+	td, err = s.SetStatus(td.ID, model.StatusQueued, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if td.Rev <= future.UnixMicro() {
+		t.Fatalf("rev %d after a write, want above %d", td.Rev, future.UnixMicro())
 	}
 }
 

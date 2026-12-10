@@ -260,7 +260,14 @@ func load(db *sql.DB) (snapshot, error) {
 	}); err != nil {
 		return data, err
 	}
-	if err := loadRows(db, "SELECT data FROM todos", func(t *model.Todo, _ int64) { data.Todos[t.ID] = t }); err != nil {
+	if err := loadRows(db, "SELECT data FROM todos", func(t *model.Todo, _ int64) {
+		// A todo stored before Rev existed takes its revision from its
+		// UpdatedAt now: a write sets UpdatedAt to now before putTodo, so
+		// that would lose it (and with a clock that went back, the next Rev
+		// could be lower than the one already sent to a runner).
+		t.Rev = t.Revision()
+		data.Todos[t.ID] = t
+	}); err != nil {
 		return data, err
 	}
 	if err := loadRows(db, "SELECT data FROM goals", func(g *model.Goal, _ int64) { data.Goals[g.ID] = g }); err != nil {
