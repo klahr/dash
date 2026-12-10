@@ -51,7 +51,8 @@ const changed = () => { document.dispatchEvent(new Event("dash:commitpreview"));
 // alone: the pane is the Run's window (#run-preview), not History's commit pane.
 // kept: the page the preview showed when it was hidden ({ pid, sha, path }),
 // for when it shows again. before: the page Preview was opened from.
-const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, follows: "", alone: false, kept: null, before: "" };
+// fails: checks in a row that failed (poll waits longer after each).
+const cpv = { pid: null, sha: "", short: "", runner: "", checkingOut: false, timer: 0, seq: 0, fails: 0, follows: "", alone: false, kept: null, before: "" };
 // pg is the Preview page's, with nothing running (renderPreviewPage). tried:
 // the project whose Try state the page asked for (once per visit: a failure
 // shows Try again). graph: the project History's graph was loaded for here,
@@ -268,6 +269,7 @@ async function start(p, runner, ref = cpv.sha, run = false) {
     if (state.project?.id !== p.id) return;
     tryState.session = s;
     tryState.runner = s.runner_id;
+    cpv.fails = 0;
     ok = true;
     if (run) cpv.follows = s.commit;
     // Run and a picked ref: the pane moves to the commit the runner checked out.
@@ -291,6 +293,8 @@ async function start(p, runner, ref = cpv.sha, run = false) {
 // then while it runs (it may crash, or stop as idle), not once it's gone.
 // Not while the page is hidden: it looks again when the page shows.
 // A hidden preview is looked at too, more slowly, so the nav's Preview follows it.
+// Only the server's "no session" (404) means it stopped: a check that fails
+// otherwise (a tunnel timeout, a 5xx) keeps the session and tries again later.
 function poll() {
   clearTimeout(cpv.timer);
   if (document.hidden || !cpv.pid || cpv.pid !== state.project?.id || (!pv.commit && !runState())) return;
@@ -298,18 +302,21 @@ function poll() {
   const again = () => {
     if (n !== cpv.seq || pid !== state.project?.id) return;
     const st = webSession()?.state, shown = !!pv.commit;
-    if (st === "starting") cpv.timer = setTimeout(poll, shown ? 1500 : 4000);
-    else if (st === "live") cpv.timer = setTimeout(poll, shown ? 10000 : 20000);
+    const wait = (ms) => { cpv.timer = setTimeout(poll, Math.min(ms * 2 ** Math.min(cpv.fails, 4), 60000)); };
+    if (st === "starting") wait(shown ? 1500 : 4000);
+    else if (st === "live") wait(shown ? 10000 : 20000);
   };
   api("GET", `/api/projects/${pid}/try/log?lines=200`).then((out) => {
     if (n !== cpv.seq || tryState.pid !== pid) return;
+    cpv.fails = 0;
     const was = tryState.session;
     tryState.session = out.session;
     if (pv.commit && out.session?.commit === cpv.sha) { pv.log = out.text || ""; renderLog(); }
     if (was?.state === "live" && out.session?.state === "crashed" && pv.commit) $("#pv-log").open = true;
-  }, () => {
+  }, (err) => {
     if (n !== cpv.seq || tryState.pid !== pid) return;
-    tryState.session = null; // not running (any more)
+    if (err.status === 404) { cpv.fails = 0; tryState.session = null; } // not running (any more)
+    else cpv.fails++;
   }).finally(() => {
     if (n !== cpv.seq) return;
     if (pv.commit) renderPreview();
@@ -324,10 +331,19 @@ export async function stopCommitPreview() {
   if (!p) return;
   if (await keepLiveEdits("Stopping the preview") === false) return;
   tryState.stopAsked = false;
-  await api("DELETE", `/api/projects/${p.id}/try`);
+  // A check already asked would put the stopped session back on screen.
+  cpv.seq++;
+  clearTimeout(cpv.timer);
+  try {
+    await api("DELETE", `/api/projects/${p.id}/try`);
+  } catch (err) {
+    poll(); // still running, as far as this page knows: keep following it
+    throw err;
+  }
   tryState.session = null;
   cpv.follows = "";
   cpv.kept = null;
+  cpv.seq++; // and one asked while it stopped
   clearTimeout(cpv.timer);
   if (pv.commit) renderPreview();
   changed();

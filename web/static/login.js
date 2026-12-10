@@ -136,7 +136,7 @@ busyForm(totpForm, async () => {
 });
 
 $("#enrol-logout").addEventListener("click", async () => {
-  await fetch("/api/logout", { method: "POST" }).catch(() => {});
+  await DashPage.signOut().catch(() => {});
   location.replace("/login.html");
 });
 
@@ -145,7 +145,7 @@ $("#enrol-logout").addEventListener("click", async () => {
 // link does. A session still open from before (or a Google sign-in) can do
 // nothing else, so it is signed out and the sign-in form says what to do.
 async function passwordReset() {
-  await fetch("/api/logout", { method: "POST" }).catch(() => {});
+  await DashPage.signOut().catch(() => {});
   show(loginForm);
   const err = $("#login-error");
   err.textContent = "An administrator of this Dash asked everyone to choose a new password, and your old one no longer signs in. " +

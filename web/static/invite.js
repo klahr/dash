@@ -75,7 +75,7 @@ $("#invite-decline").addEventListener("click", busy($("#invite-decline"), async 
   $("#invite-what").textContent = "Invitation declined. You can close this page.";
 }));
 $("#invite-signout").addEventListener("click", busy($("#invite-signout"), async () => {
-  await fetch("/api/logout", { method: "POST" });
+  await DashPage.signOut();
   leave();
 }));
 

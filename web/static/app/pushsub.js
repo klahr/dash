@@ -65,14 +65,11 @@ export async function pushSubscribe() {
   state.pushOn = true;
   return true;
 }
+// pushUnsubscribe stops this browser's pushes (pagekit.js, which signing
+// out on any page uses too).
 export async function pushUnsubscribe() {
   state.pushOn = false;
-  if (!pushSupported()) return;
-  const reg = await navigator.serviceWorker.getRegistration();
-  const sub = await reg?.pushManager.getSubscription();
-  if (!sub) return;
-  await api("DELETE", "/api/push/subscription", { endpoint: sub.endpoint }).catch(() => {});
-  await sub.unsubscribe();
+  await window.DashPage.pushUnsubscribe();
 }
 // pushTest pushes a test notification to this browser; push must be on. The
 // browser can drop its subscription while state.pushOn is still true (it

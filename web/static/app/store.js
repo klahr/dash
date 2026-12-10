@@ -3,7 +3,8 @@
 // Where storage is blocked (some private modes, sandboxed frames) every
 // localStorage call throws, so each helper catches and falls back: a setting
 // that can't be read is its default, one that can't be written is lost.
-// No imports, so any module can use it while it loads.
+// No imports, so any module can use it while it loads (it needs pagekit.js's
+// DashPage for the private keys below).
 
 // get returns the stored string, or fallback when it is missing or empty.
 export function get(key, fallback = null) {
@@ -35,18 +36,12 @@ export const setJSON = (key, value) => set(key, JSON.stringify(value));
 // user's own and may hold secrets: they go when the user signs out, and
 // when someone else signs in on this browser (a session that ran out, then
 // another account), so the next user of a shared computer never sees them.
-const PRIVATE = ["dash.draft.", "dash.planIdea.", "dash.comments"];
-const OWNER = "dash.draftOwner";
+// Which keys they are is in pagekit.js (a classic script every page with
+// these modules loads first), as the sign-in and invitation pages sign out too.
+const OWNER = window.DashPage.PRIVATE_OWNER;
 
 // clearPrivate removes every private key.
-export function clearPrivate() {
-  try {
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (k === OWNER || PRIVATE.some((p) => k?.startsWith(p))) localStorage.removeItem(k);
-    }
-  } catch { /* storage blocked: nothing kept to clear */ }
-}
+export const clearPrivate = () => window.DashPage.clearPrivate();
 
 // claimPrivate is called with the signed-in user's id once it is known: the
 // private keys of another user are removed first.

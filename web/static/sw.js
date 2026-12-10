@@ -56,7 +56,9 @@ self.addEventListener("push", (e) => {
   try { p = e.data ? e.data.json() : {}; } catch { p = { title: e.data ? e.data.text() : "Dash" }; }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const brief = p.type !== "webhook.test" && wins.some((c) => c.visibilityState === "visible" && c.focused);
+    // Only the app's own pages show notifications: a focused wall, sign-in
+    // or invitation page doesn't, so the push shows in full there.
+    const brief = p.type !== "webhook.test" && wins.some((c) => isAppWindow(c) && c.visibilityState === "visible" && c.focused);
     const tag = p.tag || `dash-push-${Date.now()}`;
     const actions = (p.actions || []).slice(0, 2).map((a) => ({ action: a.action, title: a.title }));
     const icon = await projectIcon(p.icon || "", p.initial || "", p.color || "").catch(() => DASH_ICON);
@@ -107,6 +109,10 @@ async function drawIcon(src, initial, color) {
 // The pages that listen for dash.open: the app's (app/notifications.js; its
 // paths are internal/applink's) and Planning's (planning-page.js).
 const APP_PAGE = /^\/(index\.html|planning\.html|p\/.*|planning(\/.*)?|needs(\/.*)?|releases(\/.*)?)?$/;
+const isAppWindow = (c) => {
+  const u = new URL(c.url);
+  return u.origin === self.location.origin && APP_PAGE.test(u.pathname);
+};
 
 self.addEventListener("notificationclick", (e) => {
   const n = e.notification;
@@ -127,10 +133,7 @@ self.addEventListener("notificationclick", (e) => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     // Only a tab of the app (or Planning's page) handles dash.open: not the
     // wall, sign-in, an invitation or a preview, which would just be focused.
-    const win = wins.find((c) => {
-      const u = new URL(c.url);
-      return u.origin === self.location.origin && APP_PAGE.test(u.pathname);
-    });
+    const win = wins.find(isAppWindow);
     if (win) {
       win.postMessage({ type: "dash.open", url });
       return win.focus();

@@ -71,11 +71,10 @@ export async function switchOrg(o) {
 }
 
 // logout signs out, and this browser stops getting the account's
-// notifications and forgets its unsent drafts (store.js).
+// notifications and forgets its unsent drafts (pagekit.js signOut).
 export async function logout() {
-  await pushUnsubscribe().catch(() => {});
-  clearPrivate();
-  await fetch("/api/logout", { method: "POST" });
+  state.pushOn = false;
+  await window.DashPage.signOut();
   location.replace("/login.html");
 }
 

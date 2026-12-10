@@ -116,5 +116,56 @@
     }
   }
 
-  window.DashPage = { el, postJSON, post, ServerError, busy, busyForm, formParts, leave, optionalImages, sentence, CANT_REACH };
+  // ---- signing out
+  // Signing out anywhere (the app, a planner's Planning page, the sign-in
+  // and invitation pages) goes through signOut, so the next person on a
+  // shared browser gets none of this user's pushes or drafts.
+
+  // What the signed-in user typed and hasn't sent: unsent drafts
+  // (sheetdraft.js), the planner's typed ideas (planner.js) and review
+  // comments kept before the server stored them (review.js). They may hold
+  // secrets, so they go on signing out, and when someone else signs in on
+  // this browser (app/store.js claimPrivate).
+  const PRIVATE = ["dash.draft.", "dash.planIdea.", "dash.comments"];
+  const PRIVATE_OWNER = "dash.draftOwner";
+
+  // clearPrivate removes every private key.
+  function clearPrivate() {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k === PRIVATE_OWNER || PRIVATE.some((p) => k?.startsWith(p))) localStorage.removeItem(k);
+      }
+    } catch { /* storage blocked: nothing kept to clear */ }
+  }
+
+  // pushUnsubscribe stops this browser's Web Push subscription: the hub
+  // forgets it, and the browser drops it, so a push sent to it anyway
+  // (the hub was out of reach) goes nowhere.
+  async function pushUnsubscribe() {
+    if (!("serviceWorker" in navigator && "PushManager" in window)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    await fetch("/api/push/subscription", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+    }).catch(() => {});
+    await sub.unsubscribe();
+  }
+
+  // signOut stops this browser's pushes, forgets the user's unsent drafts
+  // and ends the session. It throws only when the server can't be reached
+  // to sign out.
+  async function signOut() {
+    await pushUnsubscribe().catch(() => {});
+    clearPrivate();
+    await fetch("/api/logout", { method: "POST" });
+  }
+
+  window.DashPage = {
+    el, postJSON, post, ServerError, busy, busyForm, formParts, leave, optionalImages, sentence, CANT_REACH,
+    clearPrivate, pushUnsubscribe, signOut, PRIVATE_OWNER,
+  };
 })();

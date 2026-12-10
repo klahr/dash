@@ -203,6 +203,8 @@ function start(ctl) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) end(true); }, { signal });
   try { rec.start(); } catch (err) {
     session = null;
+    s.done = true;
+    s.off.abort(); // its listeners would end a later dictation
     toast(`Dictation didn't start: ${err.message}`, true);
     return;
   }
