@@ -11,6 +11,9 @@
 #
 # Set DASH_TEST_TIMEOUT (say 25m) to change go test's limit per package:
 # 15m, 30m on Windows. Keep it below the project's Test time limit.
+#
+# Set DASH_TEST_PARALLEL (say 4) to change how many packages go test runs at
+# once: half the CPUs on macOS, one per CPU elsewhere.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -54,6 +57,31 @@ MINGW* | MSYS* | CYGWIN*)
 	;;
 esac
 timeout=${DASH_TEST_TIMEOUT:-$timeout}
+# How many packages go test builds and runs at once: one per CPU by
+# default. On macOS each new test binary waits for an XProtect scan before
+# it starts, one scan at a time for the whole machine, and that wait counts
+# against the package's timeout. With other worktrees testing at the same
+# time, the queue grew to minutes: packages with sub-second tests took 4
+# minutes, and 10 started together were killed at the limit. Half the CPUs
+# keeps fewer binaries waiting in that queue and leaves CPU for the
+# end-to-end tests. DASH_TEST_PARALLEL overrides it.
+#
+# On macOS go test also keeps its test binaries (-work) until this script
+# removes $GOTMPDIR at the end. It normally deletes each one as soon as its
+# package passes, which can be while syspolicyd is still scanning it in the
+# background. syspolicyd then crashes (a segfault reading the file's Mach-O
+# header, in Security::Universal::architecture), and every new program the
+# machine starts waits at exec until it is back.
+parallel=
+work=
+if [ "$(uname -s)" = Darwin ]; then
+	parallel=$(($(sysctl -n hw.ncpu) / 2))
+	if [ "$parallel" -lt 2 ]; then parallel=2; fi
+	work=-work
+fi
+parallel=${DASH_TEST_PARALLEL:-$parallel}
+p=
+if [ -n "$parallel" ]; then p=-p=$parallel; fi
 short=
 if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then short=-short; fi
 # The tests' log output can bury a failing test's name, so the failures are
@@ -68,13 +96,16 @@ GOTMPDIR=$(mktemp -d)
 export GOTMPDIR
 trap 'rm -rf "$out" "$status" "$stuck" "$GOTMPDIR"' EXIT
 
-# On macOS, syspolicyd checks each new test binary before it starts, and it
-# sometimes crashes while doing so (several at once makes it likelier). The
-# binaries it was checking then never start: they wait at exec, before Go's
+# On macOS, syspolicyd checks each new test binary before it starts: it asks
+# Apple's notarization service over the network, one request at a time for
+# the whole machine. When it crashes, or those requests stall (they time out
+# after about a minute each, and every new program waits behind them), the
+# binaries it was checking don't start: they wait at exec, before Go's
 # runtime, until go test kills them 1m after -timeout, and print no stack.
 # That outlasts the Test time limit. So this kills a test binary that is
 # still at exec (no CPU used, under 1 MB in memory) after 2 minutes, and the
-# packages it held are run once more below. A healthy check takes seconds.
+# packages it held are run once more below, once new programs start again.
+# A healthy check takes seconds.
 watch_exec() {
 	seen= # pid:checks for each binary found at exec so far
 	while sleep 20 >/dev/null 2>&1; do
@@ -94,6 +125,36 @@ watch_exec() {
 	done
 }
 
+# wait_exec waits, for up to 5 minutes, until macOS starts a new program
+# again: it builds a small one that no check has seen and runs it. Running
+# the stuck packages again straight away would only queue them behind the
+# same stalled checks.
+wait_exec() {
+	probe=$GOTMPDIR/probe
+	mkdir -p "$probe"
+	printf 'package main\n\nvar id string\n\nfunc main() { println(id) }\n' >"$probe/main.go"
+	waited=0
+	while [ "$waited" -lt 300 ]; do
+		go build -o "$probe/probe" -ldflags "-X main.id=$$-$waited-$(date +%s)" "$probe/main.go" || return 0
+		"$probe/probe" >/dev/null 2>&1 &
+		pid=$!
+		i=0
+		while [ "$i" -lt 30 ] && kill -0 "$pid" 2>/dev/null; do
+			sleep 2
+			i=$((i + 1))
+		done
+		if kill -0 "$pid" 2>/dev/null; then
+			kill -KILL "$pid" 2>/dev/null || true
+			wait "$pid" 2>/dev/null || true
+			waited=$((waited + i * 2))
+			echo "== check.sh: macOS still doesn't start new programs (waited ${waited}s)"
+		else
+			wait "$pid" 2>/dev/null || true
+			return 0
+		fi
+	done
+}
+
 # run_tests PACKAGE... runs go test and writes its exit status to $status.
 run_tests() {
 	watcher=
@@ -101,7 +162,7 @@ run_tests() {
 		watch_exec </dev/null &
 		watcher=$!
 	fi
-	if go test $nocache -timeout "$timeout" $short "$@" 2>&1; then
+	if go test $nocache $p $work -timeout "$timeout" $short "$@" 2>&1; then
 		echo 0 >"$status"
 	else
 		echo $? >"$status"
@@ -124,9 +185,14 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
 		fi
 	done
 	if [ -n "$rerun" ]; then
+		wait_exec
 		echo "== go test again:$rerun"
 		: >"$stuck"
-		run_tests $rerun | tee "$out"
+		# go test would link the same bytes again, and syspolicyd can keep
+		# holding a file it got stuck on while it lets others through. An
+		# -X for a variable no package has changes only the build ID, so
+		# each binary is a new file to it.
+		run_tests "-ldflags=-X=checksh.rerun=$$-$(date +%s)" $rerun | tee "$out"
 	fi
 fi
 if [ "$(cat "$status")" != 0 ]; then

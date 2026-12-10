@@ -78,10 +78,23 @@ When the test setup itself fails in a task (a timeout, a flaky or slow test), th
 rather than changing `scripts/check.sh`; see
 [CLAUDE.md](CLAUDE.md#when-the-test-setup-fails).
 
-On macOS, Gatekeeper (`syspolicyd`) checks every newly built test binary before it starts. When
-many start at once, `syspolicyd` sometimes crashes, and the binaries it was checking never start.
-`scripts/check.sh` kills a test binary that is still waiting to start after 2 minutes, prints
-`never started (stuck at exec …)`, and runs those packages once more. To avoid the wait, exempt
+On macOS, Gatekeeper (`syspolicyd`) checks every newly built test binary before it starts, with a
+request to Apple's notarization service, and keeps scanning it after it starts. It crashes when a
+binary it is scanning is deleted, so `scripts/check.sh` keeps the test binaries until it ends.
+When `syspolicyd` crashes, or those requests time out, the binaries it was checking don't start. `scripts/check.sh` kills a test binary that is still
+waiting to start after 2 minutes, prints `never started (stuck at exec …)`, waits (up to 5
+minutes) until a new program starts again, and runs those packages once more, linked so that
+each binary is a new file to `syspolicyd`. The check runs one binary
+at a time for the whole machine, and the wait counts against go test's timeout, so with several
+worktrees testing at once even a tiny package can take minutes. On macOS `scripts/check.sh`
+therefore runs half as many packages at once as there are CPUs. Change that with
+`DASH_TEST_PARALLEL`:
+
+```sh
+DASH_TEST_PARALLEL=4 ./scripts/check.sh
+```
+
+To avoid the wait, exempt
 the app that runs your tests: add it under **System Settings → Privacy & Security → Developer
 Tools**. If Terminal isn't listed there, run this once:
 
