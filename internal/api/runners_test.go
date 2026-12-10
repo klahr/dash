@@ -18,6 +18,7 @@ import (
 	"github.com/klahr/dash/internal/gitops"
 	"github.com/klahr/dash/internal/model"
 	"github.com/klahr/dash/internal/peer"
+	"github.com/klahr/dash/internal/queue"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/testbin"
 	"github.com/klahr/dash/internal/tunnel"
@@ -600,6 +601,70 @@ func TestRunnerOnlyTakesWorkForLinkedProjects(t *testing.T) {
 		t.Errorf("hub task route for a user: %d %s", rec.Code, rec.Body)
 	}
 
+}
+
+// The runner answers the hub's cancel and approve with its copy's revision
+// after the change (dispatch.Ack): the hub ignores reports built before, so
+// one from before a cancel can't move the canceled task back.
+func TestRunnerAcksCancelAndApproveWithNewRevision(t *testing.T) {
+	parallel(t)
+
+	s, h, remote := runnerSide(t, 7)
+	s.Merges = queue.NewMergeQueue(raw(s), s.Git, s.Hub, &queue.TodoLog{Root: t.TempDir()}, 4) // not run: approve only enqueues
+	b, _ := json.Marshal(dispatch.Link{Name: "Shared App", RemoteURL: remote, DefaultBranch: "main", OrgID: 7})
+	if w := send(h, "PUT", "/api/hub/projects/hub-p1", string(b)); w.Code != http.StatusCreated {
+		t.Fatalf("link: %d %s", w.Code, w.Body)
+	}
+	b, _ = json.Marshal(dispatch.Task{For: []int64{runnerOwnerID}, HubTodoID: "hub-t1", HubProjectID: "hub-p1", Title: "t", Prompt: "do it"})
+	w := send(h, "POST", "/api/hub/tasks", string(b))
+	var acc dispatch.Accepted
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &acc) != nil {
+		t.Fatalf("task: %d %s", w.Code, w.Body)
+	}
+	set := func(f func(x *model.Todo)) model.Todo {
+		t.Helper()
+		td, err := raw(s).UpdateTodo(acc.ID, func(x *model.Todo) error { f(x); return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return td
+	}
+	ack := func(path string) dispatch.Ack {
+		t.Helper()
+		w := send(h, "POST", "/api/hub/tasks/hub-t1/"+path, "")
+		var a dispatch.Ack
+		if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &a) != nil {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		return a
+	}
+
+	// Not started yet (no worker has it): canceled, it goes back to draft.
+	a := ack("cancel")
+	td, _ := raw(s).GetTodo(acc.ID)
+	if td.Status != model.StatusDraft {
+		t.Errorf("canceled copy is %s, want draft", td.Status)
+	}
+	if a.Rev <= acc.Rev || a.Rev != td.Revision() {
+		t.Errorf("cancel's answer has Rev %d; accepted %d, canceled %d", a.Rev, acc.Rev, td.Revision())
+	}
+
+	// Queued again, and Claude finished it: in review, approved.
+	set(func(x *model.Todo) { x.Status = model.StatusQueued })
+	inReview := set(func(x *model.Todo) {
+		x.Status = model.StatusReview
+		x.Worktree = &model.Worktree{Path: t.TempDir(), Branch: "dash/t", BaseBranch: "main"}
+	})
+	a = ack("approve")
+	td, _ = raw(s).GetTodo(acc.ID)
+	if td.Status != model.StatusMerging {
+		t.Errorf("approved copy is %s, want merging", td.Status)
+	}
+	// The merge queue numbers its place after (a newer revision still): the
+	// answer is the approval's, newer than any report built in review.
+	if a.Rev <= inReview.Revision() || a.Rev > td.Revision() {
+		t.Errorf("approve's answer has Rev %d; in review %d, approved %d", a.Rev, inReview.Revision(), td.Revision())
+	}
 }
 
 // The runner's copy of a hub project follows the hub's review settings:

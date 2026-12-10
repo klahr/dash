@@ -78,6 +78,34 @@ func TestStaleReportAfterApproveIsIgnored(t *testing.T) {
 	}
 }
 
+// Canceled while running: the runner answers with its revision once
+// canceled. A report it built just before (Claude had finished: in review)
+// doesn't move the canceled task to review; the runner's report of the
+// cancel does apply.
+func TestStaleReportAfterCancelIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	fx := newFixture(t)
+	td := onLaptop(t, fx, model.StatusInProgress, 100)
+	fx.fleet.mu.Lock()
+	fx.fleet.ackRev = 120
+	fx.fleet.mu.Unlock()
+	if err := fx.d.Cancel(context.Background(), td); err != nil {
+		t.Fatal(err)
+	}
+	if got := fx.get(t, td.ID); got.RunnerRev != 120 {
+		t.Fatalf("runner rev after the cancel = %d, want 120", got.RunnerRev)
+	}
+	report(t, fx.d, "laptop", TaskState{HubTodoID: td.ID, ID: "r1", Status: model.StatusReview, Summary: "done", Rev: 110})
+	if got := fx.get(t, td.ID); got.Status != model.StatusInProgress || got.Summary == "done" {
+		t.Fatalf("after a report built before the cancel: %s %q, want in_progress", got.Status, got.Summary)
+	}
+	report(t, fx.d, "laptop", TaskState{HubTodoID: td.ID, ID: "r1", Status: model.StatusFailed, Error: "canceled", Rev: 130})
+	if got := fx.get(t, td.ID); got.Status != model.StatusFailed || got.Error != "canceled" {
+		t.Fatalf("after the runner's report of the cancel: %s %q, want failed (canceled)", got.Status, got.Error)
+	}
+}
+
 // An older runner sends no revision, in its reports nor its answers: its
 // reports apply as they come, as before.
 func TestReportWithoutRevisionAppliesAsBefore(t *testing.T) {
