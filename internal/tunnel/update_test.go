@@ -125,6 +125,15 @@ func TestUpdateWaitsUntilIdleAndSurvivesReconnects(t *testing.T) {
 	if u := th.runner(t, creds.ID).Update; u == nil || u.Phase != UpdateWaiting || u.Target != "1.3.0" || u.Auto {
 		t.Fatalf("update %+v, want waiting for 1.3.0", u)
 	}
+	first := th.runner(t, creds.ID).Update
+
+	// Asking again while it waits is fine, and changes nothing.
+	if err := th.StartUpdate(creds.ID); err != nil {
+		t.Fatalf("asking again while it waits: %v", err)
+	}
+	if u := th.runner(t, creds.ID).Update; u == nil || *u != *first {
+		t.Fatalf("after asking again: update %+v, want %+v", u, first)
+	}
 
 	// Busy: it isn't told yet.
 	busy := 2
@@ -168,6 +177,24 @@ func TestUpdateWaitsUntilIdleAndSurvivesReconnects(t *testing.T) {
 	th.connectAs(t, creds, "1.3.0", ur.handler())
 	if r := th.runner(t, creds.ID); r.Update != nil || r.UpdateError != "" {
 		t.Fatalf("after updating: %+v %q", r.Update, r.UpdateError)
+	}
+}
+
+// A runner already on the hub's release (with or without a leading "v")
+// isn't put in maintenance mode.
+func TestStartUpdateRefusesARunnerOnTheRelease(t *testing.T) {
+	t.Parallel()
+
+	th := newTestHub(t)
+	th.Release = "1.3.0"
+	creds := th.register(t, "work")
+	th.connectAs(t, creds, "v1.3.0", (&updatingRunner{}).handler())
+
+	if err := th.StartUpdate(creds.ID); !errors.Is(err, ErrUpToDate) {
+		t.Fatalf("updating a runner on the release: %v, want ErrUpToDate", err)
+	}
+	if u := th.runner(t, creds.ID).Update; u != nil {
+		t.Fatalf("update %+v, want none", u)
 	}
 }
 
