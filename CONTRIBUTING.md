@@ -84,7 +84,19 @@ binary it is scanning is deleted, so `scripts/check.sh` keeps the test binaries 
 When `syspolicyd` crashes, or those requests time out, the binaries it was checking don't start. `scripts/check.sh` kills a test binary that is still
 waiting to start after 2 minutes, prints `never started (stuck at exec …)`, waits (up to 5
 minutes) until a new program starts again, and runs those packages once more, linked so that
-each binary is a new file to `syspolicyd`. The check runs one binary
+each binary is a new file to `syspolicyd`.
+
+After each crash, launchd waits longer before it starts `syspolicyd` again: up to 20 minutes once
+it has crashed many times in a row. Until then no new program starts on the Mac, not even a signed
+one. `scripts/check.sh` then prints `macOS's syspolicyd isn't running`, kills a test binary that
+is waiting to start after 40 seconds rather than 2 minutes, and fails rather than running those
+packages again. See how often it has crashed since the Mac started:
+
+```sh
+launchctl print system/com.apple.security.syspolicy | grep -E 'state|crashes|minimum runtime'
+```
+
+Restarting the Mac resets the wait. The check runs one binary
 at a time for the whole machine, and the wait counts against go test's timeout, so with several
 worktrees testing at once even a tiny package can take minutes. On macOS `scripts/check.sh`
 therefore runs half as many packages at once as there are CPUs. Change that with

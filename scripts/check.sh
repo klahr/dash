@@ -105,19 +105,28 @@ trap 'rm -rf "$out" "$status" "$stuck" "$GOTMPDIR"' EXIT
 # That outlasts the Test time limit. So this kills a test binary that is
 # still at exec (no CPU used, under 1 MB in memory) after 2 minutes, and the
 # packages it held are run once more below, once new programs start again.
+# While launchd holds back a crashed syspolicyd (see syspolicyd_down) it
+# kills them after 40 seconds instead: none will start in time, and the run
+# should fail with the reason rather than at the Test time limit.
 # A healthy check takes seconds.
 watch_exec() {
 	seen= # pid:checks for each binary found at exec so far
+	told= # set once syspolicyd_down has said why
 	while sleep 20 >/dev/null 2>&1; do
 		now=
+		limit=6
 		for pid in $(ps -A -o pid=,rss=,time=,command= | awk -v dir="$GOTMPDIR/" '
 			index($4, dir) == 1 && $4 ~ /\.test$/ && $2 < 1024 && $3 ~ /^0:00\.0/ { print $1 }'); do
 			n=$(printf '%s\n' $seen | awk -F : -v p="$pid" '$1 == p { n = $2 } END { print n + 1 }')
 			now="$now $pid:$n"
-			if [ "$n" -ge 6 ]; then
+			if [ "$n" -ge 2 ] && [ "$limit" = 6 ] && syspolicyd_down >/dev/null; then
+				limit=2
+				if [ -z "$told" ]; then syspolicyd_down; told=1; fi
+			fi
+			if [ "$n" -ge "$limit" ]; then
 				bin=$(ps -o command= -p "$pid" | awk '{ print $1 }')
 				kill -KILL "$pid" 2>/dev/null || continue
-				echo "== check.sh: $(basename "$bin") never started (stuck at exec for 2m, macOS's syspolicyd); killed it"
+				echo "== check.sh: $(basename "$bin") never started (stuck at exec for $((n * 20))s, macOS's syspolicyd); killed it"
 				basename "$bin" .test >>"$stuck"
 			fi
 		done
@@ -125,15 +134,34 @@ watch_exec() {
 	done
 }
 
+# syspolicyd_down succeeds when launchd holds back syspolicyd's restart
+# after a crash ("spawn scheduled"; when idle it may just not be running),
+# and prints why. syspolicyd keeps crashing (a segfault in
+# Security::Universal::architecture when a file it checks is gone), and
+# after each quick crash launchd waits longer to start it again: up to 20
+# minutes ("minimum runtime = 1200") once it has crashed many times in a
+# row. Until it is back, no new program starts on the Mac, signed or not,
+# so neither waiting nor running the packages again fits in the Test time
+# limit. Any user may run launchctl print.
+syspolicyd_down() {
+	info=$(launchctl print system/com.apple.security.syspolicy 2>/dev/null) || return 1
+	printf '%s\n' "$info" | grep -q '^[[:space:]]*state = spawn scheduled$' || return 1
+	crashes=$(printf '%s\n' "$info" | awk -F ' = ' '$1 ~ /successive crashes$/ { print $2 }')
+	delay=$(printf '%s\n' "$info" | awk -F ' = ' '$1 ~ /^[[:space:]]*minimum runtime$/ { print $2 }')
+	echo "== check.sh: macOS's syspolicyd isn't running: it crashed ${crashes:-?} times in a row, and launchd waits up to ${delay:-?}s to start it again. Until then no new program starts on this Mac. See CONTRIBUTING.md (syspolicyd)."
+}
+
 # wait_exec waits, for up to 5 minutes, until macOS starts a new program
 # again: it builds a small one that no check has seen and runs it. Running
 # the stuck packages again straight away would only queue them behind the
-# same stalled checks.
+# same stalled checks. It fails at once while launchd holds syspolicyd
+# back: that can last 20 minutes.
 wait_exec() {
+	if syspolicyd_down >/dev/null; then return 1; fi
+	waited=0
 	probe=$GOTMPDIR/probe
 	mkdir -p "$probe"
 	printf 'package main\n\nvar id string\n\nfunc main() { println(id) }\n' >"$probe/main.go"
-	waited=0
 	while [ "$waited" -lt 300 ]; do
 		go build -o "$probe/probe" -ldflags "-X main.id=$$-$waited-$(date +%s)" "$probe/main.go" || return 0
 		"$probe/probe" >/dev/null 2>&1 &
@@ -184,8 +212,14 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
 			break
 		fi
 	done
-	if [ -n "$rerun" ]; then
-		wait_exec
+	# While syspolicyd is down, running them again would only get them
+	# stuck again, past the Test time limit: stop now, and say why.
+	if [ -n "$rerun" ] && ! wait_exec; then
+		{
+			syspolicyd_down || true
+			echo "== check.sh: not running$rerun again: they would not start either"
+		} | tee -a "$out"
+	elif [ -n "$rerun" ]; then
 		echo "== go test again:$rerun"
 		: >"$stuck"
 		# go test would link the same bytes again, and syspolicyd can keep
