@@ -9,15 +9,16 @@ permissions: {}
 
 jobs:
   # CI isn't run again here. The tagged commit must be on main, where the push
-  # already ran ci.yml, and these checks from that run must have passed. Keep
-  # the names in step with the jobs' name: in ci.yml. Waits up to 20 minutes
-  # for checks still running. govulncheck runs again, so a vulnerability
-  # published since the merge still stops a release.
+  # already ran ci.yml, and that run must have passed. Only the push run of
+  # ci.yml on main counts: not a pull_request run on the same commit, nor
+  # another workflow with jobs of the same names. Waits up to 20 minutes for a
+  # run still going. govulncheck runs again, so a vulnerability published
+  # since the merge still stops a release.
   verify:
     name: Verify CI
     runs-on: ubuntu-latest
     permissions:
-      checks: read
+      actions: read
       contents: read
     steps:
       - name: Tagged commit is on main
@@ -42,39 +43,28 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          required=("Go" "Docker image" "GoReleaser config")
           deadline=$((SECONDS + 20 * 60))
           while :; do
-            # Only GitHub Actions' check runs; the latest run of each name.
-            runs=$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-              --jq '.check_runs[] | select(.app.slug == "github-actions") | {name, id, status, conclusion}' | jq -s .)
-            pending=() failed=()
-            for name in "${required[@]}"; do
-              run=$(jq -c --arg n "$name" '[.[] | select(.name == $n)] | max_by(.id)' <<<"$runs")
-              status=$(jq -r '.status // "missing"' <<<"$run")
-              conclusion=$(jq -r '.conclusion // ""' <<<"$run")
-              echo "$name: $status $conclusion"
-              if [ "$status" != completed ]; then
-                pending+=("$name ($status)")
-              elif [ "$conclusion" != success ]; then
-                failed+=("$name ($conclusion)")
-              fi
-            done
-            if [ ${#pending[@]} -eq 0 ] || [ $SECONDS -ge $deadline ]; then
+            # The push runs of ci.yml on main for this commit; the newest one.
+            # A re-run keeps its run's id, and status shows the latest attempt.
+            # Its conclusion is success only when every job in ci.yml passed.
+            run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=100" \
+              --jq '[.workflow_runs[] | select(.head_sha == env.SHA and .event == "push" and .head_branch == "main" and .path == ".github/workflows/ci.yml")] | max_by(.id) // {} | {id, status, conclusion}')
+            status=$(jq -r '.status // "missing"' <<<"$run")
+            conclusion=$(jq -r '.conclusion // ""' <<<"$run")
+            echo "CI (push run of ci.yml on main): $status $conclusion"
+            if [ "$status" = completed ] || [ $SECONDS -ge $deadline ]; then
               break
             fi
-            echo "Waiting for: ${pending[*]}"
+            echo "Waiting for CI ($status)"
             sleep 30
           done
-          problems=("${failed[@]}" "${pending[@]}")
-          if [ ${#problems[@]} -gt 0 ]; then
-            for p in "${problems[@]}"; do
-              echo "::error::CI check $p didn't pass on $SHA."
-            done
+          if [ "$status" != completed ] || [ "$conclusion" != success ]; then
+            echo "::error::The push run of ci.yml on main didn't pass on $SHA ($status $conclusion)."
             echo "::error::Re-run CI on this commit in GitHub Actions (for example a cancelled run), then re-run this Release workflow."
             exit 1
           fi
-          echo "All CI checks passed on $SHA."
+          echo "CI passed on $SHA: $(jq -r .id <<<"$run")"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
