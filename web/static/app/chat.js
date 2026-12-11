@@ -462,11 +462,12 @@ function chatTurns(c, { stale, onState }) {
   // puts them when the chat is loaded again: the server has saved the answer
   // with them by now (by the time a stopped one's card is used, at least),
   // so their Queue and Discard can note what they did.
+  const replyKept = (cur) => !!cur.content || cur.tasks.length > 0 || cur.images.length > 0;
   c.settleTurn = (cur, { stopped = false, failed = false } = {}) => {
     endPending(cur, { stopped });
     for (const card of c.cards(cur.tasks)) cur.el.append(entering(card));
     if (stopped) cur.el.append(stoppedNote());
-    const kept = !!cur.content || cur.tasks.length > 0 || cur.images.length > 0;
+    const kept = replyKept(cur);
     const row = kept ? c.actionRow(cur.content, stopped ? null : cur.usage, new Date().toISOString()) : null;
     if (row) cur.el.append(entering(row));
     // A finished answer is read aloud, with Spoken replies on.
@@ -533,12 +534,13 @@ function chatTurns(c, { stale, onState }) {
   };
 
   // stop ends the reply streaming now. What it said so far stays (the server
-  // saves it too); a reply with nothing in it yet takes its question back out.
+  // saves it too); a reply with nothing in it yet takes its question back out
+  // (and the server drops what text reached it meanwhile).
   function stop() {
     const cur = c.current;
     if (!cur) return;
     if (cur.shell) return c.shell.stop(cur);
-    cancelTurn(c.ws);
+    cancelTurn(c.ws, !replyKept(cur));
     c.settleTurn(cur, { stopped: true });
   }
   c.stop = stop;

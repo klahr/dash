@@ -401,6 +401,41 @@ func TestTodoChatStopKeepsPartialReply(t *testing.T) {
 	})
 }
 
+// A reply stopped before the page showed any of it (a "cancel" with
+// "unseen") saves nothing, even though its first text reached the server:
+// the page took the question back out, and its next message, written on the
+// chat without it, isn't refused as stale.
+func TestTodoChatStopUnseenReply(t *testing.T) {
+	parallel(t)
+
+	s, _, p := boardServer(t)
+	s.Chat = partialChat{}
+	td, err := raw(s).CreateTodo(model.Todo{ProjectID: p.ID, Title: "t", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := chatSocket(t, s)
+	if err := conn.WriteJSON(map[string]any{"type": "send", "project": p.ID, "todo": td.ID, "base": 0, "messages": []agent.ChatMessage{{Role: "user", Content: "q"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var d agent.ChatDelta
+	if err := conn.ReadJSON(&d); err != nil || d.Kind != "text" {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "cancel", "unseen": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "send", "project": p.ID, "todo": td.ID, "base": 0, "messages": []agent.ChatMessage{{Role: "user", Content: "q2"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.ReadJSON(&d); err != nil || d.Kind != "text" {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	if got := raw(s).TodoChat(td.ID); len(got) != 0 {
+		t.Fatalf("saved %+v", got)
+	}
+}
+
 // Stopping a task chat's reply before it said anything saves nothing.
 func TestTodoChatStopBeforeReply(t *testing.T) {
 	parallel(t)

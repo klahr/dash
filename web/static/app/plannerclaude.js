@@ -256,7 +256,7 @@ function settle({ why = "", stopped = false } = {}) {
 // stop ends the reply now.
 function stop() {
   if (!ch.cur) return;
-  cancelTurn(ch.ws);
+  cancelTurn(ch.ws, !ch.cur.content);
   settle({ stopped: true });
 }
 

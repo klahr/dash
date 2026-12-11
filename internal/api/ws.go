@@ -34,6 +34,7 @@ import (
 //
 //	client → {"type":"send","project":"<id>","todo":"<id>","messages":[{"role":"user","content":"…"}, …]}
 //	client → {"type":"cancel"} stops the reply streaming, keeping what it said so far
+//	           with "unseen": true (the page shows none of the reply yet), its text isn't kept: the question comes back out, as on the page
 //	client → {"type":"permission","id":"<id>","decision":"allow"|"deny","answers":{question: answer}} (answers only for AskUserQuestion)
 //	client → {"type":"shell","id":"<id>","project":"<id>","todo":"<id>","messages":[…, {"role":"user","content":"!<command>"}]}
 //	server → {"kind":"thinking"|"text"|"done"|"error","text":"…"}
@@ -147,8 +148,9 @@ type chatSession struct {
 	// cancelTurn cuts the running turn short.
 	cancelTurn context.CancelFunc
 	// stopTurn marks the running turn stopped by the user (a "cancel"), which
-	// keeps what it said so far, before cancelTurn cuts it short.
-	stopTurn func()
+	// keeps what it said so far (unless unseen), before cancelTurn cuts it
+	// short.
+	stopTurn func(unseen bool)
 	// turnDone closes when the last turn has finished saving.
 	turnDone <-chan struct{}
 
@@ -167,7 +169,7 @@ func newChatSession(s *Server, r *http.Request, sv *service, ctx context.Context
 		approvals:  &chatApprovals{send: send, timeout: chatApprovalTimeout},
 		relay:      &chatRelay{},
 		cancelTurn: func() {},
-		stopTurn:   func() {},
+		stopTurn:   func(bool) {},
 		turnDone:   idle,
 	}
 }
@@ -182,7 +184,7 @@ func (cs *chatSession) handle(msg chatRequest) {
 		}
 		return
 	case "cancel":
-		cs.stopTurn()
+		cs.stopTurn(msg.Unseen)
 	}
 	cs.cancelTurn()
 	if msg.Type != "send" && msg.Type != "shell" {
@@ -237,7 +239,7 @@ func (cs *chatSession) startShellTurn(msg chatRequest) {
 	}
 	turnCtx := cs.beginTurn(ct, msg)
 	_, saveIfNewest := cs.newTurn(ct.save)
-	cs.stopTurn = func() {}
+	cs.stopTurn = func(bool) {}
 	sh := chatShell{chatter: ct.chatter, dir: ct.dir, command: command, id: msg.ID, timeout: cs.s.ChatCommandTimeout, send: cs.send}
 	cs.turnDone = runShellTurn(turnCtx, sh, ct.history, ct.running, saveIfNewest)
 }
@@ -250,8 +252,8 @@ func (cs *chatSession) startClaudeTurn(msg chatRequest) {
 	}
 	turnCtx := cs.beginTurn(ct, msg)
 	seq, saveIfNewest := cs.newTurn(ct.save)
-	var stopped atomic.Bool
-	cs.stopTurn = func() { stopped.Store(true) }
+	var stopped turnStop
+	cs.stopTurn = stopped.stop
 	// suggestNext guesses the user's next message once the reply is
 	// saved. A runner answering its hub leaves that to the hub, which
 	// asks it as a short call. The turn's context ends with the next
@@ -359,6 +361,19 @@ type chatRequest struct {
 	// short of what is saved, and the messages after it are dropped, so
 	// the turn is sent again, edited or retried.
 	Rewind bool `json:"rewind"`
+	// Unseen, with "cancel", says the page shows none of the reply yet: it
+	// took the question back out, so the stopped turn doesn't save the text
+	// that reached the server meanwhile (see turnStop).
+	Unseen bool `json:"unseen"`
+}
+
+// turnStop marks a Claude turn stopped by the user, and whether the page
+// had seen any of its reply then.
+type turnStop struct{ stopped, unseen atomic.Bool }
+
+func (t *turnStop) stop(unseen bool) {
+	t.unseen.Store(unseen)
+	t.stopped.Store(true)
 }
 
 // general reports whether m is for the general chat, not a project's, a task's or a goal's.
@@ -932,7 +947,7 @@ func runShellTurn(ctx context.Context, sh chatShell, history []agent.ChatMessage
 // the user stopped it. The channel closes when it has finished saving.
 // suggestNext, if set, is given the saved conversation of a reply that is
 // done, and what the reply did with its tools (see sendSuggestion).
-func (s *Server) runClaudeTurn(ctx context.Context, c Caller, ct chatSetup, stopped *atomic.Bool, send func(agent.ChatDelta), saveIfNewest func([]agent.ChatMessage), suggestNext func([]agent.ChatMessage, []string)) <-chan struct{} {
+func (s *Server) runClaudeTurn(ctx context.Context, c Caller, ct chatSetup, stopped *turnStop, send func(agent.ChatDelta), saveIfNewest func([]agent.ChatMessage), suggestNext func([]agent.ChatMessage, []string)) <-chan struct{} {
 	history := ct.history
 	if ct.general {
 		ct.saveLogged(history)
@@ -969,11 +984,15 @@ func (s *Server) runClaudeTurn(ctx context.Context, c Caller, ct chatSetup, stop
 			}
 			send(d)
 		})
-		if stopped.Load() && !t.saved {
+		if stopped.stopped.Load() && !t.saved {
 			// Stopped by the user: keep what it said so far, as the client
-			// does, or (with nothing said) take the question back out.
+			// does, or (with nothing said) take the question back out. Text
+			// the page hadn't shown yet isn't kept: the page took the
+			// question back out, and its next turn's base must match. Tasks
+			// and files made are kept all the same (the page reloads as
+			// stale and shows them).
 			switch {
-			case t.reply.Len() > 0 || t.kept():
+			case t.kept() || (t.reply.Len() > 0 && !stopped.unseen.Load()):
 				saveIfNewest(t.answered())
 			case ct.general && len(history) > 0:
 				saveIfNewest(history[:len(history)-1])

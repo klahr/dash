@@ -221,10 +221,12 @@ export function endPending(cur, { stopped = false } = {}) {
 export const stoppedNote = () => h("div", { class: "msg-stopped" }, "Stopped");
 
 // cancelTurn asks the server, over the chat's socket ws, to stop the reply
-// streaming. A turn still waiting for the socket to open was never sent (see
-// sendWhenOpen): there is nothing to cancel.
-export function cancelTurn(ws) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "cancel" }));
+// streaming. With unseen (the page shows none of the reply, and takes its
+// question back out) the server doesn't keep the text it already has either,
+// so the saved chat stays as the page shows it. A turn still waiting for the
+// socket to open was never sent (see sendWhenOpen): there is nothing to cancel.
+export function cancelTurn(ws, unseen = false) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "cancel", ...(unseen && { unseen: true }) }));
 }
 
 // stopPressed says whether submit event e, while a reply streams, stops it:
