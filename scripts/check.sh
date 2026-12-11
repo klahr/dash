@@ -226,7 +226,14 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
 		# holding a file it got stuck on while it lets others through. An
 		# -X for a variable no package has changes only the build ID, so
 		# each binary is a new file to it.
-		run_tests "-ldflags=-X=checksh.rerun=$$-$(date +%s)" $rerun | tee "$out"
+		# When most packages got stuck, running them all again at once
+		# queues them behind each other at syspolicyd, and the watchdog
+		# kills them again for the time they spent in that queue.
+		# exec-gate.sh lets one binary at a time wait at exec, so each
+		# only waits for its own check; they still run side by side once
+		# started. -exec turns off go test's cache, which these packages
+		# missed anyway. /bin/sh runs it, so the script isn't checked too.
+		run_tests -exec="/bin/sh '$PWD/scripts/exec-gate.sh'" "-ldflags=-X=checksh.rerun=$$-$(date +%s)" $rerun | tee "$out"
 	fi
 fi
 if [ "$(cat "$status")" != 0 ]; then

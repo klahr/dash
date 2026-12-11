@@ -84,7 +84,9 @@ binary it is scanning is deleted, so `scripts/check.sh` keeps the test binaries 
 When `syspolicyd` crashes, or those requests time out, the binaries it was checking don't start. `scripts/check.sh` kills a test binary that is still
 waiting to start after 2 minutes, prints `never started (stuck at exec …)`, waits (up to 5
 minutes) until a new program starts again, and runs those packages once more, linked so that
-each binary is a new file to `syspolicyd`.
+each binary is a new file to `syspolicyd`. That second run starts their test binaries one at a
+time ([`scripts/exec-gate.sh`](scripts/exec-gate.sh)), so none is killed for the time it waited
+behind the others.
 
 After each crash, launchd waits longer before it starts `syspolicyd` again: up to 20 minutes once
 it has crashed many times in a row. Until then no new program starts on the Mac, not even a signed
