@@ -8,7 +8,7 @@ import { desktop } from "./viewport.js";
 import { api, here, on } from "./api.js";
 import { ask, attempt, busy, fail, openSheet, toast } from "./dialogs.js";
 import { attachThumb, uploadFile } from "./attachments.js";
-import { state } from "./state.js";
+import { state, taskProject } from "./state.js";
 import { baseBranch, multi, projectKey } from "./events.js";
 import { selectProject } from "./projects.js";
 import { closable, title } from "./branches.js";
@@ -636,7 +636,7 @@ export const reworkLabel = (t) => closable(t) ? "Ask for changesâ€¦" : "Reworkâ€
 // preview's draw mode (and their notes) come along. Resolves true once sent.
 // The task's comments on its diff (Changes) go with them, before the notes.
 // p is t's project (Needs you sends rework to tasks of any project).
-export async function reworkTodo(t, text = "", p = state.project) {
+export async function reworkTodo(t, text = "", p = taskProject(t)) {
   const shot = shots.get(t.id);
   const value = [shot?.text.trim(), text].filter(Boolean).join("\n\n");
   const n = (state.todos.get(t.id) || t).comments?.length || 0;
@@ -656,12 +656,13 @@ export async function reworkTodo(t, text = "", p = state.project) {
 
 export async function revertTodo(t) {
   if (t.status !== "merged" || t.revert) throw new Error("Only merged tasks can be reverted.");
-  const pr = state.project?.merge_mode === "pr";
-  const pushes = state.project?.auto_push || !!state.project?.runs_on?.length;
+  const p = taskProject(t); // on the all-projects board, the task's own
+  const pr = p?.merge_mode === "pr";
+  const pushes = p?.auto_push || !!p?.runs_on?.length;
   const ok = await ask({
     title: `Revert "${title(t)}"?`,
-    body: pr ? `Opens a pull request that undoes this change on ${baseBranch(state.project)}.`
-      : `Adds a commit that undoes this change on ${baseBranch(state.project) || "the default branch"}${pushes ? " and pushes it" : ""}. If later work conflicts, Claude gets a task to undo it by hand.`,
+    body: pr ? `Opens a pull request that undoes this change on ${baseBranch(p)}.`
+      : `Adds a commit that undoes this change on ${baseBranch(p) || "the default branch"}${pushes ? " and pushes it" : ""}. If later work conflicts, Claude gets a task to undo it by hand.`,
     ok: pr ? "Open revert PR" : "Revert", danger: true,
   });
   if (!ok) return;

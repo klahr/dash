@@ -245,7 +245,9 @@ async function endDrag(t, target) {
 // renumbered 0..n; cards without a priority are never touched. inLane: t
 // was already in this lane, so a drop where it was changes nothing.
 async function reorder(t, laneKey, index, inLane = false) {
-  if (!Number.isFinite(index)) return; // dropped on a lane tab: no position
+  // Dropped on a lane tab: no position. Drawn all the same, as the board
+  // isn't during a drag: what came in meanwhile shows.
+  if (!Number.isFinite(index)) { renderBoard(); return; }
   // In Group by project, among the cards of t's row: its project's.
   const shown = laneItems()[laneKey].filter((x) => !grouping() || x.project_id === t.project_id);
   // The card sits where it was dropped (carddrag.js): a drop that changes

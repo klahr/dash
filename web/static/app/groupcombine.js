@@ -1,7 +1,7 @@
 import { fill, h, ib, plural } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, busy, guardDiscard, openSheet, toast } from "./dialogs.js";
-import { state } from "./state.js";
+import { state, taskProject } from "./state.js";
 import { renderBoard, title } from "./branches.js";
 import { picked, worstSeverity } from "./tags.js";
 
@@ -17,22 +17,29 @@ import { picked, worstSeverity } from "./tags.js";
 // group them all.
 export const GROUP_MANY = 8;
 
-// groupAndCombine asks how to group drafts ids (of the project open),
+// groupAndCombine asks how to group drafts ids (of one project: the open
+// one, or on the all-projects board the drafts' own),
 // with btn showing it's busy, and shows the proposal. before runs once the
 // proposal is in, before the sheet opens (e.g. to close the sheet btn is in).
 export async function groupAndCombine(ids, btn = null, { before } = {}) {
   ids = [...new Set(ids)].filter((id) => state.todos.get(id)?.status === "draft");
   if (ids.length < 2) throw new Error("Pick two or more drafts to group.");
-  const pid = state.project.id;
-  const ask = () => api("POST", `/api/projects/${pid}/todos/group`, { ids });
+  const drafts = ids.map((id) => state.todos.get(id));
+  const pid = drafts[0].project_id;
+  if (drafts.some((t) => t.project_id !== pid)) throw new Error("Pick drafts of one project to group.");
+  const prefix = taskProject(drafts[0])?.prefix || "";
+  const shown = () => (state.all ? "*all" : state.project?.id);
+  const at = shown();
+  const ask = () => api("POST", `/api/projects/${pid}/todos/group`, { ids }, prefix);
   const p = btn ? await busy(btn, ask, { label: "Grouping…" }) : await ask();
-  if (state.project?.id !== pid) return; // another project opened meanwhile
+  if (shown() !== at) return; // another project opened meanwhile
   before?.();
-  openProposal(p, ids, pid);
+  openProposal(p, ids, pid, prefix);
 }
 
-// openProposal shows proposal p of drafts ids in a sheet to edit and confirm.
-function openProposal(p, ids, pid) {
+// openProposal shows proposal p of drafts ids, of project pid on the computer
+// at prefix, in a sheet to edit and confirm.
+function openProposal(p, ids, pid, prefix) {
   const groups = (p.groups || []).map((g, i) => ({ name: g.name || `Group ${i + 1}`, ids: [...g.ids] }));
   let alone = [...(p.alone || [])];
   let edited = false;
@@ -127,7 +134,7 @@ function openProposal(p, ids, pid) {
           // Combine is locked too: the two would act on the same drafts.
           await busy(go, () => busy(keep, async () => {
             for (const g of ready()) {
-              await api("POST", `/api/projects/${pid}/todos/group-into`, { ids: g.ids, title: g.name });
+              await api("POST", `/api/projects/${pid}/todos/group-into`, { ids: g.ids, title: g.name }, prefix);
               groups.splice(groups.indexOf(g), 1);
               ids = ids.filter((id) => !g.ids.includes(id));
               for (const id of g.ids) picked.delete(id);
@@ -156,7 +163,7 @@ function openProposal(p, ids, pid) {
       const send = ready();
       if (!send.length) return;
       const total = ids.filter((id) => state.todos.get(id)?.status === "draft").length;
-      const out = await api("POST", `/api/projects/${pid}/todos/combine-groups`, { groups: send.map((g) => ({ name: g.name, ids: g.ids })) });
+      const out = await api("POST", `/api/projects/${pid}/todos/combine-groups`, { groups: send.map((g) => ({ name: g.name, ids: g.ids })) }, prefix);
       for (const g of send) for (const id of g.ids) picked.delete(id);
       edited = false;
       dialog.close("combine");

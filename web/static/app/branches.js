@@ -1366,8 +1366,9 @@ export function closedNoChanges(t) {
   return t.status === "merged" && !!t.no_changes && !t.merged_commit;
 }
 
-// closeTodo closes task t, in review without changes.
-export async function closeTodo(t, p = state.project) {
+// closeTodo closes task t, in review without changes. p is t's project (on
+// the all-projects board, its own: the call goes to its computer).
+export async function closeTodo(t, p = taskProject(t)) {
   if (await whileBusy(t, "Closing…", () => api("POST", `/api/todos/${t.id}/close`, null, p?.prefix || "")) === BUSY) return;
   toast("Closed");
 }
