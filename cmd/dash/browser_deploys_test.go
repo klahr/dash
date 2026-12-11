@@ -252,10 +252,11 @@ func TestBrowserDeploys(t *testing.T) {
 	// Still building: the deploy waits for it, with no question, and shows
 	// waiting for its build (on the card, the list and its pane, where an
 	// admin may deploy it anyway) until it passes; cancelled, it never goes.
+	// Its run's address isn't http(s), so its badge links nowhere (webURL).
 	h.putReleaseBuild(t, pid, "1.1.0", next, "building", model.CIRun{ID: 9, Workflow: "Release", Status: "in_progress",
-		SHA: next, Branch: "1.1.0", URL: "https://example.com/runs/9"})
+		SHA: next, Branch: "1.1.0", URL: "javascript:alert(1)"})
 	openPicker("open staging's Deploy again", "staging", build("1.1.0"))
-	b.waitJS("1.1.0 building", build("1.1.0")+`.dataset.build === "building"`)
+	b.waitJS("1.1.0 building, unlinked", build("1.1.0")+`.dataset.build === "building" && `+build("1.1.0")+`.tagName === "SPAN" && !`+build("1.1.0")+`.hasAttribute("href")`)
 	b.do("pick 1.1.0 again", chromedp.Click(chromedp.CSS(`dialog.sheet[open] .tag-pick-row[data-tag="1.1.0"] input`)))
 	b.waitJS("it says it waits; an admin may deploy anyway", okButton+`.textContent === "Deploy 1.1.0 once built" && `+
 		`!document.querySelector("dialog.sheet[open] .tag-pick-now").hidden && !document.querySelector("dialog.sheet[open] .tag-pick-now input").checked`)
@@ -266,7 +267,7 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the card says so, with Deploy anyway", `document.querySelector('#env-cards [data-env="staging"]').textContent.includes("deploys once its release build passes") && document.querySelector('#env-cards [data-env="staging"] [data-act="anyway"]')`)
 	b.until("open it", `!document.querySelector("#deploy-detail").hidden && document.querySelector("#dd-meta .status.d-waiting_build")`,
 		chromedp.Click(chromedp.CSS(`#deploy-list li .deploy-open`)))
-	b.waitJS("its build on the pane, and Deploy anyway", `document.querySelector("#dd-facts .tag-build")?.dataset.build === "building" && document.querySelector('#dd-actions [data-act="anyway"]')`)
+	b.waitJS("its build on the pane, unlinked, and Deploy anyway", `document.querySelector("#dd-facts .tag-build")?.dataset.build === "building" && document.querySelector("#dd-facts .tag-build").tagName === "SPAN" && !document.querySelector('#dd-facts .tag-build[href], #dd-facts a[href^="javascript"]') && document.querySelector('#dd-actions [data-act="anyway"]')`)
 	b.until("ask to cancel it", `document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.CSS(`#dd-actions [data-act=cancel]`)))
 	b.until("cancel it", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
 	b.waitJS("it no longer waits", `!document.querySelector("#deploy-list li .status.d-waiting_build")`)

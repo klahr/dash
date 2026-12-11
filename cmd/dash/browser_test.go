@@ -2240,13 +2240,36 @@ func TestBrowserPlanProject(t *testing.T) {
 	b := newBrowser(t, chrome)
 	b.signIn(h)
 
+	// Enter in the ask sheet (enterSubmits): in a question of many lines a
+	// plain Enter adds a line and Ctrl+Enter answers; in a one-line question
+	// Shift+Enter adds nothing and Enter answers.
+	askOpen := `document.querySelector("#ask-sheet").open && document.activeElement?.id === "ask-input"`
+	b.run("ask for a note", `import("/app/dialogs.js").then((m) => { window.e2eAsk = undefined; m.ask({ title: "A note to test Enter", input: true }).then((a) => { window.e2eAsk = a; }); }); true`)
+	b.waitJS("the question, its field focused", askOpen)
+	b.do("type, then Enter", chromedp.KeyEvent("a"), chromedp.KeyEvent(kb.Enter))
+	b.waitJS("a line added, not answered", `document.querySelector("#ask-input").value === "a\n" && document.querySelector("#ask-sheet").open && window.e2eAsk === undefined`)
+	b.do("Ctrl+Enter", chromedp.KeyEvent(kb.Enter, chromedp.KeyModifiers(chromedp.ModifierCtrl)))
+	b.waitJS("answered", `!document.querySelector("#ask-sheet").open && window.e2eAsk === "a"`)
+	b.run("ask for a name", `import("/app/dialogs.js").then((m) => { window.e2eAsk = undefined; m.ask({ title: "A name to test Enter", input: true, line: true }).then((a) => { window.e2eAsk = a; }); }); true`)
+	b.waitJS("the one-line question, its field focused", askOpen)
+	b.do("type, then Shift+Enter", chromedp.KeyEvent("b"), chromedp.KeyEvent(kb.Enter, chromedp.KeyModifiers(chromedp.ModifierShift)))
+	time.Sleep(300 * time.Millisecond)
+	b.waitJS("no line added, not answered", `document.querySelector("#ask-input").value === "b" && document.querySelector("#ask-sheet").open && window.e2eAsk === undefined`)
+	b.do("Enter", chromedp.KeyEvent(kb.Enter))
+	b.waitJS("answered", `!document.querySelector("#ask-sheet").open && window.e2eAsk === "b"`)
+
 	b.until("open Add project", `document.querySelector("#new-project-sheet").open`, chromedp.Click(chromedp.ID("side-new-project")))
 	b.until("choose Write a project brief", `!document.querySelector("#plan-home").hidden`, chromedp.Click(chromedp.CSS(`#new-project-nav [data-rail=plan]`)))
 	b.until("start a plan", `!document.querySelector("#plan-work").hidden`, chromedp.Click(chromedp.ID("plan-new")))
 	b.do("describe the idea",
 		chromedp.SendKeys(chromedp.ID("plan-idea"), "A recipe box for my family"),
 		chromedp.SendKeys(chromedp.ID("plan-name"), "recipes"))
-	b.until("start the interview", `document.querySelector(".plan-q-card")`, chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`)))
+	b.waitJS("Next ready, the name focused", `!document.querySelector("#plan-next").disabled && document.activeElement?.id === "plan-name"`)
+	// Enter in the one-line name goes on, on a touch screen's keyboard too.
+	b.run("a coarse pointer", `window.e2eMatchMedia = window.matchMedia; window.matchMedia = (q) => q === "(pointer: coarse)" ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : window.e2eMatchMedia.call(window, q); true`)
+	b.do("Enter in the name", chromedp.KeyEvent(kb.Enter))
+	b.run("a fine pointer again", `window.matchMedia = window.e2eMatchMedia; true`)
+	b.waitJS("the interview", `document.querySelector(".plan-q-card")`)
 	b.waitJS("the question, flagged as not mentioned, with the brief beside it", `document.querySelector(".plan-q-card.is-missing") &&
 		document.querySelector("#plan-live h1")?.textContent === "Fake plan" && document.querySelector("#plan-live .plan-open-mark") &&
 		document.querySelector(".plan-st.is-current")?.textContent.includes("Interview") &&

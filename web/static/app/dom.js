@@ -1,4 +1,5 @@
 import * as store from "./store.js";
+import { webURL } from "../weburl.js";
 
 // ------------------------------------------------------------------ DOM helpers, icons & clock format
 
@@ -157,11 +158,9 @@ export const factRow = (label, ...value) => [h("dt", {}, label), h("dd", {}, ...
 // fill replaces el's children like replaceChildren, but skips null/false kids
 // the way h() does (replaceChildren would print them as "null"/"false").
 export const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
-// webURL is href if it is an http(s) link, else "": a link from a runner, a
-// proxy or GitHub never becomes a javascript: one.
-export function webURL(href) {
-  try { return ["https:", "http:"].includes(new URL(href).protocol) ? href : ""; } catch { return ""; }
-}
+// webURL (in weburl.js) is href if it is an http(s) link, else "". extLink
+// is a link only for such an href, else a span with the same text.
+export { webURL };
 export const extLink = (href, ...kids) => webURL(href) ? h("a", { href, target: "_blank", rel: "noopener" }, ...kids) : h("span", {}, ...kids);
 
 // docsURL is the address of a page in docs/ ("releases.md#secrets").
@@ -196,31 +195,32 @@ export function fitHeight(ta) {
 // oneLine: the text has no lines, so Shift/Alt+Enter add none and a plain
 // Enter submits even on a touch keyboard. Either may be a function, asked
 // on each key.
-// The Enter that submitted mustn't also add a line to the emptied box: an
-// Enter delivered as a key and a separate character (as automation and some
-// IMEs do) types its line break after the keydown's preventDefault. Add it
-// after any keydown handler of input's own that may take Enter first.
+// The Enter that submitted (or a one-line Shift+Enter) mustn't add a line
+// to the box: an Enter delivered as a key and a separate character (as
+// automation and some IMEs do) types its line break after the keydown's
+// preventDefault. Add it after any keydown handler of input's own that may
+// take Enter first.
 export function enterSubmits(input, submit, { touchNewline = true, modOnly = false, oneLine = false } = {}) {
   const now = (v) => (typeof v === "function" ? v() : v);
-  let sentByEnter = false;
+  let noBreak = false;
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     const line = now(oneLine);
     if (e.shiftKey || e.altKey) {
-      if (line) e.preventDefault(); // no line to add
+      if (line) { e.preventDefault(); noBreak = true; } // no line to add
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
     if (!mod && !line && (now(modOnly) || (touchNewline && matchMedia("(pointer: coarse)").matches))) return;
     e.preventDefault();
-    sentByEnter = true;
+    noBreak = true;
     submit(e);
   });
   input.addEventListener("beforeinput", (e) => {
-    if (sentByEnter && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) e.preventDefault();
-    sentByEnter = false;
+    if (noBreak && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) e.preventDefault();
+    noBreak = false;
   });
-  input.addEventListener("keyup", (e) => { if (e.key === "Enter") sentByEnter = false; });
+  input.addEventListener("keyup", (e) => { if (e.key === "Enter") noBreak = false; });
 }
 // followTail shows text in a live log: when it only grew, just the new tail is
 // added, so a selection in it stays; otherwise it's replaced. A log that was

@@ -88,7 +88,59 @@ func TestBrowserCommitPreview(t *testing.T) {
 
 	// Stop, from the wide screen's bar.
 	b.do("a wide screen", chromedp.EmulateViewport(1400, 900))
-	b.until("stop it", `/isn't running/.test(document.querySelector("#pv-status").textContent)`, chromedp.Click(chromedp.ID("pv-stop")))
+
+	// The pane's checks of the session (GET …/try/log), answered by the page:
+	// tl.mode "502" or "404" answers so, "hold" holds the real answer until
+	// tl.held's function is called. With tl.holdStop, Stop's DELETE waits
+	// for tl.sendStop(). An "online" event makes the pane check at once.
+	runJS(t, b, `(() => {
+		if (window.__tl) return true;
+		const tl = window.__tl = { mode: "", hits: 0, held: [], released: 0, holdStop: false, sendStop: null }, real = window.fetch;
+		window.fetch = function (u, ...rest) {
+			const url = String(u?.url || u);
+			if (tl.holdStop && rest[0]?.method === "DELETE" && /\/try$/.test(url)) return new Promise((res) => { tl.sendStop = () => res(real.call(this, u, ...rest)); });
+			if (!tl.mode || !url.includes("/try/log")) return real.call(this, u, ...rest);
+			tl.hits++;
+			const answer = (status) => Promise.resolve(new Response(JSON.stringify({ error: "test" }), { status, headers: { "Content-Type": "application/json" } }));
+			if (tl.mode === "502") return answer(502);
+			if (tl.mode === "404") return answer(404);
+			return real.call(this, u, ...rest).then((r) => new Promise((res) => { tl.held.push(() => { tl.released++; res(r); }); }));
+		};
+		return true;
+	})()`)
+	running := `/Setting up and starting the server/.test(document.querySelector("#pv-status").textContent)`
+	stopped := `/isn't running/.test(document.querySelector("#pv-status").textContent)`
+	navStarting := `document.querySelector("#nav-preview .nav-pv-dot.starting:not([hidden])")`
+	navNone := `document.querySelector("#nav-preview .nav-pv-dot").hidden`
+	b.waitJS("running, the nav's Preview following it", running+` && `+navStarting)
+
+	// A check that fails otherwise than 404 (a tunnel's 502) keeps the session:
+	// the pane and the nav's Preview still follow it, and it checks again.
+	runJS(t, b, `window.__tl.mode = "502", window.dispatchEvent(new Event("online")), true`)
+	b.waitJS("two failed checks, still running", `window.__tl.hits >= 2 && `+running+` && `+navStarting)
+	// Only the server's 404 says it stopped.
+	runJS(t, b, `window.__tl.mode = "404", window.dispatchEvent(new Event("online")), true`)
+	b.waitJS("a 404: stopped, the nav's Preview too", stopped+` && `+navNone)
+	// It still runs on the runner: a real check finds it again.
+	runJS(t, b, `window.__tl.mode = "", window.dispatchEvent(new Event("online")), true`)
+	b.waitJS("found running again", running+` && `+navStarting)
+
+	// Checks on their way while it stops (one asked before Stop, one while its
+	// DELETE is on its way) answer "running" after it stopped: neither puts
+	// the stopped preview back.
+	runJS(t, b, `window.__tl.mode = "hold", window.__tl.holdStop = true, window.dispatchEvent(new Event("online")), true`)
+	b.waitJS("a check held", `window.__tl.held.length === 1`)
+	runJS(t, b, `document.querySelector("#pv-stop").click(), true`)
+	b.waitJS("Stop's DELETE held", `typeof window.__tl.sendStop === "function"`)
+	runJS(t, b, `window.dispatchEvent(new Event("online")), true`)
+	b.waitJS("a check during the stop held", `window.__tl.held.length === 2`)
+	runJS(t, b, `window.__tl.mode = "", window.__tl.holdStop = false, window.__tl.sendStop(), true`)
+	b.waitJS("stopped", stopped+` && `+navNone)
+	runJS(t, b, `window.__tl.held.forEach((f) => f()), true`)
+	b.waitJS("the held answers arrived", `window.__tl.released === 2`)
+	// Checked once, not waited for: a later check (a 404) would stop it again.
+	time.Sleep(300 * time.Millisecond)
+	b.run("still stopped", stopped+` && `+navNone)
 	st.Session = nil
 	api.must("GET", "/api/projects/"+pid+"/try", nil, http.StatusOK, &st)
 	if st.Session != nil {
