@@ -380,6 +380,7 @@ function renderBoardNow() {
   const board = $("#board");
   const scrolled = colScrolls(board), sizes = cardSizes(board);
   const anchor = pageAnchor(board);
+  board.style.minHeight = ""; // keepPageAnchor holds it again, as far as it is still needed
   board.classList.toggle("swim", grouping());
   if (grouping()) {
     // Group by project: a row per project (a swimlane), each with the columns.
@@ -409,27 +410,56 @@ function renderBoardNow() {
   renderReviewBadge();
 }
 
-// pageAnchor is the card at the top of the screen, under the board's header,
-// and where it is, while the page itself is scrolled down a lane (a phone,
+// pageAnchor is the cards on screen from the top, under the board's header,
+// and where each is, while the page itself is scrolled down a lane (a phone,
 // where the page scrolls and not .col-body). Redrawing the lane tabs and the
 // cards moves the page (the browser's scroll anchoring loses its anchor in
-// them), so keepPageAnchor puts that card back where it was.
+// them), so keepPageAnchor puts the first of them that is still there back
+// where it was (the top one may be the card just approved, now in another
+// lane). Near the end of a lane a card that leaves makes the page shorter
+// than where it is scrolled to, and the cards above would move down: the
+// board then keeps the height that takes (min-height), until the page is
+// scrolled back up (trimPageHold) or a redraw no longer needs it.
 function pageAnchor(board) {
   if (scrollY < 1) return null;
   const head = $("#board-head").getBoundingClientRect().bottom, x = board.getBoundingClientRect().left + board.clientWidth / 2;
-  for (const dy of [1, 24, 48]) {
-    const card = document.elementFromPoint(x, head + dy)?.closest("#board .todo[data-id]");
-    if (card) return { key: flipKey(card), top: card.getBoundingClientRect().top };
+  const cards = new Map();
+  for (let y = head + 1; y < innerHeight; y += 24) {
+    const card = document.elementFromPoint(x, y)?.closest("#board .todo[data-id]");
+    if (card && !cards.has(flipKey(card))) cards.set(flipKey(card), card.getBoundingClientRect().top);
   }
-  return null;
+  return cards.size ? cards : null;
 }
 function keepPageAnchor(board, anchor) {
   if (!anchor) return;
-  const card = $$(".todo[data-id]", board).find((el) => flipKey(el) === anchor.key);
-  const r = card?.getBoundingClientRect();
-  if (!r?.width) return; // gone, or in a lane now hidden
-  if (Math.abs(r.top - anchor.top) >= 1) scrollBy(0, r.top - anchor.top);
+  const now = new Map($$(".todo[data-id]", board).map((el) => [flipKey(el), el]));
+  for (const [key, top] of anchor) {
+    const el = now.get(key);
+    if (!el?.getBoundingClientRect().width) continue; // gone, or in a lane now hidden
+    // Scroll it back; where the page is too short for that, hold the board
+    // taller by what is missing and scroll again (the sizes are rounded, so
+    // what is missing is measured, not worked out).
+    for (let i = 0; i < 4; i++) {
+      const dy = el.getBoundingClientRect().top - top;
+      if (Math.abs(dy) < 1) return;
+      if (i) board.style.minHeight = `${Math.ceil(board.getBoundingClientRect().height + dy)}px`;
+      scrollBy(0, dy);
+    }
+    return;
+  }
 }
+// trimPageHold gives back the height keepPageAnchor holds, as the page is
+// scrolled up from it.
+function trimPageHold() {
+  const board = $("#board"), held = parseFloat(board?.style.minHeight);
+  if (!held) return;
+  const page = document.scrollingElement, spare = page.scrollHeight - page.clientHeight - scrollY;
+  if (spare <= 8) return; // not by the last pixels: the sizes are rounded, and trimming those would move the page
+  const keep = held - (spare - 4);
+  board.style.minHeight = `${Math.max(0, keep)}px`;
+  if (keep <= 0 || board.getBoundingClientRect().height > keep + 1) board.style.minHeight = ""; // its cards are taller than that
+}
+addEventListener("scroll", trimPageHold, { passive: true });
 
 // showLaneTab scrolls the lane tabs sideways to the chosen one. Only
 // sideways: scrollIntoView would also scroll the page, as the tabs are sticky.
@@ -444,7 +474,10 @@ function showLaneTab(tab) {
 
 // colScrolls is how far each column on the board is scrolled, by its id, so
 // a redraw (a task queued, any live change) leaves the columns where they
-// were instead of back at the top (restoreColScrolls).
+// were instead of back at the top (restoreColScrolls). A column scrolled to
+// its end that a card left (approved, say) is shorter than that: it is padded
+// by what is missing, so its cards stay where they were, and gives the
+// padding back as it is scrolled up.
 function colScrolls(board) {
   const m = new Map();
   for (const b of board.querySelectorAll("section[data-lane] > .col-body")) if (b.scrollTop) m.set(b.parentElement.id, b.scrollTop);
@@ -453,7 +486,19 @@ function colScrolls(board) {
 function restoreColScrolls(board, m) {
   for (const [id, top] of m) {
     const b = board.querySelector(`#${CSS.escape(id)} > .col-body`);
-    if (b) b.scrollTop = top;
+    if (!b) continue;
+    b.scrollTop = top;
+    const base = parseFloat(getComputedStyle(b).paddingBottom) || 0;
+    let pad = top - b.scrollTop;
+    if (pad < 1) continue;
+    b.style.paddingBottom = `${base + pad}px`;
+    b.scrollTop = top;
+    b.addEventListener("scroll", () => {
+      const spare = b.scrollHeight - b.clientHeight - b.scrollTop;
+      if (!pad || spare < 1) return;
+      pad = Math.max(0, pad - spare);
+      b.style.paddingBottom = pad ? `${base + pad}px` : "";
+    }, { passive: true });
   }
 }
 
@@ -501,6 +546,7 @@ function boardFallback(key) {
 function renderAllEmpty() {
   const empty = $("#board-empty");
   $("#board").replaceChildren();
+  $("#board").style.minHeight = "";
   $("#board").classList.remove("swim");
   $("#lane-tabs").replaceChildren();
   empty.replaceChildren(...allEmpty(() => openQuickAdd()));
@@ -513,6 +559,7 @@ function renderAllEmpty() {
 function renderNoBoard() {
   const empty = $("#board-empty");
   $("#board").replaceChildren();
+  $("#board").style.minHeight = "";
   $("#lane-tabs").replaceChildren();
   $("#board-head").hidden = true;
   $("#board-filters").hidden = true;
@@ -556,6 +603,7 @@ function renderBoardChrome() {
 function renderFirstTask() {
   const empty = $("#board-empty");
   $("#board").replaceChildren();
+  $("#board").style.minHeight = "";
   $("#lane-tabs").replaceChildren();
   empty.replaceChildren(...firstTaskScreen());
   empty.hidden = false;
