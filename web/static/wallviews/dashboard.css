@@ -135,7 +135,7 @@ h2 .hnote{color:var(--dim);letter-spacing:0;font-size:18px;font-weight:500;text-
 .runner:last-child{border:0}
 .runner .n{font-size:22px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .runner .h{font-size:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Its mark (runnerstate.js runnerMark), as in the app: ● online, ◐ paused, updating or on limits, ✕ offline. */
+/* Its mark (runnerstate.js runnerMark), as in the app: ● online, ☾ paused or on limits, ↻ updating, ✕ offline. */
 .runner-mark{font-size:20px;width:22px;text-align:center;line-height:1;color:var(--tone);
              font-family:"Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2",system-ui,sans-serif}
 .runner.off :is(.n,.h){color:var(--faint)}

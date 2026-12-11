@@ -1785,7 +1785,7 @@ button.shot-img { cursor: crosshair; }
 .item-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
 .item-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--r-m); background: var(--raised); }
 /* A runner's mark (runnerstate.js runnerMark), the same everywhere and on the
-   wall: ● online, ◐ paused, updating or on limits, ✕ offline, its colour in
+   wall: ● online, ☾ paused or on limits, ↻ updating, ✕ offline, its colour in
    --tone. The state is in words beside it; an offline runner is greyed. */
 .runner-mark { display: inline-block; flex: none; width: 1.15em; text-align: center; font-size: 12px; line-height: 1; color: var(--tone, var(--faint)); font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", system-ui, sans-serif; }
 :is(.item-row, .runner-pick):has(> .runner-mark.tone-off) > .runner-name { color: var(--muted); }

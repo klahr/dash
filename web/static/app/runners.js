@@ -479,7 +479,7 @@ export const toneStyle = (tone) => `--tone:${markOf(tone).color}`;
 // runnerStatus is what runner r is doing, in a few words, and its tone
 // (runnerTone's) for the dot and the card's accent.
 function runnerStatus(r) {
-  const { tone } = runnerTone(r);
+  const { tone, mark } = runnerTone(r);
   const n = (k) => plural(k, "task");
   const u = r.update, usage = r.reported?.usage;
   const text = u?.phase === "updating" ? `Updating to ${u.target}…`
@@ -490,7 +490,7 @@ function runnerStatus(r) {
     : tone === "paused" ? `Waiting on Claude limits${usage.reason ? ` (${usage.reason})` : ""}`
     : r.running ? `Running ${r.running} of ${runnerSlots(r)}${boostNote(r)}`
     : `Idle · up to ${runnerSlots(r)} at once${boostNote(r)}`;
-  return { tone, text };
+  return { tone, mark, text };
 }
 
 // runnerUsageMeters shows how much of its owner's Claude subscription
@@ -521,7 +521,7 @@ export function renderRunnersStatus() {
   const list = state.runners;
   if (!Array.isArray(list)) { setStatus("runners", null); return; }
   // The mark takes the runner's tone (runnerTone), as in the Runners sheet
-  // and on the wall: ● online, ◐ paused, updating or on limits, ✕ offline.
+  // and on the wall: ● online, ☾ paused or on limits, ↻ updating, ✕ offline.
   const row = (r) => {
     const st = runnerStatus(r), outdated = runnerOutdated(r);
     // In words, not only the mark: offline, updating, paused, on limits, idle or busy, with its slots.
@@ -536,7 +536,7 @@ export function renderRunnersStatus() {
       "data-focus-key": `runner:${r.id}`,
       onclick: attempt(async () => { closeStatus(); await openRunners(r.id); }),
     },
-    runnerMark(st.tone),
+    runnerMark(st.mark),
     h("span", { class: "status-runner-name" }, r.name),
     osLogo(r, "status-runner-os"),
     diskWarn ? h("span", { class: "status-runner-disk", "aria-hidden": "true" }, ico("alert")) : null,
@@ -630,7 +630,7 @@ function paintRunnerNav(list) {
   const runnerItem = (r) => {
     const st = runnerStatus(r);
     const b = item(r.id,
-      runnerMark(st.tone),
+      runnerMark(st.mark),
       h("span", { class: "runner-rail-text" },
         h("span", { class: "runner-rail-name" }, r.name),
         h("span", { class: "runner-rail-state" }, st.text)),
@@ -716,7 +716,7 @@ function paintOverview(list) {
     const st = runnerStatus(r);
     const n = runnerProjects(r).length;
     return h("li", {}, h("button", { type: "button", class: `runner-row-btn tone-${st.tone}`, style: toneStyle(st.tone), onclick: () => selectRunner(r.id) },
-      runnerMark(st.tone),
+      runnerMark(st.mark),
       h("span", { class: "runner-row-main" },
         h("span", { class: "runner-name" }, r.name),
         h("span", { class: "runner-row-sub" },
@@ -748,7 +748,7 @@ function paintRunnerStatus(r) {
   if (!head) return;
   head.className = `runner-head tone-${st.tone}`;
   head.style.cssText = toneStyle(st.tone);
-  $(".runner-mark", head)?.replaceWith(runnerMark(st.tone));
+  $(".runner-mark", head)?.replaceWith(runnerMark(st.mark));
   const s = $(".runner-state", head);
   if (s) s.textContent = st.text;
 }
@@ -787,7 +787,7 @@ function paintRunner(r) {
 function runnerHead(r) {
   const st = runnerStatus(r);
   return h("div", { class: `runner-head tone-${st.tone}`, style: toneStyle(st.tone) },
-    runnerMark(st.tone),
+    runnerMark(st.mark),
     h("h3", { class: "runner-title" }, r.name),
     h("span", { class: "runner-state" }, st.text));
 }

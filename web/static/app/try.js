@@ -248,7 +248,7 @@ const NOTE_TONE = { on: "ok", busy: "ok", paused: "running" };
 function runnerRow(r, last, fn, { cant = "", off = "" } = {}) {
   const st = runnerTone(r);
   const note = cant && r.online ? "Can't run it" : st.label;
-  return [runnerMark(st.tone), r.id === last ? `${r.name} (last used)` : r.name, fn,
+  return [runnerMark(st.mark), r.id === last ? `${r.name} (last used)` : r.name, fn,
     { disabled: !!(cant || off), note, tone: cant && r.online ? "" : NOTE_TONE[st.tone] || "", title: [`${r.name}: ${st.label}`, cant || off].filter(Boolean).join("\n") }];
 }
 

@@ -83,7 +83,7 @@ terminal.
   runner yet, it opens the list.
 - **▾** lists the project's runners, connected or not. Each has a mark and a word for what it is
   doing, as on the Runners page and the wall: green ● **Idle** or **Busy 2/3** (tasks running of
-  its slots), amber ◐ **Paused**, **Updating** or **On limits** (waiting on Claude limits), red ✕
+  its slots), amber ☾ **Paused** or **On limits** (waiting on Claude limits), amber ↻ **Updating**, red ✕
   **Offline**. Those that can't run it are
   greyed out and say **Can't run it**; hover one to see why. **Pick a commit…** below them opens the commit picker, and **Configure…**,
   last, opens **Project settings → Commands**, where **Preview tasks in** and the preview command are.

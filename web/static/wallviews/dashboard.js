@@ -588,7 +588,7 @@ function renderRunners(d, now) {
       sub = (st.tone === "paused" ? st.label + " · " : "") + r.projects + " project" + (r.projects === 1 ? "" : "s") + " · " + r.busy + "/" + r.slots + " busy" +
         (r.boost > 0 ? " (+" + r.boost + " catching up)" : "");
     }
-    return [r.name, st.tone, st.label, r.busy, Math.min(Math.max(r.slots, r.busy), 12), sub];
+    return [r.name, st.tone, st.mark, st.label, r.busy, Math.min(Math.max(r.slots, r.busy), 12), sub];
   });
   if (!changed("runners", rows)) return false;
   const box = $("runners");
@@ -601,18 +601,18 @@ function renderRunners(d, now) {
     return true;
   }
   const motion = !first && moving();
-  box.replaceChildren(...rows.map(([name, tone, label, busy, n, sub]) => {
+  box.replaceChildren(...rows.map(([name, tone, mark, label, busy, n, sub]) => {
     // A slot that just took a task pops in; one that just freed fades out.
     const prev = motion && name in was ? was[name] : busy;
     const slots = h("div", { class: "slots" });
     for (let i = 0; i < n; i++) {
       slots.append(h("i", { class: (i < busy ? "on" : "") + (i < busy && i >= prev ? " pop" : i >= busy && i < prev ? " drop" : "") }));
     }
-    // A shape as well as a colour, as in the app: ● online, ◐ paused,
-    // updating or on limits, ✕ offline (greyed).
+    // A shape as well as a colour, as in the app: ● online, ☾ paused or on
+    // limits, ↻ updating, ✕ offline (greyed).
     const off = tone === "off" ? " off" : "";
     return h("div", { class: "runner" + off, "data-key": name },
-      runnerMark(tone, label),
+      runnerMark(mark, label),
       h("div", {}, h("div", { class: "n" }, name), h("div", { class: "h" }, sub)),
       slots);
   }));
