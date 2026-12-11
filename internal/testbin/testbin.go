@@ -18,6 +18,10 @@
 // The stand-ins are #!/bin/sh scripts with no extension, which Windows
 // can't run: Write skips the test there, and tests that write such a
 // script some other way call SkipOnWindows first.
+//
+// A test binary that dies before its cleanup runs leaves the stand-ins it
+// started; the first Write or WriteFile of a later run ends those (see
+// sweepLeftovers).
 package testbin
 
 import (
@@ -50,6 +54,7 @@ const launcherScript = shebang + `. "$0.sh"` + "\n"
 func Write(t testing.TB, path, script string) {
 	t.Helper()
 	SkipOnWindows(t, "runs a #!/bin/sh stand-in")
+	sweepLeftovers()
 	if !strings.HasPrefix(script, shebang) {
 		WriteFile(t, path, script)
 		return
@@ -72,6 +77,7 @@ func Write(t testing.TB, path, script string) {
 func WriteFile(t testing.TB, path, content string) {
 	t.Helper()
 	SkipOnWindows(t, "runs a #!/bin/sh stand-in")
+	sweepLeftovers()
 	// Over a stand-in, replace its link: writing through it would change
 	// the shared launcher.
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
