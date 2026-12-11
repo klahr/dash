@@ -497,18 +497,19 @@ func (b contentBlock) resultText() string {
 }
 
 // claudeTool is the MCP server and tool name names, as Claude Code names
-// it ("mcp__dash_board__show_file"); server is "" for a bare name
-// ("show_file").
+// it ("mcp__dash_board__show_file"). A bare name ("show_file") counts as
+// the Dash board's: Claude Code names its own tools ("Read") that way, and
+// the board's names none of them.
 func claudeTool(name string) (server, tool string) {
 	if s, t, ok := mcptools.SplitToolName(name); ok {
 		return s, t
 	}
-	return "", name
+	return mcptools.ServerName, name
 }
 
-// boardTool reports whether a tool of MCP server server is the Dash
-// board's: server is its name, or "" for a tool named without one.
-func boardTool(server string) bool { return server == "" || server == mcptools.ServerName }
+// boardTool reports whether MCP server server is the Dash board's. A call
+// that names no server ("", as a Codex item may) is not.
+func boardTool(server string) bool { return server == mcptools.ServerName }
 
 // boardResult adds to d, the result of a call of tool on MCP server server
 // (see boardTool) with input, what the Dash board's tools give the chat: the

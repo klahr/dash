@@ -146,6 +146,8 @@ func TestCodexCreatedTask(t *testing.T) {
 		`{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"dash_board","tool":"create_todo","arguments":{"title":"Fix login"},"result":{"content":[{"type":"text","text":` + string(text) + `}]},"error":null,"status":"completed"}}`,
 		`{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"dash_board","tool":"get_todo","arguments":{"todo":"t42"},"result":{"content":[{"type":"text","text":"{\"id\":\"t42\"}"}]},"error":null,"status":"completed"}}`,
 		`{"type":"item.completed","item":{"id":"item_3","type":"mcp_tool_call","server":"dash_board","tool":"create_todo","arguments":{},"result":null,"error":{"message":"title or prompt is required"},"status":"failed"}}`,
+		// No server named: not the board's call, though its result reads as a task.
+		`{"type":"item.completed","item":{"id":"item_4","type":"mcp_tool_call","server":"","tool":"create_todo","arguments":{"title":"Fix login"},"result":{"content":[{"type":"text","text":` + string(text) + `}]},"error":null,"status":"completed"}}`,
 	}
 	tr := &codexTranslator{}
 	tasks := map[string]*model.ChatTask{}
@@ -163,7 +165,7 @@ func TestCodexCreatedTask(t *testing.T) {
 	if got := tasks["item_1"]; got == nil || got.ID != "t42" || got.Title != "Fix login" {
 		t.Errorf("create_todo's task: %+v", got)
 	}
-	if len(tasks) != 3 || tasks["item_2"] != nil || tasks["item_3"] != nil {
+	if len(tasks) != 4 || tasks["item_2"] != nil || tasks["item_3"] != nil || tasks["item_4"] != nil {
 		t.Errorf("tasks on other results: %+v", tasks)
 	}
 }

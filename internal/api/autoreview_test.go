@@ -2,13 +2,16 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/klahr/dash/internal/agent"
+	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
 )
 
@@ -152,5 +155,58 @@ func TestAutoReviewUnavailable(t *testing.T) {
 	}
 	if chat.calls != 0 {
 		t.Error("Claude was asked to review a task with no worktree")
+	}
+}
+
+// The tool calls of the review and the files it shows are saved with it in
+// the task's chat; a shown file is stored as an upload of the task's org.
+func TestAutoReviewKeepsToolsAndFiles(t *testing.T) {
+	rr, td := autoReviewTask(t)
+	rr.s.UploadRoot = t.TempDir()
+	pdf := "%PDF-1.7\n%%EOF\n"
+	rr.s.Chat = &reviewChat{deltas: []agent.ChatDelta{
+		{Kind: "tool_use", ID: "t1", Tool: "Read", Input: json.RawMessage(`{"file_path":"feature.txt"}`)},
+		{Kind: "tool_result", ID: "t1", Text: "new feature"},
+		{Kind: "tool_use", ID: "t2", Tool: "mcp__dash_board__show_file", Input: json.RawMessage(`{"path":"report.pdf"}`)},
+		{Kind: "tool_result", ID: "t2", Text: "shown", File: &mcptools.File{Name: "report.pdf", Type: "application/pdf", Data: []byte(pdf)}},
+		{Kind: "text", Text: "Ready to merge"},
+		{Kind: "done"},
+	}}
+	if got, err := rr.s.AutoReview(context.Background(), td, rr.p); err != nil || got != "Ready to merge" {
+		t.Fatalf("AutoReview = %q, %v", got, err)
+	}
+	msgs := raw(rr.s).TodoChat(td.ID)
+	if len(msgs) != 2 {
+		t.Fatalf("task chat %+v", msgs)
+	}
+	a := msgs[1]
+	if len(a.Tools) != 2 || a.Tools[0].ID != "t1" || a.Tools[0].Tool != "Read" || a.Tools[1].ID != "t2" {
+		t.Errorf("saved tool calls %+v", a.Tools)
+	}
+	if len(a.Attachments) != 1 || a.Attachments[0].Name != "report.pdf" {
+		t.Fatalf("saved attachments %+v", a.Attachments)
+	}
+	f := a.Attachments[0]
+	w := send(rr.owner, "GET", "/api/uploads/"+f.ID+"/"+f.Name, "")
+	if w.Code != http.StatusOK || w.Body.String() != pdf {
+		t.Errorf("GET the upload in the task's org: %d %q", w.Code, w.Body)
+	}
+}
+
+// A review of tool calls only, with no text, is refused as empty: it gives
+// no verdict. Nothing is added to the chat.
+func TestAutoReviewToolsOnly(t *testing.T) {
+	rr, td := autoReviewTask(t)
+	rr.s.Chat = &reviewChat{deltas: []agent.ChatDelta{
+		{Kind: "tool_use", ID: "t1", Tool: "Read", Input: json.RawMessage(`{"file_path":"feature.txt"}`)},
+		{Kind: "tool_result", ID: "t1", Text: "new feature"},
+		{Kind: "done"},
+	}}
+	got, err := rr.s.AutoReview(context.Background(), td, rr.p)
+	if err == nil || err.Error() != "the review came back empty" || got != "" {
+		t.Fatalf("AutoReview = %q, %v", got, err)
+	}
+	if msgs := raw(rr.s).TodoChat(td.ID); len(msgs) != 0 {
+		t.Errorf("a review of tool calls only was added to the chat: %+v", msgs)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -395,5 +396,47 @@ func TestChatArgsExtServers(t *testing.T) {
 	}
 	if got := allowed((ClaudeCodeChat{Tools: ChatShell}).args("", servers, false)); slices.Contains(got, "mcp__ext_issues") {
 		t.Errorf("shell chat allows the server without asking: %q", got)
+	}
+}
+
+// TestBoardResult: only a call that worked of the Dash board's own
+// create_todo or show_file carries a task or a file. Claude Code's bare tool
+// names count as the board's; a call naming no server (as a Codex item may)
+// or another server does not.
+func TestBoardResult(t *testing.T) {
+	md := filepath.Join(t.TempDir(), "notes.md")
+	if err := os.WriteFile(md, []byte("# Notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	input, _ := json.Marshal(map[string]string{"path": md})
+	const task = `{"id":"a1","title":"T"}`
+	bare, _ := claudeTool("create_todo")
+	cases := []struct {
+		name, server, tool string
+		isError            bool
+		wantTask, wantFile bool
+	}{
+		{"board create_todo", mcptools.ServerName, "create_todo", false, true, false},
+		{"board show_file", mcptools.ServerName, mcptools.ShowFileTool, false, false, true},
+		{"claude bare name", bare, "create_todo", false, true, false},
+		{"failed call", mcptools.ServerName, "create_todo", true, false, false},
+		{"failed show_file", mcptools.ServerName, mcptools.ShowFileTool, true, false, false},
+		{"other server", "other", "create_todo", false, false, false},
+		{"other server show_file", "other", mcptools.ShowFileTool, false, false, false},
+		{"no server", "", "create_todo", false, false, false},
+		{"no server show_file", "", mcptools.ShowFileTool, false, false, false},
+		{"other board tool", mcptools.ServerName, "get_todo", false, false, false},
+	}
+	for _, c := range cases {
+		d := ChatDelta{Kind: "tool_result", IsError: c.isError}
+		boardResult(&d, c.server, c.tool, input, task)
+		if got := d.Task != nil; got != c.wantTask {
+			t.Errorf("%s: task %+v, want one: %v", c.name, d.Task, c.wantTask)
+		} else if got && d.Task.ID != "a1" {
+			t.Errorf("%s: task %+v", c.name, d.Task)
+		}
+		if got := d.File != nil; got != c.wantFile {
+			t.Errorf("%s: file %v, want one: %v", c.name, d.File, c.wantFile)
+		}
 	}
 }
