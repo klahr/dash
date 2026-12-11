@@ -1068,11 +1068,12 @@ function runnerUpdate(r) {
     const waiting = u.phase === "waiting";
     const text = !waiting ? `Updating to ${u.target}…`
       : !r.online ? `Updates to ${u.target} once back online.`
+      // The runner refused, naming what it still works on: its word goes
+      // before the hub's count, which may hold tasks it no longer has.
+      : u.blocked ? `${cap(u.blocked)}, then updates to ${u.target}; takes no new ones meanwhile.`
       : r.running ? `Updates to ${u.target} after ${plural(r.running, "task")}; takes no new ones meanwhile.`
       // Merges run one at a time, with the tests: the hub waits for them too.
       : r.merging ? `Updates to ${u.target} once ${plural(r.merging, "task")} ${r.merging === 1 ? "has" : "have"} merged; takes no new ones meanwhile.`
-      // The runner refused: it still works on tasks the hub doesn't count.
-      : u.blocked ? `${cap(u.blocked)}, then updates to ${u.target}; takes no new ones meanwhile.`
       : `Updating to ${u.target} in a moment.`;
     return h("div", { class: "runner-update", role: "status" },
       h("p", { class: "hint" }, `${u.auto ? "Auto-update: " : ""}${text}`),

@@ -74,6 +74,11 @@ type Dispatcher struct {
 	timers  map[string]*time.Timer // runner id → its offline grace
 	graces  sync.WaitGroup         // the grace timers armed and not stopped (Stop waits)
 	stopped bool                   // Stop was called: no grace timer is armed
+	// missing are the tasks the hub has running or merging on a runner
+	// that its complete reports left out (runner id → hub task id → since
+	// when): see reconcile.
+	missing map[string]map[string]time.Time
+	now     func() time.Time // the clock of reconcile (tests); nil: time.Now
 
 	originMu  sync.Mutex
 	origin    map[[2]string]string                 // {hub project id, branch} → the last sha passed on
@@ -779,32 +784,47 @@ func (d *Dispatcher) Loads() map[string]int {
 	return d.Store.RunnerLoad(model.StatusInProgress)
 }
 
-// Working is how many of the hub's tasks runner id is running or merging:
-// it updates itself only at 0 (tunnel.Hub.RunUpdates).
+// Working is how many of the hub's tasks runner id is running or merging
+// (Works): it updates itself only at 0 (tunnel.Hub.RunUpdates), or once the
+// update has waited long enough to ask the runner anyway.
 func (d *Dispatcher) Working(id string) int {
-	return d.Store.RunnerLoad(model.StatusInProgress, model.StatusMerging)[id]
+	w := d.WorkOf(id)
+	return w.Running + w.Merging
 }
 
 // Work is a runner's tasks that Working counts, apart: Running in progress
-// and Merging in its merge queue.
+// and Merging in its merge queue. A merging task whose pull request is open
+// on GitHub waits there (on its checks, a review, a person to merge it),
+// not on the runner, so it isn't counted: the runner holds up nothing for
+// it (see api.Server.busyTasks).
 type Work struct{ Running, Merging int }
 
 // Works is Work for every runner at once (runner id → work; runners with
 // none are left out): one walk of the store, for a list of runners.
 func (d *Dispatcher) Works() map[string]Work {
-	by := d.Store.RunnerLoadBy(model.StatusInProgress, model.StatusMerging)
 	out := map[string]Work{}
-	for id, n := range by[model.StatusInProgress] {
-		w := out[id]
-		w.Running = n
-		out[id] = w
-	}
-	for id, n := range by[model.StatusMerging] {
-		w := out[id]
-		w.Merging = n
-		out[id] = w
+	for _, t := range d.Store.ListTodos("", model.StatusInProgress, model.StatusMerging) {
+		if t.Runner == "" {
+			continue
+		}
+		w := out[t.Runner]
+		switch {
+		case t.Status == model.StatusInProgress:
+			w.Running++
+		case !onPullRequest(t):
+			w.Merging++
+		default:
+			continue
+		}
+		out[t.Runner] = w
 	}
 	return out
+}
+
+// onPullRequest reports whether merging task t waits on its open pull
+// request rather than on its runner's merge queue.
+func onPullRequest(t model.Todo) bool {
+	return t.Status == model.StatusMerging && t.WaitsOnGitHub()
 }
 
 // WorkOf is Works for runner id alone.
@@ -824,6 +844,7 @@ func (d *Dispatcher) Report(id string, body []byte) error {
 	for _, ts := range rep.Tasks {
 		d.apply(r, ts)
 	}
+	d.reconcile(r, rep)
 	for _, p := range rep.Pushes {
 		d.pushed(r, p)
 	}
@@ -1360,6 +1381,7 @@ func (d *Dispatcher) State(id string, online bool) {
 	// A runner that comes back may have restarted, or lost a project:
 	// its projects are linked again before they are next used.
 	d.links.forget(id, "")
+	d.forgetMissing(id) // reports from before don't count toward a task missing from it
 	d.mu.Lock()
 	if d.timers == nil {
 		d.timers = map[string]*time.Timer{}
@@ -1431,6 +1453,7 @@ func (d *Dispatcher) Revoked(id string) {
 	d.mu.Unlock()
 	d.forgetDisk(id)
 	d.links.forget(id, "")
+	d.forgetMissing(id)
 	d.interrupt(id, "its runner was revoked", false)
 	d.forgetCheckouts(id)
 	d.setPermissions(tunnel.Runner{ID: id}, nil)
@@ -1447,35 +1470,43 @@ func (d *Dispatcher) interrupt(id, why string, resumable bool) {
 	if r, ok := d.Fleet.Get(id); ok {
 		name = r.Name
 	}
-	msg := InterruptedPrefix + why
+	msg, mergingNote := InterruptedPrefix+why, ""
 	if resumable {
 		msg = InterruptedPrefix + name + " " + why
+		mergingNote = " while merging; approve it again once it is back"
 	}
 	for _, t := range d.Store.ListTodos("", model.StatusInProgress, model.StatusMerging) {
-		if t.Runner != id {
-			continue
+		if t.Runner == id {
+			d.interruptTask(t, id, msg, mergingNote, resumable)
 		}
-		nt, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
-			if (x.Status != model.StatusInProgress && x.Status != model.StatusMerging) || x.Runner != id {
-				return store.ErrSkip
-			}
-			merging := x.Status == model.StatusMerging
-			now := time.Now()
-			x.Status, x.Error, x.FinishedAt = model.StatusFailed, msg, &now
-			// Claude's work is done in a merging task: there is no session
-			// to continue, only the merge to approve again.
-			x.Resumable = resumable && x.RemoteID != "" && !merging
-			if merging && resumable {
-				x.Error += " while merging; approve it again once it is back"
-			}
-			if !resumable {
-				x.Runner, x.RemoteID = "", "" // nothing to continue: start over elsewhere
-			}
-			return nil
-		})
-		if err == nil && d.Note != nil {
-			d.Note(nt, "✖ "+msg)
+	}
+}
+
+// interruptTask fails task t, which runner id is running or merging, with
+// msg (mergingNote added for a merge), unless it moved on meanwhile.
+// Resumable, it may continue on the runner when queued again; otherwise it
+// starts over, anywhere.
+func (d *Dispatcher) interruptTask(t model.Todo, id, msg, mergingNote string, resumable bool) {
+	nt, err := d.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
+		if (x.Status != model.StatusInProgress && x.Status != model.StatusMerging) || x.Runner != id || x.RemoteID != t.RemoteID {
+			return store.ErrSkip
 		}
+		merging := x.Status == model.StatusMerging
+		now := time.Now()
+		x.Status, x.Error, x.FinishedAt = model.StatusFailed, msg, &now
+		// Claude's work is done in a merging task: there is no session
+		// to continue, only the merge to approve again.
+		x.Resumable = resumable && x.RemoteID != "" && !merging
+		if merging {
+			x.Error += mergingNote
+		}
+		if !resumable {
+			x.Runner, x.RemoteID = "", "" // nothing to continue: start over elsewhere
+		}
+		return nil
+	})
+	if err == nil && d.Note != nil {
+		d.Note(nt, "✖ "+msg)
 	}
 }
 

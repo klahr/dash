@@ -24,6 +24,9 @@ import (
 // UpdatePath is where the hub asks a runner to update itself, with
 // {"version": "<release>"}. The runner answers 409 while it still runs or
 // merges tasks in its process, its error naming them (Update.Blocked).
+// The runner's answer is what counts: the hub's own count of its tasks there
+// (RunUpdates' busy) may hold records of tasks the runner no longer has, so
+// the hub asks anyway once the update has waited UpdateAskAfter.
 const UpdatePath = "/api/hub/update"
 
 // Phases of an update.
@@ -41,6 +44,22 @@ type Update struct {
 	// Blocked is why the runner last refused to update while waiting (its
 	// 409: the tasks it is still working on), "" once it hasn't.
 	Blocked string `json:"blocked,omitempty"`
+	// Tried is when the hub last asked the runner to update (zero: never).
+	Tried time.Time `json:"tried,omitzero"`
+}
+
+// UpdateAskAfter is how long an update waits on the hub's count of the
+// runner's tasks before the hub asks the runner anyway (and again after each
+// refusal): the runner says what really holds it up.
+const UpdateAskAfter = 2 * time.Minute
+
+// asked is when the hub last asked the runner to update, or the update
+// started if it never did.
+func (u *Update) asked() time.Time {
+	if u.Tried.After(u.Since) {
+		return u.Tried
+	}
+	return u.Since
 }
 
 // UpdateResult is how a runner's last update ended.
@@ -174,7 +193,7 @@ func (h *Hub) beginUpdate(id string) (string, bool) {
 	if r == nil || r.Update == nil || r.Update.Phase != UpdateWaiting {
 		return "", false
 	}
-	r.Update.Phase = UpdateUpdating
+	r.Update.Phase, r.Update.Tried = UpdateUpdating, h.clock()
 	h.saveLocked()
 	go h.changed()
 	return r.Update.Target, true
@@ -226,7 +245,10 @@ func (h *Hub) endUpdate(id string, retry bool, msg string) {
 
 // RunUpdates tells runners in maintenance mode to update once they are
 // online and idle (busy says how many of the hub's tasks runner id is
-// working on), looking every interval until ctx ends.
+// working on, as the hub counts them), looking every interval until ctx
+// ends. A runner the hub counts busy is asked anyway every UpdateAskAfter:
+// the hub's count may be stale, and the runner refuses (409) while it really
+// works on tasks.
 func (h *Hub) RunUpdates(ctx context.Context, every time.Duration, busy func(id string) int) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -244,15 +266,18 @@ func (h *Hub) RunUpdates(ctx context.Context, every time.Duration, busy func(id 
 // background.
 func (h *Hub) UpdateIdle(ctx context.Context, busy func(id string) int) {
 	h.mu.Lock()
+	now := h.clock()
 	var ids []string
+	due := map[string]bool{} // waited long enough to ask, busy or not
 	for _, r := range h.runners {
 		if _, online := h.live[r.ID]; online && r.Update != nil && r.Update.Phase == UpdateWaiting {
 			ids = append(ids, r.ID)
+			due[r.ID] = now.Sub(r.Update.asked()) >= UpdateAskAfter
 		}
 	}
 	h.mu.Unlock()
 	for _, id := range ids {
-		if busy(id) > 0 {
+		if !due[id] && busy(id) > 0 {
 			continue
 		}
 		if target, ok := h.beginUpdate(id); ok {
@@ -275,8 +300,8 @@ func (h *Hub) sendUpdate(ctx context.Context, id, target string) {
 	case err == nil:
 		// Restarting on the new version; connecting settles it.
 	case errors.As(err, &ce) && ce.Status == http.StatusConflict:
-		// It still works on tasks the hub doesn't count (its own, or
-		// ones the hub has as done): wait for them, saying which.
+		// It still works on tasks (the hub's, its own, or ones the hub
+		// has as done): wait for them, saying which.
 		h.refused(id, ce.Reply)
 	case errors.As(err, &ce) && (ce.Status == http.StatusForbidden || ce.Status == http.StatusNotFound):
 		h.endUpdate(id, false, "its Dash is too old to update itself: run the install command on it once")

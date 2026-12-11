@@ -215,12 +215,15 @@ organization's admins. The runner goes into maintenance mode: the hub sends it n
 scans (they wait, saying "*name* is updating", or go to the project's other runners), and the
 tasks it is running finish and merge. Its page shows "Waiting for N tasks to finish…" while tasks
 run, then "Waiting for N tasks to merge…" while they wait in its merge queue (merges run one at a
-time, with the tests), and "Updating soon…" only once neither is left. The update can be cancelled
-until it starts. Then the hub tells the runner to update. The runner refuses while
-it still runs or merges a task in its own process (one of its own projects', say), and names it:
-the runner's row on the Runners page then shows "Waiting for 1 task: “*title*”…". A task that is
-only marked running, with no Claude, test or merge left on the runner (after a crash or a reboot,
-say), doesn't hold the update up. Once the runner agrees, it downloads the hub's
+time, with the tests), and "Updating soon…" only once neither is left. A task that waits on its
+open pull request (for its checks, a review or someone to merge it) doesn't count. The update can
+be cancelled until it starts. Then the hub tells the runner to update. If the hub still counts
+tasks on the runner after two minutes, it asks the runner anyway, and again every two minutes: the
+runner's answer is what counts. The runner refuses while it still runs or merges a task in its own
+process (a hub task, or one of its own projects'), and names it: the runner's row on the Runners
+page then shows "Waiting for 1 task: “*title*”…". A task that is only marked running, with no
+Claude, test or merge left on the runner (after a crash or a reboot, say), doesn't hold the update
+up. Once the runner agrees, it downloads the hub's
 release from GitHub, checks it against the release's `checksums.txt`, keeps its binary as
 `dash.prev` and puts the new one in its place, and restarts on it with the same flags (`--data`
 included):
@@ -1072,6 +1075,12 @@ short outage), it says so when it reconnects and the task carries on. If the tas
 or was merged, before the hub sent it back, the board follows: a merged task shows as merged, with
 its commit, and isn't sent again. A runner that can't reach
 the hub for its `-offline-grace` stops its tasks itself (below).
+
+A runner that comes back without a task the hub still has running or merging on it (it restarted
+without it, or the task was deleted there) leaves the task out of its reports. After two minutes
+the task fails, "interrupted: laptop no longer has this task", and frees its place on the runner:
+**Retry** queues it again, and a merge waits to be approved again. A runner older than this does
+nothing of the kind.
 
 ### How the hub follows a runner's tasks
 

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -360,4 +361,50 @@ func TestRefusedUpdateKeepsTheRunnersReason(t *testing.T) {
 	ur.msg = "waiting for 2 tasks: “Fix the login”, “Add a page”"
 	ur.mu.Unlock()
 	blocked(3, "waiting for 2 tasks: “Fix the login”, “Add a page”")
+}
+
+// The hub's count of a runner's tasks may be stale (tasks the runner no
+// longer has): once the update has waited UpdateAskAfter, the hub asks the
+// runner anyway, and its answer counts. A refusal waits UpdateAskAfter again.
+func TestUpdateAsksABusyRunnerAfterAWhile(t *testing.T) {
+	t.Parallel()
+
+	th := newTestHub(t)
+	var later atomic.Int64 // how far the hub's clock is ahead
+	th.now = func() time.Time { return time.Now().Add(time.Duration(later.Load())) }
+	th.Release = "1.3.0"
+	creds := th.register(t, "work")
+	ur := &updatingRunner{status: http.StatusConflict, msg: "waiting for 1 task: “Fix the login”"}
+	th.connectAs(t, creds, "1.2.0", ur.handler())
+	if err := th.StartUpdate(creds.ID); err != nil {
+		t.Fatal(err)
+	}
+	stale := func(string) int { return 2 } // the hub has 2 tasks on it, the runner none
+	th.UpdateIdle(context.Background(), stale)
+	if got := ur.calls(); len(got) != 0 {
+		t.Fatalf("asked at once although the hub counts it busy: %v", got)
+	}
+
+	later.Store(int64(UpdateAskAfter))
+	th.UpdateIdle(context.Background(), stale)
+	eventually(t, "the runner to be asked and refuse", func() bool {
+		u := th.runner(t, creds.ID).Update
+		return len(ur.calls()) == 1 && u != nil && u.Phase == UpdateWaiting && u.Blocked != ""
+	})
+	// Refused just now: not asked again before UpdateAskAfter.
+	th.UpdateIdle(context.Background(), stale)
+	if got := ur.calls(); len(got) != 1 {
+		t.Fatalf("asked again right after a refusal: %v", got)
+	}
+
+	// The runner's tasks are done (the hub still counts 2): it updates.
+	ur.mu.Lock()
+	ur.status = http.StatusOK
+	ur.mu.Unlock()
+	later.Store(int64(2 * UpdateAskAfter))
+	th.UpdateIdle(context.Background(), stale)
+	eventually(t, "the runner to be told to update", func() bool {
+		u := th.runner(t, creds.ID).Update
+		return len(ur.calls()) == 2 && u != nil && u.Phase == UpdateUpdating
+	})
 }

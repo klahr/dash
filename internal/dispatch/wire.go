@@ -308,6 +308,12 @@ type Report struct {
 	// than this field, or before its first run ends).
 	Doctor *doctor.Report `json:"doctor,omitempty"`
 	Tasks  []TaskState    `json:"tasks,omitempty"`
+	// Complete: Tasks lists every hub task the runner has that isn't
+	// finished (queued, in progress or merging), so a task the hub has
+	// running or merging there that isn't listed is gone from the runner
+	// (see Dispatcher.reconcile). False from a runner older than this
+	// field, whose reports the hub doesn't take for complete.
+	Complete bool `json:"complete,omitempty"`
 	// Procs are the hub's projects whose processes (run/test/deploy
 	// commands, terminals) on the runner changed since the last report: the
 	// hub tells their dashboards to list them again.

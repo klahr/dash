@@ -17,10 +17,10 @@ test("a runner's tone and words, in order of what wins", () => {
   assert.deepEqual(runnerState({ ...on, online: false, updating: true }), { tone: "paused", label: "Updating" }, "restarting to update");
 });
 
-test("a waiting update says what it waits for: Updating soon only when nothing is left", () => {
+test("a waiting update says what it waits for, the runner's answer first: Updating soon only when nothing is left", () => {
   assert.equal(updateWaitText({ running: 3, merging: 2 }), "Waiting for 3 tasks to finish…");
   assert.equal(updateWaitText({ running: 1 }), "Waiting for 1 task to finish…");
-  assert.equal(updateWaitText({ running: 0, merging: 2, blocked: "waiting for 1 task: “Fix”" }), "Waiting for 2 tasks to merge…");
+  assert.equal(updateWaitText({ running: 2, merging: 2, blocked: "waiting for 1 task: “Fix”" }), "Waiting for 1 task: “Fix”…", "the runner's word over the hub's count");
   assert.equal(updateWaitText({ merging: 1 }), "Waiting for 1 task to merge…");
   assert.equal(updateWaitText({ blocked: "waiting for 1 task: “Fix the login”" }), "Waiting for 1 task: “Fix the login”…", "the runner refused");
   assert.equal(updateWaitText({ blocked: "a scan runs." }), "Waiting: a scan runs…");

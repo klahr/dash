@@ -254,7 +254,8 @@ func (r *Reporter) Build(now time.Time) Report {
 	if keep <= 0 {
 		keep = 24 * time.Hour
 	}
-	rep := Report{Parallel: r.Parallel, Terminals: r.Terminals, ChatCommands: r.ChatCommands}
+	// Complete: every hub task that isn't finished goes in (see the loop below).
+	rep := Report{Parallel: r.Parallel, Terminals: r.Terminals, ChatCommands: r.ChatCommands, Complete: true}
 	if r.Usage != nil {
 		u := r.Usage.Snapshot()
 		rep.Usage = &u
