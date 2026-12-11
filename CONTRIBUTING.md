@@ -81,14 +81,17 @@ rather than changing `scripts/check.sh`; see
 On macOS, Gatekeeper (`syspolicyd`) checks every newly built test binary before it starts, with a
 request to Apple's notarization service, and keeps scanning it after it starts. It crashes when a
 binary it is scanning is deleted, so `scripts/check.sh` keeps the test binaries until it ends.
+`syspolicyd` checks one binary at a time, so `scripts/check.sh` starts the test binaries one at a
+time too ([`scripts/exec-gate.sh`](scripts/exec-gate.sh)): each waits only for its own check, not
+behind the others. The tests still run side by side once started. On macOS this turns off go
+test's cache.
+
 When `syspolicyd` crashes, or those requests time out, the binaries it was checking don't start. `scripts/check.sh` kills a test binary that is still
 waiting to start after 2 minutes, prints `never started (stuck at exec …)`, waits (up to 5
 minutes) until a new program starts again, and runs those packages once more, linked so that
-each binary is a new file to `syspolicyd`. That second run starts their test binaries one at a
-time ([`scripts/exec-gate.sh`](scripts/exec-gate.sh)), so none is killed for the time it waited
-behind the others.
+each binary is a new file to `syspolicyd`.
 
-When every test binary waits like that, killing them a few at a time takes longer than the
+When every test binary waits like that, killing them one at a time takes longer than the
 **Test time limit**. So 16 minutes after `scripts/check.sh` started, while binaries still wait to
 start, it stops `go test`, doesn't run them again, and fails with `macOS still holds test binaries
 at exec`. If you raise the project's **Test time limit**, raise this one too with

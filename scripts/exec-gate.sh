@@ -1,7 +1,7 @@
 #!/bin/sh
 # exec-gate.sh BINARY ARG... runs BINARY, but lets only one binary at a time
 # (across everything that uses the same gate) wait for macOS to start it.
-# scripts/check.sh runs the packages it runs again with it, as
+# On macOS scripts/check.sh runs every package's test binary with it, as
 #
 #   go test -exec "/bin/sh scripts/exec-gate.sh" ...
 #

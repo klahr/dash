@@ -88,7 +88,7 @@ parallel=${DASH_TEST_PARALLEL:-$parallel}
 p=
 if [ -n "$parallel" ]; then p=-p=$parallel; fi
 # When every test binary waits at exec (see watch_exec), each is killed
-# after 2 minutes, a few at a time: 65 packages take far longer than the
+# after 2 minutes, one at a time (see run_tests): 65 packages take far longer than the
 # Test time limit, and Dash then kills the run with no reason given. So on
 # macOS the run gives up at this point, once binaries are stuck, and fails
 # with the reason. DASH_TEST_DEADLINE overrides it (minutes, "16m").
@@ -233,6 +233,20 @@ wait_exec() {
 
 # run_tests PACKAGE... runs go test and writes its exit status to $status.
 # On macOS go test runs in the background, so the watchdog can stop it.
+#
+# On macOS every run also starts its test binaries through exec-gate.sh,
+# which lets one binary at a time wait at exec. syspolicyd checks one binary
+# at a time anyway, so this costs no speed; the tests still run side by side
+# once started. Without it, go test puts -p binaries at exec together. When
+# each check takes a minute (a slow notarization request), the last of them
+# waits several minutes behind the others, and the watchdog kills it for
+# time spent in that queue: one run had 42 packages killed that way, then
+# ran them again, and hit the Test time limit. Through the gate a binary's
+# wait at exec is its own check only, and when no new program starts at all,
+# only the binary at the gate is killed every 2 minutes, not -p of them; the
+# others start as soon as macOS does. -exec turns off go test's cache; a new
+# worktree misses it anyway. /bin/sh runs the gate, so the script isn't
+# checked too.
 run_tests() {
 	if [ "$(uname -s)" != Darwin ]; then
 		if go test $nocache $p $work -timeout "$timeout" $short "$@" 2>&1; then
@@ -242,7 +256,7 @@ run_tests() {
 		fi
 		return
 	fi
-	go test $nocache $p $work -timeout "$timeout" $short "$@" </dev/null 2>&1 &
+	go test $nocache $p $work -exec="/bin/sh '$PWD/scripts/exec-gate.sh'" -timeout "$timeout" $short "$@" </dev/null 2>&1 &
 	gotest=$!
 	watch_exec "$gotest" </dev/null &
 	watcher=$!
@@ -285,15 +299,9 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ] && [ ! -s "$gaveup" ]; then
 		# go test would link the same bytes again, and syspolicyd can keep
 		# holding a file it got stuck on while it lets others through. An
 		# -X for a variable no package has changes only the build ID, so
-		# each binary is a new file to it.
-		# When most packages got stuck, running them all again at once
-		# queues them behind each other at syspolicyd, and the watchdog
-		# kills them again for the time they spent in that queue.
-		# exec-gate.sh lets one binary at a time wait at exec, so each
-		# only waits for its own check; they still run side by side once
-		# started. -exec turns off go test's cache, which these packages
-		# missed anyway. /bin/sh runs it, so the script isn't checked too.
-		run_tests -exec="/bin/sh '$PWD/scripts/exec-gate.sh'" "-ldflags=-X=checksh.rerun=$$-$(date +%s)" $rerun | tee "$out"
+		# each binary is a new file to it. Like the first run, this one
+		# starts them through exec-gate.sh (see run_tests).
+		run_tests "-ldflags=-X=checksh.rerun=$$-$(date +%s)" $rerun | tee "$out"
 	fi
 fi
 if [ "$(cat "$status")" != 0 ]; then
