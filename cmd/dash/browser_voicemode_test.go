@@ -87,8 +87,12 @@ func TestBrowserVoiceMode(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Remove(hold) })
 	const chatUser = `[...document.querySelectorAll("#chat-pane .chat-panel:not([hidden]) .msg.user")].at(-1)?.textContent || ""`
+	// Cancelled once the answer streams: before its first words reach the
+	// page, the page takes the question back while the hub keeps it with
+	// those words, and the next question is then refused as stale.
 	b.waitJS("a question is asked at once", `e2eSay("q1", "what tasks are queued here") && `+st("asking")+` && `+text("#vm-state")+` === "Asking…" &&
-		`+text("#vm-note")+`.includes("Asking") && `+chatUser+`.includes("what tasks are queued here")`)
+		`+text("#vm-note")+`.includes("Asking") && `+chatUser+`.includes("what tasks are queued here") &&
+		!!document.querySelector("#chat-pane .msg.assistant.pending")?.textContent.includes("Hello from the runner")`)
 	shot(b, "voice-mode-asking-wide")
 	b.waitJS("cancel drops it", `e2eSay("q2", "cancel") && e2eHeard("Question cancelled.") && (e2eEnd(), `+st("listening")+`) &&
 		!document.querySelector("#chat-pane .msg.assistant.pending")`)
