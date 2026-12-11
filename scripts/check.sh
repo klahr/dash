@@ -14,8 +14,13 @@
 #
 # Set DASH_TEST_PARALLEL (say 4) to change how many packages go test runs at
 # once: half the CPUs on macOS, one per CPU elsewhere.
+#
+# Set DASH_TEST_DEADLINE (say 35m) to change when, on macOS, the run stops
+# waiting for test binaries that macOS won't start: 16m after it began.
+# Keep it below the project's Test time limit.
 set -eu
 cd "$(dirname "$0")/.."
+started=$(date +%s)
 
 echo "== gofmt"
 unformatted=$(gofmt -l .)
@@ -82,6 +87,20 @@ fi
 parallel=${DASH_TEST_PARALLEL:-$parallel}
 p=
 if [ -n "$parallel" ]; then p=-p=$parallel; fi
+# When every test binary waits at exec (see watch_exec), each is killed
+# after 2 minutes, a few at a time: 65 packages take far longer than the
+# Test time limit, and Dash then kills the run with no reason given. So on
+# macOS the run gives up at this point, once binaries are stuck, and fails
+# with the reason. DASH_TEST_DEADLINE overrides it (minutes, "16m").
+deadline_min=${DASH_TEST_DEADLINE:-16m}
+deadline_min=${deadline_min%m}
+case "$deadline_min" in
+'' | *[!0-9]*)
+	echo "DASH_TEST_DEADLINE must be whole minutes, like 16m"
+	exit 1
+	;;
+esac
+deadline=$((started + deadline_min * 60))
 short=
 if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then short=-short; fi
 # The tests' log output can bury a failing test's name, so the failures are
@@ -90,11 +109,12 @@ if [ "${DASH_CHECK_SHORT:-}" = 1 ]; then short=-short; fi
 out=$(mktemp)
 status=$(mktemp)
 stuck=$(mktemp)
+gaveup=$(mktemp)
 # go test builds its test binaries in here, so the watchdog below knows
 # which processes are this run's.
 GOTMPDIR=$(mktemp -d)
 export GOTMPDIR
-trap 'rm -rf "$out" "$status" "$stuck" "$GOTMPDIR"' EXIT
+trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$GOTMPDIR"' EXIT
 
 # On macOS, syspolicyd checks each new test binary before it starts: it asks
 # Apple's notarization service over the network, one request at a time for
@@ -109,12 +129,18 @@ trap 'rm -rf "$out" "$status" "$stuck" "$GOTMPDIR"' EXIT
 # kills them after 40 seconds instead: none will start in time, and the run
 # should fail with the reason rather than at the Test time limit.
 # A healthy check takes seconds.
+#
+# watch_exec GOTEST watches the go test process GOTEST. Past the deadline,
+# while binaries are stuck at exec, it stops it and every test binary it
+# started, and notes that in $gaveup: the rest would wait just the same.
 watch_exec() {
+	gotest=$1
 	seen= # pid:checks for each binary found at exec so far
 	told= # set once syspolicyd_down has said why
 	while sleep 20 >/dev/null 2>&1; do
 		now=
 		limit=6
+		waiting= # set when a binary has been at exec for 40s or more
 		for pid in $(ps -A -o pid=,rss=,time=,command= | awk -v dir="$GOTMPDIR/" '
 			index($4, dir) == 1 && $4 ~ /\.test$/ && $2 < 1024 && $3 ~ /^0:00\.0/ { print $1 }'); do
 			n=$(printf '%s\n' $seen | awk -F : -v p="$pid" '$1 == p { n = $2 } END { print n + 1 }')
@@ -123,6 +149,7 @@ watch_exec() {
 				limit=2
 				if [ -z "$told" ]; then syspolicyd_down; told=1; fi
 			fi
+			if [ "$n" -ge 2 ]; then waiting=1; fi
 			if [ "$n" -ge "$limit" ]; then
 				bin=$(ps -o command= -p "$pid" | awk '{ print $1 }')
 				kill -KILL "$pid" 2>/dev/null || continue
@@ -131,6 +158,15 @@ watch_exec() {
 			fi
 		done
 		seen=$now
+		if [ "$(date +%s)" -ge "$deadline" ] && { [ -n "$waiting" ] || [ -s "$stuck" ]; }; then
+			echo "== check.sh: macOS still holds test binaries at exec after ${deadline_min}m; stopping go test before the Test time limit (DASH_TEST_DEADLINE)"
+			echo 1 >"$gaveup"
+			kill -TERM "$gotest" 2>/dev/null || true
+			for pid in $(ps -A -o pid=,command= | awk -v dir="$GOTMPDIR/" 'index($2, dir) == 1 && $2 ~ /\.test$/ { print $1 }'); do
+				kill -KILL "$pid" 2>/dev/null || true
+			done
+			return
+		fi
 	done
 }
 
@@ -156,6 +192,8 @@ syspolicyd_down() {
 # the stuck packages again straight away would only queue them behind the
 # same stalled checks. It fails at once while launchd holds syspolicyd
 # back: that can last 20 minutes.
+# It also fails once the deadline has passed: the packages would not finish
+# before the Test time limit.
 wait_exec() {
 	if syspolicyd_down >/dev/null; then return 1; fi
 	waited=0
@@ -163,6 +201,7 @@ wait_exec() {
 	mkdir -p "$probe"
 	printf 'package main\n\nvar id string\n\nfunc main() { println(id) }\n' >"$probe/main.go"
 	while [ "$waited" -lt 300 ]; do
+		if [ "$(date +%s)" -ge "$deadline" ]; then return 1; fi
 		go build -o "$probe/probe" -ldflags "-X main.id=$$-$waited-$(date +%s)" "$probe/main.go" || return 0
 		"$probe/probe" >/dev/null 2>&1 &
 		pid=$!
@@ -184,28 +223,36 @@ wait_exec() {
 }
 
 # run_tests PACKAGE... runs go test and writes its exit status to $status.
+# On macOS go test runs in the background, so the watchdog can stop it.
 run_tests() {
-	watcher=
-	if [ "$(uname -s)" = Darwin ]; then
-		watch_exec </dev/null &
-		watcher=$!
+	if [ "$(uname -s)" != Darwin ]; then
+		if go test $nocache $p $work -timeout "$timeout" $short "$@" 2>&1; then
+			echo 0 >"$status"
+		else
+			echo $? >"$status"
+		fi
+		return
 	fi
-	if go test $nocache $p $work -timeout "$timeout" $short "$@" 2>&1; then
+	go test $nocache $p $work -timeout "$timeout" $short "$@" </dev/null 2>&1 &
+	gotest=$!
+	watch_exec "$gotest" </dev/null &
+	watcher=$!
+	if wait "$gotest"; then
 		echo 0 >"$status"
 	else
 		echo $? >"$status"
 	fi
-	if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
+	kill "$watcher" 2>/dev/null || true
 }
 
 run_tests ./... | tee "$out"
 # held is set when the watchdog killed a binary that never started: a
 # failing run then says how to keep syspolicyd from checking them at all.
 held=
-if [ -s "$stuck" ]; then held=1; fi
+if [ -s "$stuck" ] || [ -s "$gaveup" ]; then held=1; fi
 # When the only packages that failed are ones the watchdog killed, run
 # those again: they never got to run their tests.
-if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
+if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ] && [ ! -s "$gaveup" ]; then
 	failed=$(awk -F '\t' '$1 == "FAIL" && NF >= 2 { print $2 }' "$out" | sort -u)
 	rerun=
 	for pkg in $failed; do
@@ -220,7 +267,7 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
 	# stuck again, past the Test time limit: stop now, and say why.
 	if [ -n "$rerun" ] && ! wait_exec; then
 		{
-			syspolicyd_down || true
+			syspolicyd_down || echo "== check.sh: past the ${deadline_min}m deadline (DASH_TEST_DEADLINE); they would not finish before the Test time limit"
 			echo "== check.sh: not running$rerun again: they would not start either"
 		} | tee -a "$out"
 	elif [ -n "$rerun" ]; then

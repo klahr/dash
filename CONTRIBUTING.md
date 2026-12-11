@@ -88,6 +88,18 @@ each binary is a new file to `syspolicyd`. That second run starts their test bin
 time ([`scripts/exec-gate.sh`](scripts/exec-gate.sh)), so none is killed for the time it waited
 behind the others.
 
+When every test binary waits like that, killing them a few at a time takes longer than the
+**Test time limit**. So 16 minutes after `scripts/check.sh` started, while binaries still wait to
+start, it stops `go test`, doesn't run them again, and fails with `macOS still holds test binaries
+at exec`. If you raise the project's **Test time limit**, raise this one too with
+`DASH_TEST_DEADLINE`:
+
+```sh
+DASH_TEST_DEADLINE=35m ./scripts/check.sh
+```
+
+The lasting fix is to exempt the runner from the check (Developer Tools, below).
+
 After each crash, launchd waits longer before it starts `syspolicyd` again: up to 20 minutes once
 it has crashed many times in a row. Until then no new program starts on the Mac, not even a signed
 one. `scripts/check.sh` then prints `macOS's syspolicyd isn't running`, kills a test binary that
