@@ -125,7 +125,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   // Sheets opened for the last project (Back/Forward can switch while one is
   // open) close, so they can't act on this one.
   if (projectKey(p) !== projectKey(state.project) || state.all) {
-    for (const id of PROJECT_SHEETS) if ($(id)?.open) $(id).close();
+    closeProjectSheets();
   }
   const fromAll = state.all;
   state.all = false; // before closeDetail, which would let go of the open task's project
@@ -180,13 +180,32 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
 }
 
 // The sheets of one project, which close when another (or All projects) opens.
-const PROJECT_SHEETS = ["#delete-project-sheet", "#scan-sheet", "#settings-sheet", "#webhook-sheet"];
+// The forms among them (a task's, quick add's, a split's, a goal's) read the
+// project as they save: left open, "New task in A" would save into B. The
+// split sheet is over the task form, so it closes first.
+const PROJECT_FORMS = ["#split-sheet", "#todo-sheet", "#quick-sheet", "#goal-sheet"];
+const PROJECT_SHEETS = ["#delete-project-sheet", "#scan-sheet", "#settings-sheet", "#webhook-sheet", ...PROJECT_FORMS];
+// closeProjectSheets closes them without saving. What was typed in a form
+// stays as its draft in the project it was opened in (the close event comes
+// later, but a draft keeps the key it was opened with).
+function closeProjectSheets() {
+  let form = false;
+  for (const id of PROJECT_SHEETS) {
+    const sheet = $(id);
+    if (!sheet?.open) continue;
+    const isForm = PROJECT_FORMS.includes(id);
+    if (isForm) sheet.close(""); // never the value of an earlier save
+    else sheet.close();
+    form ||= isForm;
+  }
+  if (form) toast("The project changed, so the open form closed. Nothing was saved; what you typed is kept as a draft in the project it was for.", { ms: 9000 });
+}
 
 // selectAll opens the all-projects board (allboard.js): every project's
 // tasks on the Board. show: switch to the Board (not as the page loads,
 // whose link names the view).
 export async function selectAll({ show = true } = {}) {
-  for (const id of PROJECT_SHEETS) if ($(id)?.open) $(id).close();
+  closeProjectSheets();
   if (state.project && !state.all) store.set("dash.lastProject", projectKey(state.project));
   state.all = true;
   state.project = null;

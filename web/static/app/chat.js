@@ -1067,7 +1067,7 @@ function shellRunner(c) {
     const b = block(m, c.labels && c.from("user"));
     c.log.append(entering(b.el));
     const id = Math.random().toString(36).slice(2, 10);
-    c.current = { shell: true, id, m, b, el: b.el, out: "" };
+    const cur = c.current = { shell: true, id, m, b, el: b.el, out: "" };
     c.toEnd(true);
     c.busyButton();
     c.onState();
@@ -1075,7 +1075,9 @@ function shellRunner(c) {
     delete fields.review; // a command reviews nothing
     const ws = c.socket(prefix);
     ws.fields = fields;
-    sendWhenOpen(ws, { type: "shell", id, ...fields, base: c.history.length - 1, messages: c.history.map(wire) });
+    // A command stopped (or replaced) while the socket connects isn't sent.
+    sendWhenOpen(ws, { type: "shell", id, ...fields, base: c.history.length - 1, messages: c.history.map(wire) },
+      () => c.current === cur && !cur.stopping && (cur.sent = true));
   }
   // The live output is capped: the saved result keeps its start and end.
   const maxLive = 200_000;
@@ -1114,6 +1116,9 @@ function shellRunner(c) {
   function stop(cur) {
     if (cur.stopping) return;
     cur.stopping = true;
+    // Not sent yet (the socket is still connecting): it never starts, and
+    // there is nothing to cancel on the server.
+    if (!cur.sent) return ended(cur, { error: "stopped before it started" }, false);
     cur.b.status.replaceChildren(h("span", { class: "act-spin", "aria-hidden": "true" }), " Stopping…");
     cancelTurn(c.ws);
     cur.giveUp = setTimeout(() => ended(cur, { command: cur.m.content.replace(/^\s*!\s*/, ""), output: cur.out, exit_code: -1, error: "stopped" }, true), 15000);
@@ -1173,7 +1178,8 @@ function taskCard(task, ops) {
   const open = () => ib({ type: "button", class: "btn small", title: "Open the task", onclick: attempt(() => ops.open(task.id)) }, "external", "Open");
   // act runs one of the buttons: the call, then the chat's note. An error
   // shows on the card and leaves the buttons.
-  const act = (kind, call) => async () => {
+  const act = (kind, call, sure = null) => async () => {
+    if (sure && !await ask(sure)) return;
     err.hidden = true;
     try {
       await lockUntilFail([...actions.querySelectorAll("button")], call);
@@ -1197,7 +1203,8 @@ function taskCard(task, ops) {
   card.buttons = () => [
     ib({ type: "button", class: "btn small primary", title: "Queue it to run", onclick: act("queued", () => api("POST", `/api/todos/${task.id}/enqueue`, null, ops.prefix())) }, "queue", "Queue"),
     open(),
-    ib({ type: "button", class: "btn small danger", title: "Delete this draft", onclick: act("discarded", () => api("DELETE", `/api/todos/${task.id}`, null, ops.prefix())) }, "trash", "Discard"),
+    ib({ type: "button", class: "btn small danger", title: "Delete this draft", onclick: act("discarded", () => api("DELETE", `/api/todos/${task.id}`, null, ops.prefix()),
+      { title: `Delete “${label}”?`, body: "The draft is deleted for good.", ok: "Delete", danger: true }) }, "trash", "Discard"),
   ];
   card.open = open;
   card.tag = tag;

@@ -64,7 +64,9 @@ export const depPicker = (() => {
   $("#todo-form").project.addEventListener("change", () => reset(self, []));
   return {
     reset,
-    ids: () => field.hidden ? [] : $$("input[name=dep]:checked", list).map((i) => i.value),
+    // undefined while the field is hidden, as the other pickers: the task
+    // keeps the dependencies it has (they aren't listed here to untick).
+    ids: () => field.hidden ? undefined : $$("input[name=dep]:checked", list).map((i) => i.value),
   };
 })();
 
@@ -369,13 +371,19 @@ $("#todo-refine").addEventListener("click", attempt(async () => {
   const before = f.prompt.value;
   if (!before.trim()) throw new Error("Write or paste instructions to clean up first.");
   const set = (v) => { f.prompt.value = v; promptEditor.render(); draft.changed(); };
+  // The form cleaned up: Undo, which may come seconds later, is for it only.
+  const was = editing, key = draftKey(editing);
+  const sameForm = () => $("#todo-sheet").open && editing === was && draftKey(editing) === key;
   f.prompt.readOnly = true;
   try {
     await busy(btn, async () => {
       const { prompt } = await api("POST", "/api/refine", { prompt: before });
-      if (f.prompt.value !== before) return; // the form changed meanwhile
+      if (f.prompt.value !== before || !sameForm()) return; // the form changed meanwhile
       set(prompt);
-      toast("Instructions cleaned up", { tone: "ok", action: { label: "Undo", run: () => set(before) } });
+      toast("Instructions cleaned up", { tone: "ok", action: { label: "Undo", run: () => {
+        if (!sameForm()) throw new Error("The form the instructions were cleaned up in is closed.");
+        set(before);
+      } } });
     }, { label: "Cleaning up…" });
   } finally {
     f.prompt.readOnly = false;
@@ -522,7 +530,7 @@ async function saveSplit(parts, p, enqueue) {
   if (attachments.length && p.prefix !== here()) throw new Error(`Attachments can't be sent to ${p.name} on ${p.machine}; remove them or pick a project on this computer.`);
   const common = { priority: levelPriority(f.priority.value, editing?.priority), model: f.model.value, attachments, builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value(),
     prefers: preferPicker.prefers(), prefer_wait: preferPicker.wait() };
-  const deps = depPicker.ids();
+  const deps = depPicker.ids() ?? editing?.depends_on ?? [];
   const order = $("#split-order").checked;
   for (const part of left) {
     const depends_on = [...new Set([...deps, ...(order ? [...part.after].map((x) => x.id) : [])])].filter(Boolean);

@@ -610,7 +610,12 @@ $("#try-stop").addEventListener("click", attempt(stopTry));
 $("#try-runner").addEventListener("change", attempt(async (e) => {
   const id = e.target.value;
   if (!id || id === tryState.session?.runner_id) { tryState.runner = id; return renderTry(); }
-  await startTry({ ref: tryState.session?.ref || "", runner: id }); // switching runner replaces the session
+  // Switching runner replaces the session: asked first, as tryAtCommit does.
+  const s = tryState.session;
+  if (s?.state === "live" && !await ask({ title: `Move to ${e.target.selectedOptions[0]?.textContent.trim() || "this runner"}?`, body: `${s.kind === "web" ? "A commit preview" : "A Try terminal"} runs on ${s.runner}. One runs per project: it stops, and its worktree is removed.`, ok: "Replace it" })) {
+    return renderTry(); // the select goes back to the session's runner
+  }
+  await startTry({ ref: tryState.session?.ref || "", runner: id });
 }));
 $("#try-chat").addEventListener("click", () => toggleChatPane(true, "project"));
 $("#try-tab-chat").addEventListener("click", () => toggleChatPane(true, "project"));

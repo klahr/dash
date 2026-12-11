@@ -433,6 +433,9 @@ export function renderReworkBox() {
   const box = $("#d-rework");
   const t = state.todos.get(state.detail);
   const entry = t && shots.get(t.id);
+  // Notes with no picture left go with the last picture: hidden, they would
+  // still be unsent (reworkDirty) with no way to see or discard them.
+  if (entry && !entry.items.length) shots.delete(t.id);
   if (!entry?.items.length || !canRework(t)) { box.hidden = true; box.replaceChildren(); return; }
   if (box.dataset.todo === t.id && !box.hidden && box.querySelectorAll(".chip").length === entry.items.length) return; // keep focus and caret
   box.dataset.todo = t.id;
@@ -453,10 +456,12 @@ export function renderReworkBox() {
       h("span", { class: "hint" }, `${plural(n, "picture")} from the preview`),
       h("span", { class: "pv-spacer" }),
       ib({ class: "link", type: "button", onclick: discard, title: "Throw these pictures and notes away" }, "x", "Discard")),
-    h("div", { class: "attach" }, entry.items.map((a) => attachThumb(a, () => {
+    h("div", { class: "attach" }, entry.items.map((a) => attachThumb(a, attempt(async () => {
+      // The last picture takes the box, and so the notes typed, with it.
+      if (entry.items.length === 1 && entry.items[0] === a && entry.text.trim()) return discard();
       entry.items = entry.items.filter((x) => x !== a);
       renderReworkBox();
-    }, entry.prefix))),
+    }), entry.prefix))),
     ta,
     h("div", { class: "rework-actions" },
       h("span", { class: "hint" }, pv.todo === t.id ? "Draw (P) to add more" : ""),

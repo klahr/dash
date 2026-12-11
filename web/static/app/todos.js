@@ -63,9 +63,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // changedFields is the part of body that differs from base, the task as the
 // editor opened with it. Only those are sent, so a field changed elsewhere
 // meanwhile (a teammate, the agent, another tab) that this edit didn't touch
-// keeps its new value.
+// keeps its new value. Nor is a field the form didn't show (undefined).
 export function changedFields(base, body) {
-  return Object.fromEntries(Object.entries(body).filter(([k, v]) => !(k in FIELDS) || !same(FIELDS[k][0](v), FIELDS[k][1](base))));
+  return Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== undefined && (!(k in FIELDS) || !same(FIELDS[k][0](v), FIELDS[k][1](base)))));
 }
 
 // keepMine asks before changes overwrite a field that was also changed
