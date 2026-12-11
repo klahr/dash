@@ -129,11 +129,14 @@
   const PRIVATE = ["dash.draft.", "dash.planIdea.", "dash.comments"];
   const PRIVATE_OWNER = "dash.draftOwner";
 
-  // clearPrivate removes every private key.
+  // clearPrivate removes every private key. It lists them all before
+  // removing any: removing a key can reorder the rest (Chrome does), so
+  // removing while walking by index skips some.
   function clearPrivate() {
     try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i);
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+      for (const k of keys) {
         if (k === PRIVATE_OWNER || PRIVATE.some((p) => k?.startsWith(p))) localStorage.removeItem(k);
       }
     } catch { /* storage blocked: nothing kept to clear */ }
