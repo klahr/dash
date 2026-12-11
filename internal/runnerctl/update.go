@@ -117,7 +117,7 @@ func (u Updater) Run(ctx context.Context) error {
 	// took more than 30 seconds: the time limit is for a binary that hangs,
 	// not a slow first start.
 	vctx, cancel := context.WithTimeout(ctx, freshRunTimeout)
-	out, err := runFresh(vctx, tmp.Name(), "version")
+	out, err := runDownloaded(vctx, tmp.Name(), "version")
 	cancel()
 	if err != nil {
 		return fmt.Errorf("the downloaded Dash %s doesn't run here: %w", u.Version, err)
@@ -178,6 +178,12 @@ func refreshSandboxScripts(archive []byte, dir string) {
 
 // freshRunTimeout is how long a downloaded binary has to answer `version`.
 const freshRunTimeout = 3 * time.Minute
+
+// runDownloaded runs the downloaded binary to ask its version: runFresh.
+// The tests, whose "binary" is a #!/bin/sh script, have sh read it instead
+// of running a new executable, which macOS scans first (for minutes on a
+// busy Mac).
+var runDownloaded = runFresh
 
 // runFresh runs a binary that was just written. On Linux its exec fails
 // with ETXTBSY ("text file busy") while any process still holds the file

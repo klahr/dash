@@ -3,7 +3,6 @@ package main
 import (
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,7 +33,7 @@ func TestBusyPort(t *testing.T) {
 	defer ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	data := filepath.Join(t.TempDir(), "data")
-	cmd := exec.Command(bin, "-addr", ln.Addr().String(), "-data", data)
+	cmd := commandTimed(t, bin, "-addr", ln.Addr().String(), "-data", data)
 	cmd.Env = append(os.Environ(), "DASH_USERNAME=admin", "DASH_PASSWORD=a-long-test-password")
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -57,7 +56,7 @@ func TestFlagHelp(t *testing.T) {
 	endToEnd(t)
 	bin, _ := buildDash(t)
 	help := func(args ...string) string {
-		out, _ := exec.Command(bin, args...).CombinedOutput() // -h exits with 0 or 2
+		out, _ := commandTimed(t, bin, args...).CombinedOutput() // -h exits with 0 or 2
 		return string(out)
 	}
 	shows := func(out, name string) bool {

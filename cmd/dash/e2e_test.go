@@ -77,7 +77,12 @@ func buildDash(t *testing.T) (dash, fakeClaude string) {
 		if bins.err = errors.Join(errs...); bins.err != nil {
 			return
 		}
-		bins.err = warmUp(bins.fake)
+		// Run each new binary once, together, before any test starts one.
+		for i, b := range [][]string{{bins.dash, "version"}, {bins.fake, "--version"}} {
+			wg.Go(func() { errs[i] = warmUp(b[0], b[1:]...) })
+		}
+		wg.Wait()
+		bins.err = errors.Join(errs...)
 	})
 	if bins.err != nil {
 		t.Fatal(bins.err)
@@ -85,17 +90,31 @@ func buildDash(t *testing.T) (dash, fakeClaude string) {
 	return bins.dash, bins.fake
 }
 
-// warmUp runs the newly built fake claude once, with time to spare. macOS
-// checks a new executable the first time it runs, and on a busy machine
-// that can take longer than the 30 seconds dash gives `claude --version`
-// (clicheck.RunTimeout); a dash that finds no claude takes no task. Here
-// the check is paid once, before any dash starts.
-func warmUp(fake string) error {
+// warmUp runs a newly built binary once, with time to spare. macOS checks
+// a new executable the first time it runs, and on a busy machine that took
+// a minute or more: longer than the 30 seconds dash gives `claude
+// --version` (clicheck.RunTimeout; a dash that finds no claude takes no
+// task), and a large part of the time a test gives a hub to start. Here
+// the check is paid once, before any test runs the binary.
+func warmUp(bin string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, fake, "--version")
+	cmd := exec.CommandContext(ctx, bin, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("run the fake claude once: %v\n%s", err, out)
+		return fmt.Errorf("run %s once: %v\n%s", filepath.Base(bin), err, out)
 	}
 	return nil
+}
+
+// runTimeout is how long a test gives a dash command that ends by itself
+// (dash -h, a hub that can't listen): it fails then, instead of hanging
+// until go test's own time limit.
+const runTimeout = 3 * time.Minute
+
+// commandTimed is exec.Command with runTimeout.
+func commandTimed(t *testing.T, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	t.Cleanup(cancel)
+	return exec.CommandContext(ctx, name, args...)
 }

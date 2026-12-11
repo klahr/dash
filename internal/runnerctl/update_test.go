@@ -12,12 +12,22 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/klahr/dash/internal/testbin"
 )
+
+// The release's dash is a #!/bin/sh script: sh reads it, so no test runs
+// a new executable that macOS would scan first (see runDownloaded). Set
+// before any test runs, so the parallel tests share it safely.
+func init() {
+	runDownloaded = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, "sh", append([]string{name}, args...)...).Output()
+	}
+}
 
 // releaseServer serves release 1.3.0 for linux/amd64: an archive holding a
 // dash that says its version, and checksums.txt (sum overrides the
