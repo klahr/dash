@@ -108,6 +108,25 @@ therefore runs half as many packages at once as there are CPUs. Change that with
 DASH_TEST_PARALLEL=4 ./scripts/check.sh
 ```
 
+To skip that check for the tests, add the program that runs `scripts/check.sh` to **System
+Settings → Privacy & Security → Developer Tools**, and turn it on. The programs it starts (go,
+its test binaries) then start without waiting for `syspolicyd`. In a terminal, add the terminal
+app (Terminal, iTerm). On a Dash runner, add its `dash` binary, the first path in its LaunchAgent:
+
+```sh
+plutil -extract ProgramArguments.0 raw ~/Library/LaunchAgents/com.github.klahr.dash-runner.plist
+```
+
+In the file dialog, press `⌘⇧G` and paste that path. Then restart the runner, or the terminal. If
+**Developer Tools** isn't listed, run this once to make it show:
+
+```sh
+sudo spctl developer-mode enable-terminal
+```
+
+The setting holds for that exact binary: after the runner updates itself, check it again.
+When `scripts/check.sh` fails after killing a test binary that never started, it prints a reminder.
+
 To avoid the wait, exempt
 the app that runs your tests: add it under **System Settings → Privacy & Security → Developer
 Tools**. If Terminal isn't listed there, run this once:

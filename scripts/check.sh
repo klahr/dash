@@ -199,6 +199,10 @@ run_tests() {
 }
 
 run_tests ./... | tee "$out"
+# held is set when the watchdog killed a binary that never started: a
+# failing run then says how to keep syspolicyd from checking them at all.
+held=
+if [ -s "$stuck" ]; then held=1; fi
 # When the only packages that failed are ones the watchdog killed, run
 # those again: they never got to run their tests.
 if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ]; then
@@ -239,6 +243,9 @@ fi
 if [ "$(cat "$status")" != 0 ]; then
 	echo "== go test failed:"
 	grep -E -e '--- FAIL|^FAIL|^panic:|^== check\.sh:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
+	if [ -n "$held" ]; then
+		echo "== check.sh: macOS's syspolicyd held test binaries back at exec. Programs started by one in System Settings → Privacy & Security → Developer Tools skip that check: add the terminal, or the Dash runner's dash binary. See CONTRIBUTING.md (syspolicyd)."
+	fi
 	exit 1
 fi
 
