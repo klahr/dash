@@ -275,6 +275,10 @@ func (m *MergeQueue) mergeBatch(ctx context.Context, p model.Project, members []
 			failAll(err)
 			return res, alone
 		}
+		if checks.Unavailable() {
+			failAll(&testsUnavailable{}) // nobody to blame: each waits and tries again
+			return res, alone
+		}
 		passed, failed := members, []*batchMember(nil)
 		if !checks.Passed {
 			for _, b := range members {
@@ -406,6 +410,9 @@ func (m *MergeQueue) culprits(ctx context.Context, p model.Project, dir, base st
 		checks.Batch = batchIDs(members)
 		if err := m.saveChecks(b, checks); err != nil {
 			return nil, nil, nil, "", err
+		}
+		if checks.Unavailable() {
+			return nil, nil, nil, "", &testsUnavailable{}
 		}
 		if checks.Passed {
 			b.commit, tip = sha, sha

@@ -1241,6 +1241,11 @@ func (r *todoRun) runTests() (step, error) {
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
+	if checks.Unavailable() {
+		// Nothing for Claude to fix: the machine couldn't run them.
+		r.log(fmt.Sprintf("⏸ the test command couldn't run the tests on this machine just now (exit %d); not sending the output to Claude", model.TestsUnavailableExit))
+		return stepHandOff, nil
+	}
 	if checks.Passed || r.t.AutoFixes >= p.MaxAutoFixes {
 		return stepHandOff, nil
 	}

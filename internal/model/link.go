@@ -123,4 +123,5 @@ const (
 	MergeStepPushing = "pushing" // pushing the default branch to origin
 	MergeStepPR      = "pr"      // its pull request is open, waiting on GitHub
 	MergeStepDirty   = "dirty"   // waiting for uncommitted changes in the project's folder
+	MergeStepRetry   = "retry"   // waiting to run the tests again: the machine couldn't run them (Checks.Unavailable)
 )

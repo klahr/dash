@@ -45,6 +45,11 @@ Commands → Test time limit**. On runners, the hub's setting applies. On macOS 
 that hits the limit gets `SIGQUIT` first and is killed 10 seconds later. A hung `go test` then
 prints every goroutine's stack, so the task log shows which test hung.
 
+A Test command that exits with status 75 says the machine can't run the tests just now, not that
+they fail. Dash then doesn't send the output to Claude, and the merge queue doesn't blame the
+task: it waits 10 minutes and tries the merge again. Dash's own `scripts/check.sh` does this while
+macOS's `syspolicyd` is down.
+
 ## Add a task
 
 Click **New task** (or press <kbd>n</kbd>) and write what Claude should do, as you would in a

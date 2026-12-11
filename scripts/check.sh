@@ -272,6 +272,11 @@ run_tests ./... | tee "$out"
 # held is set when the watchdog killed a binary that never started: a
 # failing run then says how to keep syspolicyd from checking them at all.
 held=
+# unavailable is set when every failing package never started because
+# syspolicyd is down: the run then exits 75 (EX_TEMPFAIL), which tells Dash
+# this Mac can't run the tests just now, so it tries again later rather
+# than blaming the change (model.TestsUnavailableExit).
+unavailable=
 if [ -s "$stuck" ] || [ -s "$gaveup" ]; then held=1; fi
 # When the only packages that failed are ones the watchdog killed, run
 # those again: they never got to run their tests.
@@ -289,6 +294,7 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ] && [ ! -s "$gaveup" ]; then
 	# While syspolicyd is down, running them again would only get them
 	# stuck again, past the Test time limit: stop now, and say why.
 	if [ -n "$rerun" ] && ! wait_exec; then
+		if syspolicyd_down >/dev/null; then unavailable=1; fi
 		{
 			syspolicyd_down || echo "== check.sh: past the ${deadline_min}m deadline (DASH_TEST_DEADLINE); they would not finish before the Test time limit"
 			echo "== check.sh: not running$rerun again: they would not start either"
@@ -309,6 +315,10 @@ if [ "$(cat "$status")" != 0 ]; then
 	grep -E -e '--- FAIL|^FAIL|^panic:|^== check\.sh:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
 	if [ -n "$held" ]; then
 		echo "== check.sh: macOS's syspolicyd held test binaries back at exec. Programs started by one in System Settings → Privacy & Security → Developer Tools skip that check: add the terminal, or the Dash runner's dash binary. See CONTRIBUTING.md (syspolicyd)."
+	fi
+	if [ -n "$unavailable" ]; then
+		echo "== check.sh: no test ran, so nothing failed: exiting 75 (this Mac can't run tests just now). Dash tries again later."
+		exit 75
 	fi
 	exit 1
 fi

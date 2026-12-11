@@ -1109,15 +1109,16 @@ function needsOwnRunnerTag(t) {
 const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 >= 11 && n % 100 <= 13) || n % 10 > 3 ? 0 : n % 10]}`;
 
 // mergeRunning reports whether merging task t is being processed by the
-// merge queue now (not waiting its turn, for files, or on GitHub).
+// merge queue now (not waiting its turn, for files, to test again, or on
+// GitHub).
 export function mergeRunning(t) {
   const s = t.status === "merging" && t.merge_step?.step;
-  return !!s && s !== "waiting" && s !== "dirty" && !(s === "pr" && waitsOnGitHub(t));
+  return !!s && s !== "waiting" && s !== "dirty" && s !== "retry" && !(s === "pr" && waitsOnGitHub(t));
 }
 
 // mergeStepLine is merging task t's place in the merge queue in words, with
 // a link to the task ahead: { parts, cls }, or null when there is nothing
-// to say (waiting for files or on GitHub say so themselves).
+// to say (waiting for files, to test again or on GitHub say so themselves).
 export function mergeStepLine(t) {
   const s = t.status === "merging" ? t.merge_step : null;
   if (!s) return null;

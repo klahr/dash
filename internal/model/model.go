@@ -1063,6 +1063,20 @@ type Checks struct {
 	Short bool `json:"short,omitempty"`
 }
 
+// TestsUnavailableExit is the exit status (sysexits' EX_TEMPFAIL) with which
+// a test command says the machine can't run the tests just now, rather than
+// that they fail: Dash's own scripts/check.sh exits with it while macOS's
+// syspolicyd is down and no test binary can start. The merge queue then
+// tries the merge again later instead of blaming the tasks, and a task's run
+// doesn't send the output to Claude to fix.
+const TestsUnavailableExit = 75
+
+// Unavailable reports whether the checks didn't pass because the test
+// command couldn't run the tests here just now (TestsUnavailableExit).
+func (c Checks) Unavailable() bool {
+	return !c.Passed && c.ExitCode == TestsUnavailableExit
+}
+
 // Attachment is an uploaded file attached to a todo or a rework note.
 type Attachment struct {
 	ID   string `json:"id"`

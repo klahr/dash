@@ -139,8 +139,9 @@ func (m *MergeQueue) setStep(id string, step model.MergeStep) {
 func (m *MergeQueue) step(id, step string) { m.setStep(id, model.MergeStep{Step: step}) }
 
 // settle sets the step of todo id, whose merge job just left its lane, to
-// what it waits for now when it is still merging: its pull request, or
-// uncommitted changes in the project's folder. A todo queued again
+// what it waits for now when it is still merging: its pull request,
+// uncommitted changes in the project's folder, or a machine that can run
+// its tests again. A todo queued again
 // meanwhile keeps its place.
 func (m *MergeQueue) settle(l *lane, id string) {
 	l.lineMu.Lock()
@@ -158,7 +159,7 @@ func (m *MergeQueue) settle(l *lane, id string) {
 	switch {
 	case t.WaitsOnGitHub():
 		m.step(id, model.MergeStepPR)
-	case t.MergeStep != nil && t.MergeStep.Step == model.MergeStepDirty:
+	case t.MergeStep != nil && (t.MergeStep.Step == model.MergeStepDirty || t.MergeStep.Step == model.MergeStepRetry):
 	default:
 		_, _ = m.Store.UpdateTodo(id, func(x *model.Todo) error {
 			if x.MergeStep == nil {

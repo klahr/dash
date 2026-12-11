@@ -88,6 +88,10 @@ type MergeQueue struct {
 	// dirtyPoll is how often a job waiting for uncommitted changes checks
 	// the files again (default 5 seconds; shortened in tests).
 	dirtyPoll time.Duration
+	// unavailableRetry is how long a job whose tests couldn't run waits
+	// before it is tried again (default unavailableRetryDefault; shortened
+	// in tests).
+	unavailableRetry time.Duration
 
 	// commentMu keeps a task's comments' posts, edits and deletes on
 	// GitHub one at a time: the task's is picked by hashing its id
@@ -406,6 +410,8 @@ func (m *MergeQueue) finish(ctx context.Context, job model.MergeJob, err error) 
 		}
 	} else if errors.As(err, new(*gitops.ErrDirtyCheckout)) {
 		m.wait(ctx, job, err)
+	} else if errors.As(err, new(*testsUnavailable)) {
+		m.retryTests(ctx, job, err)
 	} else if err != nil {
 		slog.Warn("merge failed", "todo", job.TodoID, "err", err)
 		if t, gerr := m.Store.GetTodo(job.TodoID); gerr == nil {
@@ -636,6 +642,9 @@ func (m *MergeQueue) testMerged(ctx context.Context, t model.Todo, p model.Proje
 	}
 	if checks.Passed {
 		return t, false, nil
+	}
+	if checks.Unavailable() {
+		return t, true, &testsUnavailable{}
 	}
 	if changed {
 		note := fmt.Sprintf("Your change was merged with the latest `%s`, and now the tests fail. %s", p.Base(), testNote(checks))
@@ -1031,6 +1040,63 @@ func (m *MergeQueue) wait(ctx context.Context, job model.MergeJob, err error) {
 				return
 			}
 		}
+	}()
+}
+
+// testsUnavailable is a merge stopped because the test command couldn't run
+// the tests on this machine just now (model.Checks.Unavailable): the work
+// isn't to blame, so the merge is tried again later (retryTests).
+type testsUnavailable struct{}
+
+func (*testsUnavailable) Error() string {
+	return fmt.Sprintf("the test command couldn't run the tests on this machine just now (exit %d; its output is in the log)", model.TestsUnavailableExit)
+}
+
+// unavailableRetryDefault is how long a merge whose tests couldn't run
+// waits before it is tried again. macOS's launchd can hold a crashed
+// syspolicyd back for up to 20 minutes.
+const unavailableRetryDefault = 10 * time.Minute
+
+// retryTests parks a job whose tests couldn't run (testsUnavailable) and
+// queues it again after a while, rather than failing the task or sending it
+// back to Claude. It keeps trying while the task is merging; cancelling the
+// merge stops it.
+func (m *MergeQueue) retryTests(ctx context.Context, job model.MergeJob, err error) {
+	delay := m.unavailableRetry
+	if delay <= 0 {
+		delay = unavailableRetryDefault
+	}
+	at := time.Now().Add(delay)
+	t, uerr := m.Store.UpdateTodo(job.TodoID, func(x *model.Todo) error {
+		x.Error = "Not merged yet: " + err.Error() + ". Trying again at " + at.Format("15:04")
+		if x.Status == model.StatusMerging {
+			x.MergeStep = &model.MergeStep{Step: model.MergeStepRetry}
+		}
+		return nil
+	})
+	if uerr != nil {
+		return
+	}
+	m.Log.Line(t, fmt.Sprintf("⏸ %s; not blaming the task, trying again in %s", err, delay.Round(time.Second)))
+	if _, busy := m.waiting.LoadOrStore(job.TodoID, true); busy {
+		return
+	}
+	go func() {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			m.waiting.Delete(job.TodoID)
+			return
+		case <-timer.C:
+		}
+		m.waiting.Delete(job.TodoID)
+		t, err := m.Store.GetTodo(job.TodoID)
+		if err != nil || t.Status != model.StatusMerging {
+			return // cancelled, or handled some other way
+		}
+		_, _ = m.Store.UpdateTodo(job.TodoID, func(x *model.Todo) error { x.Error = ""; return nil })
+		_ = m.Enqueue(job)
 	}()
 }
 
