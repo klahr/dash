@@ -127,11 +127,11 @@ runner's own database instead. `show_image` and `show_file` are the exception: t
 computer the chat runs on, and are never passed to the hub.
 
 In a project's chat, a draft Claude makes with `create_todo` shows as a card under its answer
-once the answer ends (also when it fails or you stop it), with three buttons that act right away, without asking Claude:
+once the answer ends (also when it fails or you stop it), with three buttons that act without asking Claude:
 
 - **Queue** queues it, like **Queue** in the task's detail.
 - **Open** opens the task.
-- **Discard** deletes the draft.
+- **Discard** asks first, then deletes the draft for good.
 
 After **Queue** or **Discard** the card says **Queued ✓** or **Discarded**, and the chat notes
 it ("You queued *Fix login redirect*."). Claude reads the note on your next message, so it

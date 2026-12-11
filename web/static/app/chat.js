@@ -1129,8 +1129,8 @@ function shellRunner(c) {
 // ------------------------------------------------------------------ task cards
 // A task Claude made in a project chat (create_todo) shows as a card under
 // the answer, once the turn has ended (and the answer is saved). While
-// it's a draft, Queue, Open and Discard act on it right away, with the
-// task's own routes; Queue and Discard then add a note to the chat ("You
+// it's a draft, Queue, Open and Discard act on it with the task's own
+// routes (Discard asks first: the draft is deleted for good); Queue and Discard then add a note to the chat ("You
 // queued *…*.") that Claude sees next turn. Once it isn't a draft (queued or
 // deleted here or elsewhere) the card says what it is now. ops (the chat's
 // tasks option): {prefix(), local() (whether state.todos has the chat's

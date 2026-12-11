@@ -10,8 +10,8 @@ import (
 )
 
 // A draft Claude makes in a project chat shows as a card with Queue, Open
-// and Discard, which act right away: Queue queues it and Discard deletes
-// it, each swapping the buttons for what happened and noting it in the
+// and Discard: Queue queues it right away and Discard, once confirmed,
+// deletes it, each swapping the buttons for what happened and noting it in the
 // chat; the other device's card follows (a draft discarded elsewhere shows
 // as deleted). Open opens the task (on a phone, closing the chat page).
 // Loaded again, the cards show the tasks as they are now.
@@ -74,9 +74,11 @@ func TestBrowserChatDraftCards(t *testing.T) {
 	}
 	phone.waitJS("the phone's card, queued", buttons("Fix login redirect")+` === "Open" && `+has("You queued Fix login redirect."))
 
-	// Discard on the phone: the laptop's card says it's deleted.
+	// Discard on the phone, once asked whether to delete it for good: the
+	// laptop's card says it's deleted.
 	phone.waitJS("the second draft on the phone", buttons("Old idea")+` === "Queue,Open,Discard"`)
-	click(phone, "discard it", "Old idea", "Discard", state("Old idea")+` === "Discarded"`)
+	click(phone, "discard it", "Old idea", "Discard", `document.querySelector("#ask-sheet").open && document.querySelector("#ask-title").textContent === "Delete “Old idea”?"`)
+	phone.until("delete it", `!document.querySelector("#ask-sheet").open && `+state("Old idea")+` === "Discarded"`, chromedp.Click(chromedp.ID("ask-ok")))
 	phone.waitJS("only the state, no Open", `(`+card("Old idea")+`).querySelector(".chat-task-actions").textContent === "Discarded"`)
 	phone.waitJS("noted", has("You discarded Old idea."))
 	wide.waitJS("deleted on the laptop", state("Old idea")+` === "Deleted" && `+buttons("Old idea")+` === ""`)
