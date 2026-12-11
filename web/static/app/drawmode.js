@@ -461,7 +461,7 @@ export function renderReworkBox() {
       if (entry.items.length === 1 && entry.items[0] === a && entry.text.trim()) return discard();
       entry.items = entry.items.filter((x) => x !== a);
       renderReworkBox();
-    }), entry.prefix))),
+    }), { prefix: entry.prefix }))),
     ta,
     h("div", { class: "rework-actions" },
       h("span", { class: "hint" }, pv.todo === t.id ? "Draw (P) to add more" : ""),
