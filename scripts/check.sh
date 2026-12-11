@@ -112,9 +112,18 @@ stuck=$(mktemp)
 gaveup=$(mktemp)
 # go test builds its test binaries in here, so the watchdog below knows
 # which processes are this run's.
-GOTMPDIR=$(mktemp -d)
+gotmp=$(mktemp -d)
+GOTMPDIR=$gotmp
+# Git Bash's mktemp gives C:/Users/..., with forward slashes. Go would pass
+# that on to the tests, whose t.TempDir() then mixes / and \, while the code
+# under test returns the cleaned, all-backslash path. Give Go the native one.
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+	if command -v cygpath >/dev/null 2>&1; then GOTMPDIR=$(cygpath -w "$gotmp"); fi
+	;;
+esac
 export GOTMPDIR
-trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$GOTMPDIR"' EXIT
+trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$gotmp"' EXIT
 
 # On macOS, syspolicyd checks each new test binary before it starts: it asks
 # Apple's notarization service over the network, one request at a time for
