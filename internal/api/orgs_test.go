@@ -642,7 +642,7 @@ func TestNewProjectsStayInTheOrgsFolder(t *testing.T) {
 		t.Errorf("inside the org's folder: %s %v", p, err)
 	}
 	admin := ownerCaller(t, o.s)
-	if p, err := o.s.as(admin).projectPath("x", outside); err != nil || p != outside {
+	if p, err := o.s.as(admin).projectPath("x", outside); err != nil || p != filepath.Clean(outside) {
 		t.Errorf("platform admin adopting %s: %s %v", outside, p, err)
 	}
 }

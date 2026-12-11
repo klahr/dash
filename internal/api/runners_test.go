@@ -843,7 +843,7 @@ func TestHubTaskRefusesAttachmentsNotSentFirst(t *testing.T) {
 		t.Fatalf("task with the attachment sent first: %d %s", w.Code, w.Body)
 	}
 	if td, err := raw(s).GetTodo(acc.ID); err != nil || len(td.Attachments) != 1 || td.Attachments[0].ID != id ||
-		!strings.HasPrefix(td.Attachments[0].Path, s.UploadRoot) {
+		!strings.HasPrefix(td.Attachments[0].Path, filepath.Clean(s.UploadRoot)) {
 		t.Errorf("the task's attachments: %+v %v", td.Attachments, err)
 	}
 }

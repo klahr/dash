@@ -211,7 +211,7 @@ func TestRoundTripEveryRecord(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 
-	p, err := s.CreateProject(model.Project{Name: "p", Path: t.TempDir(), DefaultBranch: "main", CopyFiles: []string{".env"}})
+	p, err := s.CreateProject(model.Project{Name: "p", Path: filepath.Clean(t.TempDir()), DefaultBranch: "main", CopyFiles: []string{".env"}})
 	if err != nil {
 		t.Fatal(err)
 	}

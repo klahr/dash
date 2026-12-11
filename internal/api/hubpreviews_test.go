@@ -402,7 +402,7 @@ func TestHubReworkSendsAttachmentsToTheRunner(t *testing.T) {
 		t.Fatalf("runner's attachments: %+v", copyOnRunner.Attachments)
 	}
 	a := copyOnRunner.Attachments[0]
-	if a.ID != up.ID || a.Name != "drawing.png" || !strings.HasPrefix(a.Path, rs.UploadRoot+string(filepath.Separator)) {
+	if a.ID != up.ID || a.Name != "drawing.png" || !strings.HasPrefix(a.Path, filepath.Clean(rs.UploadRoot)+string(filepath.Separator)) {
 		t.Fatalf("runner's attachment: %+v", a)
 	}
 	if b, err := os.ReadFile(a.Path); err != nil || string(b) != string(picture) {

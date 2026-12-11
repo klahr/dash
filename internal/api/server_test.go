@@ -63,7 +63,7 @@ func TestUploadRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil {
 		t.Fatal(err)
 	}
-	if a.Name != "Screen-Shot.png" || a.Type != "image/png" || filepath.Dir(filepath.Dir(a.Path)) != s.UploadRoot {
+	if a.Name != "Screen-Shot.png" || a.Type != "image/png" || filepath.Dir(filepath.Dir(a.Path)) != filepath.Clean(s.UploadRoot) {
 		t.Fatalf("unexpected attachment %+v", a)
 	}
 	sv := s.as(ownerCaller(t, s))

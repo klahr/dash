@@ -14,7 +14,7 @@
 # together. The Go version is written out (no ARG) so the two can't drift:
 # with a digest, Docker ignores the tag. Keep it in step with the go line in
 # go.mod (CI checks).
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
