@@ -20,9 +20,25 @@ export async function loadUsage() {
   renderUsage();
 }
 
-const windowLabel = (n) => ({ five_hour: "5-hour window", seven_day: "Weekly", seven_day_opus: "Weekly (Opus)" })[n] || n;
-export const shortLabel = (n) => ({ five_hour: "5h", seven_day: "7d", seven_day_opus: "7d Opus" })[n] || n;
-const windowHours = { five_hour: 5, seven_day: 168, seven_day_opus: 168 };
+// An unknown window name read as words: "seven_day_foo" -> "Seven day foo".
+const humanize = (n) => {
+  const t = String(n).replace(/_+/g, " ").trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : String(n);
+};
+const WINDOW_LABELS = {
+  five_hour: "5-hour window", seven_day: "Weekly", seven_day_opus: "Weekly (Opus)",
+  seven_day_sonnet: "Weekly (Sonnet)", seven_day_overage_included: "Weekly (with extra usage)", overage: "Extra usage",
+};
+const SHORT_LABELS = {
+  five_hour: "5h", seven_day: "7d", seven_day_opus: "7d Opus",
+  seven_day_sonnet: "7d Sonnet", seven_day_overage_included: "7d +extra", overage: "Extra",
+};
+const windowLabel = (n) => WINDOW_LABELS[n] || humanize(n);
+export const shortLabel = (n) => SHORT_LABELS[n] || humanize(n);
+// Hours in a window; "overage" has no time window, so it has no entry and no pace.
+const windowHours = {
+  five_hour: 5, seven_day: 168, seven_day_opus: 168, seven_day_sonnet: 168, seven_day_overage_included: 168,
+};
 // Share of the window elapsed since its last reset (0..1), or null for an unknown window length.
 const windowElapsed = (w) => {
   const hours = windowHours[w.name];
@@ -77,7 +93,7 @@ export function renderUsage() {
     const pct = Math.round(w.utilization * 100);
     const elapsed = windowElapsed(w);
     const pace = elapsed === null ? null : Math.round(elapsed * 100);
-    const gap = elapsed === null ? null : paceMs(w.utilization, elapsed, windowHours[w.name] * HOUR);
+    const gap = elapsed === null ? null : paceMs(w.utilization, elapsed, (windowHours[w.name] || 0) * HOUR);
     const points = pace === null ? null : pct - pace;
     return {
       pct, pace, gap,
