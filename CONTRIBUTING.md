@@ -103,6 +103,12 @@ DASH_TEST_DEADLINE=35m ./scripts/check.sh
 
 The lasting fix is to exempt the runner from the check (Developer Tools, below).
 
+Sometimes no new program starts at all, not even `go build` of a hello-world, while installed
+ones (bash, node) run as before. The tests are not at fault then: the Mac's code-signing check is
+stuck. `SecurityAgent` uses CPU, and the log repeats `taskgated` errors such as `MacOS error:
+-67062`. Look at the Mac's screen for a security or password prompt and answer it. If programs
+still don't start, restart the Mac, then run the checks again.
+
 After each crash, launchd waits longer before it starts `syspolicyd` again: up to 20 minutes once
 it has crashed many times in a row. Until then no new program starts on the Mac, not even a signed
 one. `scripts/check.sh` then prints `macOS's syspolicyd isn't running`, kills a test binary that
