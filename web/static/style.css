@@ -940,6 +940,39 @@ button.shot-img { cursor: crosshair; }
 .msg .tool .tool-mark.cut { color: var(--muted); font-weight: 400; }
 .msg .tool pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .msg .tool .tool-out { color: var(--code-text); background: var(--bg); }
+/* Terminal colours in tool output (app/ansi.js): theme colours, so each stays
+   readable on the theme's own background. Black and white are the faint and
+   full text colours; a bright colour leans toward the text colour. */
+.ansi-bold { font-weight: 700; }
+.ansi-dim { opacity: .7; }
+.ansi-italic { font-style: italic; }
+.ansi-underline { text-decoration: underline; }
+.ansi-strike { text-decoration: line-through; }
+.ansi-underline.ansi-strike { text-decoration: underline line-through; }
+.ansi-black, .ansi-bright-black { color: var(--faint); }
+.ansi-red { color: var(--failed); }
+.ansi-green { color: var(--merged); }
+.ansi-yellow { color: var(--running); }
+.ansi-blue { color: var(--accent); }
+.ansi-magenta { color: var(--accent2); }
+.ansi-cyan { color: var(--review); }
+.ansi-white { color: var(--code-text); }
+.ansi-bright-red { color: color-mix(in srgb, var(--failed) 75%, var(--text)); }
+.ansi-bright-green { color: color-mix(in srgb, var(--merged) 75%, var(--text)); }
+.ansi-bright-yellow { color: color-mix(in srgb, var(--running) 75%, var(--text)); }
+.ansi-bright-blue { color: color-mix(in srgb, var(--accent) 75%, var(--text)); }
+.ansi-bright-magenta { color: color-mix(in srgb, var(--accent2) 75%, var(--text)); }
+.ansi-bright-cyan { color: color-mix(in srgb, var(--review) 75%, var(--text)); }
+.ansi-bright-white { color: var(--text); }
+/* Backgrounds: a tint, so the text on them stays the text colour's contrast. */
+.ansi-bg-black, .ansi-bg-bright-black { background: color-mix(in srgb, var(--faint) 25%, transparent); }
+.ansi-bg-red, .ansi-bg-bright-red { background: color-mix(in srgb, var(--failed) 25%, transparent); }
+.ansi-bg-green, .ansi-bg-bright-green { background: color-mix(in srgb, var(--merged) 25%, transparent); }
+.ansi-bg-yellow, .ansi-bg-bright-yellow { background: color-mix(in srgb, var(--running) 25%, transparent); }
+.ansi-bg-blue, .ansi-bg-bright-blue { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.ansi-bg-magenta, .ansi-bg-bright-magenta { background: color-mix(in srgb, var(--accent2) 25%, transparent); }
+.ansi-bg-cyan, .ansi-bg-bright-cyan { background: color-mix(in srgb, var(--review) 25%, transparent); }
+.ansi-bg-white, .ansi-bg-bright-white { background: color-mix(in srgb, var(--text) 18%, transparent); }
 /* Tool calls in a row as one line (toolGroup in chatparts.js): the call
    running, how many came before it, and the calls themselves when opened,
    a failed one marked in red. */

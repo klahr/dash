@@ -11,6 +11,7 @@ import { askFrame, canRework, draw, endDraw, popMenu, previewsSheet, renderPrevi
 import { procTerminal } from "./terminal.js";
 import { changed } from "./routes.js";
 import { liveMenuItems, renderLive, restartButton } from "./liveedit.js";
+import { stripAnsi } from "./ansi.js";
 
 // ------------------------------------------------------------------ live preview
 // A task in review can run the project's server (run_command) in its worktree.
@@ -41,8 +42,6 @@ export const canPreview = (t) => {
   return t?.status === "review" && !!t.worktree && (p?.preview_kind === "terminal" || !!p?.run_command);
 };
 export const PV_LABEL = { starting: "Starting…", live: "Live", crashed: "Crashed" };
-// eslint-disable-next-line no-control-regex
-const stripAnsi = (s) => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-_]|\r(?!\n)/g, "");
 const lastLines = (n) => pv.log.trimEnd().split("\n").slice(-n).join("\n");
 
 export async function loadPreviews(m) {

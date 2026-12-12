@@ -7,6 +7,7 @@ import { entering, h, ib } from "./dom.js";
 import { cap } from "../textcase.js";
 import { SECOND, durationText } from "../time.js";
 import { renderMarkdown } from "../markdown.js";
+import { ansiFragment } from "./ansi.js";
 
 // "8s", "1m 5s", "1h 2m"
 export const duration = (ms) => durationText(ms, SECOND);
@@ -170,9 +171,14 @@ export function toolCall(tool, input, since = Date.now()) {
     h("div", { class: "tool-raw" }, tool), h("pre", { class: "tool-in" }, toolDetail(tool, input)), out);
   return { el, out, time, since };
 }
-export function toolResult(t, d) {
+// showOutput puts a tool's output in its pre, its terminal colours kept and
+// every other escape code dropped (ansi.js).
+function showOutput(t, text) {
   t.out.hidden = false;
-  t.out.textContent = d.text || "(no output)";
+  t.out.replaceChildren(ansiFragment(text || "(no output)"));
+}
+export function toolResult(t, d) {
+  showOutput(t, d.text);
   t.el.classList.toggle("error", !!d.is_error);
   toolSettled(t, d.at ? Date.parse(d.at) : Date.now());
 }
@@ -182,8 +188,7 @@ export function toolResult(t, d) {
 export function savedToolCall(c, since = 0) {
   const t = toolCall(c.tool || "?", c.input || {}, since);
   if (!c.cut) {
-    t.out.hidden = false;
-    t.out.textContent = c.output || "(no output)";
+    showOutput(t, c.output);
     t.el.classList.toggle("error", !!c.is_error);
   }
   toolSettled(t, since + (c.duration_ms || 0));
