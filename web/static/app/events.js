@@ -18,6 +18,7 @@ import { notify, notifyGoal } from "./notifications.js";
 import { renderPerms } from "./review.js";
 import { describePerm, isQuestion, permHead } from "./chatparts.js";
 import { cap } from "../textcase.js";
+import { stripAnsi } from "./ansi.js";
 import { speakApproval, speakStatus } from "./speech.js";
 
 // permNote is the title of a desktop notification about request p.
@@ -294,7 +295,7 @@ function onTodoDeleted({ ev, cards }) {
 // Only the open project's cards show it; selectProject clears the map.
 function onTodoOutput({ ev, cards }) {
   if (!cards) return;
-  state.lastLine.set(ev.todo_id, String(ev.data).split("\n").pop());
+  state.lastLine.set(ev.todo_id, stripAnsi(String(ev.data).split("\n").pop()));
   updateLiveLine(ev.todo_id);
 }
 

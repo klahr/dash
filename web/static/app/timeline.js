@@ -4,6 +4,7 @@ import { cap } from "../textcase.js";
 import { attempt, copy } from "./dialogs.js";
 import { state } from "./state.js";
 import { duration } from "./activity.js";
+import { ansiFragment } from "./ansi.js";
 import { placeToolCall, toolCall, toolResult, toolSettled } from "./chatparts.js";
 import { goalHue, goalName } from "./goals.js";
 import { linkedTask, taskLink, title } from "./branches.js";
@@ -143,7 +144,7 @@ function workerNode(parent, e) {
       if (worker.phase && text.startsWith("│ ")) {
         const log = worker.phase.log, end = atEnd(log);
         log.hidden = false;
-        log.append(`${text.slice(2)}\n`);
+        log.append(ansiFragment(`${text.slice(2)}\n`)); // test runners colour their output
         if (end) log.scrollTop = log.scrollHeight;
         return;
       }

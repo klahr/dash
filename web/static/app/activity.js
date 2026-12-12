@@ -4,6 +4,7 @@ import { renderBoard, updateLiveLine } from "./branches.js";
 import { renderChecks } from "./review.js";
 import { duration } from "./chatparts.js";
 import { activityFits } from "../activityclear.js";
+import { stripAnsi } from "./ansi.js";
 
 // duration lives in chatparts.js, which planning.html can load too.
 export { duration };
@@ -24,7 +25,7 @@ export function trackActivity(id, e) {
     if (!activityFits(a, status)) return; // late, from a run that's over
     state.activity.set(id, a);
   } else if (e.kind === "status" && (e.text || "").startsWith("│ ")) {
-    if (cur && !cur.tool) cur.line = e.text.slice(2);
+    if (cur && !cur.tool) cur.line = stripAnsi(e.text.slice(2));
     return; // the card's line updates with todo.output
   } else if (e.kind === "tool_use" && e.tool === "Bash") {
     const cmd = String(e.input?.command || "").trim().split("\n")[0];

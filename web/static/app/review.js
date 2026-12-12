@@ -2,6 +2,7 @@ import { $, h, ib, ico, plural, webURL } from "./dom.js";
 import { api, here } from "./api.js";
 import { ask, attempt, busy, lockUntilFail, toast } from "./dialogs.js";
 import { state } from "./state.js";
+import { ansiFragment } from "./ansi.js";
 import * as store from "./store.js";
 import { baseBranch } from "./events.js";
 import { renderBoard, title } from "./branches.js";
@@ -572,7 +573,7 @@ function fillChecks(t) {
   st.textContent = c.passed ? "Tests pass" : `Tests fail (exit ${c.exit_code})`;
   const when = { merge: `before merging into ${baseBranch(state.project) || "main"}`, manual: "run by hand", session: "run by Claude through Dash" }[c.stage] || "before review";
   $("#d-checks-meta").textContent = `${cap(when)} · ${Math.round(c.duration_s)}s`;
-  $("#d-checks-output").textContent = `$ ${c.command}\n\n${c.output || "No output."}`;
+  $("#d-checks-output").replaceChildren(`$ ${c.command}\n\n`, ansiFragment(c.output || "No output."));
   if (!c.passed && box.dataset.todo !== t.id) box.open = true;
   box.dataset.todo = t.id;
 }
