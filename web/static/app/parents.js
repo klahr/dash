@@ -117,9 +117,13 @@ export function renameOnCard(id, lane = "") {
   renderBoard();
 }
 
-function titleInput(t) {
+function titleInput() {
   const r = renaming;
-  const input = h("input", {
+  // The board is redrawn while the name is typed (live events): the input
+  // drawn last time keeps the caret and selection, which this one takes over.
+  const prev = r.input;
+  if (prev?.dataset.focused && prev.selectionStart != null) r.sel = [prev.selectionStart, prev.selectionEnd, prev.selectionDirection];
+  const input = r.input = h("input", {
     class: "parent-title-input", value: r.value, "aria-label": "Name of the group", maxlength: 200,
     onpointerdown: (e) => e.stopPropagation(), onclick: (e) => e.stopPropagation(),
     oninput: (e) => { r.value = e.target.value; },
@@ -129,10 +133,22 @@ function titleInput(t) {
       if (e.key === "Enter") { e.preventDefault(); finishRename(true); }
       else if (e.key === "Escape") { e.preventDefault(); finishRename(false); }
     },
-    onblur: () => setTimeout(() => { if (renaming === r && document.activeElement !== input) finishRename(true); }),
+    onfocus: () => { input.dataset.focused = "1"; },
+    // A blur from a redraw taking this input off the page is not the user leaving it.
+    onblur: () => {
+      if (!input.isConnected) return;
+      setTimeout(() => { if (renaming === r && document.activeElement !== input) finishRename(true); });
+    },
   });
-  // Focused once it is on the page (the board is drawn after this returns).
-  requestAnimationFrame(() => { if (input.isConnected && document.activeElement !== input) { input.focus(); input.select(); } });
+  // Focused once it is on the page (the board is drawn after this returns,
+  // so before the next key): all of the name selected when the rename
+  // starts, else the caret and selection where they were.
+  const place = () => {
+    if (renaming !== r || !input.isConnected || document.activeElement === input) return;
+    input.focus();
+    if (r.sel) input.setSelectionRange(...r.sel); else input.select();
+  };
+  queueMicrotask(() => { if (input.isConnected) place(); else requestAnimationFrame(place); });
   return input;
 }
 
@@ -176,7 +192,7 @@ export function parentCard(t, lane, cls = "", edit = false) {
   h("span", { class: "node", "aria-hidden": "true" }),
   h("span", { class: "todo-main" },
     projectHead(t),
-    editing ? titleInput(t) : h("button", {
+    editing ? titleInput() : h("button", {
       type: "button", class: "todo-open parent-toggle", "aria-expanded": String(open),
       title: `${open ? "Collapse" : "Expand"} the group here${t.prompt ? `\n${t.prompt.split("\n")[0]}` : ""}`,
     }, h("span", { class: "parent-chevron", "aria-hidden": "true" }, ico("chevron-right")),
