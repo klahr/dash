@@ -410,8 +410,8 @@ export async function sendInvite() {
   const res = await api("POST", `/api/orgs/${state.me.org.id}/invitations`, { email, role, password: pw, any_email: $("#org-invite-any").checked });
   pendingOffer = res.billing || null;
   const link = (state.me?.org_domains?.base_url || location.origin) + res.path; // invitations open on the base domain
-  const copyRow = copyBlock(link, "Invitation link copied", { pre: true });
-  copyRow.querySelector("button")?.addEventListener("click", () => setTimeout(runPendingOffer, 600));
+  // The offer waits for the copy: on plain http that is a sheet showing the link.
+  const copyRow = copyBlock(link, "Invitation link copied", { pre: true, copied: () => setTimeout(runPendingOffer, 600) });
   $("#org-invite-link").replaceChildren(
     h("p", {}, `Send ${email} this link. Dash doesn't email it.`),
     copyRow,

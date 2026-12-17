@@ -257,7 +257,25 @@ const askDraft = sheetDraft($("#ask-sheet"), { keep: true, extra: { read: () => 
 let askLine = false;
 enterSubmits($("#ask-input"), () => $("#ask-ok").click(), { modOnly: () => !askLine, oneLine: () => askLine });
 const oneLine = (s) => s.replace(/\s*[\r\n]+\s*/g, " ");
-export function ask({ title, body = "", input = false, line = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [], send = null }) {
+// There is one ask sheet, so questions take turns: a question asked while
+// another is open waits until that one closes, instead of overwriting it
+// (and taking its answer).
+let askFree = Promise.resolve();
+export function ask(opts) {
+  let release;
+  const prev = askFree;
+  askFree = new Promise((r) => { release = r; });
+  return prev.then(() => {
+    try {
+      return showAsk(opts, release);
+    } catch (e) {
+      release();
+      throw e;
+    }
+  });
+}
+
+function showAsk({ title, body = "", input = false, line = false, value = "", placeholder = "", ok = "OK", danger = false, attach = false, attachments = [], send = null }, release) {
   const d = $("#ask-sheet");
   $("#ask-attach").hidden = !attach;
   askAttach.reset(attachments);
@@ -283,12 +301,18 @@ export function ask({ title, body = "", input = false, line = false, value = "",
   if (input) field.focus();
   return new Promise((resolve, reject) => {
     d.addEventListener("close", () => {
-      if (d.returnValue !== "ok") return resolve(null);
-      // Taken now, before another question can open the sheet.
+      if (d.returnValue !== "ok") {
+        release();
+        return resolve(null);
+      }
+      // Taken now, before the next question can open the sheet.
       const restore = send ? askDraft.take() : (askDraft.done(), null);
       const answer = attach
         ? askAttach.settled().then(() => ({ text: field.value.trim(), attachments: askAttach.ids() }))
         : Promise.resolve(input ? (line ? oneLine(field.value) : field.value).trim() : true);
+      // The next question may open once the answer is read from the sheet;
+      // send may ask one of its own, so it doesn't wait for send.
+      answer.finally(release).catch(() => {});
       answer.then(async (a) => {
         if (send) await send(a);
         return a;

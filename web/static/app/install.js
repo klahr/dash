@@ -99,8 +99,9 @@ function commandParts(text) {
 
 // copyBlock shows text with a Copy button that copies it and says msg. pre
 // shows a command as one, wrapping only between its words.
-export function copyBlock(text, msg, { pre = false } = {}) {
+// copied, if given, runs once the text is copied (or its fallback sheet closed).
+export function copyBlock(text, msg, { pre = false, copied = null } = {}) {
   return h("div", { class: "copy-row" },
     h(pre ? "pre" : "code", { class: "copy-text" }, pre ? commandParts(text) : text),
-    h("button", { class: "btn small shrink", type: "button", onclick: () => copy(text, msg) }, ico("copy"), "Copy"));
+    h("button", { class: "btn small shrink", type: "button", onclick: () => copy(text, msg).then(copied) }, ico("copy"), "Copy"));
 }
