@@ -89,6 +89,39 @@ func TestReconcileFailsTasksTheRunnerNoLongerHas(t *testing.T) {
 	}
 }
 
+// reconcile looks at a runner's tasks at most once per reconcileEvery: the
+// runner's reports between (nudged by live output) change nothing, and the
+// next one after does. Other runners' tasks are left alone.
+func TestReconcileLooksAtMostOncePerInterval(t *testing.T) {
+	t.Parallel()
+
+	fx := newFixture(t)
+	fx.fleet.set(runnerOf("laptop", fx.orgA, true))
+	fx.fleet.set(runnerOf("desktop", fx.orgA, true))
+	p := fx.project(t, fx.orgA, "laptop")
+	stale := fx.todo(t, p, func(x *model.Todo) { x.Status, x.Runner, x.RemoteID = model.StatusInProgress, "laptop", "r1" })
+	other := fx.todo(t, p, func(x *model.Todo) { x.Status, x.Runner, x.RemoteID = model.StatusInProgress, "desktop", "r2" })
+	ahead := time.Duration(0)
+	fx.d.now = func() time.Time { return time.Now().Add(ahead) }
+
+	completeReport(t, fx.d, "laptop")
+	ahead = MissingFor - time.Second
+	completeReport(t, fx.d, "laptop")
+	ahead = MissingFor + time.Second // missing long enough, but looked at just now
+	completeReport(t, fx.d, "laptop")
+	if got := fx.get(t, stale.ID); got.Status != model.StatusInProgress {
+		t.Fatalf("a report within reconcileEvery of the last look failed a task: %s %q", got.Status, got.Error)
+	}
+	ahead = MissingFor - time.Second + reconcileEvery
+	completeReport(t, fx.d, "laptop")
+	if got := fx.get(t, stale.ID); got.Status != model.StatusFailed {
+		t.Fatalf("still %s at the next look after reconcileEvery", got.Status)
+	}
+	if got := fx.get(t, other.ID); got.Status != model.StatusInProgress {
+		t.Errorf("another runner's task: %s %q", got.Status, got.Error)
+	}
+}
+
 // A merging task the runner no longer has fails as an interrupted merge, to
 // approve again; reconnecting starts the count over.
 func TestReconcileMergingTaskAndReconnect(t *testing.T) {

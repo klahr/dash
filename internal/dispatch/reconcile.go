@@ -14,6 +14,12 @@ import (
 // took a task just sent (or approved) doesn't fail it.
 const MissingFor = 2 * time.Minute
 
+// reconcileEvery is how often reconcile looks at one runner's tasks at
+// most. A busy runner reports a few times a second (its reports are nudged
+// by live output), and a task must be missing for MissingFor anyway, so
+// looking at every report would only cost the store's time.
+const reconcileEvery = MissingFor / 4
+
 func (d *Dispatcher) clock() time.Time {
 	if d.now != nil {
 		return d.now()
@@ -28,18 +34,30 @@ func (d *Dispatcher) clock() time.Time {
 // been missing from r's reports for MissingFor and its record hasn't
 // changed for as long (sent or approved just now: the report may predate
 // it). An older runner's report, which may leave tasks out, changes nothing.
+// It looks at r's tasks at most once per reconcileEvery, and then only at
+// r's: the reports between change nothing.
 func (d *Dispatcher) reconcile(r tunnel.Runner, rep Report) {
 	if !rep.Complete {
 		return
 	}
+	now := d.clock()
+	d.mu.Lock()
+	if last, ok := d.reconciled[r.ID]; ok && now.Sub(last) < reconcileEvery && !now.Before(last) {
+		d.mu.Unlock()
+		return
+	}
+	if d.reconciled == nil {
+		d.reconciled = map[string]time.Time{}
+	}
+	d.reconciled[r.ID] = now
+	d.mu.Unlock()
 	listed := make(map[string]bool, len(rep.Tasks))
 	for _, ts := range rep.Tasks {
 		listed[ts.HubTodoID] = true
 	}
-	now := d.clock()
 	var mine []model.Todo
-	for _, t := range d.Store.ListTodos("", model.StatusInProgress, model.StatusMerging) {
-		if t.Runner == r.ID && !listed[t.ID] {
+	for _, t := range d.Store.RunnerTodos(r.ID, model.StatusInProgress, model.StatusMerging) {
+		if !listed[t.ID] {
 			mine = append(mine, t)
 		}
 	}
@@ -77,5 +95,6 @@ func (d *Dispatcher) reconcile(r tunnel.Runner, rep Report) {
 func (d *Dispatcher) forgetMissing(id string) {
 	d.mu.Lock()
 	delete(d.missing, id)
+	delete(d.reconciled, id)
 	d.mu.Unlock()
 }

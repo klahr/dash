@@ -78,7 +78,10 @@ type Dispatcher struct {
 	// that its complete reports left out (runner id → hub task id → since
 	// when): see reconcile.
 	missing map[string]map[string]time.Time
-	now     func() time.Time // the clock of reconcile (tests); nil: time.Now
+	// reconciled is when reconcile last looked at each runner's tasks (runner
+	// id → when): it looks at most once per reconcileEvery.
+	reconciled map[string]time.Time
+	now        func() time.Time // the clock of reconcile (tests); nil: time.Now
 
 	originMu  sync.Mutex
 	origin    map[[2]string]string                 // {hub project id, branch} → the last sha passed on
@@ -802,29 +805,26 @@ type Work struct{ Running, Merging int }
 // Works is Work for every runner at once (runner id → work; runners with
 // none are left out): one walk of the store, for a list of runners.
 func (d *Dispatcher) Works() map[string]Work {
+	load := d.Store.RunnerLoadWhere(func(t *model.Todo) bool { return !onPullRequest(t) },
+		model.StatusInProgress, model.StatusMerging)
 	out := map[string]Work{}
-	for _, t := range d.Store.ListTodos("", model.StatusInProgress, model.StatusMerging) {
-		if t.Runner == "" {
-			continue
-		}
-		w := out[t.Runner]
-		switch {
-		case t.Status == model.StatusInProgress:
-			w.Running++
-		case !onPullRequest(t):
-			w.Merging++
-		default:
-			continue
-		}
-		out[t.Runner] = w
+	for id, n := range load[model.StatusInProgress] {
+		w := out[id]
+		w.Running = n
+		out[id] = w
+	}
+	for id, n := range load[model.StatusMerging] {
+		w := out[id]
+		w.Merging = n
+		out[id] = w
 	}
 	return out
 }
 
 // onPullRequest reports whether merging task t waits on its open pull
 // request rather than on its runner's merge queue.
-func onPullRequest(t model.Todo) bool {
-	return t.Status == model.StatusMerging && t.WaitsOnGitHub()
+func onPullRequest(t *model.Todo) bool {
+	return t.Status == model.StatusMerging && t.PR != nil && t.WaitsOnGitHub()
 }
 
 // WorkOf is Works for runner id alone.

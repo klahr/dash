@@ -620,6 +620,42 @@ func (s *Store) RunnerLoadBy(statuses ...model.TodoStatus) map[model.TodoStatus]
 	return out
 }
 
+// RunnerLoadWhere is RunnerLoadBy for the todos keep accepts (nil: all).
+// keep is called under the store's read lock with the stored todo: it must
+// only read it, and must not call the store.
+func (s *Store) RunnerLoadWhere(keep func(t *model.Todo) bool, statuses ...model.TodoStatus) map[model.TodoStatus]map[string]int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[model.TodoStatus]map[string]int, len(statuses))
+	for _, st := range statuses {
+		out[st] = map[string]int{}
+	}
+	for _, t := range s.data.Todos {
+		if m, ok := out[t.Status]; ok && t.Runner != "" && (keep == nil || keep(t)) {
+			m[t.Runner]++
+		}
+	}
+	return out
+}
+
+// RunnerTodos returns the todos on runner in one of statuses, in no order.
+// It walks the todos once and copies only that runner's, so it stays cheap
+// however many todos the store holds.
+func (s *Store) RunnerTodos(runner string, statuses ...model.TodoStatus) []model.Todo {
+	if runner == "" {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []model.Todo
+	for _, t := range s.data.Todos {
+		if t.Runner == runner && slices.Contains(statuses, t.Status) {
+			out = append(out, *t)
+		}
+	}
+	return out
+}
+
 // listTodos is ListTodos for the todos whose project keep accepts: it
 // filters before copying and sorting, so a narrow list stays cheap however
 // many todos the store holds.
