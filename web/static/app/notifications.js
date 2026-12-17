@@ -44,10 +44,13 @@ export function notifyGoal(what, g, detail = "", p = null, where = (p || state.p
   if (!wanted("goal.attention")) return;
   if (document.visibilityState === "visible" && document.hasFocus()) return;
   if (state.pushOn) return;
-  show(`${what}: ${g.title}`, where, detail, `dash-goal-${g.id}`, p || state.project, () => {
+  // The project it's about, as it was when the notification came: the user
+  // may switch projects before clicking it.
+  const proj = p || state.project;
+  show(`${what}: ${g.title}`, where, detail, `dash-goal-${g.id}`, proj, () => {
     window.focus();
     (async () => {
-      if (p && projectKey(p) !== projectKey(state.project)) await selectProject(p);
+      if (proj && projectKey(proj) !== projectKey(state.project)) await selectProject(proj);
       await showGoal(g.id);
     })().catch(fail);
   });

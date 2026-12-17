@@ -176,20 +176,21 @@ function onEvent(ev, m = { name: "" }) {
   // On the all-projects board (allboard.js) no one project is open: its
   // tasks' and requests' events are every project's (cards), the rest of a
   // project's (goals, CI, deploys…) none of them (mine). where names the
-  // task's project in a toast.
+  // task's project (proj) in a toast.
   const mine = !state.all && eventFor(state.project, ev, m);
   const cards = mine || onAllBoard(ev, m);
-  const where = projectName(state.all ? allProject(ev.project_id) : state.project);
+  const proj = state.all ? allProject(ev.project_id) : state.project;
+  const where = projectName(proj);
   if (!cards) elsewhere(ev, m);
   if (m.local) onNeedsEvent(ev); // Needs you: tasks to review, failures and requests of every project
   if (m.local) onReleasesEvent(ev, m); // Releases: every project's builds and deploys, the top bar's count
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
   if (ev.type.startsWith("planning.")) { if (m.local) onPlanningEvent(ev); return; }
-  if (Object.hasOwn(HANDLERS, ev.type)) HANDLERS[ev.type]({ ev, m, mine, cards, sameMachine, where });
+  if (Object.hasOwn(HANDLERS, ev.type)) HANDLERS[ev.type]({ ev, m, mine, cards, sameMachine, proj, where });
 }
 
 // The handlers of onEvent, by event type. Each gets the event, its computer
-// and what onEvent worked out about it: ({ ev, m, mine, cards, sameMachine, where }).
+// and what onEvent worked out about it: ({ ev, m, mine, cards, sameMachine, proj, where }).
 const HANDLERS = {
   "runners": onRunners,
   "project.updated": onProjectUpdated,
@@ -232,7 +233,7 @@ function onProjectUpdated() {
   }).catch(fail);
 }
 
-function onTodoUpdated({ ev, cards, where }) {
+function onTodoUpdated({ ev, cards, proj, where }) {
   if (!cards) return;
   const t = ev.data, prev = state.todos.get(ev.todo_id);
   if (staleTodo(prev, t)) return; // the board has a newer copy already (a save's reply)
@@ -252,7 +253,7 @@ function onTodoUpdated({ ev, cards, where }) {
   } else if (moved && waitsFor(state.todos.get(state.detail), ev.todo_id)) {
     renderDetail(); // the open task's "waiting for" line
   }
-  if (prev && moved) announceStatus(t, ev.todo_id, where);
+  if (prev && moved) announceStatus(t, ev.todo_id, proj, where);
   if (prev && prev.revert?.commit !== t.revert?.commit) loadUnpushed().catch(fail);
   if (prev && !prev.revert && t.revert) {
     const url = webURL(t.revert.pr_url);
@@ -272,13 +273,13 @@ const STATUS_NEWS = {
     : { head: "Merged", tone: "ok", icon: "merge", note: "Merged", say: "Task finished and merged", unpushed: true },
 };
 
-// announceStatus tells the user task t (id) moved to its status, as STATUS_NEWS says.
-function announceStatus(t, id, where) {
+// announceStatus tells the user task t (id) of project p, named where, moved
+// to its status, as STATUS_NEWS says.
+function announceStatus(t, id, p, where) {
   const n = STATUS_NEWS[t.status]?.(t);
   if (!n) return;
   toast(title(t), { tone: n.tone, where, head: n.head, ...(n.icon ? { icon: n.icon } : {}), ...(n.open ? { action: openTodo(id) } : {}) });
-  if (n.kind) notify(n.note, t, n.detail || "", !here(), n.kind);
-  else notify(n.note, t);
+  notify(n.note, t, n.detail || "", n.kind ? !here() : false, n.kind || "", p, where);
   if (n.unpushed) loadUnpushed().catch(fail);
   speakStatus(n.say, t);
 }
@@ -325,7 +326,7 @@ function onScanSettings({ mine }) {
   if (mine && scans.loaded) loadScans().catch(() => {});
 }
 
-function onPermission({ ev, cards, where }) {
+function onPermission({ ev, cards, proj, where }) {
   if (!cards) return;
   const p = ev.data;
   state.perms = state.perms.filter((x) => x.id !== p.id);
@@ -333,7 +334,7 @@ function onPermission({ ev, cards, where }) {
     state.perms.push(p);
     const t = state.todos.get(p.todo_id);
     toast(t ? `${permLine(p)} · ${title(t)}` : permLine(p), { tone: "approval", where, head: permHead(p), action: t ? { label: isQuestion(p) ? "Answer" : "Review", run: () => openDetail(t.id) } : null });
-    if (t) notify(permNote(p), t, describePerm(p).detail, !here(), "permission.needed");
+    if (t) notify(permNote(p), t, describePerm(p).detail, !here(), "permission.needed", proj, where);
     speakApproval(p);
   }
   renderPerms();
