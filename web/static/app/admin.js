@@ -96,6 +96,13 @@ function removeFromOrg(u, org) {
   });
 }
 
+// afterMembership runs after a change to user userId's membership of org orgId. When that's
+// your own membership of the org this page shows, what you may do here changed: reload.
+function afterMembership(userId, orgId, refresh) {
+  if (userId === state.me?.user?.id && orgId === state.me?.org?.id) { location.reload(); return; }
+  return refresh();
+}
+
 // addToOrg adds u to org ({id, name}) with role.
 function addToOrg(u, org, role) {
   return withPassword(`Add ${u.username} to ${org.name} as ${ROLE_LABEL[role].toLowerCase()}?`, "", async (password) => {
@@ -277,13 +284,13 @@ function renderUser({ user: u, events }, orgs) {
       confirmText: (role) => `Make ${u.username} ${role} of ${m.name}?`,
       doneText: (role) => `${u.username} is now ${role} of ${m.name}`,
       save: (role, password) => api("PUT", `${base}/orgs/${m.id}`, { role, password }, ""),
-      after: () => refreshUser(u.id),
+      after: () => afterMembership(u.id, m.id, () => refreshUser(u.id)),
     });
     return h("li", { class: "item-row" },
       h("span", { class: "runner-name" }, m.name, m.personal ? h("span", { class: "hint" }, " · personal workspace") : null),
       sel,
       h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-        if (await removeFromOrg(u, m)) await refreshUser(u.id);
+        if (await removeFromOrg(u, m)) await afterMembership(u.id, m.id, () => refreshUser(u.id));
       }) }, "Remove…"));
   });
   const addable = orgs.filter((o) => !o.personal && !u.orgs.some((m) => m.id === o.id));
@@ -411,7 +418,7 @@ function renderOrg({ org: o, members }) {
       confirmText: (role) => `Make ${m.username} ${role} of ${o.name}?`,
       doneText: (role) => `${m.username} is now ${role}`,
       save: (role, password) => api("PUT", `/api/admin/users/${m.id}/orgs/${o.id}`, { role, password }, ""),
-      after: () => refreshOrg(o.id),
+      after: () => afterMembership(m.id, o.id, () => refreshOrg(o.id)),
     });
     return h("li", { class: "item-row" },
       avatar(m, "member-avatar"),
@@ -423,7 +430,7 @@ function renderOrg({ org: o, members }) {
         await showUser(m.id);
       }) }, "Account…"),
       h("button", { class: "btn small danger", type: "button", onclick: attempt(async () => {
-        if (await removeFromOrg(m, o)) await refreshOrg(o.id);
+        if (await removeFromOrg(m, o)) await afterMembership(m.id, o.id, () => refreshOrg(o.id));
       }) }, "Remove…"));
   });
   const who = h("input", { type: "text", placeholder: "Username or email", autocomplete: "off", spellcheck: false, "aria-label": "Account to add" });
