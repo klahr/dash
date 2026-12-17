@@ -26,7 +26,7 @@ const permNote = (p) => isQuestion(p) ? permHead(p) : `Claude wants to ${describ
 // permLine is what a toast says request p asks: its first question, or what it would do.
 // The title is worded to follow "Claude wants to": at the start of a toast, a capital.
 const permLine = (p) => isQuestion(p) ? describePerm(p).detail.split("\n")[0] || "Claude has a question" : cap(describePerm(p).title);
-import { loadUsage, renderUsage } from "./usage.js";
+import { loadUsage, setUsage } from "./usage.js";
 import { loadCI, releaseNews, renderCI } from "./actions.js";
 import { onReleasesEvent } from "./releasesview.js";
 import { loadCheckouts, renderCheckouts, renderRemote } from "./origin.js";
@@ -345,7 +345,7 @@ function onUsageUpdated({ ev, sameMachine }) {
   // On a hub that doesn't run Claude the usage shown is your runner's,
   // which only GET /api/usage gives.
   if (chatRunner.info?.local === false) loadUsage().then(paceChanged, () => {});
-  else { state.usage = ev.data; renderUsage(); paceChanged(); }
+  else { setUsage(ev.data); paceChanged(); }
 }
 
 function onCiUpdated({ ev, mine }) {

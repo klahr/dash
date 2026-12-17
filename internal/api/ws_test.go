@@ -352,6 +352,65 @@ func TestGeneralChatSendAfterStop(t *testing.T) {
 	}
 }
 
+// Each turn's deltas carry the number the client gave it, so the client can
+// drop a stopped turn's that arrive after it sent the next.
+func TestChatDeltasCarryTheirTurn(t *testing.T) {
+	parallel(t)
+
+	s, _, _ := boardServer(t)
+	s.Chat = partialChat{}
+	conn := chatSocket(t, s)
+	q1 := agent.ChatMessage{Role: "user", Content: "q1"}
+	if err := conn.WriteJSON(map[string]any{"type": "send", "turn": 7, "messages": []agent.ChatMessage{q1}}); err != nil {
+		t.Fatal(err)
+	}
+	var d agent.ChatDelta
+	if err := conn.ReadJSON(&d); err != nil || d.Kind != "text" || d.Turn != 7 {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "cancel"}); err != nil {
+		t.Fatal(err)
+	}
+	msgs := []agent.ChatMessage{q1, {Role: "assistant", Content: "so far"}, {Role: "user", Content: "q2"}}
+	if err := conn.WriteJSON(map[string]any{"type": "send", "turn": 8, "messages": msgs}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.ReadJSON(&d); err != nil || d.Kind != "text" || d.Turn != 8 {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+
+	// A turn that fails (or is refused as stale) says so with its number too.
+	s.Chat = stubChat{err: errors.New("boom")}
+	if err := conn.WriteJSON(map[string]any{"type": "send", "turn": 9, "messages": append(msgs, agent.ChatMessage{Role: "assistant", Content: "so far"}, agent.ChatMessage{Role: "user", Content: "q3"})}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.ReadJSON(&d); err != nil || (d.Kind != "error" && d.Kind != "stale") || d.Turn != 9 {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+}
+
+// A turn's approval requests, and how they were decided, carry its number.
+func TestChatApprovalsCarryTheirTurn(t *testing.T) {
+	parallel(t)
+
+	a, sent := approvalClient(time.Minute)
+	turn, cancel := context.WithCancel(context.Background())
+	done := make(chan bool, 1)
+	go func() {
+		done <- a.forTurnSending(turn, func(d agent.ChatDelta) { d.Turn = 3; a.send(d) })(context.Background(), "Bash", json.RawMessage(`{}`)).Allow
+	}()
+	if d := <-sent; d.Kind != "permission" || d.Turn != 3 {
+		t.Fatalf("got %+v", d)
+	}
+	cancel()
+	if <-done {
+		t.Fatal("allowed after its turn ended")
+	}
+	if d := <-sent; d.Kind != "permission_decided" || d.Turn != 3 {
+		t.Fatalf("got %+v", d)
+	}
+}
+
 // Stopping a reply before it said anything takes the question back out.
 func TestGeneralChatStopBeforeReply(t *testing.T) {
 	parallel(t)

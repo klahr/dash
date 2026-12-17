@@ -95,7 +95,8 @@ export function makeChat({ log, empty, form, target, prefix = () => target().pre
   // waiting: ids of the permission requests the current turn waits on an answer to.
   // queue: messages written while a reply streams ({q, files}), sent together
   // as one message once it's done.
-  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0 };
+  // turns numbers the turns sent (see chatSocket).
+  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0, turns: 0 };
   chatView(c, { log, empty, labels, actions, scroller, merge, tasks, prefix });
   const composer = chatComposer(c, { form, mode, shell, clear });
   const turns = chatTurns(c, { stale, onState });
@@ -561,7 +562,7 @@ function chatTurns(c, { stale, onState }) {
   // turn asks for an answer to the last question in history, replacing
   // whatever is left of an earlier try.
   const turn = c.turn = ({ prefix = "", ...fields }) => {
-    const next = { ...pendingReply(c.from("assistant")), tasks: [], images: [], target: { prefix, ...fields }, at: new Date().toISOString() };
+    const next = { ...pendingReply(c.from("assistant")), tasks: [], images: [], target: { prefix, ...fields }, at: new Date().toISOString(), turn: ++c.turns };
     c.current ? c.current.el.replaceWith(next.el) : c.log.append(next.el);
     c.toEnd(true);
     c.current = next;
@@ -572,7 +573,7 @@ function chatTurns(c, { stale, onState }) {
     ws.fields = fields;
     const cur = c.current;
     // A turn stopped (or replaced) while the socket connects isn't sent.
-    sendWhenOpen(ws, { type: "send", ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }, () => c.current === cur);
+    sendWhenOpen(ws, { type: "send", turn: cur.turn, ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }, () => c.current === cur);
   };
 
   // resumeLast answers a question left unanswered in a saved conversation.
@@ -681,13 +682,18 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
         return;
       }
       c.resumeTries = 0; // the connection works again
-      if (d.kind === "stale") return c.staleTurn(d.text);
       if (d.kind === "suggestion") {
         // Only for an idle, empty composer: a late one (a new turn started, or
         // the user is writing) is dropped.
         if (!c.current && !c.composing() && chatSuggestOn() && d.text) c.suggest(d.text);
         return;
       }
+      // The socket stays open across a stop: what a stopped turn sent before
+      // the server had the cancel (text, a done, a stale) can arrive after
+      // the next turn started, and is dropped. The server echoes each turn's
+      // number on its deltas.
+      if (d.turn && d.turn !== c.current?.turn) return;
+      if (d.kind === "stale") return c.staleTurn(d.text);
       if (d.kind === "runner") onRunner(d.text);
       onStream(ws, d);
     };
@@ -1086,7 +1092,7 @@ function shellRunner(c) {
     const b = block(m, c.labels && c.from("user"));
     c.log.append(entering(b.el));
     const id = Math.random().toString(36).slice(2, 10);
-    const cur = c.current = { shell: true, id, m, b, el: b.el, out: "" };
+    const cur = c.current = { shell: true, id, m, b, el: b.el, out: "", turn: ++c.turns };
     c.toEnd(true);
     c.busyButton();
     c.onState();
@@ -1095,7 +1101,7 @@ function shellRunner(c) {
     const ws = c.socket(prefix);
     ws.fields = fields;
     // A command stopped (or replaced) while the socket connects isn't sent.
-    sendWhenOpen(ws, { type: "shell", id, ...fields, base: c.history.length - 1, messages: c.history.map(wire) },
+    sendWhenOpen(ws, { type: "shell", id, turn: cur.turn, ...fields, base: c.history.length - 1, messages: c.history.map(wire) },
       () => c.current === cur && !cur.stopping && (cur.sent = true));
   }
   // The live output is capped: the saved result keeps its start and end.

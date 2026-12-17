@@ -20,6 +20,14 @@ export async function loadUsage() {
   renderUsage();
 }
 
+// setUsage shows usage that just arrived (a usage.updated event): a load
+// still on its way, started before it, has older figures and is dropped.
+export function setUsage(usage) {
+  usageSeq++;
+  state.usage = usage;
+  renderUsage();
+}
+
 // An unknown window name read as words: "seven_day_foo" -> "Seven day foo".
 const humanize = (n) => {
   const t = String(n).replace(/_+/g, " ").trim();

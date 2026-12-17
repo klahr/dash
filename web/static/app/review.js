@@ -82,7 +82,7 @@ function commentBox(start, end, t, text = "") {
   const where = rangeOf(rows);
   // Closing the box puts focus back on the line's comment button.
   const close = () => {
-    drafts.delete(key);
+    if (drafts.get(key) === draft) drafts.delete(key); // not another box opened there meanwhile
     if (lastDraft === key) lastDraft = null;
     rows.forEach((r) => r.classList.remove("sel"));
     box.remove();
@@ -120,7 +120,21 @@ function commentBox(start, end, t, text = "") {
     if (add.disabled) return; // Cmd/Ctrl+Enter while the comment is being sent
     const body = { ...where, text: ta.value.trim() };
     if (!body.text) return close();
-    const res = await busy(add, () => api("POST", `/api/todos/${t.id}/comments`, body));
+    // While it's sent, a redrawn diff (often for this very comment's
+    // todo.updated) doesn't put the box back (see placeDrafts), so it can't
+    // be sent twice. If it fails, it comes back to send again.
+    draft.sending = true;
+    let res;
+    try {
+      res = await busy(add, () => api("POST", `/api/todos/${t.id}/comments`, body));
+    } catch (e) {
+      draft.sending = false;
+      if (!box.isConnected && drafts.get(key) === draft && state.detail === t.id) {
+        const end = diffLine(where.file, last.dataset.side, last.dataset.ln);
+        if (end) commentBox(diffLine(where.file, draft.from.side, draft.from.ln) || end, end, state.todos.get(t.id) || t, draft.text);
+      }
+      throw e;
+    }
     close();
     applyTodo(res);
     diffLine(where.file, last.dataset.side, last.dataset.ln)?.querySelector(".ln-comment")?.focus();
@@ -301,12 +315,13 @@ export function keepCommentBoxes(rebuild) {
 }
 
 // placeDrafts puts the comment boxes being typed in task t's diff (in file
-// only, if given) back under their lines, those that are drawn.
+// only, if given) back under their lines, those that are drawn. One being
+// sent isn't: it's about to show as a comment.
 function placeDrafts(t, only) {
   const last = lastDraft;
   for (const [key, d] of [...drafts]) {
     const [id, file, side, ln] = JSON.parse(key);
-    if (id !== t.id || (only !== undefined && file !== only)) continue;
+    if (id !== t.id || d.sending || (only !== undefined && file !== only)) continue;
     const end = diffLine(file, side, ln);
     if (!end) continue; // kept, in case the line comes back (or its file opens)
     commentBox(diffLine(file, d.from.side, d.from.ln) || end, end, t, d.text);

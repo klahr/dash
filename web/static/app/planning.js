@@ -75,6 +75,7 @@ const pl = {
   boardEdit: null, // a board's name being typed, over its tab: { id ("": a new board), input }
   loaded: false,
   open: null, // the open card's id
+  cardSeq: 0, // loadCard's count: only the latest one's answer is shown
   detail: null, // its view, with its discussion
   error: "",
   editing: false,
@@ -1056,15 +1057,20 @@ export async function openCard(id) {
   await loadCard(id);
 }
 
+// loadCard reads card id's view, with its discussion. Two loads can overlap
+// (opening it, and a reload for an event): only the latest one's answer, or
+// its error, is shown.
 async function loadCard(id) {
+  const seq = ++pl.cardSeq;
+  const current = () => pl.open === id && pl.cardSeq === seq;
   try {
     const c = await call("GET", cardAPI(id));
-    if (pl.open !== id) return;
+    if (!current()) return;
     pl.detail = c;
     pl.error = "";
     // A card opens on its board (a link to it, a card it depends on).
     if (c.board_id && !pl.boards.length) pl.boards = await call("GET", boardAPI());
-    if (pl.open !== id) return;
+    if (!current()) return;
     if (c.board_id && !allBoards() && c.board_id !== boardShown()) {
       saveBoard(c.board_id);
       changed("replace");
@@ -1074,7 +1080,7 @@ async function loadCard(id) {
     const i = pl.cards.findIndex((x) => x.id === id);
     if (i >= 0) pl.cards[i] = { ...c, discussion: undefined };
   } catch (e) {
-    if (pl.open !== id) return;
+    if (!current()) return;
     pl.error = e.status === 404 ? "This card was deleted." : e.message;
   }
   renderCard();

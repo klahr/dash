@@ -201,23 +201,28 @@ function sendWS(msg, cur = null) {
   sendWhenOpen(socket(), msg, () => !cur || ch.cur === cur);
 }
 
+// turns numbers the turns sent (see delta).
+let turns = 0;
+
 // send asks Claude q, after the saved conversation.
 function send(q) {
   ch.history.push({ role: "user", content: q });
   $("#pl-chat-empty").hidden = true;
   log().append(entering(userMsg({ content: q })));
-  const cur = ch.cur = pendingReply();
+  const cur = ch.cur = { ...pendingReply(), turn: ++turns };
   log().append(cur.el);
   busyButton();
   toEnd();
-  sendWS({ type: "send", messages: ch.history }, cur);
+  sendWS({ type: "send", turn: cur.turn, messages: ch.history }, cur);
 }
 
 // delta shows one piece of the reply (see internal/api/ws.go chatWS). The
 // log follows the reply while the reader is at its end.
 function delta(d) {
   const cur = ch.cur;
-  if (!cur) return;
+  // A stopped turn's deltas that arrive after the next one was sent on the
+  // same socket are dropped: the server echoes each turn's number on them.
+  if (!cur || (d.turn && d.turn !== cur.turn)) return;
   const end = atEnd(log(), STICK_SLACK);
   applyChatDelta(cur, d, {
     decide: (id, decision, answers) => sendWS({ type: "permission", id, decision, answers }),

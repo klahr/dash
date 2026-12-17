@@ -160,8 +160,12 @@ function renderPending(src) {
 async function act(op, body = {}) {
   const src = source();
   if (!src) return;
-  lv.st = { ...(await api("POST", `${src.base}/${op}`, body)), why: lv.st?.why || "" };
+  const st = await api("POST", `${src.base}/${op}`, body);
+  // Another preview shown meanwhile has its own state: this one's isn't shown.
+  const same = source()?.key === src.key;
+  if (same) lv.st = { ...st, why: lv.st?.why || "" };
   if (op === "undo") toast("Last change undone", { icon: "undo" });
+  if (!same) return;
   await load();
   if (lv.diffOpen) loadDiff();
 }
@@ -197,7 +201,9 @@ async function send() {
   try {
     await busy($("#pv-ask-send"), async () => {
       const st = await api("POST", `${src.base}/ask`, { instruction: text, attachments: lv.pics.map((a) => a.id), path: pv.path });
-      lv.st = { ...st, why: "" };
+      // The request is sent (the box empties), but with another preview
+      // shown meanwhile, its state isn't this one's.
+      if (source()?.key === src.key) lv.st = { ...st, why: "" };
       ta.value = "";
       fitText();
       lv.pics = [];

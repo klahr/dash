@@ -55,6 +55,10 @@ type ChatDelta struct {
 	// Attachment is the upload of File, on the delta the client gets,
 	// which shows it in the reply.
 	Attachment *model.Attachment `json:"attachment,omitempty"`
+	// Turn is the client's number for the turn ("send" or "shell") the
+	// delta belongs to, echoed back so the client can drop a stopped
+	// turn's deltas that arrive after it sent the next one.
+	Turn uint64 `json:"turn,omitempty"`
 }
 
 // Chat answers through the Anthropic Messages API (billed to an API key).

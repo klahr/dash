@@ -49,6 +49,11 @@ import (
 //	server → {"kind":"suggestion","text":"<the user's likely next message>"} after "done"
 //	server → {"kind":"stale","text":"…"} a project chat's turn from an out-of-date copy, refused
 //
+// A "send" or "shell" may carry "turn": the client's number for it, which
+// comes back as "turn" on every delta of that turn (and on its "stale" or
+// "error"), so the client drops a stopped turn's deltas that arrive after
+// it sent the next one on the same socket.
+//
 // The client sends the conversation in full each turn, with "base": how many
 // of its messages are saved. A project chat is the user's own, kept by the
 // server: the turn continues the saved conversation with the messages after
@@ -190,6 +195,7 @@ func (cs *chatSession) handle(msg chatRequest) {
 	if msg.Type != "send" && msg.Type != "shell" {
 		return
 	}
+	send := cs.turnSend(msg.Turn)
 	// Let a stopped turn save what it said before this one saves the
 	// conversation (which already has it).
 	select {
@@ -198,59 +204,68 @@ func (cs *chatSession) handle(msg chatRequest) {
 	}
 	if err := cs.sv.writable(); err != nil {
 		// The chat runs Claude, which can change the projects.
-		cs.send(agent.ChatDelta{Kind: "error", Text: err.Error()})
+		send(agent.ChatDelta{Kind: "error", Text: err.Error()})
 		return
 	}
 	if msg.Type == "shell" {
-		cs.startShellTurn(msg)
+		cs.startShellTurn(msg, send)
 	} else {
-		cs.startClaudeTurn(msg)
+		cs.startClaudeTurn(msg, send)
 	}
 }
 
-// resolve is resolveChatTurn for msg, telling the client when it fails.
-func (cs *chatSession) resolve(msg chatRequest, shell bool) (chatSetup, bool) {
+// turnSend is how turn n (the client's number for it, if any) sends its
+// deltas: each carries n.
+func (cs *chatSession) turnSend(n uint64) func(agent.ChatDelta) {
+	return func(d agent.ChatDelta) {
+		d.Turn = n
+		cs.send(d)
+	}
+}
+
+// resolve is resolveChatTurn for msg, telling the client with send when it fails.
+func (cs *chatSession) resolve(msg chatRequest, shell bool, send func(agent.ChatDelta)) (chatSetup, bool) {
 	ct, err := cs.s.resolveChatTurn(cs.ctx, cs.r, cs.sv, msg, shell, cs.relay)
 	if errors.Is(err, errStaleChat) {
-		cs.send(agent.ChatDelta{Kind: "stale", ID: msg.ID, Text: err.Error()})
+		send(agent.ChatDelta{Kind: "stale", ID: msg.ID, Text: err.Error()})
 		return ct, false
 	}
 	if err != nil {
-		cs.send(agent.ChatDelta{Kind: "error", Text: err.Error()})
+		send(agent.ChatDelta{Kind: "error", Text: err.Error()})
 		return ct, false
 	}
 	return ct, true
 }
 
-// startShellTurn runs msg's "!" command (see chatShell).
-func (cs *chatSession) startShellTurn(msg chatRequest) {
+// startShellTurn runs msg's "!" command (see chatShell), sending its deltas with send.
+func (cs *chatSession) startShellTurn(msg chatRequest, send func(agent.ChatDelta)) {
 	command, err := shellRequest(msg.general(), msg.Messages)
 	if err != nil {
-		cs.send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
+		send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
 		return
 	}
-	ct, ok := cs.resolve(msg, true)
+	ct, ok := cs.resolve(msg, true, send)
 	if !ok {
 		return
 	}
 	if err := cs.s.shellAllowed(cs.r, ct.chatter); err != nil {
-		cs.send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
+		send(agent.ChatDelta{Kind: "error", ID: msg.ID, Text: err.Error()})
 		return
 	}
-	turnCtx := cs.beginTurn(ct, msg)
+	turnCtx := cs.beginTurn(ct, msg, send)
 	_, saveIfNewest := cs.newTurn(ct.save)
 	cs.stopTurn = func(bool) {}
-	sh := chatShell{chatter: ct.chatter, dir: ct.dir, command: command, id: msg.ID, timeout: cs.s.ChatCommandTimeout, send: cs.send}
+	sh := chatShell{chatter: ct.chatter, dir: ct.dir, command: command, id: msg.ID, timeout: cs.s.ChatCommandTimeout, send: send}
 	cs.turnDone = runShellTurn(turnCtx, sh, ct.history, ct.running, saveIfNewest)
 }
 
-// startClaudeTurn streams Claude's reply to msg (see runClaudeTurn).
-func (cs *chatSession) startClaudeTurn(msg chatRequest) {
-	ct, ok := cs.resolve(msg, false)
+// startClaudeTurn streams Claude's reply to msg (see runClaudeTurn) with send.
+func (cs *chatSession) startClaudeTurn(msg chatRequest, send func(agent.ChatDelta)) {
+	ct, ok := cs.resolve(msg, false, send)
 	if !ok {
 		return
 	}
-	turnCtx := cs.beginTurn(ct, msg)
+	turnCtx := cs.beginTurn(ct, msg, send)
 	seq, saveIfNewest := cs.newTurn(ct.save)
 	var stopped turnStop
 	cs.stopTurn = stopped.stop
@@ -264,21 +279,22 @@ func (cs *chatSession) startClaudeTurn(msg chatRequest) {
 			go sendSuggestion(turnCtx, cs.sv, answered, done, func(text string) {
 				cs.ifNewest(seq, func() {
 					if turnCtx.Err() == nil {
-						cs.send(agent.ChatDelta{Kind: "suggestion", Text: text})
+						send(agent.ChatDelta{Kind: "suggestion", Text: text})
 					}
 				})
 			})
 		}
 	}
-	cs.turnDone = cs.s.runClaudeTurn(turnCtx, cs.sv.c, ct, &stopped, cs.send, saveIfNewest, suggestNext)
+	cs.turnDone = cs.s.runClaudeTurn(turnCtx, cs.sv.c, ct, &stopped, send, saveIfNewest, suggestNext)
 }
 
 // beginTurn is the context of ct's turn, which the next message (or the
-// socket closing) ends: cancelTurn ends it.
-func (cs *chatSession) beginTurn(ct chatSetup, msg chatRequest) context.Context {
+// socket closing) ends: cancelTurn ends it. Its approval requests go out
+// with send.
+func (cs *chatSession) beginTurn(ct chatSetup, msg chatRequest, send func(agent.ChatDelta)) context.Context {
 	turnCtx, cancel := context.WithCancel(cs.ctx)
 	cs.cancelTurn = cancel
-	turnCtx = agent.WithApprover(turnCtx, cs.approvals.forTurn(turnCtx))
+	turnCtx = agent.WithApprover(turnCtx, cs.approvals.forTurnSending(turnCtx, send))
 	return cs.s.chatTurnContext(turnCtx, cs.r, ct, msg)
 }
 
@@ -365,6 +381,9 @@ type chatRequest struct {
 	// took the question back out, so the stopped turn doesn't save the text
 	// that reached the server meanwhile (see turnStop).
 	Unseen bool `json:"unseen"`
+	// Turn, with "send" or "shell", is the client's number for the turn,
+	// echoed on its deltas (see chatWS).
+	Turn uint64 `json:"turn"`
 }
 
 // turnStop marks a Claude turn stopped by the user, and whether the page
@@ -1258,15 +1277,21 @@ type chatApprovals struct {
 // turn ends (a new message, or the client disconnects) as well as when
 // Claude's own request is cancelled.
 func (a *chatApprovals) forTurn(turn context.Context) perm.AskFunc {
+	return a.forTurnSending(turn, a.send)
+}
+
+// forTurnSending is forTurn, sending the turn's requests (and how they
+// were decided) with send.
+func (a *chatApprovals) forTurnSending(turn context.Context, send func(agent.ChatDelta)) perm.AskFunc {
 	return func(ctx context.Context, tool string, input json.RawMessage) perm.Answer {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		defer context.AfterFunc(turn, cancel)()
-		return a.ask(ctx, tool, input)
+		return a.ask(ctx, tool, input, send)
 	}
 }
 
-func (a *chatApprovals) ask(ctx context.Context, tool string, input json.RawMessage) perm.Answer {
+func (a *chatApprovals) ask(ctx context.Context, tool string, input json.RawMessage, send func(agent.ChatDelta)) perm.Answer {
 	id := store.NewID()
 	ch := make(chan perm.Answer, 1)
 	a.mu.Lock()
@@ -1281,10 +1306,10 @@ func (a *chatApprovals) ask(ctx context.Context, tool string, input json.RawMess
 		a.mu.Unlock()
 	}()
 
-	a.send(agent.ChatDelta{Kind: "permission", ID: id, Tool: tool, Input: input})
+	send(agent.ChatDelta{Kind: "permission", ID: id, Tool: tool, Input: input})
 	timer := time.NewTimer(a.timeout)
 	defer timer.Stop()
-	decided := func(d string) { a.send(agent.ChatDelta{Kind: "permission_decided", ID: id, Text: d}) }
+	decided := func(d string) { send(agent.ChatDelta{Kind: "permission_decided", ID: id, Text: d}) }
 	select {
 	case ans := <-ch:
 		if ans.Allow {
