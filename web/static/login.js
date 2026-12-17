@@ -8,13 +8,14 @@ const forgotForm = $("#forgot");
 const resetForm = $("#reset");
 const verifyForm = $("#verify");
 const noticeCard = $("#notice");
+const recoveryCard = $("#recovery-used");
 let ticket = "";
 let googleLink = ""; // a Google account waiting for this password to link it
 
 DashPage.optionalImages();
 
 function show(card) {
-  for (const c of [loginForm, totpForm, enrolCard, signupForm, forgotForm, verifyForm, resetForm, noticeCard]) c.hidden = c !== card;
+  for (const c of [loginForm, totpForm, enrolCard, signupForm, forgotForm, verifyForm, resetForm, noticeCard, recoveryCard]) c.hidden = c !== card;
   card.querySelector("input")?.focus();
 }
 
@@ -113,13 +114,13 @@ busyForm(totpForm, async () => {
   const { res, data } = await postJSON("/api/login/totp", { ticket, code: totpForm.code.value });
   if (res.ok) {
     if (data.recovery_used) {
+      // Its own card, so the code form stays whole for a later sign-in in this tab.
       const left = data.recovery_codes_left;
-      totpForm.replaceChildren(
-        el("p", {}, `You signed in with a recovery code. ${left === 0 ? "You have none left" : `${left} left`}: make new ones under Account → Sign-in in the account menu${left < 3 ? " now" : ""}.`),
-        // The server can ask for a new password in the same answer.
-        el("button", { class: "btn primary", type: "button", onclick: () => (data.change_password ? passwordReset() : go()) }, "Continue"),
-      );
-      totpForm.querySelector("button").focus();
+      $("#recovery-used-text").textContent = `You signed in with a recovery code. ${left === 0 ? "You have none left" : `${left} left`}: make new ones under Account → Sign-in in the account menu${left < 3 ? " now" : ""}.`;
+      // The server can ask for a new password in the same answer.
+      changePasswordNext = !!data.change_password;
+      show(recoveryCard);
+      $("#recovery-continue").focus();
       return;
     }
     if (data.change_password) await passwordReset();
@@ -134,6 +135,9 @@ busyForm(totpForm, async () => {
   $("#totp-error").textContent = sentence(data.error) || `Sign-in failed (${res.status})`;
   totpForm.code.select();
 });
+
+let changePasswordNext = false;
+$("#recovery-continue").addEventListener("click", () => (changePasswordNext ? passwordReset() : go()));
 
 $("#enrol-logout").addEventListener("click", async () => {
   await DashPage.signOut().catch(() => {});

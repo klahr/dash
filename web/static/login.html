@@ -110,6 +110,15 @@
       <button class="link" type="button" id="totp-recovery">Use a recovery code instead</button>
       <div id="totp-error" class="login-error" role="alert"></div>
     </form>
+    <!-- After a sign-in with a recovery code: how many are left -->
+    <section id="recovery-used" class="login-card" hidden>
+      <h1 class="brand">
+        <img src="{{DASH_LOGO}}" alt="" aria-hidden="true">
+        <span>{{DASH_NAME}}</span>
+      </h1>
+      <p id="recovery-used-text" role="status"></p>
+      <button class="btn primary" type="button" id="recovery-continue">Continue</button>
+    </section>
     <!-- Setting up two-factor sign-in, when an org requires it -->
     <section id="enrol" class="login-card enrol-card" hidden aria-labelledby="enrol-title">
       <h1 class="brand">
