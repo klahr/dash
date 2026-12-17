@@ -208,13 +208,18 @@ func (s *Server) serveGzip(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // gzipFile is the gzip of static file name, or nil when it is missing, a
-// folder, too small or doesn't get smaller.
+// folder, too small or doesn't get smaller. Only real files are cached, so
+// requests for made-up paths can't grow the cache.
 func (s *Server) gzipFile(name string) []byte {
 	if v, ok := s.gzipped.Load(name); ok {
 		return v.([]byte)
 	}
+	b, err := fs.ReadFile(s.Static, name)
+	if err != nil {
+		return nil
+	}
 	var out []byte
-	if b, err := fs.ReadFile(s.Static, name); err == nil && len(b) >= gzipMin {
+	if len(b) >= gzipMin {
 		var buf bytes.Buffer
 		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 		_, _ = zw.Write(b)

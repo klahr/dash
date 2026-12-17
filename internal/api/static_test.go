@@ -146,6 +146,13 @@ func TestStaticGzip(t *testing.T) {
 	if w := serve("/nope.js", "Accept-Encoding", "gzip"); w.Code != http.StatusNotFound {
 		t.Errorf("/nope.js: %d", w.Code)
 	}
+	// Only real files are cached: a made-up path leaves nothing behind.
+	if _, ok := s.gzipped.Load("nope.js"); ok {
+		t.Error("a missing file was cached")
+	}
+	if _, ok := s.gzipped.Load("tiny.js"); !ok {
+		t.Error("a real file that isn't worth compressing wasn't cached")
+	}
 }
 
 func TestAcceptsGzip(t *testing.T) {
