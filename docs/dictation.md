@@ -167,6 +167,9 @@ sends a message: to the open task's side chat, or else the project's chat. The s
 **Asking…** until the answer comes, and Dash reads the answer in short.
 
 - Say "cancel" while it shows **Asking…** to stop the answer.
+- While Claude still answers something else, the question waits in the chat's queue, and Dash
+  says so. "cancel" then takes it out of the queue and leaves the other answer running. If that
+  answer stops or fails, the question goes into the chat's message box and Dash tells you.
 - Commands win: what is a command runs as one.
 - A single word, or only sounds like "um", isn't sent. The screen shows it as not a command.
 
@@ -179,7 +182,8 @@ and waits:
 
 > Queue a new task: fix the login redirect. Say yes to confirm.
 
-Say "yes" to do it. Anything else does nothing. Merging, deploying, deleting and rolling back
+Say "yes" to do it. Anything else does nothing. "Yes" acts on the draft or permission request
+that was read back, even if the board changed meanwhile; if it's gone, Dash says so. Merging, deploying, deleting and rolling back
 stay buttons you click.
 
 A message goes on its own: what you typed or attached in the chat stays there. While Claude

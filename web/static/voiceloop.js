@@ -265,7 +265,7 @@ export function step(m, ev, ctx = {}) {
       if (ev.cmd && CONFIRMED.has(ev.cmd)) {
         const d = ctx.describe?.(ev.cmd) || { error: "That can't run here." };
         if (d.error) { say(d.error); return { m: n, out }; }
-        // ref names what was read back (the permission request): "yes" acts on it, not on whatever is first by then.
+        // ref names what was read back (the permission request, the draft): "yes" acts on it, not on whatever is first or under the cursor by then.
         n.pending = { kind: "command", id: ev.cmd, text: d.text, ...(d.ref != null ? { ref: d.ref } : {}) };
         to("confirming");
         say(readBack(n.pending));

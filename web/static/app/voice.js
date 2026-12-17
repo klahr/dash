@@ -74,7 +74,8 @@ export function commandOf(result) {
 // runVoiceCommand runs command id for voice mode: { ok, text }, text what it
 // did (a command that changes something) or why it couldn't.
 // ref is what describeCommand read back (approve: the permission request's
-// id): the command acts on that one, or says it no longer waits.
+// id; queue: the draft's id): the command acts on that one, or says it no
+// longer waits (is gone, or no longer a draft).
 export async function runVoiceCommand(id, ref) {
   const cmd = COMMANDS.find((c) => c.id === id);
   try {
@@ -83,6 +84,11 @@ export async function runVoiceCommand(id, ref) {
       const p = state.perms.find((x) => x.id === ref);
       if (!p) return { ok: false, text: "That permission request no longer waits. Nothing was approved." };
       done = (await permKey("y", p)) === true ? undefined : null;
+    } else if (id === "queue" && ref != null) {
+      const t = state.todos.get(ref);
+      if (!t) return { ok: false, text: "That draft is gone. Nothing was queued." };
+      if (t.status !== "draft") return { ok: false, text: `${title(t)} is no longer a draft. Nothing was queued.` };
+      done = await queueDraft(t);
     } else done = await cmd.run();
     return { ok: true, text: cmd.changes && done !== null ? (done || cmd.does) : "" };
   } catch (e) {
@@ -103,7 +109,7 @@ export function describeCommand(id) {
     const t = state.detail ? state.todos.get(state.detail) : keys.active && state.view === "board" ? cursorTodo() : null;
     if (!t) return { error: "Open a draft first." };
     if (t.status !== "draft") return { error: `${title(t)} isn't a draft.` };
-    return { text: `Queue the draft: ${title(t)}` };
+    return { text: `Queue the draft: ${title(t)}`, ref: t.id };
   }
   return { error: "That can't run here." };
 }
@@ -129,6 +135,10 @@ async function queue() {
   const t = state.detail ? state.todos.get(state.detail) : keys.active && state.view === "board" ? cursorTodo() : null;
   if (!t) throw new Error("Open a draft first.");
   if (t.status !== "draft") throw new Error(`“${title(t)}” isn't a draft.`);
+  return queueDraft(t);
+}
+
+async function queueDraft(t) {
   await todoKey(t, "s");
   return `Queued “${title(t)}”`;
 }

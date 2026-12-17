@@ -44,7 +44,8 @@ const LABEL = { listening: "Listening", asking: "Asking…", dictating: "Dictati
 
 // vm is voice mode while it is on: { m (the machine), rec, run (the current
 // listen), timer, bo (backoff), fatal, interim, audio, off, ticker, asked
-// (the chat a question went to, until its answer is done), view (what the
+// (the chat a question went to, until its answer is done), queued (that
+// question's text while it waits behind another reply), view (what the
 // data pane shows, see paneView) }.
 let vm = null;
 
@@ -66,7 +67,7 @@ export function startVoiceMode() {
   stopCommands();
   stopDictation();
   stopSpeaking();
-  const s = vm = { m: initial(), rec: null, run: null, timer: 0, bo: backoff(), fatal: "", interim: "", audio: null, off: new AbortController(), ticker: 0, shown: "", asked: null, view: null };
+  const s = vm = { m: initial(), rec: null, run: null, timer: 0, bo: backoff(), fatal: "", interim: "", audio: null, off: new AbortController(), ticker: 0, shown: "", asked: null, queued: null, view: null };
   // Made on the click or key that starts voice mode: browsers allow sound then.
   try { s.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no sounds */ }
   hands.on = true;
@@ -211,16 +212,27 @@ const sendMessage = (text) => chatFor().post(text);
 // ask sends a question heard to chatFor(), as a dictated message goes but
 // without a read-back: it changes nothing. The chat reads the answer in
 // short (speech.js, hands.on); checkAnswered sees it end.
+// While a reply streams the question is queued behind it (s.queued): if that
+// reply stops or fails, the chat puts the question in its composer, and voice
+// mode says so and stops asking.
 function ask(text) {
   const s = vm;
   try {
     const chat = chatFor(), t = openTask();
-    chat.post(text);
+    const onComposer = () => {
+      if (vm !== s || s.asked !== chat || s.queued !== text) return;
+      s.asked = s.queued = null;
+      dispatch({ type: "answered" });
+      speak("The reply before your question stopped, so the question wasn't asked. It's in the chat's message box.");
+    };
+    const queued = chat.post(text, { onComposer }) === "queued";
     s.asked = chat;
+    s.queued = queued ? text : null;
+    if (queued) speak("A reply is still running. Your question is asked after it.");
     // The answer shows as it streams: in the task's chat, or the project's.
     showPane(t ? { kind: "task", id: t.id } : { kind: "chat", log: projectChatFor(state.project).panel.querySelector(".chat-log") });
   } catch (e) {
-    s.asked = null;
+    s.asked = s.queued = null;
     dispatch({ type: "answered" });
     speak(`That didn't work. ${e.message || e}`);
   }
@@ -231,16 +243,19 @@ function ask(text) {
 function checkAnswered() {
   const s = vm;
   if (!s?.asked || s.asked.busy) return;
-  s.asked = null;
+  s.asked = s.queued = null;
   dispatch({ type: "answered" });
 }
 
-// cancelAsk stops the reply to the question ("cancel" while asking).
+// cancelAsk stops the reply to the question ("cancel" while asking). A
+// question still queued behind another reply is taken out of the queue:
+// that reply isn't the question's, so it runs on.
 function cancelAsk() {
-  const s = vm, chat = s?.asked;
+  const s = vm, chat = s?.asked, queued = s?.queued;
   if (!chat) return;
-  s.asked = null;
+  s.asked = s.queued = null;
   stopSpeaking();
+  if (queued != null && chat.withdraw(queued)) return;
   chat.stop();
 }
 

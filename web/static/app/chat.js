@@ -102,13 +102,22 @@ export function makeChat({ log, empty, form, target, actions, clear, scroller = 
   c.socket = chatSocket(c, { saved, resume, onRunner, onStream: chatStreamHandler(c) });
   // post sends q as a message without the composer (what is written or
   // attached there stays, and so does the mode): queued while a reply streams.
-  // It returns "queued" or "sent".
-  const post = (q) => {
-    if (c.current) { c.queued.push({ q, files: [] }); return "queued"; }
+  // It returns "queued" or "sent". onComposer runs if a queued q is put back
+  // in the composer instead of sent (the reply before it stopped or failed).
+  const post = (q, { onComposer } = {}) => {
+    if (c.current) { c.queued.push({ q, files: [], posted: true, onComposer }); return "queued"; }
     c.send(q, []);
     return "sent";
   };
-  return { ...turns, ...composer, post, toEnd: c.toEnd, get history() { return c.history; }, get busy() { return !!c.current; }, get waiting() { return c.waiting.size > 0; } };
+  // withdraw drops q from the queue if post queued it and it still waits
+  // there: true if it did.
+  const withdraw = (q) => {
+    const m = c.queue.findLast((x) => x.posted && x.q === q);
+    if (!m) return false;
+    c.unqueue(m);
+    return true;
+  };
+  return { ...turns, ...composer, post, withdraw, toEnd: c.toEnd, get history() { return c.history; }, get busy() { return !!c.current; }, get waiting() { return c.waiting.size > 0; } };
 }
 
 // chatView renders the conversation in log (empty: what shows while it has
@@ -811,6 +820,7 @@ function chatQueue(c) {
     backInComposer(input, ...msgs.map((m) => m.q));
     att.set([...msgs.flatMap((m) => m.files), ...att.items()]);
     c.autoGrow();
+    for (const m of msgs) m.onComposer?.();
   };
   function unqueue(m, edit = false) {
     c.queue = c.queue.filter((x) => x !== m);
