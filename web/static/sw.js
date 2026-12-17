@@ -108,7 +108,7 @@ async function drawIcon(src, initial, color) {
 
 // The pages that listen for dash.open: the app's (app/notifications.js; its
 // paths are internal/applink's) and Planning's (planning-page.js).
-const APP_PAGE = /^\/(index\.html|planning\.html|p\/.*|planning(\/.*)?|needs(\/.*)?|releases(\/.*)?)?$/;
+const APP_PAGE = /^\/(index\.html|planning\.html|p\/.*|planning(\/.*)?|needs(\/.*)?|all(\/.*)?|releases(\/.*)?)?$/;
 const isAppWindow = (c) => {
   const u = new URL(c.url);
   return u.origin === self.location.origin && APP_PAGE.test(u.pathname);
