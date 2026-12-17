@@ -54,6 +54,9 @@ const savedEnd = (m) => (m.at && m.usage?.duration_ms ? Date.parse(m.at) + m.usa
 
 // makeChat drives one conversation UI: a log, its empty state and a composer.
 // target() names where it runs ({prefix, ...fields sent with each turn});
+// it is called once per turn sent, so it may hand out a one-time field (the
+// task chat's review). prefix() is the Dash it runs on without taking that
+// (attachment thumbnails and uploads ask it); it defaults to target().prefix.
 // clear() deletes its saved conversation.
 // The client sends the history in full each turn, with base: how many of its
 // messages the server has saved (all but the new one); the server saves every
@@ -88,12 +91,12 @@ const savedEnd = (m) => (m.at && m.usage?.duration_ms ? Date.parse(m.at) + m.usa
 // chatSocket with chatStreamHandler (the connection, and which runner the
 // chat runs on), chatEdits (with edit: taking back the last turn to edit
 // or retry it) and chatJump (the button to the end of the conversation).
-export function makeChat({ log, empty, form, target, actions, clear, scroller = () => log, saved = () => {}, stale = () => {}, resume = false, labels = null, merge = (nodes) => nodes, onRunner = () => {}, onState = () => {}, shell = false, mode = () => null, tasks = null, edit = false }) {
+export function makeChat({ log, empty, form, target, prefix = () => target().prefix || "", actions, clear, scroller = () => log, saved = () => {}, stale = () => {}, resume = false, labels = null, merge = (nodes) => nodes, onRunner = () => {}, onState = () => {}, shell = false, mode = () => null, tasks = null, edit = false }) {
   // waiting: ids of the permission requests the current turn waits on an answer to.
   // queue: messages written while a reply streams ({q, files}), sent together
   // as one message once it's done.
   const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0 };
-  chatView(c, { log, empty, labels, actions, scroller, merge, tasks });
+  chatView(c, { log, empty, labels, actions, scroller, merge, tasks, prefix });
   const composer = chatComposer(c, { form, mode, shell, clear });
   const turns = chatTurns(c, { stale, onState });
   shellRunner(c);
@@ -130,7 +133,7 @@ export function makeChat({ log, empty, form, target, actions, clear, scroller = 
 // conversation, its messages placed by merge) and c.nodes (each message's
 // element). c.log, c.empty, c.labels, c.scroller and c.tasks are the
 // options themselves.
-function chatView(c, { log, empty, labels, actions, scroller, merge, tasks }) {
+function chatView(c, { log, empty, labels, actions, scroller, merge, tasks, prefix }) {
   Object.assign(c, { log, empty, labels, scroller, tasks });
   // smooth glides there when a new message arrives and the end is within a screen.
   const toEnd = c.toEnd = (smooth = false) => {
@@ -163,7 +166,7 @@ function chatView(c, { log, empty, labels, actions, scroller, merge, tasks }) {
     for (const el of log.querySelectorAll(".msg.show-actions")) if (el !== msg) el.classList.remove("show-actions");
     msg.classList.toggle("show-actions");
   });
-  const prefixOf = c.prefixOf = () => c.target().prefix || "";
+  const prefixOf = c.prefixOf = prefix;
   // The files an answer showed (show_image, show_file): images fit the reply's width, other files
   // are chips under them. A click opens the lightbox, with the answer's other files a step away.
   const nodes = c.nodes = new WeakMap();
@@ -523,10 +526,11 @@ function chatTurns(c, { stale, onState }) {
   // back: the server takes it out of the saved conversation too.
   c.send = (q, attachments = [], rewind = false) => {
     c.empty.hidden = true;
+    const target = c.target();
     const m = { role: "user", content: q, at: new Date().toISOString(), ...(attachments.length ? { attachments } : {}) };
     c.history.push(m);
     c.log.append(entering(c.user(m)));
-    turn({ ...c.target(), ...(rewind && { rewind: true }) });
+    turn({ ...target, ...(rewind && { rewind: true }) });
   };
 
   // staleTurn takes back a turn the server refused because this copy of the
@@ -880,6 +884,9 @@ function chatStreamHandler(c) {
       if (end) c.toEnd();
       return;
     }
+    // A log at its end follows the reply. It's measured before the delta
+    // grows it: a permission card or a figure can add more than STICK_SLACK.
+    const end = atEnd(sc, STICK_SLACK);
     if (d.kind === "usage") cur.usage = d.usage;
     else applyChatDelta(cur, d, {
       log: c.log,
@@ -908,7 +915,7 @@ function chatStreamHandler(c) {
       },
       done: () => c.settleTurn(cur),
     });
-    if (atEnd(sc, STICK_SLACK)) c.toEnd();
+    if (end) c.toEnd();
   };
 }
 
@@ -1468,6 +1475,7 @@ export const todoChat = makeChat({
   merge: (nodes, saved) => timeline(nodes, saved),
   // reviewNext marks the turn the Review button sends, which locks the task until it ends.
   target: () => { const review = takeReviewNext(); return { prefix: here(), todo: state.detail, ...(review && { review }) }; },
+  prefix: () => here(),
   // The server keeps no past chat for a task, and the chat is everyone's who
   // sees the task: clearing it asks first.
   clear: async () => {
