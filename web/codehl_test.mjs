@@ -2,8 +2,16 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CODE, fenceLanguage, tokens } from "./static/codehl.js";
+import { MAX_CODE, fenceLanguage, tokenize } from "./static/codehl.js";
 import { renderMarkdown } from "./static/markdown.js";
+
+// tokens is code highlighted as the fence language lang, or null where the
+// page leaves a block plain: an unknown language or code over MAX_CODE.
+async function tokens(code, lang) {
+  const d = code.length <= MAX_CODE ? fenceLanguage(lang) : null;
+  if (!d) return null;
+  return tokenize(code, d.support || await d.load());
+}
 
 // spans shows pieces as "[class:text]" and plain text as itself.
 const spans = (pieces) => pieces.map(([text, cls]) => (cls ? `[${cls}:${text}]` : text)).join("");

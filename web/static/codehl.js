@@ -56,14 +56,6 @@ export function tokenize(code, support) {
   return out;
 }
 
-// tokens is code highlighted as the fence language lang (see tokenize), or
-// null for an unknown language or code over MAX_CODE.
-export async function tokens(code, lang) {
-  const d = code.length <= MAX_CODE ? fenceLanguage(lang) : null;
-  if (!d) return null;
-  return tokenize(code, d.support || await d.load());
-}
-
 // ---- in the page
 
 // Blocks already coloured are marked data-hl, so they aren't again.
