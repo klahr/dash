@@ -15,6 +15,8 @@ runners (see [Whose work a runner does](#whose-work-a-runner-does)).
 
 - [Two kinds of projects](#two-kinds-of-projects): a runner's own, or shared on labels
 - [Add a runner](#add-a-runner): install, update, manage, Windows, a planner's runner
+  - [One runner per data directory](#one-runner-per-data-directory), and [two runners with one
+    token](#two-runners-with-one-token)
   - [The runner's Doctor](#the-runners-doctor): setup checks, and how to fix what is missing
 - [Shared projects: tasks on runners](#shared-projects-tasks-on-runners)
   - [Runner labels](#runner-labels)
@@ -272,7 +274,7 @@ differ from the hub's, with this command to copy.
 ### Managing the runner
 
 ```sh
-dash runner status      # registration, hub, connection, service
+dash runner status      # registration, hub, connection, service, other runners
 dash runner install     # (re)install and start the background service
 dash runner uninstall   # stop and remove it; the registration is kept
 dash runner update      # install the hub's version (or --version X) and restart the service
@@ -288,6 +290,53 @@ changing it.
 Logs: `journalctl --user -u dash-runner` on Linux, `~/Library/Logs/dash-runner.log` on macOS,
 `%LOCALAPPDATA%\dash-runner\dash-runner.log` on Windows.
 
+### One runner per data directory
+
+Run one `dash runner` per data directory. A runner locks its data directory (`runner.lock` in it)
+for as long as it runs. A second runner started on the same directory stops at once, with exit
+status 1:
+
+```text
+another dash runner (pid 581) is already running with data directory /Users/me/.local/share/dash-runner; stop it first, or use a different data directory (-data)
+```
+
+This usually means the background service runs the runner and you started another one by hand,
+in a terminal or tmux. Stop the one you started by hand, or stop the service with
+`dash runner uninstall` and keep yours. The system lets go of the lock when the runner exits, even
+after a crash. A runner started by its service, or restarting after an update, waits up to 30
+seconds for the old one to stop.
+
+`dash runner status` names the runner that holds the lock, and lists the other `dash runner`
+processes on the computer (not on Windows). `dash runner doctor` warns about them too.
+
+### Two runners with one token
+
+The lock can't see a second runner that uses the same registration from another computer or
+another data directory (a copied `runner.json`, say). The hub notices it instead: each runner's
+connection knocks the other's off, so chats lose their turn and previews reload about once a
+minute.
+
+When this happens three times in ten minutes, **Runners → the runner** shows "Two runners are
+using this runner's token", with when it was last seen and the host name and address of both
+connections. The hub logs a warning too. The runner that was knocked off logs an error and waits a
+few minutes, longer each time, before it connects again.
+
+To fix it, stop the extra runner. To list the runners on a computer:
+
+```sh
+pgrep -fl 'dash runner'
+```
+
+A runner started by hand in tmux, beside the background service, is the usual one:
+
+```sh
+tmux kill-session -t dash-runner
+```
+
+To run two runners on purpose, give each its own data directory (`--data`) and its own
+registration (a code from **Runners → Add a runner**). The warning clears an hour after the last
+time.
+
 ### The runner's Doctor
 
 A runner checks its own setup when it starts, every hour, and when you click **Check again**. To
@@ -298,7 +347,8 @@ The checks come in three groups:
 
 - **Required**: `git` (and bash on Windows), `claude` installed and logged in, the hub reachable,
   and at least 5 GB free for task worktrees (or the runner's **Start no task below**, if higher).
-  A failure here is an error.
+  A failure here is an error. **One runner** warns when other `dash runner` processes run on the
+  computer (see [Two runners with one token](#two-runners-with-one-token)).
 - **Features**: `gh` installed and logged in (without it, no pull requests), and a headless
   Chrome or Chromium (without it, no before/after screenshots or browser tests), and on macOS
   and Linux a [sandbox](sandbox.md) for Claude's runs ("Claude runs unsandboxed", with the

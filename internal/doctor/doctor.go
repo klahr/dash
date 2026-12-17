@@ -46,6 +46,7 @@ const (
 	CheckGH      = "gh"
 	CheckChrome  = "chrome"
 	CheckSandbox = "sandbox"
+	CheckRunners = "runners"
 )
 
 // Check is one check's outcome.

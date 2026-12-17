@@ -58,7 +58,7 @@ func (c *CLI) newDoctor(server, claudeBin, bin, data string, service bool) *Doct
 		abs = data
 	}
 	return &Doctor{Preflight: c.Preflight, Server: server, ClaudeBin: claudeBin,
-		Sandbox: SandboxOf(os.Getenv, abs), Bin: bin, Data: abs, Service: service}
+		Sandbox: SandboxOf(os.Getenv, abs), Bin: bin, Data: abs, Service: service, Processes: c.Processes}
 }
 
 // setupDoctor ends `dash runner setup`: the optional checks that failed,

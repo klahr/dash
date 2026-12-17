@@ -212,7 +212,7 @@ func (h *Hub) servePreviewConnect(w http.ResponseWriter, r *http.Request, rec re
 // tunnel is up), reconnecting when it drops.
 func (c *Client) keepPreviews(ctx context.Context, url string) {
 	serve := func(ctx context.Context) error { return c.servePreviews(ctx, url) }
-	_ = reconnect(ctx, "preview", 500*time.Millisecond, 30*time.Second, serve, nil)
+	_ = reconnect(ctx, "preview", 500*time.Millisecond, 30*time.Second, serve, nil, nil)
 }
 
 func (c *Client) servePreviews(ctx context.Context, url string) error {

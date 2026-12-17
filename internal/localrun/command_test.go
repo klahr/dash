@@ -84,6 +84,7 @@ var execAllowed = map[string]string{
 	"internal/runnerctl/service.go":   "systemctl/launchctl (`dash runner` setup)",
 	"internal/runnerctl/doctorcli.go": "sh/PowerShell for the doctor's fixes the user says yes to (`dash runner setup|doctor --fix`)",
 	"internal/runnerctl/update.go":    "the downloaded dash's version check (runners updating themselves)",
+	"internal/runnerctl/lock.go":      "ps, listing the other `dash runner` processes (`dash runner status|doctor`, the runner's doctor)",
 	"internal/testbin/testbin.go":     "sh writing tests' stand-in executables (tests only)",
 	"internal/testbin/leftovers.go":   "ps, finding stand-ins earlier test runs left running (tests only)",
 	"cmd/dash/exec_windows.go":        "the updated dash, restarting `dash runner` in place (Windows; runners only)",

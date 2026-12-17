@@ -43,6 +43,27 @@ type Credentials struct {
 // ErrRevoked means the hub no longer knows the runner's token.
 var ErrRevoked = errors.New("the hub rejected this runner's token (revoked?); register again with --code")
 
+// ErrReplaced means the hub closed the runner's tunnel because another
+// runner connected with the same token (CloseReplaced): two runners share
+// one registration. The runner waits minutes, not seconds, before it
+// connects again, so the two stop knocking each other off.
+var ErrReplaced = errors.New("replaced by another runner with the same token")
+
+// CloseReplaced is the WebSocket close code (in the range kept for
+// applications) with which the hub closes a runner's tunnel that another
+// connection with the same token replaced while it was still healthy. A
+// runner too old to know it sees a closed tunnel and reconnects as before.
+const CloseReplaced = 4001
+
+// The slow backoff after ErrReplaced: replacedBackoff, doubling while the
+// hub keeps replacing the runner, up to replacedMaxBackoff. A connection
+// that lasted replacedSteady starts it over.
+const (
+	replacedBackoff    = 2 * time.Minute
+	replacedMaxBackoff = 30 * time.Minute
+	replacedSteady     = time.Hour
+)
+
 // CheckServer validates a hub URL. Plain http is accepted only for loopback
 // hosts: the token and all traffic travel over it.
 func CheckServer(raw string) (*url.URL, error) {
@@ -212,6 +233,13 @@ type Client struct {
 	// OnPreviewURL is told, on every connect, where the hub serves this
 	// runner's previews (see PreviewHeader; "" if it doesn't). Optional.
 	OnPreviewURL func(template string)
+	// Host is this computer's name, told to the hub on connect so it can
+	// say which computers share a token ("": os.Hostname).
+	Host string
+	// ReplacedBackoff and ReplacedMaxBackoff bound the wait after the hub
+	// replaced this runner's tunnel with another runner's (ErrReplaced;
+	// defaults 2 and 30 minutes).
+	ReplacedBackoff, ReplacedMaxBackoff time.Duration
 }
 
 func (c *Client) dialer() *websocket.Dialer {
@@ -232,7 +260,14 @@ func (c *Client) Run(ctx context.Context) error {
 	if maxB <= 0 {
 		maxB = time.Minute
 	}
-	return reconnect(ctx, "hub", minB, maxB, c.serveOnce, func(err error) bool { return errors.Is(err, ErrRevoked) })
+	slow := &slowBackoff{is: isReplaced, min: c.ReplacedBackoff, max: c.ReplacedMaxBackoff, steady: replacedSteady}
+	if slow.min <= 0 {
+		slow.min = replacedBackoff
+	}
+	if slow.max <= 0 {
+		slow.max = replacedMaxBackoff
+	}
+	return reconnect(ctx, "hub", minB, maxB, c.serveOnce, func(err error) bool { return errors.Is(err, ErrRevoked) }, slow)
 }
 
 func (c *Client) serveOnce(ctx context.Context) error {
@@ -255,6 +290,13 @@ func (c *Client) serveOnce(ctx context.Context) error {
 		platform = runtime.GOOS + "/" + runtime.GOARCH
 	}
 	hdr.Set(PlatformHeader, platform)
+	host := c.Host
+	if host == "" {
+		host, _ = os.Hostname()
+	}
+	if host != "" {
+		hdr.Set(HostHeader, host)
+	}
 	if c.Hardware != nil {
 		if hw := c.Hardware(); hw != nil {
 			if b, err := json.Marshal(hw); err == nil {
@@ -296,6 +338,9 @@ func (c *Client) serveOnce(ctx context.Context) error {
 	defer stop()
 	go func() { <-sess.Done(); _ = srv.Close() }()
 	_ = srv.Serve(sess)
+	if code, _ := sess.PeerClose(); code == CloseReplaced {
+		return ErrReplaced
+	}
 	return ErrSessionClosed
 }
 

@@ -56,6 +56,9 @@ shows, on this computer or another one. It looks like this:
 ./bin/dash runner --server http://127.0.0.1:7788 --code XXXX-XXXX
 ```
 
+Run one runner per registration. A second one on the same data directory refuses to start; see
+[One runner per data directory](docs/several-computers.md#one-runner-per-data-directory).
+
 ## Use it
 
 1. Click **Add project** and pick a GitHub repository, a remote URL, or **Local only**.

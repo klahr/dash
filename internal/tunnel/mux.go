@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -54,24 +55,40 @@ type Session struct {
 	accept  chan *Stream
 	done    chan struct{}
 	once    sync.Once
+
+	heard     atomic.Int64 // unix nanos of the last message or pong from the other end
+	closeSent atomic.Bool  // a close frame with a reason went out (CloseWith)
+	readDone  chan struct{}
+	// peerCode and peerText are the close frame the other end sent, if it
+	// sent one (set before the session closes; read after Done).
+	peerCode int
+	peerText string
+	// peer describes the other end for the hub's log and warnings ("" on
+	// a runner's end): its address and host name.
+	peer string
 }
 
 // NewSession runs a tunnel over ws. The two ends must pass different values
 // for dialer, so the streams they open get distinct ids.
 func NewSession(ws *websocket.Conn, dialer bool) *Session {
 	s := &Session{
-		ws:      ws,
-		streams: map[uint32]*Stream{},
-		accept:  make(chan *Stream, acceptQueue),
-		done:    make(chan struct{}),
-		nextID:  2,
+		ws:       ws,
+		streams:  map[uint32]*Stream{},
+		accept:   make(chan *Stream, acceptQueue),
+		done:     make(chan struct{}),
+		readDone: make(chan struct{}),
+		nextID:   2,
 	}
+	s.heard.Store(time.Now().UnixNano())
 	if dialer {
 		s.nextID = 1
 	}
 	ws.SetReadLimit(maxPayload + 64)
 	_ = ws.SetReadDeadline(time.Now().Add(deadAfter))
-	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(deadAfter)) })
+	ws.SetPongHandler(func(string) error {
+		s.heard.Store(time.Now().UnixNano())
+		return ws.SetReadDeadline(time.Now().Add(deadAfter))
+	})
 	go s.readLoop()
 	go s.pingLoop()
 	return s
@@ -85,7 +102,9 @@ func (s *Session) Close() error {
 	s.once.Do(func() {
 		close(s.done)
 		// WriteControl may run alongside a WriteMessage in progress.
-		_ = s.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		if !s.closeSent.Load() {
+			_ = s.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		}
 		_ = s.ws.Close()
 		s.mu.Lock()
 		for _, st := range s.streams {
@@ -95,6 +114,54 @@ func (s *Session) Close() error {
 		s.mu.Unlock()
 	})
 	return nil
+}
+
+// CloseWith tears the tunnel down as Close does, telling the other end why
+// first: a close frame with code (4000–4999: the application's own) and
+// text. It waits up to a second for the other end to answer it, so the
+// frame isn't lost when the connection is cut. Someone that doesn't know
+// the code sees a closed tunnel, as with Close.
+func (s *Session) CloseWith(code int, text string) {
+	select {
+	case <-s.done:
+		return
+	default:
+	}
+	if s.closeSent.CompareAndSwap(false, true) {
+		if err := s.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, text), time.Now().Add(time.Second)); err == nil {
+			select {
+			case <-s.readDone: // the other end answered (or the link died)
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	s.Close()
+}
+
+// PeerClose is the close frame the other end sent before the tunnel went
+// (code 0: none, or it is still up).
+func (s *Session) PeerClose() (code int, text string) {
+	select {
+	case <-s.readDone:
+		return s.peerCode, s.peerText
+	default:
+		return 0, ""
+	}
+}
+
+// Heard is when the other end was last heard from: a message, or a pong to
+// our ping (every pingEvery).
+func (s *Session) Heard() time.Time { return time.Unix(0, s.heard.Load()) }
+
+// Healthy reports whether the tunnel is up and the other end was heard from
+// within the last within, at now.
+func (s *Session) Healthy(now time.Time, within time.Duration) bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	return now.Sub(s.Heard()) <= within
 }
 
 // Accept waits for the next stream the other end opens.
@@ -168,11 +235,17 @@ func (s *Session) pingLoop() {
 
 func (s *Session) readLoop() {
 	defer s.Close()
+	defer close(s.readDone)
 	for {
 		typ, msg, err := s.ws.ReadMessage()
 		if err != nil {
+			var ce *websocket.CloseError
+			if errors.As(err, &ce) {
+				s.peerCode, s.peerText = ce.Code, ce.Text
+			}
 			return
 		}
+		s.heard.Store(time.Now().UnixNano())
 		_ = s.ws.SetReadDeadline(time.Now().Add(deadAfter))
 		if typ != websocket.BinaryMessage || len(msg) < 5 {
 			return // not our protocol

@@ -56,6 +56,8 @@ func main() {
 	runnerMode := len(args) > 0 && args[0] == "runner"
 	runnerctl.Supervised = runnerMode && os.Getenv(runnerctl.SupervisedEnv) != ""
 	os.Unsetenv(runnerctl.SupervisedEnv) // not for the programs the runner starts
+	runnerctl.Restarted = runnerMode && os.Getenv(runnerctl.RestartedEnv) != ""
+	os.Unsetenv(runnerctl.RestartedEnv)
 	if runnerMode {
 		args = args[1:]
 		// dash runner setup|install|uninstall|status

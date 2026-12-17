@@ -12,6 +12,7 @@ import (
 
 	"github.com/klahr/dash/internal/disk"
 	"github.com/klahr/dash/internal/doctor"
+	"github.com/klahr/dash/internal/textutil"
 )
 
 // DoctorEvery is how often a runner runs its doctor checks on its own.
@@ -48,6 +49,12 @@ type Doctor struct {
 	// runner.env); Service whether it runs as the background service.
 	Sandbox, Bin, Data string
 	Service            bool
+	// Self is the running runner's pid when it runs the checks itself (0:
+	// `dash runner doctor`, from the command line).
+	Self int
+	// Processes lists the `dash runner` processes on this computer (nil:
+	// RunnerProcesses); tests fake it.
+	Processes func(context.Context) []RunnerProcess
 	// Stat, ReadFile and Getenv stand in for the os package's in tests.
 	Stat     func(string) (os.FileInfo, error)
 	ReadFile func(string) ([]byte, error)
@@ -178,6 +185,9 @@ func (d *Doctor) run(ctx context.Context) doctor.Report {
 		cc.Message += ": run claude and log in (/login)"
 	}
 	checks = append(checks, cc, required(p.hub(ctx, d.Server), ""))
+	if c, ok := d.runnersCheck(ctx); ok {
+		checks = append(checks, c)
+	}
 	if c, ok := d.diskCheck(sys); ok {
 		checks = append(checks, c)
 	}
@@ -187,6 +197,47 @@ func (d *Doctor) run(ctx context.Context) doctor.Report {
 	}
 	checks = append(checks, d.projectChecks(sys)...)
 	return doctor.Report{At: d.now(), System: sys.Name(), Checks: checks}
+}
+
+// runnersCheck checks that one runner runs on this data directory, and
+// lists the other `dash runner`s on this computer: two with the same
+// registration knock each other off the hub (ok false: no data directory to
+// check).
+func (d *Doctor) runnersCheck(ctx context.Context) (doctor.Check, bool) {
+	if d.Data == "" {
+		return doctor.Check{}, false
+	}
+	c := doctor.Check{Group: doctor.GroupRequired, Name: doctor.CheckRunners, Status: doctor.OK}
+	holder, held := d.Self, true // the runner itself holds the lock
+	if d.Self <= 0 {
+		holder, held = LockHolder(d.Data)
+	}
+	switch {
+	case d.Self > 0:
+		c.Message = fmt.Sprintf("this runner (pid %d) is the only one on its data directory", d.Self)
+	case held && holder > 0:
+		c.Message = fmt.Sprintf("the runner on this data directory is pid %d", holder)
+	case held:
+		c.Message = "a runner is running on this data directory"
+	default:
+		c.Message = "no runner is running on this data directory"
+	}
+	list := d.Processes
+	if list == nil {
+		list = RunnerProcesses
+	}
+	var others []string
+	for _, p := range list(ctx) {
+		if p.PID != holder && p.PID != d.Self {
+			others = append(others, fmt.Sprintf("pid %d (%s)", p.PID, textutil.Clip(p.Command, 120)))
+		}
+	}
+	if len(others) > 0 {
+		c.Status = doctor.Warning
+		c.Message += "; other dash runner processes on this computer: " + strings.Join(others, ", ") +
+			". Each needs its own data directory and registration: two with the same token knock each other off the hub. Stop any extra one."
+	}
+	return c, true
 }
 
 // diskCheck checks the free space on the disks of its projects and task

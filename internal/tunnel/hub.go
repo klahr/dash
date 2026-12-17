@@ -122,6 +122,9 @@ type Runner struct {
 	// Doctor is its latest setup checks, with when they ran (nil: a runner
 	// too old to run them, or that hasn't reported them yet). See doctor.go.
 	Doctor *doctor.Report `json:"doctor,omitempty"`
+	// Duplicate says two runners are using its token at once (nil: not
+	// lately). See takeover.go.
+	Duplicate *Duplicate `json:"duplicate,omitempty"`
 }
 
 // OrgID is the org the runner works for (0: nobody's; it gets no work).
@@ -380,6 +383,10 @@ type Hub struct {
 	// Release is the release runners update to: the hub's own version (""
 	// for a build from source: runners aren't updated). See update.go.
 	Release string
+	// TrustProxy takes a runner's address from the X-Forwarded-For entry of
+	// the reverse proxy in front of the hub, for the warning about two
+	// runners with one token (takeover.go).
+	TrustProxy bool
 
 	now func() time.Time
 	// recheck is how often an open tunnel checks its token again (0:
@@ -395,6 +402,7 @@ type Hub struct {
 	previews map[string]*previewLink // runner id → its preview connection (preview.go)
 	badAt    []time.Time             // recent wrong registration codes
 	reported map[string]*Reported    // runner id → its last report on itself
+	dups     map[string]*dupState    // runner id → its recent takeovers (takeover.go)
 
 	transportOnce sync.Once
 	transport     *http.Transport
@@ -647,6 +655,10 @@ func (h *Hub) Revoke(id string) error {
 	}
 	h.runners = slices.Delete(h.runners, i, i+1)
 	delete(h.reported, id)
+	if d := h.dups[id]; d != nil && d.timer != nil {
+		d.timer.Stop()
+	}
+	delete(h.dups, id)
 	sess, pv := h.live[id], h.previews[id]
 	delete(h.live, id)
 	delete(h.previews, id)
@@ -758,6 +770,7 @@ func (h *Hub) viewLocked(r *record, online bool, owner *store.RunnerOwner) Runne
 		v.Hardware = &cp
 	}
 	v.DefaultLabels = defaultLabels(r.OS, r.Arch, v.Reported, v.Hardware)
+	v.Duplicate = h.duplicateLocked(r.ID, h.clock())
 	return v
 }
 
@@ -1092,6 +1105,7 @@ func (h *Hub) ServeConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := NewSession(ws, true) // the hub opens the streams
+	sess.peer = h.peerOf(r)
 	version := cleanVersion(r.Header.Get(VersionHeader))
 	plat := parsePlatform(r.Header.Get(PlatformHeader))
 	if plat.os != "" {
@@ -1108,15 +1122,32 @@ func (h *Hub) ServeConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	old := h.live[rec.ID]
 	h.live[rec.ID] = sess
+	// A healthy link replaced: another runner with this token, most likely.
+	// (A runner reconnecting after its link died finds that link dead, or
+	// late with its pongs.)
+	takeover := old != nil && old.Healthy(time.Now(), takeoverHeard)
+	var warn bool
+	var dup Duplicate
+	if takeover {
+		warn, dup = h.takeoverLocked(rec.ID, old.peer, sess.peer, h.clock())
+	}
 	// In the same lock: nobody sees it online with the last link's version
 	// or an unsettled update.
 	h.touchLocked(rec.ID, version, plat)
 	h.mu.Unlock()
-	if old != nil {
+	switch {
+	case takeover:
+		// Tell the runner why, so it waits before knocking this one off in
+		// turn (an older runner just reconnects). Not waiting for it here.
+		go old.CloseWith(CloseReplaced, replacedText)
+	case old != nil:
 		old.Close() // the runner reconnected before we noticed the old link die
 	}
+	if warn {
+		logDuplicate(rec.Name, dup)
+	}
 	go h.watch(sess, hash)
-	slog.Info("runner connected", "name", rec.Name, "version", version, "os", plat.os, "arch", plat.arch)
+	slog.Info("runner connected", "name", rec.Name, "version", version, "os", plat.os, "arch", plat.arch, "from", sess.peer, "replaced_healthy", takeover)
 	h.changed()
 	if h.OnState != nil {
 		h.OnState(rec.ID, true)

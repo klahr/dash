@@ -135,7 +135,32 @@ func restartRunner(bin string) {
 		os.Exit(runnerctl.ExitUpdated)
 	}
 	slog.Info("runner: restarting in place", "bin", bin)
+	// The new process takes the data directory's lock: let go of it, and
+	// tell it to wait for it should this process be slow to (Windows, where
+	// this one waits for the new one).
+	_ = dataLock.Close()
+	os.Setenv(runnerctl.RestartedEnv, "1")
 	err := execSelf(bin)
 	slog.Error("runner: restart failed: start it again by hand", "bin", bin, "err", err)
 	os.Exit(runnerctl.ExitUpdated)
+}
+
+// dataLock is the runner's lock on its data directory (runnerctl.LockData),
+// held for as long as it runs.
+var dataLock *runnerctl.Lock
+
+// lockData takes the runner's lock on its data directory, or exits: another
+// runner there would connect to the hub as the same runner. Started by its
+// service, or restarting itself, it waits a little for the runner it
+// replaces to stop; started by hand, it fails at once.
+func lockData(dir string) {
+	wait := time.Duration(0)
+	if runnerctl.UnderService() || runnerctl.Restarted {
+		wait = runnerctl.RestartLockWait
+	}
+	l, err := runnerctl.WaitLockData(context.Background(), dir, wait, nil)
+	if err != nil {
+		fatal(err.Error()) // a LockedError says which runner, and what to do
+	}
+	dataLock = l
 }

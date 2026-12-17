@@ -51,6 +51,9 @@ type CLI struct {
 	RunFix func(ctx context.Context, fix, bin string, in io.Reader, stdout, stderr io.Writer) error
 	// Agent connects to ssh-agent (nil: SSH_AUTH_SOCK's).
 	Agent func() (agent.Agent, error)
+	// Processes lists the `dash runner` processes on this computer (nil:
+	// RunnerProcesses).
+	Processes func(context.Context) []RunnerProcess
 }
 
 func (c *CLI) defaults() {
@@ -79,6 +82,13 @@ func (c *CLI) defaults() {
 			return filepath.EvalSymlinks(p)
 		}
 	}
+}
+
+func (c *CLI) processes(ctx context.Context) []RunnerProcess {
+	if c.Processes != nil {
+		return c.Processes(ctx)
+	}
+	return RunnerProcesses(ctx)
 }
 
 func (c *CLI) defaultData() string { return RunnerData(c.Home) }
@@ -375,6 +385,26 @@ func (c *CLI) status(ctx context.Context, args []string) error {
 	}
 	if running && st.Version != "" && st.Version != c.Version {
 		fmt.Fprintf(w, "              the running runner is %s; restart it to run %s\n", st.Version, c.Version)
+	}
+	holder, held := LockHolder(*data)
+	switch {
+	case held && holder > 0:
+		fmt.Fprintf(w, "Lock:         held by pid %d, the runner on this data directory (%s)\n", holder, LockPath(*data))
+	case held:
+		fmt.Fprintf(w, "Lock:         held by another runner (%s)\n", LockPath(*data))
+	}
+	var others []RunnerProcess
+	for _, p := range c.processes(ctx) {
+		if !held || p.PID != holder {
+			others = append(others, p)
+		}
+	}
+	if len(others) > 0 {
+		fmt.Fprintln(w, "Other runners: other dash runner processes on this computer (each needs its own data directory and")
+		fmt.Fprintln(w, "              registration: two with the same token knock each other off the hub):")
+		for _, p := range others {
+			fmt.Fprintf(w, "              pid %d: %s\n", p.PID, p.Command)
+		}
 	}
 	fmt.Fprintf(w, "Environment:  %s\n", envState(EnvPath(*data)))
 	svc, err := c.newService(*data)

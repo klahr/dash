@@ -286,7 +286,7 @@ const runnerClaudeWarnings = (r) => r.reported?.claude?.warnings || [];
 // The doctor: runner r's setup checks (internal/doctor), as it last ran them
 // (r.doctor; none from a runner too old to run them). Each failed check says
 // what is wrong and the command to fix it, for the runner's system.
-const doctorNames = { git: "git", bash: "bash", claude: "Claude Code", hub: "Hub", disk: "Disk space", gh: "GitHub CLI (gh)", chrome: "Chrome", sandbox: "Sandbox" };
+const doctorNames = { git: "git", bash: "bash", claude: "Claude Code", hub: "Hub", disk: "Disk space", gh: "GitHub CLI (gh)", chrome: "Chrome", sandbox: "Sandbox", runners: "One runner" };
 const doctorBad = (r) => (r.doctor?.checks || []).filter((c) => c.status !== "ok");
 // doctorTone is "error" or "warning" when something on r needs fixing ("": nothing, or no checks).
 const doctorTone = (r) => {
@@ -580,8 +580,8 @@ function byName(a, b) {
 }
 // Online before offline; by name. (Callers split yours from the others'.)
 const byStatus = (a, b) => (!!b.online - !!a.online) || byName(a, b);
-const runnerWarned = (r) => !!r.disk_low || runnerOutdated(r) || runnerClaudeWarnings(r).length > 0;
-const runnerWarnText = (r) => r.disk_low ? (r.disk_full ? "Disk full" : "Disk nearly full") : runnerOutdated(r) ? "Out of date" : "Claude Code warning";
+const runnerWarned = (r) => !!r.duplicate || !!r.disk_low || runnerOutdated(r) || runnerClaudeWarnings(r).length > 0;
+const runnerWarnText = (r) => r.duplicate ? "Two runners, one token" : r.disk_low ? (r.disk_full ? "Disk full" : "Disk nearly full") : runnerOutdated(r) ? "Out of date" : "Claude Code warning";
 
 // selectRunner shows key ("overview", "add" or a runner's id) beside the rail.
 function selectRunner(key) {
@@ -678,6 +678,7 @@ function runnerStats(list) {
   const claudeWarn = list.filter((r) => runnerClaudeWarnings(r).length).length;
   const diskLow = list.filter((r) => r.disk_low).length;
   const doctor = list.filter((r) => doctorTone(r)).length;
+  const dup = list.filter((r) => r.duplicate).length;
   return [
     stat(online, `of ${list.length} online`, online ? "on" : "off"),
     stat(running, running === 1 ? "task running" : "tasks running", running ? "busy" : ""),
@@ -685,6 +686,7 @@ function runnerStats(list) {
     updating ? stat(updating, "updating", "paused") : null,
     outdated ? stat(outdated, "out of date", "paused") : null,
     claudeWarn ? stat(claudeWarn, "with Claude Code warnings", "paused") : null,
+    dup ? stat(dup, dup === 1 ? "token used by two runners" : "tokens used by two runners", "off") : null,
     diskLow ? stat(diskLow, "low on disk space", "off") : null,
     doctor ? stat(doctor, "with setup checks to fix", list.some((r) => doctorTone(r) === "error") ? "off" : "paused") : null,
   ].filter(Boolean);
@@ -762,6 +764,7 @@ function paintRunner(r) {
     runnerMeta(r),
     pacedWith(r).length ? h("p", { class: "hint runner-paced-with" },
       `Shares its Claude account, and its usage, with ${pacedWith(r).map((x) => x.name).join(", ")}.`) : null,
+    runnerDuplicate(r),
     runnerUpdate(r),
     runnerClaudeWarn(r),
     h("h4", { class: "section-head" }, "Doctor"),
@@ -833,6 +836,25 @@ function hardwareChip(r) {
 }
 
 // runnerClaudeWarn says what looks off about runner r's Claude Code, if anything.
+// runnerDuplicate warns that two runners use runner r's token
+// (r.duplicate, from the hub: internal/tunnel/takeover.go): each one's
+// connection knocks the other's off the hub, so chats lose their turn and
+// previews reload. It says which computers, and how to stop the extra one.
+function runnerDuplicate(r) {
+  const d = r.duplicate;
+  if (!d) return null;
+  const peers = d.peers || [];
+  return h("div", { class: "runner-update runner-dup-warn", role: "alert" },
+    h("p", { class: "hint warn" }, h("strong", {}, "Two runners are using this runner's token. "),
+      `Each one's connection knocks the other off the hub: chats lose their turn and previews reload. Seen ${plural(d.takeovers, "time")}: first ${agoText(d.since)}, last ${agoText(d.last)}.`),
+    peers.length ? h("ul", { class: "runner-dup-peers" },
+      ...peers.map((p, i) => h("li", {}, i === 0 ? "Newest connection: " : "Connection it replaced: ", h("code", {}, p)))) : null,
+    h("p", { class: "hint" }, "Stop the extra runner. A runner started by hand in tmux, beside the background service, is the usual one: ",
+      h("code", {}, "tmux kill-session -t dash-runner"), ". To list the runners on a computer:"),
+    copyBlock("pgrep -fl 'dash runner'", "Command copied", { pre: true }),
+    h("p", { class: "hint" }, "The warning clears an hour after the last time. ", docsLink("several-computers.md#two-runners-with-one-token")));
+}
+
 function runnerClaudeWarn(r) {
   const warns = runnerClaudeWarnings(r);
   if (!warns.length) return null;

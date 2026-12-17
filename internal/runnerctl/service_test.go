@@ -300,6 +300,7 @@ type testCLI struct {
 	mgr       *fakeManager
 	registers int
 	loggedIn  bool
+	procs     []RunnerProcess // the `dash runner` processes on the computer
 }
 
 func newTestCLI(t *testing.T) *testCLI {
@@ -323,7 +324,8 @@ func newTestCLI(t *testing.T) *testCLI {
 			}
 			return tunnel.Credentials{Server: server, ID: "id1", Name: name, Token: "dr_x"}, nil
 		},
-		Service: func(s *Service) { s.GOOS, s.Run = "linux", tc.mgr.run },
+		Service:   func(s *Service) { s.GOOS, s.Run = "linux", tc.mgr.run },
+		Processes: func(context.Context) []RunnerProcess { return tc.procs },
 	}
 	tc.Out, tc.Err = tc.out, tc.out
 	t.Cleanup(func() {

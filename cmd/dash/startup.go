@@ -469,6 +469,9 @@ func (a *app) openState() {
 	if err := runnerctl.ClaimData(o.dataDir, o.mode); err != nil {
 		fatal("data directory", "err", err)
 	}
+	if o.runnerMode {
+		lockData(o.dataDir)
+	}
 	a.events = hub.New()
 	a.storeEvents = &teePublisher{Publisher: a.events}
 	st, err := store.Open(filepath.Join(o.dataDir, "dash.db"), a.storeEvents)
@@ -1044,7 +1047,7 @@ func (a *app) startSummaries(notifier *notify.Notifier) {
 // runners it knew from last time, and moves projects onto runner labels.
 func (a *app) newRunnersHub() *tunnel.Hub {
 	// Runners update themselves to the hub's release (none from source).
-	runners := &tunnel.Hub{Pub: a.events, Taken: a.apiSrv.Peers.Taken, PreviewURL: a.previews.URLTemplate, Accounts: a.st.Accounts(),
+	runners := &tunnel.Hub{Pub: a.events, Taken: a.apiSrv.Peers.Taken, PreviewURL: a.previews.URLTemplate, Accounts: a.st.Accounts(), TrustProxy: a.o.trustProxy,
 		Release: runnerctl.ReleaseVersion(buildinfo.Version)}
 	a.apiSrv.Peers.Runners = runners
 	a.previews.Remote = runners // runners' previews, served here
@@ -1343,7 +1346,7 @@ func (a *app) newDoctor(creds tunnel.Credentials, disks *disk.Monitor) *runnerct
 	}
 	data, _ := filepath.Abs(a.o.dataDir)
 	return &runnerctl.Doctor{Server: creds.Server, ClaudeBin: a.o.claudeBin,
-		Sandbox: strings.Join(a.o.sandbox(), " "), Bin: bin, Data: data, Service: runnerctl.UnderService(),
+		Sandbox: strings.Join(a.o.sandbox(), " "), Bin: bin, Data: data, Service: runnerctl.UnderService(), Self: os.Getpid(),
 		Disk: func() (disk.Status, disk.Settings) { return disks.Status(), disks.Settings() },
 		Projects: func() []runnerctl.DoctorProject {
 			var out []runnerctl.DoctorProject

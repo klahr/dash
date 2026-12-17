@@ -2006,6 +2006,11 @@ button.shot-img { cursor: crosshair; }
 .runner-row-agent.muted { border-style: dashed; }
 .runner-row-agent .ico { width: 12px; height: 12px; }
 .runner-claude-warn ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--fs-s); overflow-wrap: anywhere; }
+/* Two runners using one runner's token (takeover.go): red, as it knocks the runner off the hub. */
+#runner-detail > .runner-dup-warn { background: color-mix(in srgb, var(--failed) 10%, transparent); }
+.runner-dup-warn .hint.warn { color: var(--failed); }
+.runner-dup-warn .hint code, .runner-dup-peers code { overflow-wrap: anywhere; }
+.runner-dup-peers { margin: 4px 0 0; padding-left: 18px; font-size: var(--fs-s); overflow-wrap: anywhere; }
 /* A runner's Doctor: its setup checks by group, each with a coloured status, what was found and the fix to copy. */
 .runner-doctor-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--running); }
 .runner-doctor-dot.error { background: var(--failed); }
