@@ -297,6 +297,8 @@ export function tagInput(el, { tags, save, bind = () => ({ tags, save }) }) {
   });
   input.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === ",") && !e.isComposing) { e.preventDefault(); add(); }
+    // Esc drops what is typed: the blur that follows it (palette.js) then has nothing to add.
+    else if (e.key === "Escape" && !e.isComposing) input.value = "";
     else if (e.key === "Backspace" && !input.value && !e.repeat) {
       const cur = tags();
       if (!cur.length) return;
