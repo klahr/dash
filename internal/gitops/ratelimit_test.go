@@ -219,11 +219,15 @@ func TestWritesSpacedOut(t *testing.T) {
 	if d := time.Since(start); d < 2*WriteGap {
 		t.Fatalf("three writes took %v, want at least %v", d, 2*WriteGap)
 	}
+	// Reads don't wait for the last write. With a long gap, one read that did
+	// would take the whole gap, far longer than spawning gh, even on a busy
+	// machine.
+	WriteGap = 10 * time.Second
 	start = time.Now()
 	for range 3 {
 		_, _ = g.ghQuiet(testCtx(t), "p", "", "pr", "view", "7")
 	}
-	if d := time.Since(start); d >= 2*WriteGap {
+	if d := time.Since(start); d >= WriteGap {
 		t.Fatalf("reads waited for each other: %v", d)
 	}
 }
