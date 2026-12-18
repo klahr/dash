@@ -155,14 +155,24 @@ func (m *MergeQueue) batch(ctx context.Context, l *lane, it mergeItem) bool {
 	}
 	m.begin(l, model.MergeStep{Step: model.MergeStepBatch, Batch: len(members)}, jobs...)
 
+	// Each member's job ends exactly once: finished with what came of it,
+	// handled alone, or, when it landed, done.
 	res, alone := m.mergeBatch(ctx, p, members)
+	apart := map[string]bool{}
+	for _, b := range alone {
+		apart[b.t.ID] = true
+	}
 	for _, b := range members {
 		if err, ok := res[b.t.ID]; ok {
 			m.finish(ctx, b.job, err)
+		} else if !apart[b.t.ID] {
+			m.done(b.job) // landed (or closed, changing nothing)
 		}
 	}
 	for _, b := range alone {
-		m.handle(ctx, mergeItem{job: b.job})
+		if _, ok := res[b.t.ID]; !ok {
+			m.handle(ctx, mergeItem{job: b.job})
+		}
 	}
 	return true
 }
@@ -217,8 +227,8 @@ func (m *MergeQueue) pickBatch(ctx context.Context, p model.Project, cands []*ba
 }
 
 // mergeBatch merges members, a batch, into p's default branch. res holds
-// each member it finished with what came of it (nil: merged or sent back);
-// alone are the others, to merge one at a time.
+// each member it finished with what came of it (nil: sent back); alone are
+// the ones to merge one at a time. A member in neither landed.
 func (m *MergeQueue) mergeBatch(ctx context.Context, p model.Project, members []*batchMember) (res map[string]error, alone []*batchMember) {
 	res = map[string]error{}
 	failAll := func(err error) {

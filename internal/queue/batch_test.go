@@ -104,6 +104,30 @@ func (h *harness) mainSubjects(n int) []string {
 	return strings.Split(gitIn(h.t, h.proj.Path, "log", fmt.Sprintf("-%d", n), "--format=%s", "main"), "\n")
 }
 
+// drained waits for the merge queue to have no job left: none live, none
+// pending, and none in the project's lane.
+func (h *harness) drained() {
+	h.t.Helper()
+	l := h.merges.lane(h.proj.ID)
+	state := func() (live []string, pending int, line []lineJob) {
+		l.lineMu.Lock()
+		line = append([]lineJob(nil), l.line...)
+		l.lineMu.Unlock()
+		return h.merges.Live(), h.merges.Pending(), line
+	}
+	deadline := time.Now().Add(waitTimeout)
+	for {
+		live, pending, line := state()
+		if len(live) == 0 && pending == 0 && len(line) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("merge jobs left over: live %q, pending %d, lane %+v", live, pending, line)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func ownFile(title string) map[string]string { return map[string]string{title + ".txt": title + "\n"} }
 
 // Approved tasks waiting together are tested in one run and land one
@@ -144,6 +168,7 @@ func TestBatchLandsTasksTestedTogether(t *testing.T) {
 	if got := h.mainSubjects(3); !slices.Equal(got, []string{"c", "b", "a"}) {
 		t.Errorf("main's commits = %q, want one per task, in order", got)
 	}
+	h.drained() // the landed tasks' jobs ended
 }
 
 // When a batch fails, the task that fails on its own is sent back and the
@@ -196,6 +221,7 @@ func TestBatchFailureBlamesOnlyTheCulprit(t *testing.T) {
 	if got := h.mainSubjects(2); !slices.Equal(got, []string{"good2", "good1"}) {
 		t.Errorf("main's commits = %q", got)
 	}
+	h.drained() // the landed tasks' jobs and the culprit's ended
 }
 
 // A batch failing once, flakily, blames nobody: each task passes on its own
