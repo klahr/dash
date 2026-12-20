@@ -78,13 +78,6 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 		}
 		tools = append(tools, t)
 	}
-	need := func(a Args, k string) (string, error) {
-		v := a.Str(k)
-		if v == "" {
-			return "", fmt.Errorf("%s is required", k)
-		}
-		return v, nil
-	}
 	return append(tools, []Tool{
 		{"get_goal", "Show the goal: what the user wants done, its mode, budget, status, the plan waiting for the user, " +
 			"its tasks with their status, and the latest entries of its log.", nil,
@@ -133,11 +126,11 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 			"with your notes, like the reviewer's Rework.", []Param{PTodo,
 			{"notes", "string", "What to change, for Claude.", true}},
 			func(a Args) (any, error) {
-				id, err := need(a, "todo")
+				id, err := a.Need("todo")
 				if err != nil {
 					return nil, err
 				}
-				notes, err := need(a, "notes")
+				notes, err := a.Need("notes")
 				if err != nil {
 					return nil, err
 				}
@@ -151,11 +144,11 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 			"what you checked and what you think of it. A new note replaces the last.", []Param{PTodo,
 			{"note", "string", "A few sentences of Markdown.", true}},
 			func(a Args) (any, error) {
-				id, err := need(a, "todo")
+				id, err := a.Need("todo")
 				if err != nil {
 					return nil, err
 				}
-				note, err := need(a, "note")
+				note, err := a.Need("note")
 				if err != nil {
 					return nil, err
 				}
@@ -169,7 +162,7 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 			{"why", "string", "Why.", false},
 			{"todo", "string", "The task it is about, if any.", false}},
 			func(a Args) (any, error) {
-				text, err := need(a, "text")
+				text, err := a.Need("text")
 				if err != nil {
 					return nil, err
 				}
@@ -181,7 +174,7 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 		{"ask_user", "Make the goal wait for the user with a question, when you can't go on without them (a decision, or something unclear). " +
 			"They answer in the goal's chat.", []Param{{"question", "string", "The question.", true}},
 			func(a Args) (any, error) {
-				q, err := need(a, "question")
+				q, err := a.Need("question")
 				if err != nil {
 					return nil, err
 				}
@@ -193,7 +186,7 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 		{"finish_goal", "Mark the goal done, once what the user wanted is merged (or can't be done). Nothing wakes you after it.",
 			[]Param{{"summary", "string", "What was done, for the user.", true}},
 			func(a Args) (any, error) {
-				sum, err := need(a, "summary")
+				sum, err := a.Need("summary")
 				if err != nil {
 					return nil, err
 				}
@@ -204,7 +197,7 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 			}},
 		{"get_diff", "Read the changes a task made (a unified diff against its base branch).", []Param{PTodo},
 			func(a Args) (any, error) {
-				id, err := need(a, "todo")
+				id, err := a.Need("todo")
 				if err != nil {
 					return nil, err
 				}
@@ -213,7 +206,7 @@ func GoalTools(b GoalBoard, o Options) []Tool {
 			}},
 		{"get_log", "Read a task's Claude run log.", []Param{PTodo},
 			func(a Args) (any, error) {
-				id, err := need(a, "todo")
+				id, err := a.Need("todo")
 				if err != nil {
 					return nil, err
 				}

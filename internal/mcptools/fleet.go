@@ -732,8 +732,8 @@ func ReviewTools(f Fleet) []Tool {
 		{"rework_todo", "Send a task back to Claude with feedback.", []Param{PTodo,
 			{"feedback", "string", "What to change.", true}},
 			func(a Args) (any, error) {
-				if a.Str("feedback") == "" {
-					return nil, errors.New("feedback is required")
+				if _, err := a.Need("feedback"); err != nil {
+					return nil, err
 				}
 				return f.Action(a.Str("todo"), "rework", a.Str("feedback"))
 			}},

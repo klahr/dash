@@ -1,7 +1,6 @@
 package mcptools
 
 import (
-	"errors"
 	"time"
 )
 
@@ -150,8 +149,8 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 				if err != nil {
 					return nil, err
 				}
-				if a.Str("environment") == "" {
-					return nil, errors.New("environment is required")
+				if _, err := a.Need("environment"); err != nil {
+					return nil, err
 				}
 				return d.Deploy(p.ID, DeployRequest{Environment: a.Str("environment"), Commit: a.Str("commit"), For: o.Todo})
 			}},
@@ -163,8 +162,8 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 				if err != nil {
 					return nil, err
 				}
-				if a.Str("environment") == "" {
-					return nil, errors.New("environment is required")
+				if _, err := a.Need("environment"); err != nil {
+					return nil, err
 				}
 				return d.Rollback(p.ID, a.Str("environment"), o.Todo)
 			}},
@@ -177,8 +176,8 @@ func DeployTools(b Board, d Deployer, o Options) []Tool {
 				if err != nil {
 					return nil, err
 				}
-				if a.Str("from") == "" {
-					return nil, errors.New("from is required")
+				if _, err := a.Need("from"); err != nil {
+					return nil, err
 				}
 				return d.Promote(p.ID, a.Str("from"), a.Str("to"), o.Todo)
 			}},

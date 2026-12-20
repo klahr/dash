@@ -20,3 +20,15 @@ func TestSplitToolName(t *testing.T) {
 		}
 	}
 }
+
+func TestArgsNeed(t *testing.T) {
+	a := Args{"todo": " t1 ", "blank": "  ", "num": 3}
+	if v, err := a.Need("todo"); v != "t1" || err != nil {
+		t.Errorf(`Need("todo") = %q, %v; want "t1", nil`, v, err)
+	}
+	for _, k := range []string{"blank", "num", "missing"} {
+		if v, err := a.Need(k); v != "" || err == nil || err.Error() != k+" is required" {
+			t.Errorf("Need(%q) = %q, %v; want %q is required", k, v, err, k)
+		}
+	}
+}

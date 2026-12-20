@@ -284,6 +284,15 @@ func (a Args) Str(k string) string {
 	return strings.TrimSpace(s)
 }
 
+// Need is Str for a required argument: it fails with "<k> is required" when
+// the argument is missing or blank.
+func (a Args) Need(k string) (string, error) {
+	if v := a.Str(k); v != "" {
+		return v, nil
+	}
+	return "", fmt.Errorf("%s is required", k)
+}
+
 func (a Args) Num(k string, def int) int {
 	if f, ok := a[k].(float64); ok {
 		return int(f)
@@ -882,8 +891,8 @@ func getTodoTool(b Board, starter StartNower) Tool {
 		"A queued task that waits for the weekly pace has waiting \"pace\" and pace_reason; start_now is set once the user asked to start it now. " +
 		"parent_id is the parent task it is grouped under; a parent task has kind parent.", []Param{PTodo},
 		func(a Args) (any, error) {
-			if a.Str("todo") == "" {
-				return nil, errors.New("todo is required")
+			if _, err := a.Need("todo"); err != nil {
+				return nil, err
 			}
 			t, err := b.Todo(a.Str("todo"))
 			if err != nil {
@@ -964,8 +973,8 @@ func queueTodoTool(b Board, restarter Restarter, starter StartNower) Tool {
 	}
 	return Tool{"queue_todo", queueDesc, queueParams,
 		func(a Args) (any, error) {
-			if a.Str("todo") == "" {
-				return nil, errors.New("todo is required")
+			if _, err := a.Need("todo"); err != nil {
+				return nil, err
 			}
 			t, err := b.Todo(a.Str("todo"))
 			if err != nil {
@@ -1020,8 +1029,8 @@ func updateTodoTool(b Board) Tool {
 		{"tags", "array", tagsDesc + " Replaces the task's tags; an empty array clears them.", false},
 		{"parent_id", "string", parentIDDesc + " An empty string takes it out of its parent (a parent left with one task dissolves). Only drafts move into a parent.", false}},
 		func(a Args) (any, error) {
-			if a.Str("todo") == "" {
-				return nil, errors.New("todo is required")
+			if _, err := a.Need("todo"); err != nil {
+				return nil, err
 			}
 			u := TodoUpdate{Title: a.OptStr("title"), Prompt: a.OptStr("prompt"), DependsOn: a.OptList("depends_on"), BuildsOn: a.OptStr("builds_on"), Model: a.OptStr("model"), RunOn: a.OptStr("run_on"), Tags: a.OptList("tags"),
 				ParentID: a.OptStr("parent_id"), Prefers: a.OptList("prefers"), PreferWait: a.OptNum("prefer_wait")}
@@ -1092,8 +1101,8 @@ func createReleaseTool(b Board, o Options) Tool {
 func deleteTodoTool(b Board) Tool {
 	return Tool{"delete_todo", "Delete a draft, queued or failed task; only when the user asks to remove it (e.g. a draft made by mistake).", []Param{PTodo},
 		func(a Args) (any, error) {
-			if a.Str("todo") == "" {
-				return nil, errors.New("todo is required")
+			if _, err := a.Need("todo"); err != nil {
+				return nil, err
 			}
 			t, err := b.Todo(a.Str("todo"))
 			if err != nil {
@@ -1137,8 +1146,8 @@ func restartTools(b Board, r Restarter) []Tool {
 		{"stop_todo", "Stop a queued or running task, like Cancel on the board: a running one ends failed (\"canceled\"), keeping its worktree " +
 			"and Claude session; a queued one goes back to draft. Only when the user asks to stop or restart a task.", []Param{PTodo},
 			func(a Args) (any, error) {
-				if a.Str("todo") == "" {
-					return nil, errors.New("todo is required")
+				if _, err := a.Need("todo"); err != nil {
+					return nil, err
 				}
 				t, err := b.Todo(a.Str("todo"))
 				if err != nil {
@@ -1163,8 +1172,8 @@ func restartTools(b Board, r Restarter) []Tool {
 			{"title", "string", "New short title.", false},
 			{"fresh", "boolean", freshDesc + " Without fresh, a new prompt reaches Claude as a note in its session.", false}},
 			func(a Args) (any, error) {
-				if a.Str("todo") == "" {
-					return nil, errors.New("todo is required")
+				if _, err := a.Need("todo"); err != nil {
+					return nil, err
 				}
 				t, err := b.Todo(a.Str("todo"))
 				if err != nil {

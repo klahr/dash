@@ -92,16 +92,10 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 	if o.Project != "" {
 		optProject.Desc = "Project name or id; defaults to this one. \"*\" lists every project's goals."
 	}
-	need := func(a Args, k string) (string, error) {
-		if v := a.Str(k); v != "" {
-			return v, nil
-		}
-		return "", fmt.Errorf("%s is required", k)
-	}
 	// do runs a goal action on a: the goal argument.
 	do := func(action string) func(Args) (any, error) {
 		return func(a Args) (any, error) {
-			id, err := need(a, "goal")
+			id, err := a.Need("goal")
 			if err != nil {
 				return nil, err
 			}
@@ -139,7 +133,7 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 			"a question, drafts to queue), the plan waiting for the user, its tasks and the latest entries of its log.",
 			[]Param{PGoal, {"log", "integer", "How many of the latest log entries to show (default 20).", false}},
 			func(a Args) (any, error) {
-				id, err := need(a, "goal")
+				id, err := a.Need("goal")
 				if err != nil {
 					return nil, err
 				}
@@ -171,7 +165,7 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 		{"update_goal", "Change a goal's title, description, mode or budget; only the given ones change. Raise the budget of a goal out of budget, then resume_goal.",
 			append([]Param{PGoal, {"title", "string", "New short title.", false}}, goalParams...),
 			func(a Args) (any, error) {
-				id, err := need(a, "goal")
+				id, err := a.Need("goal")
 				if err != nil {
 					return nil, err
 				}
@@ -205,7 +199,7 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 			"Its tasks stay on the board as they are, without a goal. Only when the user asks to delete it (stop_goal keeps it, done).",
 			[]Param{PGoal},
 			func(a Args) (any, error) {
-				id, err := need(a, "goal")
+				id, err := a.Need("goal")
 				if err != nil {
 					return nil, err
 				}
@@ -221,7 +215,7 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 				{"tasks", ObjectArray, "The user's edit of the plan, if they changed it: JSON objects {\"title\", \"prompt\", \"after\": [indexes of earlier tasks], \"model\"}. " +
 					"Omit it to accept the plan as proposed.", false}},
 			func(a Args) (any, error) {
-				id, err := need(a, "goal")
+				id, err := a.Need("goal")
 				if err != nil {
 					return nil, err
 				}
@@ -247,7 +241,7 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 		{"reject_goal_plan", "Reject the plan a goal waits for you on: the coordinator proposes another, with the user's feedback.",
 			[]Param{PGoal, {"feedback", "string", "What to change in the plan.", false}},
 			func(a Args) (any, error) {
-				id, err := need(a, "goal")
+				id, err := a.Need("goal")
 				if err != nil {
 					return nil, err
 				}
@@ -258,11 +252,11 @@ func GoalManagerTools(b Board, gm GoalManager, o Options) []Tool {
 			"It is woken with the message and answers by acting (see get_goal's log); a paused goal gets it when it resumes.",
 			[]Param{PGoal, {"text", "string", "The message, from the user.", true}},
 			func(a Args) (any, error) {
-				id, err := need(a, "goal")
+				id, err := a.Need("goal")
 				if err != nil {
 					return nil, err
 				}
-				text, err := need(a, "text")
+				text, err := a.Need("text")
 				if err != nil {
 					return nil, err
 				}

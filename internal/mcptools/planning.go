@@ -201,8 +201,8 @@ func PlanningTools(b Board, cb CardBoard, o Options) []Tool {
 			"the tasks and goals linked to it with their state, and its comments.",
 			[]Param{pCard},
 			func(a Args) (any, error) {
-				if a.Str("card") == "" {
-					return nil, errors.New("card is required")
+				if _, err := a.Need("card"); err != nil {
+					return nil, err
 				}
 				return cb.Card(a.Str("card"))
 			}},
@@ -220,8 +220,8 @@ func PlanningTools(b Board, cb CardBoard, o Options) []Tool {
 				{"depends_on", "array", "Ids of cards (see list_cards) that must be done before this one.", false},
 			},
 			func(a Args) (any, error) {
-				if strings.TrimSpace(a.Str("title")) == "" {
-					return nil, errors.New("title is required")
+				if _, err := a.Need("title"); err != nil {
+					return nil, err
 				}
 				if a.Str("board") == boardsAll {
 					return nil, errors.New("put a card on one board: give its name or id")
@@ -244,8 +244,8 @@ func PlanningTools(b Board, cb CardBoard, o Options) []Tool {
 				{"board", "string", "Move it to this planning board (its name or id), to the end of its column there.", false},
 			},
 			func(a Args) (any, error) {
-				if a.Str("card") == "" {
-					return nil, errors.New("card is required")
+				if _, err := a.Need("card"); err != nil {
+					return nil, err
 				}
 				u := CardUpdate{Title: a.OptStr("title"), Description: a.OptStr("description"), Priority: a.OptStr("priority"),
 					Target: a.OptStr("target"), Tags: a.OptList("tags"), DependsOn: a.OptList("depends_on"), Column: a.OptStr("column"),
@@ -264,11 +264,11 @@ func PlanningTools(b Board, cb CardBoard, o Options) []Tool {
 		{"comment_card", "Comment on a card of the plan, as the user, for the people who plan it to read.",
 			[]Param{pCard, {"text", "string", "The comment (markdown).", true}},
 			func(a Args) (any, error) {
-				if a.Str("card") == "" {
-					return nil, errors.New("card is required")
+				if _, err := a.Need("card"); err != nil {
+					return nil, err
 				}
-				if a.Str("text") == "" {
-					return nil, errors.New("text is required")
+				if _, err := a.Need("text"); err != nil {
+					return nil, err
 				}
 				return cb.CommentCard(a.Str("card"), a.Str("text"))
 			}},
@@ -281,8 +281,8 @@ func PlanningTools(b Board, cb CardBoard, o Options) []Tool {
 				{"project", "string", "The project to start it in (name or id); default the card's project.", false},
 			},
 			func(a Args) (any, error) {
-				if a.Str("card") == "" {
-					return nil, errors.New("card is required")
+				if _, err := a.Need("card"); err != nil {
+					return nil, err
 				}
 				kind := a.Str("kind")
 				switch kind {
@@ -307,9 +307,9 @@ func PlanningTools(b Board, cb CardBoard, o Options) []Tool {
 				{"goal", "string", "Goal id to link (or give todo).", false},
 			},
 			func(a Args) (any, error) {
-				card := a.Str("card")
-				if card == "" {
-					return nil, errors.New("card is required")
+				card, err := a.Need("card")
+				if err != nil {
+					return nil, err
 				}
 				switch todo, goal := a.Str("todo"), a.Str("goal"); {
 				case todo != "" && goal != "":
