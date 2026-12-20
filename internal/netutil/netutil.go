@@ -4,6 +4,7 @@ package netutil
 
 import (
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -56,4 +57,13 @@ func BlockedIP(ip netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// Bearer is the token r sends as "Authorization: Bearer <token>", trimmed of
+// spaces. It is ok only when the header has the Bearer prefix and the token
+// isn't empty.
+func Bearer(r *http.Request) (string, bool) {
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	tok = strings.TrimSpace(tok)
+	return tok, ok && tok != ""
 }

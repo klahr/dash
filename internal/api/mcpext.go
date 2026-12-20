@@ -18,6 +18,7 @@ import (
 	"github.com/klahr/dash/internal/mcpext"
 	"github.com/klahr/dash/internal/mcptools"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/tunnel"
 )
@@ -254,9 +255,9 @@ func (s *Server) ExtMCP() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		token, sent := netutil.Bearer(r)
 		sc, ok := s.Board.Lookup(token)
-		if token == "" || !ok {
+		if !sent || !ok {
 			http.Error(w, "unknown or expired token", http.StatusUnauthorized)
 			return
 		}

@@ -29,6 +29,7 @@ import (
 	"github.com/klahr/dash/internal/mail"
 	"github.com/klahr/dash/internal/metrics"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/orgdomain"
 	"github.com/klahr/dash/internal/passhash"
 	"github.com/klahr/dash/internal/store"
@@ -283,13 +284,6 @@ func RequireSession(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// bearer is the request's bearer token, if it sent one.
-func bearer(r *http.Request) (string, bool) {
-	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	tok = strings.TrimSpace(tok)
-	return tok, ok && tok != ""
 }
 
 // tokenIdentity authenticates tok as one of kinds.
@@ -1005,7 +999,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		api := isAPI(r.URL.Path)
-		if tok, ok := bearer(r); ok {
+		if tok, ok := netutil.Bearer(r); ok {
 			a.serveToken(w, r, tok, api, next)
 			return
 		}

@@ -2,6 +2,7 @@ package netutil
 
 import (
 	"net"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 )
@@ -55,4 +56,28 @@ func TestFreePort(t *testing.T) {
 		t.Fatalf("FreePort's port isn't free: %v", err)
 	}
 	l.Close()
+}
+
+func TestBearer(t *testing.T) {
+	for _, c := range []struct {
+		header, tok string
+		ok          bool
+	}{
+		{"Bearer abc", "abc", true},
+		{"Bearer  abc ", "abc", true},
+		{"abc", "", false},
+		{"Bearer ", "", false},
+		{"Bearer   ", "", false},
+		{"", "", false},
+		{"Basic abc", "", false},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		if c.header != "" {
+			r.Header.Set("Authorization", c.header)
+		}
+		tok, ok := Bearer(r)
+		if ok != c.ok || (ok && tok != c.tok) {
+			t.Errorf("Bearer(%q) = %q, %v; want %q, %v", c.header, tok, ok, c.tok, c.ok)
+		}
+	}
 }

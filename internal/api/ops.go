@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/klahr/dash/internal/buildinfo"
 	"github.com/klahr/dash/internal/metrics"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 )
 
 // Operations endpoints, for Docker, load balancers and Prometheus:
@@ -80,7 +80,7 @@ func (e errSchema) Error() string {
 func metricsAuth(token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if token != "" {
-			got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			got, ok := netutil.Bearer(r)
 			if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
 				http.Error(w, "metrics need the metrics token", http.StatusUnauthorized)

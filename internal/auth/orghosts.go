@@ -15,6 +15,7 @@ import (
 
 	"github.com/klahr/dash/internal/branding"
 	"github.com/klahr/dash/internal/localpath"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/orgdomain"
 	"github.com/klahr/dash/internal/signedtok"
 	"github.com/klahr/dash/internal/store"
@@ -129,7 +130,7 @@ func (a *Auth) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 	if o == "" {
 		return true // not a browser, or an old one that doesn't send it; SameSite still holds
 	}
-	if _, ok := bearer(r); ok {
+	if _, ok := netutil.Bearer(r); ok {
 		return true
 	}
 	if strings.HasPrefix(r.URL.Path, notifyActionPrefix) || strings.HasPrefix(r.URL.Path, notifyUnsubscribePrefix) || TrackerWebhookPath(r.URL.Path) {
@@ -256,7 +257,7 @@ func (a *Auth) serveOrgHost(w http.ResponseWriter, r *http.Request, slug string,
 		next.ServeHTTP(w, r) // the OAuth endpoints pin to the host's org themselves
 		return
 	}
-	if tok, ok := bearer(r); ok {
+	if tok, ok := netutil.Bearer(r); ok {
 		a.serveToken(w, r, tok, api, next)
 		return
 	}

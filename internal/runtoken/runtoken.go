@@ -5,8 +5,9 @@ package runtoken
 import (
 	"crypto/rand"
 	"net/http"
-	"strings"
 	"sync"
+
+	"github.com/klahr/dash/internal/netutil"
 )
 
 // Map maps random bearer tokens to a value of type V. The zero value is
@@ -45,8 +46,8 @@ func FromRequest[V any](w http.ResponseWriter, r *http.Request, m *Map[V]) (v V,
 		http.Error(w, "this MCP server only accepts POST", http.StatusMethodNotAllowed)
 		return v, false
 	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if ok && token != "" && m != nil {
+	token, ok := netutil.Bearer(r)
+	if ok && m != nil {
 		v, ok = m.Lookup(token)
 	} else {
 		ok = false

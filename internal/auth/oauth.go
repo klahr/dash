@@ -210,7 +210,7 @@ func (o *OAuth) Routes(mux Mux) {
 // (Identity.Can).
 func (o *OAuth) Bearer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tok, sent := bearer(r)
+		tok, sent := netutil.Bearer(r)
 		if sent {
 			// On an org's subdomain, only tokens of that org.
 			if id, err := o.a.tokenIdentity(tok, store.TokenOAuth, store.TokenAPI); err == nil && o.a.pinned(r, id) {

@@ -30,6 +30,7 @@ import (
 	"github.com/klahr/dash/internal/fsutil"
 	"github.com/klahr/dash/internal/httpjson"
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/netutil"
 	"github.com/klahr/dash/internal/store"
 	"github.com/klahr/dash/internal/textutil"
 	"github.com/klahr/dash/internal/usage"
@@ -1074,14 +1075,27 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin:     func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
 }
 
+// authRunner is the runner whose token r carries (Authorization: Bearer),
+// and that token. Without a known runner token it answers 401 and returns
+// false.
+func (h *Hub) authRunner(w http.ResponseWriter, r *http.Request) (record, string, bool) {
+	tok, ok := netutil.Bearer(r)
+	var rec record
+	if ok {
+		rec, ok = h.authenticate(tok)
+	}
+	if !ok {
+		httpjson.Error(w, http.StatusUnauthorized, "unknown or revoked runner token")
+	}
+	return rec, tok, ok
+}
+
 // ServeConnect handles GET /runner/connect: a runner's tunnel, authenticated
 // with "Authorization: Bearer <runner token>", or with ?channel=preview its
 // preview connection (preview.go). It returns when the connection closes.
 func (h *Hub) ServeConnect(w http.ResponseWriter, r *http.Request) {
-	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	rec, ok := h.authenticate(tok)
+	rec, tok, ok := h.authRunner(w, r)
 	if !ok {
-		httpjson.Error(w, http.StatusUnauthorized, "unknown or revoked runner token")
 		return
 	}
 	hash := store.TokenHash(tok)
@@ -1177,10 +1191,8 @@ func (h *Hub) ServeConnect(w http.ResponseWriter, r *http.Request) {
 // usage. The body goes to OnReport, which accepts news only of the hub's
 // tasks sent to that runner.
 func (h *Hub) ServeReport(w http.ResponseWriter, r *http.Request) {
-	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	rec, ok := h.authenticate(tok)
+	rec, _, ok := h.authRunner(w, r)
 	if !ok {
-		httpjson.Error(w, http.StatusUnauthorized, "unknown or revoked runner token")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
@@ -1319,17 +1331,7 @@ func diskKey(st *disk.Status) string {
 // cleanClaude bounds what a runner reports about its Claude Code CLI.
 func cleanClaude(c claudecli.Status) *claudecli.Status {
 	c.Version = cleanVersion(c.Version)
-	if len(c.Warnings) > 10 {
-		c.Warnings = c.Warnings[:10]
-	}
-	ws := make([]string, 0, len(c.Warnings))
-	for _, w := range c.Warnings {
-		ws = append(ws, textutil.Clip(w, 500))
-	}
-	if len(ws) == 0 {
-		ws = nil
-	}
-	c.Warnings = ws
+	c.Warnings = clipList(c.Warnings, 10, 500)
 	if a := c.Account; a != nil {
 		cp := claudecli.Account{Email: textutil.Clip(strings.TrimSpace(a.Email), 254), OrgID: textutil.Clip(a.OrgID, 100),
 			OrgName: textutil.Clip(a.OrgName, 200), Subscription: textutil.Clip(a.Subscription, 40)}
@@ -1634,8 +1636,8 @@ func (h *Hub) Proxy(name string) (http.Handler, bool) {
 
 // Authenticate is the runner whose token r carries (Authorization: Bearer).
 func (h *Hub) Authenticate(r *http.Request) (Runner, bool) {
-	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if tok == "" {
+	tok, ok := netutil.Bearer(r)
+	if !ok {
 		return Runner{}, false
 	}
 	rec, ok := h.authenticate(tok)
