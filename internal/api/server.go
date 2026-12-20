@@ -168,8 +168,9 @@ type Server struct {
 	// why it hasn't (disk.Monitor.CanStart; nil: not checked).
 	DiskRoom func(s *disk.Settings) error
 	Static   fs.FS // frontend assets
-	// gzipped holds static files' gzip, by name, made on a file's first
-	// request (gzipFile): Static never changes while Dash runs.
+	// gzipped holds static files' gzip and type (gzEntry), by name, made
+	// on a file's first request (gzipFile): Static never changes while
+	// Dash runs.
 	gzipped   sync.Map
 	PublicURL string // -public-url: the hub's address runners are told (optional; else the request's)
 	// MetricsToken, if set, serves /metrics on this listener to callers

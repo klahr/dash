@@ -155,6 +155,27 @@ func TestStaticGzip(t *testing.T) {
 	}
 }
 
+// A gzipped file whose extension Go's MIME table may not name (.txt, .map)
+// gets the type of its plain content, not application/x-gzip sniffed from
+// the compressed bytes.
+func TestStaticGzipContentType(t *testing.T) {
+	big := strings.Repeat("Copyright notice, plain text.\n", 100)
+	s := &Server{Static: fstest.MapFS{"OFL.txt": {Data: []byte(big)}, "app.js.map": {Data: []byte(big)}}}
+	h := s.static()
+	for _, p := range []string{"/OFL.txt", "/app.js.map"} {
+		r := httptest.NewRequest("GET", p, nil)
+		r.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		plain := httptest.NewRecorder()
+		h.ServeHTTP(plain, httptest.NewRequest("GET", p, nil))
+		ct := w.Header().Get("Content-Type")
+		if w.Header().Get("Content-Encoding") != "gzip" || ct == "" || ct == "application/x-gzip" || ct != plain.Header().Get("Content-Type") {
+			t.Errorf("%s: %q %q, plain %q", p, w.Header().Get("Content-Encoding"), ct, plain.Header().Get("Content-Type"))
+		}
+	}
+}
+
 func TestAcceptsGzip(t *testing.T) {
 	for v, want := range map[string]bool{
 		"gzip": true, "gzip, deflate, br": true, "br;q=1.0, GZIP;q=0.5": true, "*": true, "x-gzip": true,

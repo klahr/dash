@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -196,39 +197,54 @@ func (s *Server) serveGzip(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("Range") != "" || !acceptsGzip(r.Header.Values("Accept-Encoding")) {
 		return false
 	}
-	gz := s.gzipFile(name)
-	if gz == nil {
+	f := s.gzipFile(name)
+	if f.gz == nil {
 		return false
 	}
 	h := w.Header()
 	h.Set("Content-Encoding", "gzip")
 	h.Set("ETag", `"`+s.version()+`-gzip"`)
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(gz))
+	// Set the type: ServeContent would otherwise sniff the gzip bytes for a
+	// type the extension doesn't name (.txt, .map), and get application/x-gzip.
+	h.Set("Content-Type", f.ctype)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(f.gz))
 	return true
 }
 
-// gzipFile is the gzip of static file name, or nil when it is missing, a
+// gzEntry is a static file's gzip and its plain content's type.
+type gzEntry struct {
+	gz    []byte
+	ctype string
+}
+
+// gzipFile is the gzip of static file name, with gz nil when it is missing, a
 // folder, too small or doesn't get smaller. Only real files are cached, so
 // requests for made-up paths can't grow the cache.
-func (s *Server) gzipFile(name string) []byte {
+func (s *Server) gzipFile(name string) gzEntry {
 	if v, ok := s.gzipped.Load(name); ok {
-		return v.([]byte)
+		return v.(gzEntry)
 	}
 	b, err := fs.ReadFile(s.Static, name)
 	if err != nil {
-		return nil
+		return gzEntry{}
 	}
-	var out []byte
+	var out gzEntry
 	if len(b) >= gzipMin {
 		var buf bytes.Buffer
 		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 		_, _ = zw.Write(b)
 		if zw.Close() == nil && buf.Len() < len(b) {
-			out = buf.Bytes()
+			out.gz = buf.Bytes()
+			// As ServeContent would for the plain file: by extension, else
+			// sniffed from the plain bytes.
+			out.ctype = mime.TypeByExtension(path.Ext(name))
+			if out.ctype == "" {
+				out.ctype = http.DetectContentType(b)
+			}
 		}
 	}
 	v, _ := s.gzipped.LoadOrStore(name, out)
-	return v.([]byte)
+	return v.(gzEntry)
 }
 
 // acceptsGzip reports whether Accept-Encoding values vs allow gzip: named,
