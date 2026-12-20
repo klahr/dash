@@ -119,15 +119,13 @@ func (s *Store) GiveDashWork(id string) (model.Todo, error) {
 	}
 	nt, err := s.UpdateTodo(id, func(x *model.Todo) error {
 		if !dashOwnedTask(*x) {
-			return errNoChange
+			return ErrSkip
 		}
 		x.RunBy = uid
 		return nil
 	})
-	if errors.Is(err, errNoChange) {
-		return s.GetTodo(id)
+	if errors.Is(err, ErrSkip) {
+		return nt, nil
 	}
 	return nt, err
 }
-
-var errNoChange = errors.New("nothing to change")

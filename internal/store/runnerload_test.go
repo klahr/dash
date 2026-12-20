@@ -49,7 +49,7 @@ func TestRunnerLoad(t *testing.T) {
 	if got, want := s.RunnerLoad(model.StatusInProgress, model.StatusQueued), map[string]int{"a": 2, "b": 2}; !maps.Equal(got, want) {
 		t.Errorf("in progress or queued: %v, want %v", got, want)
 	}
-	by := s.RunnerLoadBy(model.StatusInProgress, model.StatusQueued, model.StatusMerging)
+	by := s.RunnerLoadWhere(nil, model.StatusInProgress, model.StatusQueued, model.StatusMerging)
 	if got, want := by[model.StatusInProgress], map[string]int{"a": 2, "b": 1}; !maps.Equal(got, want) {
 		t.Errorf("by status, in progress: %v, want %v", got, want)
 	}

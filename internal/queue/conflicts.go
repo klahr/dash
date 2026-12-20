@@ -318,7 +318,7 @@ func (w *ConflictWatch) note(id string, c model.Conflict, base string) {
 	now := time.Now()
 	t, err := w.Store.UpdateTodo(id, func(x *model.Todo) error {
 		if slices.Contains(x.ConflictNoted, c.TodoID) {
-			return errNoChange
+			return store.ErrSkip
 		}
 		x.ConflictNoted = append(x.ConflictNoted, c.TodoID)
 		x.Feedback = append(x.Feedback, aheadNote(c, base))
@@ -393,8 +393,6 @@ func DeliveredEvent(l model.Link) model.RunEvent {
 	return model.RunEvent{Kind: "status", Text: text, Tasks: []model.TaskRef{{ID: l.TodoID, HubID: l.HubTodoID, Name: l.Name}}}
 }
 
-var errNoChange = errors.New("no change")
-
 // save sets t's conflicts, when they changed.
 func (w *ConflictWatch) save(t model.Todo, conflicts []model.Conflict) {
 	sortConflicts(conflicts)
@@ -403,12 +401,12 @@ func (w *ConflictWatch) save(t model.Todo, conflicts []model.Conflict) {
 	}
 	if _, err := w.Store.UpdateTodo(t.ID, func(x *model.Todo) error {
 		if sameConflicts(x.Conflicts, conflicts) {
-			return errNoChange
+			return store.ErrSkip
 		}
 		x.Links = conflictLinks(x.Links, x.Conflicts, conflicts, time.Now())
 		x.Conflicts = conflicts
 		return nil
-	}); err != nil && !errors.Is(err, errNoChange) && !errors.Is(err, store.ErrNotFound) {
+	}); err != nil && !errors.Is(err, store.ErrSkip) && !errors.Is(err, store.ErrNotFound) {
 		slog.Warn("save conflicts", "todo", t.ID, "err", err)
 	}
 }
