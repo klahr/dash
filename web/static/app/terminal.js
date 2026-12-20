@@ -11,6 +11,7 @@ import { sentence } from "../textcase.js";
 import { closeDetail } from "./detail.js";
 import { loadProcs, renderProcs } from "./try.js";
 import { setMode } from "./vim.js";
+import { retryDelay } from "./livesocket.js";
 import * as store from "./store.js";
 
 // ------------------------------------------------------------------ run: processes & terminal
@@ -111,7 +112,7 @@ function dropped(p, sock, tries) {
     term.write("\r\n\x1b[90mDisconnected, reconnecting…\x1b[0m\r\n");
     reconnectTimer = setTimeout(() => {
       if (termWS === sock && attached === p.id && state.project?.id === project) attach(now, tries);
-    }, Math.min(1000 * 2 ** tries, 15000));
+    }, retryDelay(1000, 15000, tries));
   }, 300);
 }
 

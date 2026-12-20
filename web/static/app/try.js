@@ -1,5 +1,5 @@
 import { isHash, shortSHA } from "../commitnav.js";
-import { $, $$, h, ib, setLabel } from "./dom.js";
+import { $, $$, h, ib, rovingKey, setLabel } from "./dom.js";
 import { chatBeside, desktop, wsURL } from "./viewport.js";
 import { api } from "./api.js";
 import * as store from "./store.js";
@@ -19,6 +19,7 @@ import { buildStatus, openBuilds } from "./actions.js";
 import { previewOnRunner, renderPreviewNav, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
 import { runnerTone } from "./runners.js";
 import { runnerMark } from "../runnerstate.js";
+import { everyWhileShown } from "./livesocket.js";
 
 // ------------------------------------------------------------------ try: the project's CLI on a runner
 // (tryState is declared with state, near the top: views render before this runs.)
@@ -207,7 +208,7 @@ function renderPickState() {
   pick.setAttribute("aria-label", label);
 }
 // The menu's items are only read when it opens: a test run going counts its time there.
-setInterval(() => { if ($("#run-pick").dataset.state === "running" && !document.hidden) renderPickState(); }, 5000);
+everyWhileShown(5000, () => { if ($("#run-pick").dataset.state === "running") renderPickState(); });
 
 // actionRows are Run ▾'s Run tests, Push and Builds…, each with its key (palette.js, vim.js).
 function actionRows() {
@@ -620,15 +621,10 @@ $("#try-runner").addEventListener("change", attempt(async (e) => {
 $("#try-chat").addEventListener("click", () => toggleChatPane(true, "project"));
 $("#try-tab-chat").addEventListener("click", () => toggleChatPane(true, "project"));
 $("#try-tab-term").addEventListener("click", () => { if (pane.open && !desktop.matches) toggleChatPane(false); });
-// Tablist keys: arrows/Home/End move to the other tab and select it.
+// Tablist keys: arrows/Home/End move to another tab and select it.
 $(".try-tabs").addEventListener("keydown", (e) => {
-  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-  e.preventDefault();
-  const tabs = [$("#try-tab-term"), $("#try-tab-chat")];
-  const i = tabs.indexOf(document.activeElement);
-  const next = e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[1] : tabs[(i + 1) % 2];
-  next.focus();
-  next.click();
+  const next = rovingKey(e, [$("#try-tab-term"), $("#try-tab-chat")]);
+  if (next) { next.focus(); next.click(); }
 });
 $("#chat-try-back").addEventListener("click", () => toggleChatPane(false));
 $$("#try-keys [data-key]").forEach((b) => {
@@ -641,10 +637,10 @@ $$("#try-keys [data-key]").forEach((b) => {
 // The session may stop on the runner (idle, exited): look again now and then while it's shown.
 // Elsewhere, a running session is looked at too, so the header's Terminate turns back into Run
 // (process.updated, procsChanged below, says so at once; this is for when an event is missed).
-setInterval(() => {
-  if (document.hidden || tryState.starting || !onRunner()) return;
+everyWhileShown(20000, () => {
+  if (tryState.starting || !onRunner()) return;
   if (state.view === "try" || ["live", "starting"].includes(tryState.session?.state)) loadTry().catch(() => {});
-}, 20000);
+});
 
 // Only the latest listing counts: an earlier one answered late (a server
 // listed while it still stopped) or another project's would put Run out of step.

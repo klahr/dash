@@ -17,7 +17,7 @@ import { decide, deployIn, deploysPane, dp, loadDeploys } from "./deploys.js";
 import { hidePipeline, onPipelineEvent, pipelineCI, reloadPipelineCI, showPipeline } from "./pipeline.js";
 import { projectKey } from "./events.js";
 import { sentence } from "../textcase.js";
-import { onReturn } from "./livesocket.js";
+import { everyWhileShown, onReturn } from "./livesocket.js";
 
 // ------------------------------------------------------------------ releases
 // The Releases page: a row per project with its default branch's build, the
@@ -154,7 +154,7 @@ export function showReleases() {
 $$('.nav [data-view="releases"]').forEach((b) => b.addEventListener("click", () => setReleasesScope(false)));
 
 // The times in the rows count on while the page shows.
-setInterval(() => { if (state.view === "releases" && !document.hidden) { renderReleases(); renderReleasePane(); } }, 30000);
+everyWhileShown(30000, () => { if (state.view === "releases") { renderReleases(); renderReleasePane(); } });
 
 // openPipeline opens project p's pipeline on Releases: on its own Releases
 // page when it is the open project, else on every project's. at scrolls to

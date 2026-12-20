@@ -13,7 +13,7 @@ import { byTime } from "../time.js";
 import { sentence } from "../textcase.js"; // the server's reasons start in lower case, for joining to its error
 import { keepLiveEdits } from "./liveedit.js";
 import { projectView, showView } from "./nav.js";
-import { onReturn } from "./livesocket.js";
+import { onReturn, retryDelay } from "./livesocket.js";
 
 // ------------------------------------------------------------------ commit preview
 // History's Preview: a web project's app as it was at a commit of the default
@@ -302,7 +302,7 @@ function poll() {
   const again = () => {
     if (n !== cpv.seq || pid !== state.project?.id) return;
     const st = webSession()?.state, shown = !!pv.commit;
-    const wait = (ms) => { cpv.timer = setTimeout(poll, Math.min(ms * 2 ** Math.min(cpv.fails, 4), 60000)); };
+    const wait = (ms) => { cpv.timer = setTimeout(poll, retryDelay(ms, 60000, cpv.fails)); };
     if (st === "starting") wait(shown ? 1500 : 4000);
     else if (st === "live") wait(shown ? 10000 : 20000);
   };

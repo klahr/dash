@@ -47,6 +47,17 @@ export function retryDelay(retryMs, maxMs, fails, rand = Math.random) {
   return fails ? Math.round(d * (0.5 + rand() / 2)) : d;
 }
 
+// retryUnlessSignedOut is what to do after fails failed attempts in a row to
+// reach the server: signed out (/api/me answers 401) goes to the login page
+// and resolves false; otherwise it waits retryDelay(retryMs, maxMs, fails)
+// and resolves true, for the caller to try again.
+export async function retryUnlessSignedOut(fails, { retryMs, maxMs }) {
+  const me = await fetch("/api/me").catch(() => null);
+  if (me?.status === 401) { signIn(); return false; } // back here after signing in
+  await new Promise((ok) => setTimeout(ok, retryDelay(retryMs, maxMs, fails)));
+  return true;
+}
+
 // liveSocket opens a WebSocket to url and keeps it open. onOpen runs on each
 // (re)connect, onMessage(data) with each message's parsed JSON. When it closes,
 // onDown runs (returning false stops it for good); then signed out goes to the
@@ -55,14 +66,13 @@ export function retryDelay(retryMs, maxMs, fails, rand = Math.random) {
 // jitter, up to maxRetryMs), back to retryMs once it opens. It reconnects on its own when the page comes back, unless
 // revive is false: the caller then calls revive(away) itself.
 export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, maxRetryMs = 30000, revive = true } = {}) {
-  let gen = 0, timer = 0, closed = false, fails = 0;
+  let gen = 0, closed = false, fails = 0;
   const sock = {
     ws: null,
     live: false, // open, and not closed since
     close() {
       closed = true;
       sock.live = false;
-      clearTimeout(timer);
       stop();
       sock.ws?.close();
     },
@@ -76,7 +86,6 @@ export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, max
   };
   const stop = revive ? onReturn((away) => sock.revive(away)) : () => {};
   function connect() {
-    clearTimeout(timer);
     const mine = ++gen;
     const ws = new WebSocket(url);
     sock.ws = ws;
@@ -92,10 +101,8 @@ export function liveSocket(url, { onOpen, onMessage, onDown, retryMs = 2000, max
       if (mine !== gen || closed) return; // replaced: its successor is already connecting
       sock.live = false;
       if (onDown?.() === false) { sock.close(); return; }
-      const me = await fetch("/api/me").catch(() => null);
-      if (me?.status === 401) { signIn(); return; } // back here after signing in
-      if (mine !== gen || closed) return; // revived while we asked
-      timer = setTimeout(() => { if (mine === gen && !closed) connect(); }, retryDelay(retryMs, maxRetryMs, fails++));
+      if (!await retryUnlessSignedOut(fails++, { retryMs, maxMs: maxRetryMs })) return;
+      if (mine === gen && !closed) connect(); // else revived or closed meanwhile
     };
   }
   connect();

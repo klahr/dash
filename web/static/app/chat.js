@@ -2,8 +2,8 @@ import { renderMarkdown } from "../editor.js";
 import { $, STICK_SLACK, atEnd, chatSuggestOn, dateTimeText, enterSubmits, entering, fitHeight, followTail, h, ib, ico, plural, whenText } from "./dom.js";
 import * as store from "./store.js";
 import { wsURL } from "./viewport.js";
-import { api, here, on, request, signIn } from "./api.js";
-import { retryDelay } from "./livesocket.js";
+import { api, here, on, request } from "./api.js";
+import { retryUnlessSignedOut } from "./livesocket.js";
 import { ask, attempt, copy, fail, lockUntilFail, toast } from "./dialogs.js";
 import { attachBox, attachThumb, clip } from "./attachments.js";
 import { isImage } from "./lightbox.js";
@@ -722,10 +722,8 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
       if (resume && c.resumeTries < resumeMax) {
         const cur = c.current, tries = c.resumeTries++;
         cur.reply.textContent = "Connection lost. Picking up when Dash is back…";
-        const me = await fetch("/api/me").catch(() => null);
-        if (me?.status === 401) { signIn(); return; } // the chat resumes after signing in
-        if (c.current !== cur || c.ws) return;
-        setTimeout(() => { if (c.current === cur && !c.ws) c.turn(cur.target); }, retryDelay(1500, 30000, tries));
+        // Signed out, the chat resumes after signing in.
+        if (await retryUnlessSignedOut(tries, { retryMs: 1500, maxMs: 30000 }) && c.current === cur && !c.ws) c.turn(cur.target);
         return;
       }
       if (resume) {

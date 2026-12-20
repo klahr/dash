@@ -20,6 +20,7 @@ import { approveButtons, commitLabel, startedBy } from "./deploys.js";
 import { openPipeline } from "./releasesview.js";
 import { ROLE_WORD } from "../deploypick.js";
 import { agoText } from "../time.js";
+import { everyWhileShown } from "./livesocket.js";
 
 // ------------------------------------------------------------------ needs you
 // One list of what waits on the user across every project: tasks in Review,
@@ -177,7 +178,7 @@ export function renderNeeds() {
 }
 
 // The ages count up while the page shows.
-setInterval(() => { if (state.view === "needs" && !document.hidden) renderNeeds(); }, 30000);
+everyWhileShown(30000, () => { if (state.view === "needs") renderNeeds(); });
 
 // needsShown draws the page as nav.js shows it, which may be at startup,
 // before this module has run: so once every module has.

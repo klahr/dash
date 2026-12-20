@@ -8,18 +8,18 @@ import { cap } from "../textcase.js";
 import { SECOND, durationText } from "../time.js";
 import { renderMarkdown } from "../markdown.js";
 import { ansiFragment } from "./ansi.js";
+import { everyWhileShown } from "./livesocket.js";
 
 // "8s", "1m 5s", "1h 2m"
 export const duration = (ms) => durationText(ms, SECOND);
 // Elapsed-time labels on whatever is still running tick once a second.
-setInterval(() => {
-  if (document.hidden) return;
+everyWhileShown(1000, () => {
   const now = Date.now();
   for (const el of document.querySelectorAll("[data-since]")) {
     const ms = now - Number(el.dataset.since);
     el.textContent = el.dataset.quiet != null && ms < 3000 ? "" : duration(ms);
   }
-}, 1000);
+});
 
 // isQuestion says whether request p is Claude asking the user questions
 // (AskUserQuestion), answered with a question card instead of Allow/Deny.

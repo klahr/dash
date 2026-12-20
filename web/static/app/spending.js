@@ -1,4 +1,4 @@
-import { $, browserZone, h, money, timeLocale } from "./dom.js";
+import { $, browserZone, h, money, rovingKey, timeLocale } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, fail } from "./dialogs.js";
 import { openSettings } from "./settings.js";
@@ -131,10 +131,8 @@ function chart(days) {
     hit.addEventListener("focus", show);
     hit.addEventListener("blur", hide);
     hit.addEventListener("keydown", (e) => {
-      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: days.length - 1 }[e.key];
-      if (to === undefined) return;
-      e.preventDefault();
-      const next = hits[Math.max(0, Math.min(days.length - 1, to))];
+      const next = rovingKey(e, hits, { wrap: false });
+      if (!next) return;
       for (const o of hits) o.setAttribute("tabindex", o === next ? "0" : "-1");
       next.focus();
     });
