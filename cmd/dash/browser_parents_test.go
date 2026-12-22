@@ -127,6 +127,25 @@ func TestBrowserParentTasks(t *testing.T) {
 	b.until("a segment of the bar shows the header in its column", fmt.Sprintf(`!!document.querySelector(%q + ".flash")`, head("review")),
 		chromedp.Click(chromedp.CSS(head("review")+" .group-seg.s-review")))
 
+	// The segment's press area is 24px tall and stops at the title, and its
+	// focus ring isn't clipped by the bar.
+	pressArea := fmt.Sprintf(`(() => {
+		const card = document.querySelector(%q), seg = card.querySelector(".group-seg"), s = seg.getBoundingClientRect();
+		const title = card.querySelector(".parent-toggle"), t = title.getBoundingClientRect(), x = s.left + 20;
+		const at = (y) => document.elementFromPoint(x, y);
+		return at(s.top - 8.5) === seg && at(s.top + 14.5) === seg && title.contains(at(t.bottom - 1));
+	})()`, head("review"))
+	b.waitJS("the segment's press area", pressArea)
+	b.run("focus the title", fmt.Sprintf(`document.querySelector(%q).focus(); true`, head("review")+" .parent-toggle"))
+	b.do("Tab to the segment", chromedp.KeyEvent(kb.Tab))
+	b.waitJS("the segment's focus ring", fmt.Sprintf(`(() => {
+		const seg = document.querySelector(%q);
+		return document.activeElement === seg && seg.matches(":focus-visible") && getComputedStyle(seg).outlineStyle === "solid" &&
+			getComputedStyle(seg.parentElement).overflow === "visible";
+	})()`, head("review")+" .group-seg"))
+	b.waitJS("the highlight gone", `!document.querySelector(".parent-card.flash")`)
+	shot(b, "group-bar-focus")
+
 	// A phone: the header in its column, opening and closing with a tap.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.until("the review lane", `document.querySelector('#board .col[data-lane="review"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="review"]`)))

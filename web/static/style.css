@@ -556,15 +556,18 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 .parent-of { flex: none; color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .parent-of::before { content: "· "; }
 .parent-menu { margin: -4px -6px 0 0; }
-.group-bar { display: flex; gap: 2px; height: 5px; margin-top: 6px; border-radius: var(--r-pill); overflow: hidden; }
+/* Not clipped (its ends are rounded on the end segments), so a segment's focus ring and press area show in full. */
+.group-bar { display: flex; gap: 2px; height: 5px; margin-top: 9px; }
 .group-seg {
   position: relative; flex: 1 1 0; min-width: 6px; padding: 0; border: 0; background: var(--c); cursor: pointer;
 }
-/* A segment is thin to look at, taller to press. */
-.group-seg::after { content: ""; position: absolute; inset: -8px 0; }
+.group-seg:first-child { border-top-left-radius: var(--r-pill); border-bottom-left-radius: var(--r-pill); }
+.group-seg:last-child { border-top-right-radius: var(--r-pill); border-bottom-right-radius: var(--r-pill); }
+/* A segment is thin to look at, 24px tall to press: up to the title (the bar's margin), down to the card's edge (its padding). */
+.group-seg::after { content: ""; position: absolute; inset: -9px 0 -10px; }
 .group-seg:hover { filter: brightness(1.2); }
-.group-seg:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-@media (pointer: coarse) { .group-bar { height: 6px; margin-top: 8px; } .group-seg::after { inset: -12px 0; } }
+.group-seg:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; z-index: 1; }
+@media (pointer: coarse) { .group-bar { height: 6px; } }
 /* A status bar's segment pressed: the group's header in that column, briefly highlighted. */
 /* The highlight is a layer under the header's content that fades by its opacity, so nothing is repainted per frame. */
 .parent-card.flash { isolation: isolate; }
