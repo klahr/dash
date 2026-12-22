@@ -825,7 +825,9 @@ func TestBrowserChatTabs(t *testing.T) {
 	b.clickTextUntil("#chat-tabs .chat-pane-tab-btn", "app", `document.querySelector('#chat-tabs [aria-selected="true"] .chat-tab-name')?.textContent === "app"`)
 	b.waitJS("app's tab read", `!document.querySelector("#chat-tabs .chat-pane-tab-btn.unread")`)
 	tabs("web,General,app") // still there while you read it
-	b.clickText("#chat-tabs .chat-pane-tab-btn", "General")
+	// Each render of the pane replaces the tabs, and with them the node a click
+	// waits for: click the new one then.
+	b.clickTextUntil("#chat-tabs .chat-pane-tab-btn", "General", `document.querySelector('#chat-tabs [aria-selected="true"] .chat-tab-name')?.textContent === "General"`)
 	tabs("web,General")
 
 	// Closing a tab.
@@ -1438,6 +1440,8 @@ func (b *browser) drag(id, from, to string) {
 
 // clickText clicks the first element matching sel whose text has text, once
 // it has stopped moving (see clickSettled).
+// It marks the element only once: for one a re-render may replace, use
+// clickTextUntil or clickIn.
 func (b *browser) clickText(sel, text string) {
 	b.t.Helper()
 	b.waitJS(fmt.Sprintf("%q in %s", text, sel), markText(sel, text))
