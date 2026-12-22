@@ -1,7 +1,7 @@
 import { $, h, setLabel, whenText } from "./dom.js";
 import { api } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
-import { saveField } from "./autosave.js";
+import { fieldError, saveField } from "./autosave.js";
 import { state } from "./state.js";
 import { setStatus } from "./status.js";
 import { aheadOfPace, paceMs, paceStateText, paceText, waitText } from "../usagetime.js";
@@ -159,16 +159,26 @@ export function renderUsage() {
   q.title = u.manual_pause ? "Let queued tasks start again, in every project of this Dash" : "No new task starts in any project of this Dash; running tasks finish";
 }
 
+// The pace fields keep what the person entered, not the saved value, while a
+// save is on its way or their error shows.
+const paceFields = () => ["#pace-follow", "#pace-max", "#pace-boost"].map((id) => $(id));
+let paceSaves = 0;
+const paceHeld = (el) => paceSaves > 0 || el.getAttribute("aria-invalid") === "true";
+const clearPaceErrors = () => paceFields().forEach((el) => fieldError(el, ""));
+
 // The "Follow weekly pace" settings and where the queue stands with them.
 // On a hub (p.hub) they are a Claude account's: the hub paces every runner
 // logged in to it as one budget, and caps catching up at a multiple of
 // their usual parallelism rather than a number of tasks. With runners on
-// several accounts (accts), the sheet picks which account's it shows.
-function renderPace(p, accts) {
+// several accounts (accts), the sheet picks which account's it shows; one
+// just picked (fresh) replaces what the fields held for the one before.
+function renderPace(p, accts, fresh = false) {
+  if (fresh) clearPaceErrors();
+  const held = (el) => !fresh && paceHeld(el);
   const follow = !!p?.follow;
   const hub = !!p?.hub;
   const box = $("#pace-follow");
-  box.checked = follow;
+  if (!held(box)) box.checked = follow;
   box.disabled = hub && !p.account;
   const named = accts?.filter((a) => a.account) || [];
   $("#pace-help").textContent = !hub
@@ -183,7 +193,7 @@ function renderPace(p, accts) {
     const rs = p.runners || [];
     const on = rs.length ? h("span", {}, `on ${rs.join(", ")}`) : null;
     const pick = () => h("label", { class: "pace-pick" }, h("span", {}, "Settings for"),
-      h("select", { id: "pace-account-pick", onchange: (e) => { paceAccount = e.target.value; renderPace(shownPace(state.usage), shownAccounts(state.usage)); } },
+      h("select", { id: "pace-account-pick", onchange: (e) => { paceAccount = e.target.value; renderPace(shownPace(state.usage), shownAccounts(state.usage), true); } },
         named.map((a) => h("option", { value: a.account, selected: a.account === p.account }, a.account))));
     acct.replaceChildren(...(named.length > 1
       ? [pick(), on]
@@ -198,8 +208,12 @@ function renderPace(p, accts) {
   st.className = `pace-state ${p?.state || ""}`;
   $("#pace-max-row").hidden = !follow || hub;
   $("#pace-boost-row").hidden = !follow || !hub;
+  // A hidden field's error goes with it.
+  if (!follow || hub) fieldError($("#pace-max"), "");
+  if (!follow || !hub) fieldError($("#pace-boost"), "");
   if (hub) {
     const sel = $("#pace-boost");
+    if (held(sel)) return;
     const v = String(p.max_boost || 2);
     if (![...sel.options].some((o) => o.value === v)) sel.append(h("option", { value: v }, `${v}× usual`));
     sel.value = v;
@@ -209,28 +223,39 @@ function renderPace(p, accts) {
   const base = Math.max(1, p?.parallel || 1);
   max.min = String(base);
   max.placeholder = String(2 * base);
-  if (document.activeElement !== max) max.value = p?.max_parallel ? String(p.max_parallel) : "";
+  if (document.activeElement !== max && !held(max)) max.value = p?.max_parallel ? String(p.max_parallel) : "";
   max.title = `Usually ${base} at once; empty = ${2 * base}`;
 }
 
 // The pace saves as it changes: "Saved" in the sheet's header, or the error
 // under the field (the number as typed stays, to fix it).
-const savePace = (e) => saveField(e.target, async () => {
-  const p = shownPace(state.usage);
-  if (p?.hub) {
-    state.usage = await api("PUT", "/api/queue/pace", { follow: $("#pace-follow").checked, max_boost: Number($("#pace-boost").value) || 0, account: p.account || "" });
-  } else {
-    // The field's own range: from the usual tasks at once (fewer would mean
-    // nothing, as the pace never runs fewer) to 64, or empty for twice the usual.
-    const field = $("#pace-max");
-    const v = field.value.trim();
-    const lo = Number(field.min) || 1, hi = Number(field.max) || 64;
-    const max = v === "" ? 0 : Math.round(Number(v));
-    if (!Number.isFinite(max) || (v !== "" && (max < lo || max > hi))) throw new Error(`Enter a number from ${lo} to ${hi}, or leave it empty.`);
-    state.usage = await api("PUT", "/api/queue/pace", { follow: $("#pace-follow").checked, max_parallel: max });
-  }
+const savePace = async (e) => {
+  paceSaves++;
+  try { await saveField(e.target, () => putPace(e.target)); } finally { paceSaves--; }
   renderUsage(); // shows what was saved
-});
+};
+async function putPace(changed) {
+  const p = shownPace(state.usage);
+  const follow = $("#pace-follow").checked;
+  if (p?.hub) {
+    state.usage = await api("PUT", "/api/queue/pace", { follow, max_boost: Number($("#pace-boost").value) || 0, account: p.account || "" });
+    clearPaceErrors(); // every field was sent
+    return;
+  }
+  // The field's own range: from the usual tasks at once (fewer would mean
+  // nothing, as the pace never runs fewer) to 64, or empty for twice the usual.
+  const field = $("#pace-max");
+  const v = field.value.trim();
+  const lo = Number(field.min) || 1, hi = Number(field.max) || 64;
+  let max = v === "" ? 0 : Math.round(Number(v));
+  const valid = Number.isFinite(max) && (v === "" || (max >= lo && max <= hi));
+  if (!valid) {
+    if (changed === field) throw new Error(`Enter a number from ${lo} to ${hi}, or leave it empty.`);
+    max = p?.max_parallel || 0; // still to be fixed: the checkbox saves without it
+  }
+  state.usage = await api("PUT", "/api/queue/pace", { follow, max_parallel: max });
+  if (valid) clearPaceErrors(); else fieldError(changed, "");
+}
 $("#pace-follow").addEventListener("change", savePace);
 $("#pace-max").addEventListener("change", savePace);
 $("#pace-boost").addEventListener("change", savePace);
@@ -252,7 +277,8 @@ setInterval(() => {
   if (due && Date.now() - refetched > 30000) { refetched = Date.now(); loadUsage().catch(() => {}); }
 }, 1000);
 
-export function openUsage() { renderUsage(); $("#usage-sheet").showModal(); }
+// Opened again, the sheet starts from what is saved.
+export function openUsage() { clearPaceErrors(); renderUsage(); $("#usage-sheet").showModal(); }
 $("#pm-queue").addEventListener("click", attempt(async () => {
   state.usage = await api("POST", state.usage?.manual_pause ? "/api/queue/resume" : "/api/queue/pause");
   renderUsage();
