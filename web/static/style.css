@@ -948,6 +948,7 @@ button.shot-img { cursor: crosshair; }
    full text colours; a bright colour leans toward the text colour. */
 .ansi-bold { font-weight: 700; }
 .ansi-dim { opacity: .7; }
+.ansi-dim:is(.ansi-black, .ansi-bright-black) { opacity: 1; } /* --faint has no contrast to spare */
 .ansi-italic { font-style: italic; }
 .ansi-underline { text-decoration: underline; }
 .ansi-strike { text-decoration: line-through; }
