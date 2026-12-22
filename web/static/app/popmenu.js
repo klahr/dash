@@ -75,7 +75,12 @@ export function popMenu(anchor, groups, { heading = "" } = {}) {
     listKey(e.key, items())?.focus();
   };
   const onDown = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) close(true); };
-  const onScroll = (e) => { if (!quiet && !el.contains(e.target)) close(false); };
+  // Only a scroll that moves anchor closes the menu: not a chat or a log that
+  // follows its own output. The boxes around anchor are noted now, as a live
+  // update may replace anchor itself while the menu is open.
+  const around = new Set();
+  for (let n = anchor; n; n = n.parentNode) around.add(n);
+  const onScroll = (e) => { if (!quiet && around.has(e.target)) close(false); };
   const onResize = () => close(false);
   function close(refocus) {
     if (popOpen !== close) return;

@@ -107,6 +107,17 @@ func TestBrowserHoverCard(t *testing.T) {
 	b.waitJS("the copy closed off the card", `!document.querySelector(".todo-float")`)
 	glide(body(cards[0]))
 	b.waitJS("the copy again", float(cards[0]))
+	// A chat or a log that scrolls itself leaves the copy open; a scroll of the
+	// card's column closes it. Under a resting mouse a closed copy opens again,
+	// so look for the same one.
+	b.run("note the copy", `window.e2eCopy = document.querySelector(".todo-float"); !!window.e2eCopy`)
+	b.run("scroll a log elsewhere", scrollElsewhere)
+	b.waitJS("the copy still open", `window.e2eScrolled && window.e2eCopy.isConnected`)
+	b.run("scroll the column", fmt.Sprintf(`document.querySelector(%q).closest(".col-body").dispatchEvent(new Event("scroll"))`, cardSel(cards[0])))
+	b.waitJS("the copy closed by the scroll", `!window.e2eCopy.isConnected`)
+	glide(pt{cur.X + 400, cur.Y})
+	glide(body(cards[0]))
+	b.waitJS("the copy once more", float(cards[0]))
 	// Down to the next card, which the taller copy covers: it closes and
 	// opens for that card once the mouse rests.
 	if ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {

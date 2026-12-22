@@ -2084,6 +2084,14 @@ func TestBrowserInlineEdit(t *testing.T) {
 	b.until("open ⋯ again", menuOpen, chromedp.Click(chromedp.ID("d-more")))
 	b.do("click ⋯ again", chromedp.Click(chromedp.ID("d-more")))
 	b.waitJS("the menu closed by its button", paneOpen+` && `+menuShut)
+	// A chat or a log that scrolls itself leaves the menu open, its row still
+	// focused; a scroll of what the button is in closes it.
+	b.until("open ⋯ to scroll", menuOpen, chromedp.Click(chromedp.ID("d-more")))
+	b.waitJS("the first row focused", focused("Edit in the full form"))
+	b.run("scroll a log elsewhere", scrollElsewhere)
+	b.waitJS("the menu still open, its row focused", `window.e2eScrolled && `+menuOpen+` && `+focused("Edit in the full form"))
+	b.run("scroll what the button is in", `document.querySelector("#d-more").parentElement.dispatchEvent(new Event("scroll"))`)
+	b.waitJS("the menu closed by the scroll", paneOpen+` && `+menuShut)
 	b.until("open ⋯ to pick", menuOpen, chromedp.Click(chromedp.ID("d-more")))
 	b.clickText(".pop-menu button", "Duplicate as a new draft")
 	b.waitJS("duplicated, the menu closed", menuShut+` && [...document.querySelectorAll("#toasts .toast")].some((e) => e.textContent.includes("Duplicated as a draft"))`)
@@ -2102,6 +2110,21 @@ func TestBrowserInlineEdit(t *testing.T) {
 	b.do("close it", chromedp.KeyEvent(kb.Escape))
 	b.waitJS("the menu closed, the pane open", paneOpen+` && `+menuShut)
 }
+
+// scrollElsewhere is JS that adds a box to the page and scrolls it to its end,
+// as a chat following its reply does. window.e2eScrolled is true once the
+// page's handlers have seen that scroll.
+const scrollElsewhere = `(() => {
+	window.e2eScrolled = false;
+	const box = document.createElement("div");
+	box.style.cssText = "position:fixed;left:0;bottom:0;width:20px;height:20px;overflow:auto;pointer-events:none";
+	box.append(document.createElement("div"));
+	box.firstChild.style.height = "500px";
+	box.addEventListener("scroll", () => setTimeout(() => { box.remove(); window.e2eScrolled = true; }), { once: true });
+	document.body.append(box);
+	box.scrollTop = box.scrollHeight;
+	return true;
+})()`
 
 // A runner low on disk space: with thresholds that make its real disk
 // "low", the status popover says so (a full one is a banner on the board), and the runner's page in Runners its

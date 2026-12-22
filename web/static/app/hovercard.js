@@ -209,7 +209,8 @@ $("#board").addEventListener("pointerout", (e) => {
   const card = e.target.closest(".todo[data-id]");
   if (card && card === hoverCard.waiting && !card.contains(e.relatedTarget)) hoverCard.cancel();
 });
-addEventListener("scroll", (e) => { if (hoverCard.el && !hoverCard.el.contains(e.target)) hoverCard.close(); }, true);
+// Only a scroll that moves the card: not a chat or a log following its own output.
+addEventListener("scroll", (e) => { if (hoverCard.card && e.target.contains(hoverCard.card)) hoverCard.close(); }, true);
 addEventListener("resize", () => hoverCard.close());
 addEventListener("blur", () => hoverCard.close());
 desktop.addEventListener("change", () => hoverCard.close());
