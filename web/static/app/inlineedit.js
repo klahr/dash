@@ -91,19 +91,22 @@ dictation({ ed }, { place: (b) => $("#d-prompt-full").before(b), text: true, cls
 let promptFor = null; // the task whose instructions are being edited
 let promptBase = null; // that task as the editor opened with it
 
-export function editPrompt(text, atts) {
+// late: uploads still under way (attachBox's hold()), which join once done.
+export function editPrompt(text, atts, late = null) {
   const t = cur();
   if (!inlineEdits(t)) return;
   promptFor = t.id;
   promptBase = t;
   promptIn.value = text ?? t.prompt;
   attach.reset(atts ?? t.attachments ?? []);
+  if (late) attach.join(late.files, late.n);
   refresh();
   ed.view.focus();
   ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length }, scrollIntoView: true });
 }
 
-const promptChanged = (t) => !!t && (promptIn.value.trim() !== t.prompt.trim() || !sameIds(attach.ids(), (t.attachments || []).map((a) => a.id)));
+// A file still uploading counts as a change.
+const promptChanged = (t) => !!t && (attach.pending() > 0 || promptIn.value.trim() !== t.prompt.trim() || !sameIds(attach.ids(), (t.attachments || []).map((a) => a.id)));
 
 // inlineDirty: a rename or an instructions edit here that isn't saved yet.
 function inlineDirty() {
@@ -122,17 +125,19 @@ function endPrompt() {
   return had;
 }
 
-// Cancel keeps what was typed for a few seconds: Undo brings it back.
+// Cancel keeps what was typed for a few seconds, files still uploading too:
+// Undo brings it back.
 function cancelPrompt() {
   const id = promptFor, t = state.todos.get(id);
   const text = promptIn.value, atts = attach.items();
   const dirty = promptChanged(t);
+  const late = dirty ? attach.hold() : null;
   const had = endPrompt();
   if (dirty) {
     toast("Your edit of the instructions was discarded", { action: { label: "Undo", run: async () => {
       if (state.detail !== id) await openDetail(id);
       if (state.detail !== id) return; // not on this board any more (openDetail said so)
-      editPrompt(text, atts);
+      editPrompt(text, atts, late);
     } } });
   }
   return had;
@@ -171,16 +176,18 @@ function cancelAndRefocus() {
   if (had) $("#d-prompt .edit-prompt")?.focus();
 }
 
-// "Full editor…": the task form, with what was typed here, for clean up and split.
+// "Full editor…": the task form, with what was typed here (and the files still
+// uploading), for clean up and split.
 function openFull() {
   const t = state.todos.get(promptFor);
   if (!t) return;
-  const text = promptIn.value, atts = attach.items();
+  const text = promptIn.value, atts = attach.items(), late = attach.hold();
   endPrompt();
   refresh();
   openTodoForm(t);
   $("#todo-form").prompt.value = text;
   todoAttach.reset(atts);
+  if (late) todoAttach.join(late.files, late.n);
   promptEditor.render();
   draft.changed();
 }
@@ -229,11 +236,15 @@ function closeDeps(refocus = false) {
 }
 document.addEventListener("pointerdown", (e) => { if (deps && !deps.wrap.contains(e.target)) closeDeps(); });
 
-// save runs a change of the open task, putting the control back as it was if it fails.
+// save runs a change of the open task, putting the control back as it was if
+// it fails or is cancelled (fn resolves to null, as updateTodo does).
 const save = (fn, undo) => attempt(async () => {
   const t = cur();
   if (!t) return;
-  try { await fn(t); } catch (e) { undo(t); throw e; }
+  const putBack = () => undo(state.todos.get(t.id) || t);
+  let saved;
+  try { saved = await fn(t); } catch (e) { putBack(); throw e; }
+  if (saved === null) putBack();
   refresh();
 });
 
@@ -252,7 +263,7 @@ function renderMeta(t) {
   prio.value = priorityLevel(t.priority);
   prio.addEventListener("change", save(async (t) => {
     const p = levelPriority(prio.value, t.priority ?? null);
-    if (p !== (t.priority ?? null)) await updateTodo(t, { priority: p });
+    if (p !== (t.priority ?? null)) return updateTodo(t, { priority: p });
   }, (t) => { prio.value = priorityLevel(t.priority); }));
 
   const model = h("select", { class: "meta-select", "aria-label": "Model", title: "The Claude model the task runs on, from its next run" },

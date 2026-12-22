@@ -2,7 +2,7 @@ import { $, $$, fitHeight, h, resizeHandle, setProjectField } from "./dom.js";
 import * as store from "./store.js";
 import { api, here } from "./api.js";
 import { ask, attempt, toast } from "./dialogs.js";
-import { buildOnPicker, depPicker, preferPicker, runOnPicker, tagPicker, draft, draftKey, formProject, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
+import { buildOnPicker, depPicker, preferPicker, runOnPicker, tagPicker, draft, draftKey, formProject, holdUploads, joinUploads, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
 import { projectFirst, state } from "./state.js";
 import { projectKey } from "./events.js";
 import { grouped, projectWhere } from "./projects.js";
@@ -93,8 +93,11 @@ export let pickProject = false;
 // so the draft isn't lost.
 export function openTodoForm(t = null, { pick = false, project = null, text = "" } = {}) {
   // Opened again before the last close's event came: keep what that form held
-  // (autosave trails the typing) before the fields are filled anew.
+  // (autosave trails the typing), files still uploading too, before the
+  // fields are filled anew.
+  const keepUploads = holdUploads();
   draft.close();
+  keepUploads?.();
   editing = t;
   pickProject = (pick || state.all) && !t;
   const f = $("#todo-form");
@@ -125,6 +128,7 @@ export function openTodoForm(t = null, { pick = false, project = null, text = ""
   tagPicker.reset(t?.tags || []);
   promptEditor.render();
   draft.open(draftKey(t), { placed: !!project });
+  joinUploads(draftKey(t));
   if (text && !t) {
     const kept = f.prompt.value.trim();
     f.prompt.value = kept ? `${kept}\n\n${text}` : text;
@@ -444,11 +448,13 @@ $("#todo-sheet").addEventListener("close", attempt(async () => {
   if ($("#todo-sheet").open) return;
   const action = $("#todo-sheet").returnValue;
   if (action === "split") return draft.done(); // saved as the split's tasks
-  if (action === "goal" || action === "brief") return draft.close(); // kept, in case the goal or brief isn't made
+  const keepUploads = holdUploads(), key = draft.key(); // before the draft lets go of the form
+  if (action === "goal" || action === "brief") { draft.close(); keepUploads?.(); return; } // kept, in case the goal or brief isn't made
   if (action !== "draft" && action !== "queue") {
     const kept = draft.has(draftKey(editing));
     draft.close();
-    if (draft.has(draftKey(editing)) && !kept) toast("Your draft is kept; open the form again to continue");
+    keepUploads?.();
+    if ((keepUploads || draft.has(draftKey(editing))) && !kept) toast("Your draft is kept; open the form again to continue");
     return;
   }
   // A new task without a project (its draft's is gone): the form stays, to pick one.
@@ -460,7 +466,12 @@ $("#todo-sheet").addEventListener("close", attempt(async () => {
   }
   // The text is in hand: forget the draft now, so opening the form while
   // this saves starts clean; a failed save drafts it again.
-  const redraft = draft.take();
+  const takeBack = draft.take();
+  const redraft = () => {
+    const newer = draft.has(key) || draft.key() === key; // the form was opened again meanwhile
+    takeBack();
+    if (!newer) keepUploads?.();
+  };
   let saved;
   try {
     saved = await saveTodoForm(action);

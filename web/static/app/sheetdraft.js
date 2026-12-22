@@ -100,6 +100,10 @@ export function drafts({ read, write, onStatus, project = null }) {
       this.done();
       return () => { if (d && !draftStore.get(k)) draftStore.set(k, d); };
     },
+    // key is what the open form is kept under (null: none is open), and held
+    // the form as a draft would store it now.
+    key: () => key,
+    held: () => ({ ...read(), project: project?.read(), base: JSON.parse(base) }),
     discard() { if (key) draftStore.del(key); },
     has: (k) => !!draftStore.get(k),
     get: (k) => draftStore.get(k),

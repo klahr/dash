@@ -125,6 +125,12 @@ export function attachBox(el, textarea, onChange = () => {}, { zone = el.closest
       return settle(mine).then(() => mine.items.slice(done));
     },
     pending: () => g.pending,
+    // hold is carry() with how many there are, { files, n }, as join() takes
+    // them; null when none are under way.
+    hold() {
+      const n = g.pending;
+      return n ? { files: this.carry(), n } : null;
+    },
     // join adds the files that carried (a carry() kept earlier, n uploads)
     // answers once they are done; until then they show as under way, and
     // settled(), take() and carry() wait for them as for the box's own.

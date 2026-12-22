@@ -334,6 +334,33 @@ export const draft = drafts({
     el.replaceChildren();
   },
 });
+// Files still uploading when the form closes unsaved belong to its draft: they
+// join the form if it opens again before they are done, else the stored draft.
+const lateUploads = new Map(); // draft key → { files, n }, as todoAttach.hold() answers
+// holdUploads takes them from the form, before its draft is closed or taken. It
+// answers a function that gives them to the draft; null when there are none.
+export function holdUploads() {
+  const key = draft.key(), late = key && todoAttach.hold();
+  if (!late) return null;
+  const form = draft.held();
+  return () => {
+    lateUploads.set(key, late);
+    late.files.then((files) => {
+      if (lateUploads.get(key) !== late) return; // the form opened again and has them
+      lateUploads.delete(key);
+      if (!files.length) return;
+      const d = draft.get(key) || form; // none stored when the files are all that changed
+      draft.put(key, { ...d, attachments: [...(d.attachments || []), ...files] });
+    });
+  };
+}
+// joinUploads gives the form just opened under key the uploads its draft waits for.
+export function joinUploads(key) {
+  const late = lateUploads.get(key);
+  if (!late) return;
+  lateUploads.delete(key);
+  todoAttach.join(late.files, late.n);
+}
 function discardDraft() {
   draft.discard();
   const t = editing;
@@ -354,12 +381,12 @@ function discardDraft() {
   toast("Draft discarded");
 }
 // Clear empties a new task's form and deletes its draft; Undo in the toast
-// brings it all back, files and tags too (the files stay uploaded), into the
+// brings it all back, files (those still uploading too) and tags too, into the
 // form, opened again if it was closed meanwhile.
 $("#todo-clear").addEventListener("click", () => {
   const f = $("#todo-form");
   const project = f.project.value;
-  const before = readForm(), key = draftKey(null);
+  const before = readForm(), late = todoAttach.hold(), key = draftKey(null);
   draft.discard();
   f.reset();
   f.project.value = project;
@@ -373,14 +400,15 @@ $("#todo-clear").addEventListener("click", () => {
   promptEditor.render();
   draft.open(key);
   f.prompt.focus();
-  toast("Cleared", { action: { label: "Undo", run: () => undoClear(before, key, project) } });
+  toast("Cleared", { action: { label: "Undo", run: () => undoClear(before, late, key, project) } });
 });
-function undoClear(before, key, project) {
+function undoClear(before, late, key, project) {
   if (draftKey(null) !== key) throw new Error("The cleared task was of another project.");
   if ($("#todo-sheet").open && editing) throw new Error("Close the task you are editing first.");
   if (!$("#todo-sheet").open) openTodoForm();
   draftProject.write(project);
   writeForm(before);
+  if (late) todoAttach.join(late.files, late.n);
   draft.changed();
   $("#todo-form").prompt.focus();
   toast("Draft restored", { tone: "ok" });
