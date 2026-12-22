@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -643,6 +644,78 @@ func TestBrowserPlanningOpenCard(t *testing.T) {
 		const a = [...document.querySelectorAll("#pd-actions > *")].map((x) => x.getBoundingClientRect().top);
 		return pane.offsetWidth >= innerWidth - 1 && d.top > 0 && d.top < innerHeight * 0.6 && a.every((t) => Math.abs(t - a[0]) < 2); })()`)
 	shot(b, "planning-card-phone")
+}
+
+// What is typed on a card stays that card's: half a tag isn't saved by a
+// redraw, a comment waits while another card is open, and a card still being
+// read (on another board) shows none of the fields of the one before.
+func TestBrowserPlanningCardDrafts(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	var board, a, other struct{ ID string }
+	h.api.must("POST", "/api/planning/boards", map[string]any{"name": "Mobile"}, http.StatusCreated, &board)
+	h.api.must("POST", "/api/planning/cards", map[string]any{"title": "Billing on the phone", "column": "ideas", "board": board.ID}, http.StatusCreated, &other)
+	h.api.must("POST", "/api/planning/cards", map[string]any{"title": "Billing", "column": "ideas", "tags": []string{"web"}}, http.StatusCreated, &a)
+	h.api.must("PATCH", "/api/planning/cards/"+a.ID, map[string]any{"depends_on": []string{other.ID}}, http.StatusOK, nil)
+
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+	b.until("open Planning", `document.querySelector("#view-planning.active")`,
+		chromedp.Click(chromedp.CSS(`.nav > button[data-view=planning]`)))
+	b.until("open Billing", `document.querySelector("#pd-deps + .pl-links .pl-link-title")?.textContent === "Billing on the phone"`,
+		chromedp.Click(chromedp.CSS(fmt.Sprintf(`#view-planning .pl-card[data-id=%q] .pl-open`, a.ID))))
+
+	tags := func(want string) {
+		t.Helper()
+		var v struct{ Tags []string }
+		h.api.must("GET", "/api/planning/cards/"+a.ID, nil, http.StatusOK, &v)
+		if got := strings.Join(v.Tags, ","); got != want {
+			t.Fatalf("tags: %q, want %q", got, want)
+		}
+	}
+	b.run("focus the tag box", `document.querySelector(".pl-tag-input").focus(); true`)
+	b.do("type half a tag", chromedp.KeyEvent("des"))
+	// Chrome may or may not fire change on a box a redraw takes out: make sure it does.
+	b.run("a change as the box goes", `(() => {
+		const el = document.querySelector(".pl-tag-input"), body = document.querySelector("#pd-body"), was = body.replaceChildren;
+		body.replaceChildren = function (...kids) { delete body.replaceChildren; el.dispatchEvent(new Event("change")); was.apply(body, kids); };
+		return true; })()`)
+	h.api.must("PATCH", "/api/planning/cards/"+a.ID, map[string]any{"priority": "high"}, http.StatusOK, nil)
+	b.waitJS("redrawn, still typing", `document.querySelector("#pd-priority").value === "high" &&
+		document.activeElement.matches(".pl-tag-input") && document.activeElement.value === "des"`)
+	b.frames()
+	tags("web")
+	b.do("finish the tag", chromedp.KeyEvent("ign"), enterKey(0))
+	b.waitJS("one tag added", `[...document.querySelectorAll(".pl-tags-field .pl-tag-name")].map((x) => x.textContent).join() === "web,design"`)
+	tags("web,design")
+
+	// A comment typed, then the dependency opened: its answer is held back.
+	b.run("focus the comment", `document.querySelector('[data-keep="comment"]').focus(); true`)
+	b.do("type a comment", chromedp.KeyEvent("Ask finance"))
+	b.run("hold back the other card", fmt.Sprintf(`(() => {
+		const real = window.fetch;
+		const gate = new Promise((go) => { window.e2eGo = go; });
+		window.fetch = async (u, o) => { if (String(u).endsWith("/cards/" + %q)) { await gate; if (window.e2eFail) throw new TypeError("offline"); } return real(u, o); };
+		return true; })()`, other.ID))
+	openDep := `document.querySelector("#pd-deps + .pl-links .pl-link-title").click(); true`
+	b.run("open the dependency", openDep)
+	b.waitJS("loading, with nothing of Billing", `document.querySelector("#pd-body").textContent === "Loading…" &&
+		document.querySelector("#pd-title").textContent === "Card" && !document.querySelector("#pd-meta").children.length &&
+		!document.querySelector("#pd-actions").children.length`)
+	b.run("let it fail", `window.e2eFail = true; window.e2eGo(); true`)
+	b.waitJS("the error, not Billing", `!!document.querySelector("#pd-body > .error-note") && !document.querySelector("#pd-body select")`)
+	openA := chromedp.Click(chromedp.CSS(fmt.Sprintf(`#view-planning .pl-card[data-id=%q] .pl-open`, a.ID)))
+	b.until("back to Billing, the comment still there", `document.querySelector('[data-keep="comment"]')?.value === "Ask finance"`, openA)
+	b.waitJS("its dependency", `!!document.querySelector("#pd-deps")`)
+	b.run("open the dependency again", `window.e2eFail = false; `+openDep)
+	b.waitJS("it opens, with an empty comment", `document.querySelector("#pd-title").textContent === "Billing on the phone" &&
+		document.querySelector('[data-keep="comment"]').value === ""`)
+	b.clickTextUntil(".pl-board-tab", "Main", fmt.Sprintf(`!!document.querySelector('#view-planning .pl-card[data-id=%q]')`, a.ID))
+	b.until("Billing again", `document.querySelector('[data-keep="comment"]')?.value === "Ask finance"`, openA)
+	b.run("post it", `document.querySelector(".pl-comment-form").requestSubmit(); true`)
+	b.waitJS("posted, the box empty", `document.querySelector(".pl-comment-text")?.textContent.trim() === "Ask finance" &&
+		document.querySelector('[data-keep="comment"]').value === ""`)
 }
 
 // menuPick opens the menu under anchor (until ready, an expression, is true

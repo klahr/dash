@@ -1062,6 +1062,7 @@ export async function openCard(id) {
 // (opening it, and a reload for an event): only the latest one's answer, or
 // its error, is shown.
 async function loadCard(id) {
+  if (pl.open !== id) return; // another card was opened: its load goes on
   const seq = ++pl.cardSeq;
   const current = () => pl.open === id && pl.cardSeq === seq;
   try {
@@ -1154,7 +1155,9 @@ function applyCard(v) {
   if (i >= 0) { pl.cards[i] = { ...pl.cards[i], ...v }; renderBoard(); }
 }
 
-const patchCard = (body) => async () => applyCard(await call("PATCH", cardAPI(pl.open), body));
+// patchCard changes card id: the one the field was drawn for, which may no
+// longer be the open one.
+const patchCard = async (id, body) => applyCard(await call("PATCH", cardAPI(id), body));
 
 // saveText saves a card's title or description (key), edited on the card as
 // it was at version, when the field was base. If someone changed the card
@@ -1256,10 +1259,10 @@ function wireFileDrop(el, cardOf) {
   });
 }
 
-// pasteFiles attaches the files pasted into a text box to the open card.
-function pasteFiles(e) {
+// pasteFiles attaches the files pasted into a text box of card id to it.
+function pasteFiles(id, e) {
   const files = [...(e.clipboardData?.files || [])];
-  if (files.length && pl.open) { e.preventDefault(); attachFiles(pl.open, files); }
+  if (files.length) { e.preventDefault(); attachFiles(id, files); }
 }
 
 // filesSection is the card's files, when it has some (or some on their way):
@@ -1306,7 +1309,7 @@ function prop(label, control, group = "") {
 // A list of the org's other members adds one.
 function membersField(c) {
   const ids = c.members || [];
-  const set = (members) => patchCard({ members })().catch(fail);
+  const set = (members) => patchCard(c.id, { members }).catch(fail);
   const others = pl.people.filter((u) => !ids.includes(u.id));
   // Who may delete the card may change its owner (the server checks too).
   const me = pl.hooks.me?.();
@@ -1318,7 +1321,7 @@ function membersField(c) {
       mayOwn ? ib({ type: "button", class: "icon-btn small pl-owner-btn", "aria-pressed": String(p.id === c.owner),
         "aria-label": `Owner: ${p.username}`,
         title: p.id === c.owner ? "No owner" : "Make owner",
-        onclick: () => patchCard({ owner: p.id === c.owner ? 0 : p.id })().catch(fail) }, "star") : null,
+        onclick: () => patchCard(c.id, { owner: p.id === c.owner ? 0 : p.id }).catch(fail) }, "star") : null,
       ib({ type: "button", class: "icon-btn small", "aria-label": `Take ${p.username} off the card`, title: "Remove",
         disabled: p.id === c.owner && !mayOwn,
         onclick: () => set(ids.filter((id) => id !== p.id)) }, "x"))),
@@ -1331,22 +1334,27 @@ function membersField(c) {
 
 // tagsField is the card's tags, each a button that shows only the cards
 // with it and × to take it off, and a box to add one (Enter or a comma
-// adds it; the org's other tags are offered as you type).
+// adds it, as leaving the box does; the org's other tags are offered as you
+// type). The change and blur of a box a redraw takes out don't count: what is
+// typed so far goes on in the new box (retype).
 function tagsField(c) {
   const tags = c.tags || [];
-  const set = (next) => patchCard({ tags: next })().catch(fail);
+  const set = (next) => patchCard(c.id, { tags: next }).catch(fail);
   const add = (input) => {
     const fresh = input.value.split(",").map((t) => t.trim()).filter((t) => t && !tags.some((x) => sameTag(x, t)));
     input.value = "";
-    if (fresh.length) set([...tags, ...fresh]).then(() => $("#card-detail .pl-tag-input")?.focus());
+    if (fresh.length) set([...tags, ...fresh]).then(() => { if (pl.open === c.id) $("#card-detail .pl-tag-input")?.focus(); });
   };
+  const leaveBox = (input) => { if (!pl.redrawing && input.value.trim()) add(input); };
   const input = h("input", { class: "pl-tag-input", list: "pl-tag-options", maxlength: 40, autocomplete: "off", "aria-label": "Add a tag",
     placeholder: "Add…", "data-keep": "tag",
     onkeydown: (e) => {
       if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(e.target); }
       else if (e.key === "Backspace" && !e.target.value && tags.length) set(tags.slice(0, -1));
     },
-    onchange: (e) => { if (e.target.value.trim()) add(e.target); } });
+    onchange: (e) => leaveBox(e.target),
+    // A text put back by retype isn't a change to the browser.
+    onblur: (e) => { if (document.hasFocus()) leaveBox(e.target); } });
   return prop("Tags", h("div", { class: "pl-member-list pl-tag-list pl-tags-field", role: "group", "aria-labelledby": "pd-tags" },
     ...tags.map((t) => tagChip(t, "span", { class: tagPicked(t) ? "pl-tag-on" : "" },
       h("button", { type: "button", class: "pl-tag-name", "aria-pressed": String(tagPicked(t)),
@@ -1408,7 +1416,7 @@ function descBox(d) {
   // save started then would make the Esc that follows do nothing.
   el.addEventListener("change", () => { if (!pl.desc?.moving) finish(); });
   el.addEventListener("blur", () => { if (document.hasFocus() && !pl.desc?.moving) finish(); });
-  el.addEventListener("paste", pasteFiles);
+  el.addEventListener("paste", (e) => pasteFiles(d.id, e));
   el.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -1562,10 +1570,20 @@ export function claudeChanged() { renderCard(); }
 
 // renderCard draws the open card: its head, then the description first
 // (on a phone it shows without scrolling), its properties, the sections
-// with something in them, the Add row, the comments.
+// with something in them, the Add row, the comments. Until the card is read
+// (one that isn't on the board shown), the pane says so, or why it can't be:
+// never the card shown before.
 function renderCard() {
   const c = pl.detail;
-  if (!c || paneEl().hidden) return;
+  if (!pl.open || paneEl().hidden) return;
+  if (!c) {
+    $("#pd-title").classList.remove("editable");
+    fill($("#pd-title"), "Card");
+    fill($("#pd-meta"));
+    fill($("#pd-actions"));
+    fillBody("", pl.error ? h("p", { class: "error-note" }, pl.error) : h("p", { class: "pane-empty", role: "status" }, "Loading…"));
+    return;
+  }
   renderTitle(c);
   fill($("#pd-meta"),
     columnPicker(c),
@@ -1573,17 +1591,23 @@ function renderCard() {
     c.created_at ? h("span", { title: dateTimeText(c.created_at) }, `added ${dateText(c.created_at)}`) : null);
   fill($("#pd-actions"), ...actionsEl(c));
   const body = $("#pd-body");
-  if (pl.error) { fill(body, h("p", { class: "error-note" }, pl.error)); return; }
+  if (pl.error) { fillBody("", h("p", { class: "error-note" }, pl.error)); return; }
   const keep = body.scrollTop;
   const typed = typedFields(body, c.id);
-  pl.redrawing = true;
-  try {
-    fill(body, descSection(c), propsEl(c), workSection(c), depsSection(c), filesSection(c), addRow(c),
-      commentsSection(c), dangerEl(c));
-  } finally { pl.redrawing = false; }
-  body.dataset.card = c.id;
+  fillBody(c.id, descSection(c), propsEl(c), workSection(c), depsSection(c), filesSection(c), addRow(c),
+    commentsSection(c), dangerEl(c));
   retype(body, typed);
   body.scrollTop = keep;
+}
+
+// fillBody puts kids in the pane's body, as card id's fields ("": no card's).
+// Taking out a focused field can fire its change and blur: pl.redrawing says
+// that nobody left it.
+function fillBody(id, ...kids) {
+  const body = $("#pd-body");
+  pl.redrawing = true;
+  try { fill(body, ...kids); } finally { pl.redrawing = false; }
+  body.dataset.card = id;
 }
 
 // typedFields is what is being typed in the card's small fields (data-keep:
@@ -1614,10 +1638,10 @@ function retype(body, typed) {
 // last saved: on change, and on leaving it (a value put back by retype
 // isn't a change to the browser). The blur of a field a redraw takes out
 // doesn't count.
-function saveTarget(el) {
+function saveTarget(id, el) {
   if (pl.redrawing || el.value === (el.dataset.was || "")) return;
   el.dataset.was = el.value;
-  patchCard({ target: el.value })().catch(fail);
+  patchCard(id, { target: el.value }).catch(fail);
 }
 
 // propsEl is the card's properties, compact: board, priority, target,
@@ -1626,11 +1650,11 @@ function propsEl(c) {
   const sel = (opts, value, onchange) => h("select", { onchange }, ...opts.map(([v, t]) => h("option", { value: v, selected: v === value }, t)));
   return h("div", { class: "pl-props" },
     pl.boards.length > 1 ? prop("Board", sel(pl.boards.map((b) => [b.id, b.name]), c.board_id, (e) => moveToBoard(c, e.target.value).catch(fail))) : null,
-    prop("Priority", sel([["", "None"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]], c.priority || "", (e) => patchCard({ priority: e.target.value })().catch(fail))),
+    prop("Priority", sel([["", "None"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]], c.priority || "", (e) => patchCard(c.id, { priority: e.target.value }).catch(fail))),
     prop("Target", h("input", { value: c.target || "", maxlength: 60, autocomplete: "off", "data-keep": "target", "data-was": c.target || "",
-      onchange: (e) => saveTarget(e.target), onblur: (e) => saveTarget(e.target) })),
+      onchange: (e) => saveTarget(c.id, e.target), onblur: (e) => saveTarget(c.id, e.target) })),
     prop("Project", sel([["", "None"], ...pl.projects.map((p) => [p.id, p.name])], c.project_id || "",
-      (e) => patchCard({ project: e.target.value })().catch(fail))),
+      (e) => patchCard(c.id, { project: e.target.value }).catch(fail))),
     membersField(c),
     tagsField(c));
 }
@@ -1655,11 +1679,15 @@ function workSection(c) {
 
 // commentsSection is the card's discussion, each comment in Markdown with
 // how long ago it was written (the date on hover), and the box to add one.
-// Its author may delete a comment (the icon shows on hover or focus).
+// Its author may delete a comment (the icon shows on hover or focus). What is
+// typed is kept per card while the page is open, until it is posted.
+const commentDrafts = new Map(); // card id → text
 function commentsSection(c) {
   const comments = c.discussion || [];
   const me = pl.hooks.me?.();
-  const box = h("textarea", { rows: 3, placeholder: "Add a comment", "aria-label": "Comment", maxlength: 10000, onpaste: pasteFiles, "data-keep": "comment" });
+  const box = h("textarea", { rows: 3, placeholder: "Add a comment", "aria-label": "Comment", maxlength: 10000, "data-keep": "comment",
+    value: commentDrafts.get(c.id) || "", onpaste: (e) => pasteFiles(c.id, e),
+    oninput: () => { if (box.value.trim()) commentDrafts.set(c.id, box.value); else commentDrafts.delete(c.id); } });
   return h("section", { class: "pl-section", "aria-labelledby": "pd-comments" },
     h("h3", { id: "pd-comments" }, "Comments"),
     comments.length ? h("ol", { class: "pl-comments-list" }, ...comments.map((m) => h("li", { class: `pl-comment${m.dash ? " pl-comment-dash" : ""}` },
@@ -1676,8 +1704,10 @@ function commentsSection(c) {
       const send = $('button[type="submit"]', e.currentTarget);
       if (!text || send.disabled) return;
       await busy(send, () => call("POST", cardAPI(c.id, "/comments"), { text }));
-      // A redraw meanwhile put the text in a new box (retype): empty that one.
-      for (const b of [box, $('#pd-body [data-keep="comment"]')]) if (b && b.value.trim() === text) b.value = "";
+      if (commentDrafts.get(c.id)?.trim() === text) commentDrafts.delete(c.id);
+      // A redraw meanwhile put the text in a new box: empty that one, unless
+      // it is another card's.
+      for (const b of [box, $(`#pd-body[data-card="${c.id}"] [data-keep="comment"]`)]) if (b && b.value.trim() === text) b.value = "";
       await loadCard(c.id);
     }) }, box, h("div", { class: "pl-comment-actions" },
       dictation(box, { place: () => {}, cls: "icon-btn small", send: () => !!box.value.trim() && (box.form.requestSubmit(), true) }),
@@ -1693,6 +1723,7 @@ function dangerEl(c) {
     ib({ type: "button", class: "btn small danger", onclick: attempt(async () => {
       if (!await ask({ title: "Delete this card?", body: deleteCardText(c), ok: "Delete", danger: true })) return;
       await call("DELETE", cardAPI(c.id));
+      commentDrafts.delete(c.id);
       pl.cards = pl.cards.filter((x) => x.id !== c.id);
       closeCard();
       renderBoard();
@@ -1737,7 +1768,7 @@ function depsSection(c) {
   return [
     deps.length ? h("section", { class: "pl-section", "aria-labelledby": "pd-deps" },
       h("h3", { id: "pd-deps" }, "Depends on"),
-      h("ul", { class: "pl-links" }, ...deps.map((d) => cardRow(d, () => patchCard({ depends_on: ids.filter((x) => x !== d.id) })())))) : null,
+      h("ul", { class: "pl-links" }, ...deps.map((d) => cardRow(d, () => patchCard(c.id, { depends_on: ids.filter((x) => x !== d.id) }))))) : null,
     needed.length ? h("section", { class: "pl-section", "aria-labelledby": "pd-needed" },
       h("h3", { id: "pd-needed" }, "Needed by"),
       h("ul", { class: "pl-links" }, ...needed.map((d) => cardRow(d)))) : null,

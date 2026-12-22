@@ -132,7 +132,8 @@ Below the head:
   written; point at the time for the date. Point at your own comment to delete it. A card with
   comments shows how many on the board, by a speech bubble. Write `@` and
   someone's username, such as `@pia`, to mention them: they get a
-  [notification](notifications.md#planning-cards).
+  [notification](notifications.md#planning-cards). A comment you haven't posted stays
+  in its card's box while you look at other cards, until you reload the page.
 - **Delete card…**: the card's creator, its owner or an admin can delete a card. Before it
   goes, the card names the tasks and goals that lose their card and the cards that no longer
   depend on it. It can't be undone.
