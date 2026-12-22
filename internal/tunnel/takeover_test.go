@@ -284,3 +284,40 @@ func TestPlainCloseIsNotReplaced(t *testing.T) {
 		t.Fatal("the runner didn't notice the close")
 	}
 }
+
+// peerOf trusts only what the proxy itself added to X-Forwarded-For, and
+// only with TrustProxy; addresses and host names that aren't are dropped.
+func TestPeerOf(t *testing.T) {
+	t.Parallel()
+	const forged = "6.6.6.6, 203.0.113.9" // the first entry is the client's
+	for _, tc := range []struct {
+		name       string
+		trustProxy bool
+		xff, host  string
+		want       string
+	}{
+		{"last forwarded entry with TrustProxy", true, forged, "box", "box (203.0.113.9)"},
+		{"header ignored without TrustProxy", false, forged, "box", "box (10.0.0.1)"},
+		{"no header with TrustProxy", true, "", "box", "box (10.0.0.1)"},
+		{"address that isn't an IP", true, "junk", "box", "box"},
+		{"neither address nor host", true, "junk", "", ""},
+		{"no host", false, "", "", "10.0.0.1"},
+		{"host with a space and newline", false, "", "bad host\n", "10.0.0.1"},
+		{"host with a trailing newline", false, "", "box\n", "10.0.0.1"},
+		{"longest host", false, "", strings.Repeat("a", 63), strings.Repeat("a", 63) + " (10.0.0.1)"},
+		{"host too long", false, "", strings.Repeat("a", 64), "10.0.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &http.Request{RemoteAddr: "10.0.0.1:5000", Header: http.Header{}}
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.host != "" {
+				r.Header.Set(HostHeader, tc.host)
+			}
+			if got := (&Hub{TrustProxy: tc.trustProxy}).peerOf(r); got != tc.want {
+				t.Errorf("peerOf = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
