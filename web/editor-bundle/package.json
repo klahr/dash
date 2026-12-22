@@ -1,15 +1,19 @@
 {
   "name": "dash-editor-bundle",
   "private": true,
-  "description": "Builds web/static/vendor/codemirror.js. Run `npm ci && npm run build` and commit the output.",
+  "description": "Builds web/static/vendor/codemirror.js and copies xterm.js to web/static/vendor/xterm. Run `npm ci && npm run build` and commit the output.",
   "type": "module",
   "scripts": {
-    "build": "esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../static/vendor/codemirror.js"
+    "build": "npm run build:codemirror && npm run build:xterm",
+    "build:codemirror": "esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../static/vendor/codemirror.js",
+    "build:xterm": "node copy-xterm.mjs"
   },
   "devDependencies": {
     "@codemirror/lang-markdown": "^6",
     "@codemirror/language-data": "^6",
     "@replit/codemirror-vim": "^6",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "codemirror": "^6",
     "esbuild": "^0.28"
   }

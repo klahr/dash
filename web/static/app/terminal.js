@@ -40,6 +40,7 @@ export function procTerminal(el, { observe = el, visible = () => true } = {}) {
     try { fitter.fit(); send({ type: "resize", cols: term.cols, rows: term.rows }); } catch {}
   };
   new ResizeObserver(fit).observe(observe);
+  touchScroll(term);
   term.onData((data) => send({ type: "input", data }));
   // Ctrl-] leaves the terminal and returns to normal mode.
   term.attachCustomKeyEventHandler((e) => {
@@ -69,6 +70,24 @@ export function procTerminal(el, { observe = el, visible = () => true } = {}) {
     return sock;
   };
   return { term, fit, send, connect, close };
+}
+
+// touchScroll makes a finger dragged over term scroll it: xterm.js 6.0 has only
+// the wheel and its scrollbar. A program that tracks the mouse is left alone,
+// and at either end the drag goes on to the page.
+function touchScroll(term) {
+  let y = null; // where the finger is, less what is scrolled so far
+  term.element.addEventListener("touchstart", (e) => { y = e.touches.length === 1 ? e.touches[0].clientY : null; }, { passive: true });
+  term.element.addEventListener("touchmove", (e) => {
+    if (y === null || e.touches.length !== 1 || term.modes.mouseTrackingMode !== "none") return;
+    const row = term.element.querySelector(".xterm-screen").clientHeight / term.rows;
+    const dy = y - e.touches[0].clientY;
+    const { viewportY, baseY } = term.buffer.active;
+    if (!row || !(dy > 0 ? viewportY < baseY : viewportY > 0)) { y = e.touches[0].clientY; return; }
+    e.preventDefault();
+    const lines = Math.trunc(dy / row);
+    if (lines) { term.scrollLines(lines); y -= lines * row; }
+  }, { passive: false });
 }
 
 const shell = procTerminal($("#term"), { visible: () => state.view === "run" });

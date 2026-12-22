@@ -2372,4 +2372,16 @@ func TestBrowserShellHeader(t *testing.T) {
 	openShell()
 	b.waitJS("desk's shell again", `document.querySelector("#shell-runner").value === `+fmt.Sprintf("%q", deskID)+` && document.querySelector("#shell-dir").title.startsWith(`+fmt.Sprintf("%q", dir)+`)`)
 	b.waitJS("the header fits the phone", `document.querySelector("#shell-head").getBoundingClientRect().right <= 390`)
+
+	// A finger dragged down the terminal scrolls back in its output.
+	b.waitJS("the shell's prompt", `[...document.querySelectorAll("#term .xterm-rows > div")].some((r) => r.textContent.trim() !== "")`)
+	b.run("fill the terminal", `import("/app/terminal.js").then(({ term }) => term.write("filler\r\n".repeat(200), () => { window.shellTerm = term; })); true`)
+	b.waitJS("output to scroll back in", `window.shellTerm?.buffer.active.viewportY > 100`)
+	b.run("drag a finger down the terminal", `const target = document.querySelector("#term .xterm-screen"), before = shellTerm.buffer.active.viewportY;
+		const touch = (type, y) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true,
+			touches: type === "touchend" ? [] : [new Touch({ identifier: 1, target, clientX: 100, clientY: y })] }));
+		touch("touchstart", 200);
+		for (let y = 210; y <= 400; y += 10) touch("touchmove", y);
+		touch("touchend");
+		shellTerm.buffer.active.viewportY < before - 5`)
 }

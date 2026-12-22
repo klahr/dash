@@ -33,8 +33,8 @@ go build -o bin/dash-mcp ./cmd/dash-mcp
 Then open <http://127.0.0.1:7788>. See the [README](README.md) for the rest of the setup.
 
 The web client in [`web/static`](web/static) is plain JavaScript modules, embedded in the
-binary; rebuild `dash` to see your changes. The one bundled dependency, CodeMirror, is built
-from [`web/editor-bundle`](web/editor-bundle) and its output is committed; only rebuild it
+binary; rebuild `dash` to see your changes. CodeMirror and xterm.js come
+from [`web/editor-bundle`](web/editor-bundle) and are committed; only rebuild them
 (`npm ci && npm run build` there) when you change `entry.js` or its dependencies.
 
 ## Test
