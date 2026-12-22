@@ -4,8 +4,7 @@ import { $, h, ico } from "./dom.js";
 import { desktop } from "./viewport.js";
 import { api } from "./api.js";
 import { ask, attempt, toast } from "./dialogs.js";
-import { draft, promptEditor } from "./todoform.js";
-import { LANES, STATUS_LABEL, statusLabel, cp, hist, state } from "./state.js";
+import { LANES, STATUS_LABEL, statusLabel, cp, hist, state, taskProject } from "./state.js";
 import { navView, showView } from "./nav.js";
 import { baseBranch, projectKey } from "./events.js";
 import { cleanup, grouped, loadProjects, toggleStar, notifyLabel, openDeleteProject, openNewProject, openPlanner, openProjects, projectWhere, selectAll, selectProject, setPicker, stepProject, toggleProjectPause } from "./projects.js";
@@ -33,7 +32,8 @@ import { openBuilds } from "./actions.js";
 import { openClaudeStatus } from "./claudestatus.js";
 import { openStatus } from "./status.js";
 import { openSettings } from "./settings.js";
-import { chat, todoChat } from "./chat.js";
+import { chat, chatDismissed, todoChat } from "./chat.js";
+import { stopSpeaking } from "./speech.js";
 import { isStarred, starsOn } from "./stars.js";
 import { pane, paneOverlays, projectChatFor, toggleChatPane, togglePin } from "./chatpane.js";
 import { attached, openShell, shellBlocked, startProc, techFor, term } from "./terminal.js";
@@ -50,7 +50,8 @@ import { BOUND, CTRL_KEYS, VIEWS, ctrlScrolls, openKeys, cursorTodo, enterKey, i
 import { grouping, setGrouping } from "./allboard.js";
 
 // ------------------------------------------------------------------ palette
-// Ctrl-k: one search over commands, projects and the current project's todos.
+// Ctrl-k: one search over commands, projects and the current project's todos
+// (every project's on the all-projects board).
 // A leading > limits it to commands, @ to projects, # to todos.
 const palette = { items: [], sel: 0 };
 
@@ -143,18 +144,22 @@ function paletteProjects() {
 }
 
 // Every todo, lane by lane, regardless of the board's filter or hidden old ones.
+// On the all-projects board each names its project.
 function paletteTodos() {
   const all = [...state.todos.values()];
-  return LANES.flatMap((l) => all.filter((t) => l.statuses.includes(t.status)).sort(byPriority).map((t) => ({
-    kind: "Task", label: title(t), icon: "draft", hint: t.paused ? "Paused" : statusLabel(t),
-    text: `${title(t)} ${t.prompt} ${t.id} ${STATUS_LABEL[t.status] || ""}`, run: () => { showView("board"); return openDetail(t.id); },
-  })));
+  return LANES.flatMap((l) => all.filter((t) => l.statuses.includes(t.status)).sort(byPriority).map((t) => {
+    const project = state.all ? taskProject(t)?.name : "", status = t.paused ? "Paused" : statusLabel(t);
+    return {
+      kind: "Task", label: title(t), icon: "draft", hint: [project, status].filter(Boolean).join(" · "),
+      text: `${title(t)} ${t.prompt} ${t.id} ${STATUS_LABEL[t.status] || ""} ${project || ""}`, run: () => { showView("board"); return openDetail(t.id); },
+    };
+  }));
 }
 
 function paletteResults(raw) {
   const mode = { ">": "Command", "@": "Project", "#": "Task" }[raw[0]];
   const q = (mode ? raw.slice(1) : raw).trim();
-  const sources = { Command: paletteCommands, Project: paletteProjects, Task: () => (state.project ? paletteTodos() : []) };
+  const sources = { Command: paletteCommands, Project: paletteProjects, Task: () => (state.project || state.all ? paletteTodos() : []) };
   const pools = (mode ? [mode] : ["Command", "Project", "Task"]).map((k) => sources[k]());
   let out;
   if (!q) out = pools.flatMap((p) => p.slice(0, mode ? 200 : 8));
@@ -164,26 +169,22 @@ function paletteResults(raw) {
       return { it, s: s >= 0 ? s * 2 : fuzzyScore(it.text, q) };
     }).filter((x) => x.s >= 0).sort((a, b) => b.s - a.s).slice(0, 60).map((x) => x.it);
   }
-  if (q && !mode && state.project) {
-    out.push(
-      { kind: "Action", label: `New task: ${q}`, icon: "plus", run: () => {
-        openTodoForm();
-        const f = $("#todo-form"), kept = f.prompt.value.trim(); // a restored draft stays; the query goes after it
-        f.prompt.value = kept ? `${kept}\n\n${q}` : q;
-        promptEditor.render(); draft.changed();
-      } },
-      { kind: "Action", label: `Ask the project chat: ${q}`, icon: "comment", run: () => { const c = projectChatFor(state.project).chat; askChat(c.input, c.input.form, q, () => toggleChatPane(true, "project")); } },
-    );
-  }
-  if (q && !mode) out.push({ kind: "Action", label: `Ask Claude: ${q}`, icon: "spark", run: () => askChat(chat.input, $("#chat-form"), q, () => toggleChatPane(true, "general")) });
+  // On the all-projects board the form asks for the project.
+  if (q && !mode && (state.project || state.all)) out.push({ kind: "Action", label: `New task: ${q}`, icon: "plus", run: () => openTodoForm(null, { text: q }) });
+  if (q && !mode && state.project) out.push({ kind: "Action", label: `Ask the project chat: ${q}`, icon: "comment", run: () => {
+    chatDismissed.delete(projectKey(state.project)); // its reply is wanted, even if its tab was closed mid-reply
+    askChat(projectChatFor(state.project).chat, q, () => toggleChatPane(true, "project"));
+  } });
+  if (q && !mode) out.push({ kind: "Action", label: `Ask Claude: ${q}`, icon: "spark", run: () => askChat(chat, q, () => toggleChatPane(true, "general")) });
   return out;
 }
 
-export function askChat(input, form, q, show) {
+// askChat shows chat c (show) and asks it q. It doesn't go through the
+// composer: what is written, attached or being edited there stays.
+export function askChat(c, q, show) {
   show();
-  input.value = q;
-  input.dispatchEvent(new Event("input"));
-  form.requestSubmit();
+  stopSpeaking(); // a new message stops what is read aloud
+  c.post(q);
 }
 
 function renderPalette() {
@@ -586,7 +587,7 @@ async function handleNormal(k, n, hadCount) {
       if (!state.project && !state.all) return;
       return k === "n" ? openQuickAdd() : openTodoForm();
     case "/":
-      if (state.project) return openPalette("#");
+      if (state.project || state.all) return openPalette("#");
       break;
   }
 

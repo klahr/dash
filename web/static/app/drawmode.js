@@ -17,7 +17,7 @@ import { loadDiff, renderActions } from "./detail.js";
 import { PV_LABEL, commitShown, hidePreview, isTermPreview, paneIn, previewOf, previewTodo, pv, renderPreview, shownPreview } from "./preview.js";
 import { canEditDiff, openDiffEdit } from "./diffedit.js";
 import { canComment, commentRow, commentsBar, commentsFor, keepCommentBoxes, progressBar, restoreDrafts, reviewProgress, sentComments, sentRow, sinceBar, viewedBox, viewedFiles } from "./review.js";
-import { setTodoChatMode, todoChat } from "./chat.js";
+import { todoChat } from "./chat.js";
 import { isTyping, openDialog } from "./vim.js";
 import { popMenu } from "./popmenu.js";
 import { askChat } from "./palette.js";
@@ -623,10 +623,9 @@ let reviewNext = false;
 export function takeReviewNext() { const review = reviewNext; reviewNext = false; return review; }
 export function reviewTodo() {
   if (todoChat.busy) return toast("Wait for Claude to finish answering");
-  reviewNext = true;
-  setTodoChatMode("chat"); // Claude reviews in the side chat
   const prompt = state.project?.review_prompt || DEFAULT_REVIEW_PROMPT;
-  askChat(todoChat.input, $("#d-chat-form"), prompt, () => { state.pane = "timeline"; renderPane(); });
+  // Claude reviews in the side chat, whatever the composer's mode: rework notes in it stay.
+  askChat(todoChat, prompt, () => { state.pane = "timeline"; renderPane(); reviewNext = true; });
 }
 
 export const canRework = (t) => !!t?.worktree && ["review", "failed"].includes(t.status);

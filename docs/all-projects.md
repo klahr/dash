@@ -57,6 +57,11 @@ Approve, Ask for changes, Queue, Retry, Stop, Preview and the task's pane act in
 project, with that project's settings and your rights in it. Live updates arrive for every project
 on the board, hidden ones included.
 
+## Search
+
+Press `/` to search the tasks of every project, or `Ctrl-k` to search projects and commands too.
+Each task found names its project.
+
 ## New task
 
 **New task** (<kbd>n</kbd>) has a **Project** field. It starts on:

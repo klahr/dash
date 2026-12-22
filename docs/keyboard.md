@@ -13,7 +13,7 @@ page you are on.
 | `?`            | the **Keyboard** sheet                                 |
 | `:`            | the command line (see [Commands](#commands))           |
 | `Ctrl-k`       | search projects, tasks and commands                    |
-| `/`            | search the project's tasks                             |
+| `/`            | search tasks (every project's on **All projects**)     |
 | `n`            | new task                                               |
 | `N`            | new task with all options                              |
 | `p`            | switch project                                         |

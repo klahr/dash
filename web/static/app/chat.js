@@ -53,7 +53,7 @@ function msgStats(u, end) {
 const savedEnd = (m) => (m.at && m.usage?.duration_ms ? Date.parse(m.at) + m.usage.duration_ms : m.at || null);
 
 // NO_HOME is the home of a chat that is always the same one (see makeChat).
-const NO_HOME = { owner: () => null, keep: () => {}, note: () => {}, unsent: () => {} };
+const NO_HOME = { owner: () => null, keep: () => {}, note: () => {} };
 
 // makeChat drives one conversation UI: a log, its empty state and a composer.
 // target() names where it runs ({prefix, ...fields sent with each turn});
@@ -88,8 +88,8 @@ const NO_HOME = { owner: () => null, keep: () => {}, note: () => {}, unsent: () 
 // home is for a chat shown for one thing after another (the task chat):
 // owner() is the id of the one its composer and conversation belong to now,
 // keep(owner, {q, files}) puts a message back in that one's draft,
-// note(owner, text, {head, tone}) tells the user about its chat, which they
-// may have left, and unsent() runs when a message submitted isn't sent.
+// and note(owner, text, {head, tone}) tells the user about its chat, which
+// they may have left.
 //
 // Its parts share c: the chat's state (history, the turn running as current,
 // its socket, the waiting approvals and the queue), what the chat runs on
@@ -422,7 +422,6 @@ function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue,
     const box = c.box, owner = c.home.owner();
     await att.settled();
     if (c.box === box) return true;
-    c.home.unsent();
     if (c.home.owner() !== owner) c.home.note(owner, "You left the task while its files were uploading. The message is kept in the task's box: send it from there.", { head: "Not sent" });
     else toast("The message box changed while files were uploading. Check it and send again.", { head: "Not sent" });
     return false;
@@ -1586,8 +1585,7 @@ export const todoChat = makeChat({
   // The task is the chat's own, not state.detail: a queued message goes out after its pane was closed too.
   target: () => { const review = takeReviewNext(); return { prefix: todoChatPrefix(), todo: todoChatOwner(), ...(review && { review }) }; },
   prefix: todoChatPrefix,
-  // A Review that wasn't sent doesn't make the next message one.
-  home: { owner: todoChatOwner, keep: keepTodoDraft, note: noteTodoChat, unsent: takeReviewNext },
+  home: { owner: todoChatOwner, keep: keepTodoDraft, note: noteTodoChat },
   // The server keeps no past chat for a task, and the chat is everyone's who
   // sees the task: clearing it asks first.
   clear: async () => {
