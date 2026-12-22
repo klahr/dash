@@ -1,4 +1,4 @@
-import { $, docsLink, fill, h, ib, ico, plural, rovingKey, sizeText } from "./dom.js";
+import { $, docsLink, fill, h, ib, ico, keepFocus, plural, rovingKey, sizeText } from "./dom.js";
 import { api } from "./api.js";
 import { cap, sentence } from "../textcase.js";
 import { art, ask, attempt, busy, fail, railOf, reduceMotion, toast } from "./dialogs.js";
@@ -356,7 +356,8 @@ const volumeLabels = { projects: "Projects", worktrees: "Task worktrees", cache:
 
 // saveRunner saves one of runner r's settings as it changes: "Saved" in the
 // sheet's header, or the error under the field (which keeps what was typed).
-// The runner's page is drawn again once it is saved.
+// The runner's page is drawn again once it is saved, around the field being
+// typed in by then (fillAround).
 function saveRunner(el, r, body, then) {
   attempt(async () => {
     if (!(await saveField(el, async () => { checked(el); await patchRunner(r, body); }))) return;
@@ -390,7 +391,7 @@ function diskSettings(r) {
       placeholder, "aria-label": `${label} (${r.name})`,
       onchange: (e) => saveDisk(e.target, r, key) });
   const unit = (el, text) => h("span", { class: "runner-setting-unit" }, el, h("span", { "aria-hidden": "true" }, text));
-  return h("div", { class: "runner-disk-settings" },
+  return h("div", { class: "runner-disk-settings", "data-keep": "disk" },
     settingRow("Warn below", "Free space that warns on the board. Empty: 10% or 10 GB.",
       h("span", { class: "runner-setting-pair" }, unit(input("warn_percent", "Warn below percent free", { max: 99 }), "%"), "or",
         unit(input("warn_gb", "Warn below GB free"), "GB"))),
@@ -755,11 +756,37 @@ function paintRunnerStatus(r) {
   if (s) s.textContent = st.text;
 }
 
+// controlName names a control in box, so it can be found again once box is
+// redrawn; null when others there have the same name (the Copy buttons).
+function controlName(box, el) {
+  const name = (e) => e.dataset.focus || `${e.localName}:${e.getAttribute("aria-label") || e.textContent.trim()}`;
+  const n = name(el);
+  return [...box.querySelectorAll(el.localName)].filter((e) => name(e) === n).length > 1 ? null : n;
+}
+
+// fillAround fills box with kids, as fill does, without losing what is being
+// typed there: the part with the focus stays as it is, when it is marked
+// data-keep and kids has its new version, and only what is around it is
+// replaced. Elsewhere the focus goes to the same control's new version.
+function fillAround(box, ...kids) {
+  kids = kids.filter(Boolean);
+  const kept = [...box.children].find((c) => c.dataset.keep && c.contains(document.activeElement));
+  const i = kept ? kids.findIndex((k) => k.dataset.keep === kept.dataset.keep) : -1;
+  if (i < 0) { keepFocus(box, (el) => controlName(box, el), () => fill(box, ...kids)); return; }
+  const error = kept.nextElementSibling?.matches(".field-error") ? kept.nextElementSibling : null; // its field's (autosave.js)
+  for (const c of [...box.childNodes]) if (c !== kept && c !== error) c.remove();
+  kept.before(...kids.slice(0, i));
+  (error || kept).after(...kids.slice(i + 1));
+}
+
 // paintRunner fills the chosen runner's page: its status, warnings, usage
 // and projects above its Projects panels, then what its owner can change.
+// Drawn again for the same runner, it keeps what is being typed.
 function paintRunner(r) {
+  const put = $("#runner-detail").dataset.runner === r.id ? fillAround : fill;
+  $("#runner-detail").dataset.runner = r.id;
   const usage = runnerUsageMeters(r);
-  fill($("#runner-detail"),
+  put($("#runner-detail"),
     runnerHead(r),
     runnerMeta(r),
     pacedWith(r).length ? h("p", { class: "hint runner-paced-with" },
@@ -783,7 +810,7 @@ function paintRunner(r) {
     h("h4", { class: "section-head" }, "Projects"),
     runnerProjectsEl(r),
     runnerActions(r));
-  fill($("#runner-manage"), ...runnerManage(r));
+  put($("#runner-manage"), ...runnerManage(r));
 }
 
 // runnerHead is runner r's name and status, with its tone.
@@ -888,7 +915,7 @@ function runnerActions(r) {
 // toggleSetting is a setting row whose button turns runner r's key on or
 // off, says so (toastOn when it turns on, toastOff when off) and redraws.
 function toggleSetting(r, key, { title, hint, icon, label, toastOn, toastOff, attrs = {} }) {
-  return settingRow(title, hint, ib({ class: "btn small", type: "button", ...attrs,
+  return settingRow(title, hint, ib({ class: "btn small", type: "button", "data-focus": key, ...attrs,
     onclick: attempt(() => flipRunner(r, key, { toastOn, toastOff })) }, icon, label));
 }
 
@@ -941,9 +968,11 @@ function runnerManage(r) {
   const parallel = h("input", { type: "number", min: "0", max: "64", inputmode: "numeric", value: r.parallel ? String(r.parallel) : "",
     placeholder: String(r.reported?.parallel || 1), "aria-label": `Tasks ${r.name} runs at once`,
     onchange: (e) => saveRunner(e.target, r, { parallel: Number(e.target.value) || 0 }) });
+  const atOnce = settingRow("Tasks at once", `Empty: its own setting (${r.reported?.parallel || 1}).`, parallel);
+  atOnce.dataset.keep = "parallel";
   return [
     h("h4", { class: "section-head" }, "Settings"),
-    settingRow("Tasks at once", `Empty: its own setting (${r.reported?.parallel || 1}).`, parallel),
+    atOnce,
     toggleSetting(r, "paused", {
       title: r.paused ? "Paused" : "Taking tasks",
       hint: r.paused ? "Takes no new tasks until resumed." : "Pausing finishes what it runs, then takes no new tasks.",
@@ -1070,10 +1099,9 @@ function runnerLabelsSection(r) {
     onChange: (labels) => attempt(async () => {
       if (!(await saveField(picker.el, () => patchRunner(r, { labels })))) return;
       await loadProjects();
-      await renderRunners();
-      $("#runner-detail .runner-own-labels .label-picker-input")?.focus();
+      await renderRunners(); // the picker keeps the focus if it still has it (fillAround)
     })() });
-  return h("div", { class: "runner-own-labels" },
+  return h("div", { class: "runner-own-labels", "data-keep": "labels" },
     defaults.length ? h("div", { class: "runner-labels" }, ...defaults.map((l) =>
       h("span", { class: "runner-label default", title: "Its system, architecture, agents or hardware" }, l))) : null,
     picker.el);
