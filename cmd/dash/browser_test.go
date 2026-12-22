@@ -1194,17 +1194,23 @@ func (b *browser) toggle(what, expr string, step chromedp.Action[chromedp.Void])
 	b.fail(what, err)
 }
 
-// clickSettled clicks the element sel once the dialog it is in (if any) has
-// finished sliding in or out. A sheet slides up as it opens (.sheet's
-// transition in style.css): Click takes the element's place, then the mouse
-// goes there, and on a loaded machine the sheet has moved in between, so the
-// click lands beside the element: on the button below it (Save draft), or
-// outside the sheet, on its backdrop, which closes it.
+// clickSettled clicks the element sel once it, and what it is in, has finished
+// moving. A sheet slides up as it opens (.sheet's transition in style.css),
+// and so does a toast (.toast's animation): Click takes the element's place,
+// then the mouse goes there, and on a loaded machine the element has moved in
+// between, so the click lands beside it: on the button below it (Save draft),
+// or outside the sheet, on its backdrop, which closes it. If it moves between
+// the press and the release, there is no click at all.
+//
+// It doesn't wait for infinite or paused animations: they never finish.
 func clickSettled(sel string) chromedp.Action[chromedp.Void] {
 	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
 		settle := fmt.Sprintf(`(async () => {
-			const d = document.querySelector(%q)?.closest("dialog");
-			if (d) await Promise.allSettled(d.getAnimations().map((a) => a.finished));
+			const moving = [];
+			for (let e = document.querySelector(%q); e; e = e.parentElement) {
+				moving.push(...e.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity));
+			}
+			await Promise.allSettled(moving.map((a) => a.finished));
 			return true;
 		})()`, sel)
 		if _, err := chromedp.Evaluate[bool](settle, chromedp.EvalAwaitPromise)(ctx, t); err != nil {
@@ -1337,11 +1343,12 @@ func (b *browser) drag(id, from, to string) {
 		chromedp.CSS(fmt.Sprintf(`#board .col[data-lane=%q] .col-head`, to))))
 }
 
-// clickText clicks the first element matching sel whose text has text.
+// clickText clicks the first element matching sel whose text has text, once
+// it has stopped moving (see clickSettled).
 func (b *browser) clickText(sel, text string) {
 	b.t.Helper()
 	b.waitJS(fmt.Sprintf("%q in %s", text, sel), markText(sel, text))
-	b.do("click "+text, chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
+	b.do("click "+text, clickSettled(`[data-e2e-click]`))
 }
 
 // clickTextUntil clicks the first element matching sel whose text has text
