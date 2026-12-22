@@ -4,7 +4,7 @@ import {
   BAG, BOAT, CHEST, LADDER, chestHeight, chestOf, chestWords, dropAt, LINE, SAFETY_Y, SEABED_Y, STOP_S, SURFACE_Y, WRECK_SLOTS, POSE,
   catchOf, catchWords, colorOf, counts, diverLook, entersFromBoat, hash, labelText, layoutPOIs, leavingPath, mergedFade, MERGED_FADE_MS, MERGED_STAY_MS,
   FLEET, diveLines, fleet, ROPE, buddyLinks, ropePoint, ropeSag, ropeSpans, teamOf, teamSizes,
-  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf, stateWord, STATE_WORDS, weatherOf,
+  pathDuration, planPath, samplePath, targets, SAY_KINDS, SAY_MS, sayOffset, speechOf, stateWord, STATE_WORDS, taskLine, weatherOf,
 } from "./static/wallviews/divelogic.js";
 
 const projects = (n) => Array.from({ length: n }, (_, i) => ({ id: "p" + String(i).padStart(3, "0"), name: "Project " + i, color: "" }));
@@ -443,4 +443,10 @@ test("a diver whose checks run holds a slate at its spot, shows a flask, and cou
   assert.equal(stateWord(task("c", "running", { checking: true })), STATE_WORDS.checking);
   assert.equal(stateWord(task("w", "running")), STATE_WORDS.running);
   assert.equal(stateWord(task("x", "odd")), "odd");
+});
+
+test("a task's line in the text list has its title, project and state", () => {
+  assert.equal(taskLine(task("a", "running", { project: "Shop" })), "T a, Shop, " + STATE_WORDS.running);
+  assert.equal(taskLine(task("a", "running", { project: "Shop", checking: true })), "T a, Shop, " + STATE_WORDS.checking);
+  assert.equal(taskLine(task("b", "review", { title: " ", project: "" })), "Task, Project, " + STATE_WORDS.review);
 });

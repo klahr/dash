@@ -280,7 +280,9 @@ The box at the bottom left has the organization, the clock, the overall status, 
 divers in the water, working, checking (running their checks), at the safety stop, and back on
 board today (today's merges). A project's label says how many of its divers work and how many
 check.
-Tap or click a diver to see its title, its state and its diff.
+Tap or click a diver to see its title, its state and its diff. With a keyboard, press `Tab` to go
+from diver to diver and `Esc` to close the card. A screen reader finds the same tasks as a list,
+**Tasks in the scene**.
 
 Nothing needs a click. With reduced motion set on the screen, the camera stays still, divers
 move without kicking or bobbing, a merged diver's catch goes into the chest without flying there, catch bags, buddy lines and dive lines hang still, the boats don't rock, bags change size at once, the fish and the water stand still, no bubbles rise, and speech

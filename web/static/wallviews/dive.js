@@ -19,7 +19,7 @@
 import { createScene } from "./divescene.js";
 import { TENDER } from "./divemodels.js";
 import {
-  BAR, BOAT, CHEST, FLEET, chestOf, chestWords, dropAt, diveLines, fleet, POSE, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, stateWord, weatherOf,
+  BAR, BOAT, CHEST, FLEET, chestOf, chestWords, dropAt, diveLines, fleet, POSE, buddyLinks, catchOf, catchWords, counts, colorOf, diverLook, labelText, layoutPOIs, leavingPath, mergedFade, stateWord, taskLine, weatherOf,
   entersFromBoat, onBoat, pathDuration, planPath, ropePoint, ropeSag, ropeSpans, samplePath, sayOffset, speechOf, targets, teamOf, teamSizes,
 } from "./divelogic.js";
 import { STATUS_SYMBOL, age, hhmm, setText } from "../walllogic.js";
@@ -30,7 +30,7 @@ let ctx = null; // what the host gave mount (wall.js)
 let root = null, box = null, canvas = null, css = null;
 let scene = null;
 let raf = 0;
-let hud = null, tags = null, card = null;
+let hud = null, tags = null, card = null, list = null;
 
 // ---- the divers ----
 //
@@ -730,11 +730,14 @@ function setClock() {
   }
 }
 
-// ---- a tapped diver's card ----
+// ---- a tapped or focused diver's card ----
 
+// showCard shows diver id's card by x, y, for 8 s, or, for a diver focused
+// with the keyboard (keyed), until the focus leaves it. No id hides it.
 let cardTimer = 0;
-function showCard(id, x, y) {
+function showCard(id, x, y, keyed = false) {
   clearTimeout(cardTimer);
+  card.classList.toggle("keyed", keyed);
   const d = id && divers.get(id);
   if (!d) {
     card.hidden = true;
@@ -754,7 +757,7 @@ function showCard(id, x, y) {
   const w = box.clientWidth, ht = box.clientHeight;
   card.style.left = Math.min(Math.max(8, x + 16), w - card.offsetWidth - 8) + "px";
   card.style.top = Math.min(Math.max(8, y + 16), ht - card.offsetHeight - 8) + "px";
-  cardTimer = setTimeout(() => (card.hidden = true), 8000);
+  if (!keyed) cardTimer = setTimeout(() => (card.hidden = true), 8000);
 }
 
 function onTap(e) {
@@ -762,11 +765,67 @@ function onTap(e) {
   showCard(scene.pick(e.clientX - r.left, e.clientY - r.top), e.clientX - r.left, e.clientY - r.top);
 }
 
+// ---- the tasks as text ----
+//
+// The canvas and its labels say nothing to a screen reader or a keyboard,
+// so the tasks are also a list, out of sight: a button for each, which
+// shows its diver's card while it has the focus.
+
+// setList matches the list to the divers. It changes the buttons in place:
+// one that has the focus keeps it from poll to poll.
+function setList() {
+  const items = new Map([...list.children].map((li) => [li.firstChild.dataset.id, li]));
+  for (const d of divers.values()) {
+    if (d.leaving) continue;
+    let li = items.get(d.id);
+    items.delete(d.id);
+    if (!li) {
+      li = h("li", {}, h("button", { type: "button", "data-id": d.id }));
+      list.append(li);
+    }
+    setText(li.firstChild, taskLine(d.task));
+  }
+  for (const li of items.values()) {
+    // The focus moves on from a task that is gone.
+    if (li.contains(document.activeElement)) (li.nextSibling || li.previousSibling)?.firstChild.focus();
+    li.remove();
+  }
+  list.hidden = !list.children.length;
+  const at = document.activeElement;
+  if (list.contains(at)) showFocused(at);
+  else if (card.classList.contains("keyed")) showCard(null);
+}
+
+// showFocused shows the card of the diver whose button is btn, beside it
+// (or in the middle, for a diver out of view).
+function showFocused(btn) {
+  const d = divers.get(btn.dataset.id);
+  const p = d && scene.project(d.pos.x, d.pos.y, d.pos.z);
+  showCard(btn.dataset.id, p ? p.x : box.clientWidth / 2, p ? p.y : box.clientHeight / 2, true);
+  btn.setAttribute("aria-describedby", card.id);
+}
+
+function onListFocus(e) {
+  const btn = e.target.closest("button");
+  if (btn) showFocused(btn);
+}
+
+function onListBlur(e) {
+  e.target.removeAttribute("aria-describedby");
+  showCard(null);
+}
+
 // ---- the view ----
 
 // Space shows or hides the GUI (the HUD, the labels and a tapped diver's
-// card), for a clear view of the scene.
+// card), for a clear view of the scene. Esc closes the card, and leaves its
+// button, so Space works again.
 function onKey(e) {
+  if (e.key === "Escape" && !card.hidden) {
+    if (list.contains(document.activeElement)) document.activeElement.blur();
+    showCard(null);
+    return;
+  }
   if (e.key !== " " || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.("input, textarea, select, button, [contenteditable]")) return;
   e.preventDefault();
@@ -790,10 +849,11 @@ export default {
     ctx = c;
     root = el;
     css = await ctx.stylesheet("dive.css");
-    canvas = h("canvas", { class: "dive-canvas", "aria-label": "The board as a dive: a boat, a wreck, and a diver for each task" });
+    canvas = h("canvas", { class: "dive-canvas", role: "img", "aria-label": "The board as a dive: a boat, a wreck, and a diver for each task" });
     tags = h("div", { class: "dive-tags", "aria-hidden": "true" });
-    card = h("div", { class: "dive-card", hidden: "" });
-    box = h("div", { class: "dive" }, canvas, tags, buildHUD(), card);
+    card = h("div", { class: "dive-card", id: "dive-card", hidden: "" });
+    list = h("ul", { class: "dive-list", role: "list", "aria-label": "Tasks in the scene", hidden: "" });
+    box = h("div", { class: "dive" }, canvas, tags, buildHUD(), list, card);
     root.replaceChildren(box);
     try {
       scene = createScene(canvas, { reducedMotion: calm() });
@@ -805,6 +865,9 @@ export default {
     addEventListener("resize", onResize);
     addEventListener("keydown", onKey);
     canvas.addEventListener("click", onTap);
+    list.addEventListener("focusin", onListFocus);
+    list.addEventListener("focusout", onListBlur);
+    list.addEventListener("click", onListFocus); // a screen reader's click may not focus
     onResize();
     setClock();
     lastT = clock();
@@ -819,6 +882,7 @@ export default {
     lineTo = new Map(diveLines(lastRunning, boats));
     setWork(data);
     syncDivers(data);
+    setList();
     setHUD(data);
     lastData = data;
     chest = null; // recounted next frame

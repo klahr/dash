@@ -777,6 +777,10 @@ export const STATE_WORDS = {
 // stateWord is how a tapped diver's card names task t's state.
 export const stateWord = (t) => (t.state === "running" && t.checking ? STATE_WORDS.checking : STATE_WORDS[t.state] || t.state);
 
+// taskLine is task t in the scene's text list, for a screen reader: its
+// title, its project and its state, in the words of its card.
+export const taskLine = (t) => [String(t.title || "").trim() || "Task", t.project || "Project", stateWord(t)].join(", ");
+
 // counts are the HUD's numbers: divers in the water, working, checking
 // (running, their checks running: task.checking), at the safety stop
 // (review and merging) and back on board today (merges today, from the
