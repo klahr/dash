@@ -42,6 +42,42 @@ func TestUnavailableTestsRetryLater(t *testing.T) {
 	}
 }
 
+// The same for a task merging on its own: tests that can't run just now don't
+// send it back to Claude. It waits, is tested again and lands.
+func TestUnavailableTestsRetryLaterForSingleTask(t *testing.T) {
+	slow(t)
+	parallel(t)
+
+	exe := byTitle(t, []string{"a"}, ownFile)
+	flag := filepath.ToSlash(filepath.Join(t.TempDir(), "down"))
+	// main.txt comes in with the merge: the tests pass in review, can't run
+	// the first time they see it, and pass after that.
+	h := newHarness(t, exe, model.Project{Name: "p", MaxAutoFixes: 1,
+		TestCommand: fmt.Sprintf("if test -e main.txt && ! test -e '%s'; then touch '%s'; exit %d; fi",
+			flag, flag, model.TestsUnavailableExit)})
+	h.merges.unavailableRetry = 200 * time.Millisecond
+	td := h.reviewed("a")[0]
+	if td.Checks == nil || !td.Checks.Passed {
+		t.Fatalf("want passing checks in review, got %+v", td.Checks)
+	}
+
+	h.commitOnMain("main.txt", "from main\n")
+	h.approve(td.ID)
+	td = h.waitFor(td.ID, model.StatusMerged)
+	if td.Error != "" || len(td.Feedback) > 0 {
+		t.Errorf("error %q, feedback %q", td.Error, td.Feedback)
+	}
+	if log := h.logOf(td.ID); !strings.Contains(log, "not blaming the task, trying again") {
+		t.Errorf("the log should say it waits to try again:\n%s", log)
+	}
+	if n := testRuns(t, h, td.ID); n != 3 {
+		t.Errorf("tests ran %d times, want 3: in review, unavailable, and again", n)
+	}
+	if n := len(exe.Calls()); n != 1 {
+		t.Errorf("Claude ran %d times, want once", n)
+	}
+}
+
 // A merge waiting to run its tests again says so, and is dropped when the
 // task leaves merging meanwhile: it isn't tested again, nor marked failed.
 func TestUnavailableTestsRetryCancelled(t *testing.T) {
