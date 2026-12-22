@@ -75,6 +75,16 @@ first: a task keeps no past chats, so its chat is deleted for everyone who sees 
 Each task keeps what you were writing in its chat, and its mode (**Ask** or **Rework**), while you
 look at another task.
 
+You can leave a task while its chat is busy:
+
+- A reply still streaming finishes, and is saved. If it fails, your message goes back in that
+  task's box and Dash tells you.
+- If Claude asks for permission in the chat after you opened another task, the answer is no, and
+  Dash tells you.
+- A message still waiting for its files to upload when you open another task isn't sent. It stays
+  in its task's box.
+- An edit of a sent message stays in the box as a new message.
+
 <kbd>Up</kbd> on the first line of the message box shows the message you sent before it, as a
 shell's history does; <kbd>Down</kbd> on the last line goes forward again, back to what you were
 writing. Typing stops the stepping, so an edited message stays as you left it.

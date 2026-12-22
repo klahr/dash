@@ -2,7 +2,7 @@ import { renderMarkdown } from "../editor.js";
 import { $, STICK_SLACK, atEnd, chatSuggestOn, dateTimeText, enterSubmits, entering, fitHeight, followTail, h, ib, ico, plural, whenText } from "./dom.js";
 import * as store from "./store.js";
 import { wsURL } from "./viewport.js";
-import { api, here, on, request } from "./api.js";
+import { api, on, request } from "./api.js";
 import { retryUnlessSignedOut } from "./livesocket.js";
 import { ask, attempt, copy, fail, lockUntilFail, toast } from "./dialogs.js";
 import { attachBox, attachThumb, clip } from "./attachments.js";
@@ -14,7 +14,7 @@ import { CLEAR_COMMANDS, applyChatDelta, backInComposer, cancelTurn, chatCloseRe
 import { closeDetail } from "./detail.js";
 import { canRework, reworkLabel, reworkTodo, takeReviewNext } from "./drawmode.js";
 import { commentsFor } from "./review.js";
-import { keepTodoDraft, loadTodoChat, renderChatBadge, renderChatDots, renderChatHead, renderChatPane, todoChatOwner, viewingChat } from "./chatpane.js";
+import { keepTodoDraft, loadTodoChat, noteTodoChat, renderChatBadge, renderChatDots, renderChatHead, renderChatPane, todoChatOwner, todoChatPrefix, viewingChat } from "./chatpane.js";
 import { timeline } from "./timeline.js";
 import { fmtTokens } from "./runstats.js";
 import { cap, sentence } from "../textcase.js";
@@ -52,6 +52,9 @@ function msgStats(u, end) {
 // savedEnd is when saved answer m ended: its start plus how long it took.
 const savedEnd = (m) => (m.at && m.usage?.duration_ms ? Date.parse(m.at) + m.usage.duration_ms : m.at || null);
 
+// NO_HOME is the home of a chat that is always the same one (see makeChat).
+const NO_HOME = { owner: () => null, keep: () => {}, note: () => {}, unsent: () => {} };
+
 // makeChat drives one conversation UI: a log, its empty state and a composer.
 // target() names where it runs ({prefix, ...fields sent with each turn});
 // it is called once per turn sent, so it may hand out a one-time field (the
@@ -78,9 +81,15 @@ const savedEnd = (m) => (m.at && m.usage?.duration_ms ? Date.parse(m.at) + m.usa
 // mode() (the task chat's switch) names where the composer sends: null for the
 // chat itself, or {text, label, title, placeholder} for the send button's text
 // and labels and the box's placeholder, reply: {text, label, title} for the
-// button once Claude has answered, with send(q, files) when the message
+// button once Claude has answered, with send(q, files, owner) when the message
 // goes elsewhere (Rework): it returns whether it was sent, which empties the
 // composer. c.modeChanged() shows a new mode.
+//
+// home is for a chat shown for one thing after another (the task chat):
+// owner() is the id of the one its composer and conversation belong to now,
+// keep(owner, {q, files}) puts a message back in that one's draft,
+// note(owner, text, {head, tone}) tells the user about its chat, which they
+// may have left, and unsent() runs when a message submitted isn't sent.
 //
 // Its parts share c: the chat's state (history, the turn running as current,
 // its socket, the waiting approvals and the queue), what the chat runs on
@@ -91,12 +100,15 @@ const savedEnd = (m) => (m.at && m.usage?.duration_ms ? Date.parse(m.at) + m.usa
 // chatSocket with chatStreamHandler (the connection, and which runner the
 // chat runs on), chatEdits (with edit: taking back the last turn to edit
 // or retry it) and chatJump (the button to the end of the conversation).
-export function makeChat({ log, empty, form, target, prefix = () => target().prefix || "", actions, clear, scroller = () => log, saved = () => {}, stale = () => {}, resume = false, labels = null, merge = (nodes) => nodes, onRunner = () => {}, onState = () => {}, shell = false, mode = () => null, tasks = null, edit = false }) {
+export function makeChat({ log, empty, form, target, prefix = () => target().prefix || "", actions, clear, scroller = () => log, saved = () => {}, stale = () => {}, resume = false, labels = null, merge = (nodes) => nodes, onRunner = () => {}, onState = () => {}, shell = false, mode = () => null, home = NO_HOME, tasks = null, edit = false }) {
   // waiting: ids of the permission requests the current turn waits on an answer to.
   // queue: messages written while a reply streams ({q, files}), sent together
   // as one message once it's done.
-  // turns numbers the turns sent (see chatSocket).
-  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0, turns: 0 };
+  // turns numbers the turns sent (see chatSocket); answered is the number of the
+  // last one completed in the conversation shown (0: none), which a suggestion must be for.
+  // box counts the times the composer was given something else to hold (another
+  // task's draft, an edit): a message waiting for its uploads isn't sent then.
+  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0, turns: 0, answered: 0, box: 0, home };
   chatView(c, { log, empty, labels, actions, scroller, merge, tasks, prefix });
   const composer = chatComposer(c, { form, mode, shell, clear });
   const turns = chatTurns(c, { stale, onState });
@@ -287,9 +299,10 @@ function chatComposer(c, { form, mode, shell, clear }) {
   let elsewhere = !!mode()?.send;
   c.modeChanged = () => {
     // A message sent elsewhere (Rework) replaces nothing in the chat: an edit
-    // under way ends, with the composer's draft put back, and the pencil goes.
+    // under way ends, its text kept in the composer after the draft from
+    // before it, and the pencil goes.
     const now = !!mode()?.send;
-    if (now) c.endEdit(true);
+    if (now) c.leaveEdit(true);
     if (now !== elsewhere) { elsewhere = now; c.markLast(); }
     c.busyButton(); suggestion.show(); shellMode();
   };
@@ -305,7 +318,7 @@ function chatComposer(c, { form, mode, shell, clear }) {
     }
     c.busyButton();
   };
-  return { input, modeChanged: c.modeChanged, clear: commands.clear, takeDraft: draft.take, putDraft: draft.put, addToDraft: draft.add, attach };
+  return { input, modeChanged: c.modeChanged, clear: commands.clear, takeDraft: draft.take, putDraft: draft.put, addToDraft: draft.add, giveBack: draft.giveBack, attach };
 }
 
 // composerShellMode handles "!" commands: while its text starts with "!",
@@ -342,11 +355,12 @@ function composerSlash(c, shell, clear) {
   return commands;
 }
 
-// composerDraft returns put and take. put fills the composer with a draft
+// composerDraft returns put, take, add and giveBack. put fills the composer with a draft
 // ({q, files}; none empties it). take empties it and returns what it had,
 // the queue folded in (null for nothing): a chat shown for one thing after
 // another (the task chat) keeps each one's draft, and never sends one's
-// queue to another.
+// queue to another. A turn still running is left to finish on its socket
+// (reset follows), which notes what to give back if it fails (see leftTurn).
 function composerDraft(c, input, att, recall, queue, autoGrow) {
   const put = ({ q = "", files = [] } = {}) => {
     recall.end();
@@ -358,7 +372,12 @@ function composerDraft(c, input, att, recall, queue, autoGrow) {
   // Uploads still under way when it takes the draft finish on their own:
   // late(files) gets the files they add, for the draft's owner.
   const take = (late) => {
-    c.endEdit(true);
+    c.box++;
+    const cur = c.current, m = c.history.at(-1);
+    if (cur && !cur.stopping && c.ws && m?.role === "user") {
+      c.ws.left = { cur, turn: cur.turn, owner: c.home.owner(), q: m.content || "", files: m.attachments || [], text: !!cur.content, kept: !!(cur.tasks?.length || cur.images?.length) };
+    }
+    c.leaveEdit(true);
     queue.restore();
     const d = { q: input.value, files: att.items() };
     att.carry()?.then((files) => { if (files.length) late?.(files); });
@@ -370,32 +389,60 @@ function composerDraft(c, input, att, recall, queue, autoGrow) {
     att.set([...att.items(), ...files]);
     c.busyButton();
   };
-  return { put, take, add };
+  // giveBack puts an unanswered message back, ahead of what is written: in
+  // the draft an edit under way will put back, if there is one.
+  const giveBack = ({ q, files }) => {
+    const e = c.editing;
+    if (e) {
+      e.draft = [q, e.draft.trim()].filter(Boolean).join("\n\n");
+      e.files = [...files, ...e.files];
+      return;
+    }
+    recall.end();
+    queue.toComposer([{ q, files }]);
+    c.busyButton();
+  };
+  return { put, take, add, giveBack };
 }
 
 // composerSubmit sends what the composer holds when form is submitted: to
 // Claude, queued while a reply streams, as a slash or shell command, or
 // through mode()'s own send (Rework).
 function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue, commands, draft }) {
-  // modeSending is set while a mode's send (Rework) runs: a second Enter then
-  // does nothing, where it would find the composer empty and send "" (which
-  // opens the Rework sheet) on top of the rework already going.
-  let modeSending = false;
+  // modeSending is the c.box whose message a mode's send (Rework) is sending
+  // (null: none): a second Enter then does nothing, where it would find the
+  // composer empty and send "" (which opens the Rework sheet) on top of the
+  // rework already going. Another task's message doesn't wait for it.
+  let modeSending = null;
+  // uploaded waits for the uploads of the message submitted and answers
+  // whether the composer still holds it. If not (another task was opened, or
+  // an edit begun or ended), it isn't sent: it was kept with what the
+  // composer held then, and the user is told.
+  async function uploaded() {
+    const box = c.box, owner = c.home.owner();
+    await att.settled();
+    if (c.box === box) return true;
+    c.home.unsent();
+    if (c.home.owner() !== owner) c.home.note(owner, "You left the task while its files were uploading. The message is kept in the task's box: send it from there.", { head: "Not sent" });
+    else toast("The message box changed while files were uploading. Check it and send again.", { head: "Not sent" });
+    return false;
+  }
   form.addEventListener("submit", attempt(async (e) => {
     e.preventDefault();
     stopSpeaking(); // a new message stops what is read aloud
     const m = mode();
     if (m?.send) {
-      if (modeSending) return;
-      modeSending = true;
-      try { await sendInMode(m); } finally { modeSending = false; }
+      const box = c.box;
+      if (modeSending === box) return;
+      modeSending = box;
+      try { await sendInMode(m); } finally { if (modeSending === box) modeSending = null; }
       return;
     }
     // With nothing written, only a press of the button stops a reply: Enter in the text field doesn't.
     // A press just after the button turned into Stop is the second click of a
     // double-click on Send: it doesn't stop the reply that click asked for.
     if (c.current && !c.composing()) return stopPressed(e, sendBtn, c.stopSince) ? c.stop() : undefined;
-    await att.settled();
+    if (!await uploaded()) return;
     const files = att.items();
     // An empty composer sends the suggested message, if it shows.
     const q = input.value.trim() || (!c.current && suggestion.shown() ? c.suggestion : "");
@@ -415,20 +462,20 @@ function composerSubmit(c, { form, input, att, mode, sendBtn, suggestion, queue,
   }));
   // sendInMode sends the composer through mode m's own send (Rework).
   async function sendInMode(m) {
-    await att.settled();
+    if (!await uploaded()) return;
     const q = input.value.trim(), files = att.items();
     // The composer empties as it goes, not once the server answers (a second
     // Enter meanwhile sends nothing twice); what wasn't sent comes back.
     if (q || files.length) draft.put();
     // The composer may hold another's draft by the time the send fails (the
     // task chat, shown for another task): what wasn't sent goes to its owner's.
-    const owner = m.owner?.();
+    const owner = c.home.owner();
     let sent = false;
     try {
-      sent = await m.send(q, files);
+      sent = await m.send(q, files, owner);
     } finally {
       if (!sent && (q || files.length)) {
-        if (m.owner && m.owner() !== owner) m.keep(owner, { q, files });
+        if (c.home.owner() !== owner) c.home.keep(owner, { q, files });
         else if (!c.composing()) draft.put({ q, files });
       }
     }
@@ -497,6 +544,7 @@ function chatTurns(c, { stale, onState }) {
       cur.el.remove();
       if (failed) toast(`${cur.reply.lastChild?.textContent || "The reply failed."} Your message is back in the box: send it again.`, { head: "Not sent", tone: "error" });
     }
+    if (!stopped && !failed && kept) c.answered = cur.turn;
     finish(!stopped && !failed && kept);
   };
 
@@ -506,15 +554,8 @@ function chatTurns(c, { stale, onState }) {
     if (c.current) { c.ws = null; finish(); }
     // An edit under way ends: the draft from before it comes back, with the
     // edited text (now a new message to send, or not) after it.
-    if (c.editing) {
-      const edited = c.input.value.trim(), files = c.att.items();
-      c.endEdit(true);
-      if (edited || files.length) {
-        c.input.value = [c.input.value.trim(), edited].filter(Boolean).join("\n\n");
-        c.att.set([...c.att.items(), ...files]);
-        c.autoGrow();
-      }
-    }
+    c.leaveEdit();
+    c.answered = 0; // a suggestion still on its way was for the conversation left
     c.suggest();
     c.recall.end();
     c.history = [...saved];
@@ -572,8 +613,8 @@ function chatTurns(c, { stale, onState }) {
     const ws = c.socket(prefix);
     ws.fields = fields;
     const cur = c.current;
-    // A turn stopped (or replaced) while the socket connects isn't sent.
-    sendWhenOpen(ws, { type: "send", turn: cur.turn, ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }, () => c.current === cur);
+    // A turn stopped (or replaced) while the socket connects isn't sent; one whose task was left is.
+    sendWhenOpen(ws, { type: "send", turn: cur.turn, ...fields, ...(chatSuggestOn() && { suggest: true }), base: c.history.length - 1, messages: c.history.map(wire) }, () => c.current === cur || ws.left?.cur === cur);
   };
 
   // resumeLast answers a question left unanswered in a saved conversation.
@@ -676,16 +717,14 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
       d.text ??= ""; // omitted when empty
       // An abandoned socket (see reset) finishes its reply so the server saves it.
       if (ws !== c.ws) {
-        // Nobody sees its approval requests any more.
-        if (d.kind === "permission") ws.send(JSON.stringify({ type: "permission", id: d.id, decision: "deny" }));
-        if (d.kind === "done" || d.kind === "error" || d.kind === "shell_done") { ws.close(); if (d.kind !== "error") saved(ws.fields); }
-        return;
+        return leftTurn(c, ws, d, saved);
       }
       c.resumeTries = 0; // the connection works again
       if (d.kind === "suggestion") {
-        // Only for an idle, empty composer: a late one (a new turn started, or
-        // the user is writing) is dropped.
-        if (!c.current && !c.composing() && chatSuggestOn() && d.text) c.suggest(d.text);
+        // Only for an idle, empty composer, and the last turn completed in the
+        // conversation shown: a late one (a new turn started, the user is
+        // writing, or another task's chat or a cleared one shows) is dropped.
+        if (d.turn && d.turn === c.answered && !c.current && !c.composing() && chatSuggestOn() && d.text) c.suggest(d.text);
         return;
       }
       // The socket stays open across a stop: what a stopped turn sent before
@@ -698,6 +737,7 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
       onStream(ws, d);
     };
     ws.onclose = async (e) => {
+      if (ws !== c.ws && ws.left) return leftUnanswered(c, ws, chatCloseReason(e) || "The connection was lost.", { closed: true });
       if (ws !== c.ws || !c.current) return;
       const refused = chatCloseReason(e);
       if (refused) {
@@ -744,6 +784,54 @@ function chatSocket(c, { saved, resume, onRunner, onStream }) {
     };
     return ws;
   };
+}
+
+// leftTurn handles message d from an abandoned socket ws (see reset), which
+// closes once its turn is over; saved(fields) is told when the server saved it.
+// ws.left (set by the draft's take) is the turn of a task that was left while
+// it ran; a cleared chat's has none, and its end is nobody's business.
+function leftTurn(c, ws, d, saved) {
+  const left = ws.left;
+  // What a turn stopped before this one still sends isn't this one's.
+  if (left && d.turn && d.turn !== left.turn) return;
+  if (d.kind === "permission") {
+    // Nobody sees its approval requests any more.
+    ws.send(JSON.stringify({ type: "permission", id: d.id, decision: "deny" }));
+    if (left && !left.denied) {
+      left.denied = true; // said once a turn, however many it asks for
+      const what = d.tool === "AskUserQuestion" ? "Claude asked you a question" : `Claude asked to use ${d.tool || "a tool"}`;
+      c.home.note(left.owner, `${what}, but you had left the task, so the answer was no. Ask again from its chat.`, { head: "Request denied" });
+    }
+    return;
+  }
+  if (left && d.kind === "text" && d.text) left.text = true;
+  if (left && d.kind === "tool_result" && !d.is_error && (d.task?.id || d.attachment?.id)) left.kept = true;
+  if (!["done", "error", "stale", "shell_done"].includes(d.kind)) return;
+  // The server saves a reply that is done with something in it, and a failed
+  // one only if it made a task or showed a file (see runClaudeTurn).
+  const failed = d.kind === "error" || d.kind === "stale";
+  if (left && !left.kept && (failed || (d.kind === "done" && !left.text))) {
+    leftUnanswered(c, ws, d.text || "The reply was empty.");
+  } else {
+    if (left && failed) c.home.note(left.owner, sentence(d.text || "The reply failed."), { head: "Reply failed", tone: "error" });
+    if (left || !failed) saved(ws.fields);
+  }
+  ws.left = null;
+  ws.close();
+}
+
+// leftUnanswered puts the message of ws.left, which got no answer (why), back
+// in its task's draft and says so. closed: its connection was lost, so whether
+// a "!" command ran isn't known: that one isn't put back, to not run it twice.
+function leftUnanswered(c, ws, why, { closed = false } = {}) {
+  const left = ws.left;
+  ws.left = null;
+  if (closed && left.cur.shell) {
+    c.home.note(left.owner, `${sentence(why)} Open the task to see whether the command ran.`, { head: "Connection lost", tone: "error" });
+    return;
+  }
+  c.home.keep(left.owner, { q: left.q, files: left.files });
+  c.home.note(left.owner, `${sentence(why)} Your message is back in the task's box: send it again.`, { head: "Not answered", tone: "error" });
 }
 
 // chatRecall steps through the messages sent in this conversation, as a
@@ -867,7 +955,7 @@ function chatQueue(c) {
     render();
     c.send(q, files);
   }
-  return { push, unqueue, restore, drain };
+  return { push, unqueue, restore, drain, toComposer };
 }
 
 // chatStreamHandler returns what handles a message from the chat's current
@@ -929,8 +1017,9 @@ function chatStreamHandler(c) {
 // (Esc or × keeps them), and Retry under the last answer asks for it again.
 // It sets c.markLast() (puts the two on the last turn, while no turn runs),
 // c.editing (the edit under way: {m, draft, files}), c.endEdit(restore)
-// (ends it, with restore putting back what the composer had) and
-// c.resend(q, files) (sends the edited message).
+// (ends it, with restore putting back what the composer had),
+// c.leaveEdit(changed) (ends it, keeping the edited message in the composer
+// too) and c.resend(q, files) (sends the edited message).
 function chatEdits(c, edit, mode) {
   const { input, att, form, log } = c;
   const plain = (m) => m?.role === "user" && !m.shell && !m.action;
@@ -957,6 +1046,7 @@ function chatEdits(c, edit, mode) {
 
   function startEdit(m) {
     if (c.current || mode()?.send || lastTurn()?.q !== m) return;
+    c.box++;
     // Uploads still under way are kept too: they join the draft once it is put back.
     if (!c.editing) { const n = att.pending(); c.editing = { draft: input.value, files: att.items(), late: n ? att.carry() : null, n }; }
     c.editing.m = m;
@@ -977,12 +1067,29 @@ function chatEdits(c, edit, mode) {
     if (!c.editing) return;
     const { draft, files, late, n } = c.editing;
     c.editing = null;
+    c.box++;
     unmark();
     form.classList.remove("editing");
     cancel.hidden = true;
     if (!restore) return;
     input.value = draft;
     att.reset(files);
+    if (late) att.join(late, n);
+    c.autoGrow();
+    c.busyButton();
+  };
+  // leaveEdit ends the edit under way, if any, for something else to show: the
+  // draft from before it comes back, with the edited message (its uploads
+  // under way too) after it. changed: not one that is still as it was sent.
+  c.leaveEdit = (changed = false) => {
+    if (!c.editing) return;
+    const { m } = c.editing, q = input.value.trim(), files = att.items(), n = att.pending(), late = n ? att.carry() : null;
+    endEdit(true);
+    const ids = (list) => list.map((a) => a.id).join();
+    if (changed && !n && q === (m.content || "").trim() && ids(files) === ids(m.attachments || [])) return;
+    if (!q && !files.length && !n) return;
+    input.value = [input.value.trim(), q].filter(Boolean).join("\n\n");
+    att.set([...att.items(), ...files]);
     if (late) att.join(late, n);
     c.autoGrow();
     c.busyButton();
@@ -1098,9 +1205,9 @@ function shellRunner(c) {
     delete fields.review; // a command reviews nothing
     const ws = c.socket(prefix);
     ws.fields = fields;
-    // A command stopped (or replaced) while the socket connects isn't sent.
+    // A command stopped (or replaced) while the socket connects isn't sent; one whose task was left is.
     sendWhenOpen(ws, { type: "shell", id, turn: cur.turn, ...fields, base: c.history.length - 1, messages: c.history.map(wire) },
-      () => c.current === cur && !cur.stopping && (cur.sent = true));
+      () => (c.current === cur || ws.left?.cur === cur) && !cur.stopping && (cur.sent = true));
   }
   // The live output is capped: the saved result keeps its start and end.
   const maxLive = 200_000;
@@ -1423,16 +1530,14 @@ const TODO_MODES = {
     // How the button reads once Claude has answered in the side chat (see chatSendButton).
     reply: { text: "Reply", label: "Reply to Claude in the side chat", title: "Reply to Claude in the side chat: the agent doesn't see it" } },
   rework: { text: "Rework", label: "Rework: send this to the agent", title: "Rework: the agent continues in its worktree with this",
-    placeholder: "Tell the agent what to change", inputLabel: "Rework notes for the agent, which continues in its worktree", send: sendRework,
-    // Notes that failed to go after their task was left go back to its draft.
-    owner: todoChatOwner, keep: keepTodoDraft },
+    placeholder: "Tell the agent what to change", inputLabel: "Rework notes for the agent, which continues in its worktree", send: sendRework },
 };
 // todoModes keeps each task's mode while this page is open, as its draft is
 // kept (see loadTodoChat): rework notes written for one task stay that task's.
 let todoMode = "chat";
 const todoModes = new Map();
-async function sendRework(q, files) {
-  const t = state.todos.get(state.detail);
+async function sendRework(q, files, id) {
+  const t = state.todos.get(id);
   if (!canRework(t)) { setTodoChatMode("chat"); return false; }
   // Nothing written: the Rework sheet, where notes and pictures can be added.
   if (!q && !files.length) return reworkTodo(t);
@@ -1478,16 +1583,19 @@ export const todoChat = makeChat({
   labels: { user: "You · chat only", assistant: "Chat" },
   merge: (nodes, saved) => timeline(nodes, saved),
   // reviewNext marks the turn the Review button sends, which locks the task until it ends.
-  target: () => { const review = takeReviewNext(); return { prefix: here(), todo: state.detail, ...(review && { review }) }; },
-  prefix: () => here(),
+  // The task is the chat's own, not state.detail: a queued message goes out after its pane was closed too.
+  target: () => { const review = takeReviewNext(); return { prefix: todoChatPrefix(), todo: todoChatOwner(), ...(review && { review }) }; },
+  prefix: todoChatPrefix,
+  // A Review that wasn't sent doesn't make the next message one.
+  home: { owner: todoChatOwner, keep: keepTodoDraft, note: noteTodoChat, unsent: takeReviewNext },
   // The server keeps no past chat for a task, and the chat is everyone's who
   // sees the task: clearing it asks first.
   clear: async () => {
-    const id = state.detail;
+    const id = todoChatOwner();
     if (!todoChat.history.length) return;
     if (!await ask({ title: "Clear this task's chat?", body: "It is deleted for everyone who sees this task. This can't be undone.", ok: "Clear", danger: true })) return false;
-    await api("DELETE", `/api/todos/${id}/chat`);
-    if (state.detail !== id) return false;
+    await api("DELETE", `/api/todos/${id}/chat`, null, todoChatPrefix(id));
+    if (todoChatOwner() !== id) return false;
   },
   scroller: () => $("#detail .detail-body"),
   shell: true,
@@ -1499,7 +1607,7 @@ export const todoChat = makeChat({
   // yet) is refused: reload it.
   stale: () => loadTodoChat().catch(fail),
   actions: (answer) => {
-    const t = state.todos.get(state.detail);
+    const t = state.todos.get(todoChatOwner());
     return h("div", { class: "msg-actions" },
       copyIcon(answer),
       t && EDITABLE.includes(t.status) ? ib({ type: "button", class: "msg-act", onclick: attempt(async () => {

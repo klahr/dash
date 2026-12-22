@@ -1,14 +1,14 @@
 import { $, $$, h, ib, ico, resizeHandle } from "./dom.js";
 import * as store from "./store.js";
 import { chatBeside, desktop } from "./viewport.js";
-import { api, request } from "./api.js";
+import { api, here, request } from "./api.js";
 import { attempt, busy, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { chatPage, renderNavActive } from "./nav.js";
 import { baseBranch, projectKey } from "./events.js";
 import { chatProject, renderChatAllBar } from "./allboard.js";
 import { brandedProject, grouped, projectBrand, projectIcon, projectNameEl, projectWhere, selectProject, setBrandVars } from "./projects.js";
-import { openDetail } from "./detail.js";
+import { openDetail, openTodo } from "./detail.js";
 import { chat, chatActions, chatDismissed, chatUnread, makeChat, paneChatState, projectRunnerPickers, runnerPicker, saveChatUnread, todoChat } from "./chat.js";
 import { addWorkerEvent, worker } from "./timeline.js";
 import { fitTerm } from "./terminal.js";
@@ -822,16 +822,31 @@ const todoDrafts = new Map();
 // declaration, not a const: chat.js (which this module imports, and which
 // imports it back) reads it at load, in TODO_MODES, before this module runs.
 export function todoChatOwner() { return todoChatId; }
-// keepTodoDraft adds d ({q, files}) to the kept draft of task id, which isn't
-// the one shown: a Rework that failed after its task was left comes back there.
+// todoChatHomes keeps, by id, where each task whose chat was shown is: the
+// prefix of its Dash, its title, and the toast button that opens it. A chat
+// goes on (a queued message, a reply left streaming) after its task's pane
+// closed or another project was chosen, when state no longer says.
+const todoChatHomes = new Map();
+export function todoChatPrefix(id = todoChatId) { return todoChatHomes.get(id)?.prefix ?? here(); }
+// noteTodoChat is a toast about task id's chat, opening the task unless it is open.
+export function noteTodoChat(id, msg, { head, tone }) {
+  const home = todoChatHomes.get(id);
+  toast(msg, { head: home?.title ? `${head}: ${home.title}` : head, tone, ms: 7000, action: state.detail === id ? null : home?.open });
+}
+// keepTodoDraft adds d ({q, files}) to the draft of task id: a Rework that
+// failed, or a question left unanswered, after its task was left. The draft is
+// in the composer if the task is shown again by now, and kept here if not.
 export function keepTodoDraft(id, d) {
+  if (id === todoChatId) return todoChat.giveBack(d);
   const had = todoDrafts.get(id);
   todoDrafts.set(id, had ? { q: [d.q, had.q].filter((q) => q.trim()).join("\n\n"), files: [...d.files, ...had.files] } : d);
 }
 // todoChatSeq counts loadTodoChat's calls: only the latest one shows what it read.
 let todoChatSeq = 0;
 export async function loadTodoChat() {
-  const id = state.detail, seq = ++todoChatSeq;
+  const id = state.detail;
+  if (!id) return; // its pane was closed: the chat loads again when it opens
+  const seq = ++todoChatSeq;
   // Reopening the todo whose reply is still streaming keeps it on screen.
   // The events file only grows, so the worker's events from while it was closed are those past ours.
   if (todoChatId === id && todoChat.busy) {
@@ -848,6 +863,7 @@ export async function loadTodoChat() {
     d ? todoDrafts.set(owner, d) : todoDrafts.delete(owner);
   }
   todoChatId = id;
+  todoChatHomes.set(id, { prefix: here(), title: state.todos.get(id)?.title, open: openTodo(id) });
   worker.id = null;
   worker.events = worker.live = [];
   todoChat.reset();
