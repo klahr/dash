@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -37,3 +38,6 @@ func killChildrenOnExit() error {
 	}
 	return nil // the handle stays open until the process exits
 }
+
+// stopLeftovers does nothing on Windows: the job object does its work.
+func stopLeftovers(string) (io.Closer, error) { return nil, nil }

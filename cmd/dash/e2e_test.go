@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,7 @@ var bins struct {
 	once       sync.Once
 	dir        string
 	dash, fake string
+	leftovers  io.Closer // held open until this process ends (stopLeftovers)
 	err        error
 }
 
@@ -62,6 +64,11 @@ func buildDash(t *testing.T) (dash, fakeClaude string) {
 	bins.once.Do(func() {
 		if bins.dir, bins.err = os.MkdirTemp(os.Getenv("DASH_TEST_BIN_DIR"), "dash-e2e-"); bins.err != nil {
 			return
+		}
+		var err error
+		if bins.leftovers, err = stopLeftovers(bins.dir); err != nil {
+			// Not fatal: the tests still stop their servers when they finish.
+			fmt.Fprintln(os.Stderr, "dash e2e: servers may outlive a killed test run:", err)
 		}
 		bins.dash = filepath.Join(bins.dir, testbin.Exe("dash"))
 		bins.fake = filepath.Join(bins.dir, "fakebin", testbin.Exe("claude"))

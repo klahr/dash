@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -981,13 +982,23 @@ func TestBrowserChatEditRetry(t *testing.T) {
 // needChrome is the Chrome to test with, or skips the test (see
 // TestBrowserMainFlows). It waits for one of browserSlots first, which the
 // test holds to its end, after its browser and processes are gone.
+//
+// scripts/check.sh runs the browser tests in a step of their own on macOS:
+// its main run sets $DASH_TEST_BROWSER=off, which skips them here, and its
+// browser step sets $DASH_TEST_BROWSER_UNTIL (Unix seconds), after which no
+// more of them start, so that a slow machine leaves some out rather than
+// ending in go test's timeout. leftOut tells the script which.
 func needChrome(t *testing.T) string {
 	t.Helper()
+	if os.Getenv("DASH_TEST_BROWSER") == "off" {
+		t.Skip("DASH_TEST_BROWSER=off")
+	}
 	chrome := findChrome()
 	if chrome == "" {
 		if os.Getenv("DASH_TEST_BROWSER") == "require" {
 			t.Fatal("no Chrome or Chromium found: set DASH_TEST_CHROME")
 		}
+		leftOut(t)
 		if p := firstProgram(macChromes); p != "" {
 			t.Skipf("a full run leaves the browser tests out on a Mac: pick them with -run Browser, or set DASH_TEST_CHROME=%q", p)
 		}
@@ -995,7 +1006,30 @@ func needChrome(t *testing.T) string {
 	}
 	browserSlots <- struct{}{}
 	t.Cleanup(func() { <-browserSlots })
+	if until, err := strconv.ParseInt(os.Getenv("DASH_TEST_BROWSER_UNTIL"), 10, 64); err == nil && time.Now().Unix() >= until {
+		leftOut(t)
+		t.Skip("no time left for this browser test (DASH_TEST_BROWSER_UNTIL)")
+	}
 	return chrome
+}
+
+// leftOut adds the test's name to the file $DASH_TEST_BROWSER_LEFT, if set:
+// go test doesn't print skipped tests, and scripts/check.sh says how many
+// browser tests it left out.
+func leftOut(t *testing.T) {
+	t.Helper()
+	p := os.Getenv("DASH_TEST_BROWSER_LEFT")
+	if p == "" {
+		return
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(t.Name() + "\n")
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // browserSlots limits how many browser tests run at once. Each runs Chrome,
@@ -1056,8 +1090,9 @@ var macChromes = []string{
 
 // browserAsked reports whether this run picks its tests (-run) or requires
 // the browser tests. A full run on a Mac that happens to have Chrome leaves
-// them out: they take 7 minutes on an idle 12-CPU Mac, and beside other
-// tasks' tests they pass go test's 15-minute limit in scripts/check.sh.
+// them out: they take 7 minutes on an idle 12-CPU Mac, and beside the other
+// packages' tests they pass go test's time limit. scripts/check.sh runs them
+// by themselves, after the rest.
 func browserAsked() bool {
 	f := flag.Lookup("test.run")
 	return f != nil && f.Value.String() != "" || os.Getenv("DASH_TEST_BROWSER") == "require"

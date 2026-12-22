@@ -17,7 +17,8 @@
 #
 # Set DASH_TEST_DEADLINE (say 35m) to change when, on macOS, the run stops
 # waiting for test binaries that macOS won't start: 16m after it began.
-# Keep it below the project's Test time limit.
+# Keep it 4 minutes below the project's Test time limit: the browser tests,
+# which run last on macOS, start until then and get 3 minutes more to end.
 set -eu
 cd "$(dirname "$0")/.."
 started=$(date +%s)
@@ -110,6 +111,7 @@ out=$(mktemp)
 status=$(mktemp)
 stuck=$(mktemp)
 gaveup=$(mktemp)
+left=$(mktemp)
 # go test builds its test binaries in here, so the watchdog below knows
 # which processes are this run's.
 gotmp=$(mktemp -d)
@@ -130,7 +132,7 @@ if [ "$(uname -s)" = Darwin ]; then
 	DASH_TEST_BIN_DIR=$GOTMPDIR
 	export DASH_TEST_BIN_DIR
 fi
-trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$gotmp"' EXIT
+trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$left" "$gotmp"' EXIT
 
 # On macOS, syspolicyd checks each new test binary before it starts: it asks
 # Apple's notarization service over the network, one request at a time for
@@ -320,6 +322,12 @@ only_held() {
 	! tests_failed
 }
 
+# On macOS the browser tests have a step of their own, last (see below).
+browser=${DASH_TEST_BROWSER:-}
+if [ "$(uname -s)" = Darwin ]; then
+	DASH_TEST_BROWSER=off
+	export DASH_TEST_BROWSER
+fi
 run_tests ./... | tee "$out"
 # held is set when the watchdog killed a binary that never started: a
 # failing run then says how to keep syspolicyd from checking them at all.
@@ -379,6 +387,98 @@ if command -v node >/dev/null 2>&1; then
 	for f in web/static/*.js web/static/app/*.js scripts/landing-shots/*.mjs scripts/tutorials/*.mjs scripts/tutorials/lib/*.mjs; do
 		node --check "$f"
 	done
+fi
+
+# browser_tests runs cmd/dash's browser tests by themselves. On a Mac they
+# take 7 minutes with nothing beside them; beside the other packages, or
+# another task's browser tests, they starve, fail and pass go test's limit.
+# So they run after the rest, for one checkout at a time on this Mac (a lock
+# in the user's temporary folder), and no test starts past the deadline.
+# The ones left out, for want of time, of Chrome, or because syspolicyd held
+# the binaries, don't fail the run: it says how many. The order is shuffled,
+# so it isn't always the same tests that are left out.
+#
+# The lock is on file descriptor 9, which the tests don't inherit: it goes
+# with this script, however that ends.
+browser_tests() {
+	echo "== browser tests"
+	lock=$(getconf DARWIN_USER_TEMP_DIR)dash-browser-tests.lock
+	exec 9>>"$lock"
+	wait_s=$((deadline - $(date +%s)))
+	if [ "$wait_s" -lt 0 ]; then wait_s=0; fi
+	locked=0
+	lockf -s -t 0 9 2>/dev/null || locked=$?
+	if [ "$locked" = 75 ]; then # EX_TEMPFAIL: held
+		echo "== check.sh: waiting for another checkout's browser tests"
+		locked=0
+		lockf -s -t "$wait_s" 9 || locked=$?
+	fi
+	case "$locked" in
+	0) ;;
+	75)
+		echo "== check.sh: the browser tests did not run: another checkout's ran until the ${deadline_min}m deadline (DASH_TEST_DEADLINE). $browser_hint"
+		return
+		;;
+	*) echo "== check.sh: this Mac's lockf can't lock (exit $locked); running the browser tests without waiting for other checkouts'" ;;
+	esac
+	if [ "$(date +%s)" -ge "$deadline" ]; then
+		echo "== check.sh: the browser tests did not run: no time left before the ${deadline_min}m deadline (DASH_TEST_DEADLINE). $browser_hint"
+		return
+	fi
+	: >"$stuck"
+	: >"$gaveup"
+	DASH_TEST_BROWSER=$browser
+	DASH_TEST_BROWSER_UNTIL=$deadline
+	DASH_TEST_BROWSER_LEFT=$left
+	export DASH_TEST_BROWSER_UNTIL DASH_TEST_BROWSER_LEFT
+	timeout=$((deadline + 180 - $(date +%s)))s
+	run_tests -run '^TestBrowser' -shuffle=on ./cmd/dash 9>&- | tee "$out"
+	if [ "$(cat "$status")" != 0 ]; then
+		if { [ -s "$stuck" ] || [ -s "$gaveup" ]; } && only_held; then
+			echo "== check.sh: the browser tests did not run: macOS's syspolicyd held their binaries at exec. See CONTRIBUTING.md (syspolicyd). $browser_hint"
+			return
+		fi
+		if browser_again; then return; fi
+		echo "== browser tests failed:"
+		grep -E -e '--- FAIL|^FAIL|^panic:|^== check\.sh:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
+		exit 1
+	fi
+	browser_left
+}
+
+# browser_left says how many browser tests were left out, if any.
+browser_left() {
+	if [ -s "$left" ]; then
+		echo "== check.sh: $(wc -l <"$left" | tr -d ' ') browser tests did not run: no Chrome, or no time left before the ${deadline_min}m deadline (DASH_TEST_DEADLINE). $browser_hint"
+	fi
+}
+
+# browser_again runs the browser tests that failed in $out once more, one at
+# a time, and succeeds when they pass: while other tasks load the Mac, a
+# click can miss its deadline in a test that works. It names them, so a flaky
+# test still shows. More than 5 failures, a panic (a timeout) or no time left
+# is a failure as it stands.
+browser_again() {
+	if grep -q '^panic: ' "$out"; then return 1; fi
+	failed=$(sed -n 's/^--- FAIL: \([^ ]*\) .*/\1/p' "$out" | sort -u)
+	count=$(printf '%s\n' "$failed" | grep -c . || true)
+	if [ "$count" -eq 0 ] || [ "$count" -gt 5 ] || [ "$(date +%s)" -ge $((deadline + 60)) ]; then return 1; fi
+	names=$(printf '%s\n' "$failed" | paste -s -d '|' -)
+	echo "== browser tests again, one at a time: $names"
+	: >"$stuck"
+	: >"$gaveup"
+	unset DASH_TEST_BROWSER_UNTIL # one left out now would count as passed
+	DASH_TEST_BROWSERS=1
+	export DASH_TEST_BROWSERS
+	timeout=$((deadline + 180 - $(date +%s)))s
+	run_tests -run "^($names)\$" ./cmd/dash 9>&- | tee "$out"
+	if [ "$(cat "$status")" != 0 ]; then return 1; fi
+	browser_left
+	echo "== check.sh: flaky browser tests, failed once and then passed: $names"
+}
+browser_hint="Run them with: go test -run Browser ./cmd/dash"
+if [ "$(uname -s)" = Darwin ] && [ -z "$short" ] && [ "$browser" != off ]; then
+	browser_tests
 fi
 
 echo "All checks passed."

@@ -99,7 +99,7 @@ When every test binary waits like that, killing them one at a time takes longer 
 start, it stops `go test`, doesn't run them again, and fails with `macOS still holds test binaries
 at exec`. It exits with status 75 (see below) unless a test or another package failed before that.
 If you raise the project's **Test time limit**, raise this one too with
-`DASH_TEST_DEADLINE`:
+`DASH_TEST_DEADLINE`, to 4 minutes less:
 
 ```sh
 DASH_TEST_DEADLINE=35m ./scripts/check.sh
@@ -204,12 +204,22 @@ without one, or when it can't start for a missing system library (CI sets `DASH_
 with `go test -run TestBrowserMainFlows -v ./cmd/dash`; when a step fails it logs the page's
 text and saves a screenshot.
 
-On a Mac, Chrome in `/Applications` is used only when you pick tests with `-run`: a full `go test ./...`
-or `scripts/check.sh` skips the browser tests, which can pass its time limit on a busy Mac. Run
-them yourself after a change to the web client:
+On a Mac, Chrome in `/Applications` is used only when you pick tests with `-run`: a full
+`go test ./...` skips the browser tests. Run them yourself after a change to the web client:
 
 ```sh
 go test -run Browser ./cmd/dash
+```
+
+On a Mac, `scripts/check.sh` runs the browser tests last, by themselves, for one checkout at a time.
+They take about 7 minutes. No browser test starts later than 16 minutes after the script did
+(`DASH_TEST_DEADLINE`), so on a busy Mac some or all are left out. The script then still passes, and
+says at the end how many did not run. When up to 5 browser tests fail, it runs those once more, one
+at a time, and names the ones that then pass as flaky. To give them more time, raise the project's **Test time
+limit**, and set `DASH_TEST_DEADLINE` 4 minutes below it. To leave them out:
+
+```sh
+DASH_TEST_BROWSER=off ./scripts/check.sh
 ```
 
 The browser tests run half as many at once as there are CPUs (a quarter on macOS); set
