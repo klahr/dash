@@ -126,8 +126,11 @@ func TestBrowserVoiceMode(t *testing.T) {
 	b.waitJS("the reply before it runs on", running+` && !!document.querySelector("`+panel+` form button.stop")`)
 	b.run("forget what was said", `e2eSaid.length = 0; true`)
 	b.waitJS("queued again", `e2eSay("w3", "what tasks are waiting now") && e2eHeard("A reply is still running") && `+st("asking")+` && `+queued+` === "what tasks are waiting now" && `+running)
-	// Voice mode covers the page: the script presses Stop.
-	b.run("stop the reply before it", `document.querySelector("`+panel+` form button.stop").click(); true`)
+	// Voice mode covers the page: the script presses Stop. It presses until the
+	// reply stops: a press within STOP_GRACE (chatparts.js) of the button turning
+	// into Stop is ignored as a double-click on Send, and a fast machine gets
+	// here sooner than that. Once stopped, the button is Send, which isn't pressed.
+	b.waitJS("stop the reply before it", `(document.querySelector("`+panel+` form button.stop")?.click(), !document.querySelector("`+panel+` .msg.assistant.pending"))`)
 	b.waitJS("Dash says it wasn't asked, and listens", `e2eHeard("the question wasn't asked") && (e2eEnd(), `+st("listening")+`) && `+queued+` === "" &&
 		!document.querySelector("`+panel+` .msg.assistant.pending") && `+chatUser+`.includes("Hi from the keyboard") &&
 		document.querySelector("`+panel+` textarea").value === "what tasks are waiting now"`)
