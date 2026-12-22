@@ -3,6 +3,7 @@ import { $, fill, h } from "./dom.js";
 import { api } from "./api.js";
 import { ask, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
+import { sentence } from "../textcase.js";
 import { projectKey } from "./events.js";
 import { diffEditDirty } from "./diffedit.js";
 
@@ -124,21 +125,30 @@ export function renderFile() {
     : "Select a project to browse its files.";
 }
 
-export async function openFile(path) {
-  const s = fileSession(), p = state.project;
-  if (!s || s.path === path) return;
-  if (fileDirty(s) && !(await ask({ title: `Discard your changes to ${s.path}?`, ok: "Discard", danger: true }))) return;
+// askDiscard asks before the unsaved changes in s are replaced by opening
+// path; for the open file itself, that reloads it.
+const askDiscard = (s, path) => ask(s.path === path
+  ? { title: `Reload ${path} and discard your changes?`, ok: "Reload", danger: true }
+  : { title: `Discard your changes to ${s.path}?`, ok: "Discard", danger: true });
+
+// openFile opens path in s, project p's session. The file already open is
+// fetched again, as it may have changed since.
+export async function openFile(path, s = fileSession(), p = state.project) {
+  if (!s || (s.path === path && s.saving)) return;
+  if (fileDirty(s) && !(await askDiscard(s, path))) return;
   const isLocal = !!s.local?.has(path);
   // Only the last file asked for opens: a slow answer for one clicked before
   // doesn't replace it (and what is typed in it).
   const seq = s.openSeq = (s.openSeq || 0) + 1;
-  const typed = s.text;
+  const typed = s.text, saves = s.saves;
   const res = await api("GET", `/api/projects/${p.id}/file?path=${encodeURIComponent(path)}${isLocal ? "&local=1" : ""}`, null, p.prefix || "");
   if (s.openSeq !== seq) return;
+  // Saved while it reloaded: what was read may be older than the save.
+  if (s.path === path && s.saves !== saves) return;
   // Typing went on in the open file while this one loaded: ask again before
   // those new edits are replaced.
   if (fileDirty(s) && s.text !== typed) {
-    if (!(await ask({ title: `Discard your changes to ${s.path}?`, ok: "Discard", danger: true }))) return;
+    if (!(await askDiscard(s, path))) return;
     if (s.openSeq !== seq) return;
   }
   const text = res.content ?? "";
@@ -168,14 +178,40 @@ export async function newFile(path, template) {
 async function saveFile() {
   const s = fileSession();
   if (!fileDirty(s) || s.saving) return;
+  const { path } = s, p = state.project;
   s.saving = true;
-  try { await saveFileNow(s); } finally { s.saving = false; }
+  s.saves = (s.saves || 0) + 1;
+  try {
+    await saveFileNow(s, p);
+  } catch (e) {
+    if (e.status !== 409) throw e;
+    // The file changed since it was opened: offer to load it again.
+    toast(sentence(e.message), { tone: "error", action: { label: "Reload", run: () => openFile(path, s, p) } });
+  } finally {
+    s.saving = false;
+  }
 }
 
-async function saveFileNow(s) {
-  const p = state.project;
-  const { path, blob, text } = s;
-  if (s.isLocal) {
+// adoptMerged moves s on to the branch's version of its file once the task
+// it was last saved as is merged: the branch then has the very text the
+// edits here started from, so saving them isn't refused as out of date.
+async function adoptMerged(s, p) {
+  const { path, original } = s;
+  let cur;
+  try {
+    cur = await api("GET", `/api/projects/${p.id}/file?path=${encodeURIComponent(path)}`, null, p.prefix || "");
+  } catch { return; } // a new file not merged yet; for anything else, the save says what is wrong
+  if (s.path === path && s.original === original && cur.content === original) Object.assign(s, { blob: cur.blob, isNew: false });
+}
+
+async function saveFileNow(s, p) {
+  const { path, text, isLocal } = s;
+  if (!isLocal && s.saved) {
+    await adoptMerged(s, p);
+    if (s.path !== path) return; // another file was opened meanwhile
+  }
+  const { blob, isNew } = s;
+  if (isLocal) {
     const res = await api("PUT", `/api/projects/${p.id}/file`, { path, blob, content: text }, p.prefix || "");
     if (s.path === path) { s.original = text; s.blob = res.blob; s.saved = true; }
     if (fileSession() === s) renderFile();
@@ -183,8 +219,8 @@ async function saveFileNow(s) {
     return;
   }
   const title = await ask({
-    title: "Save as a task", input: true, placeholder: `${s.isNew ? "Create" : "Edit"} ${path}`, ok: "Save as task",
-    body: s.isNew ? `${path} is created and committed in its own worktree and goes to review like any other task. Name it, or leave it blank.`
+    title: "Save as a task", input: true, placeholder: `${isNew ? "Create" : "Edit"} ${path}`, ok: "Save as task",
+    body: isNew ? `${path} is created and committed in its own worktree and goes to review like any other task. Name it, or leave it blank.`
       : `The edit to ${path} is committed in its own worktree and goes to review like any other task. Name it, or leave it blank.`,
   });
   if (title == null) return;
