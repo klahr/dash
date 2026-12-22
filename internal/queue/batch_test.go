@@ -245,6 +245,37 @@ func TestFlakyBatchBlamesNobody(t *testing.T) {
 	}
 }
 
+// When the tests can't run (exit 75) while a failed batch's tasks are tested
+// one by one, nobody is blamed: they all wait, try again and land.
+func TestUnavailableWhileFindingCulpritBlamesNobody(t *testing.T) {
+	slow(t)
+	parallel(t)
+
+	titles := []string{"a", "b"}
+	runs := runsLog(t)
+	// In the batch's checkout: the combined run fails, the first run looking
+	// for the culprit can't run, and later ones pass.
+	h := newHarness(t, byTitle(t, titles, ownFile), model.Project{Name: "p", MergeBatch: 2,
+		TestCommand: fmt.Sprintf("pwd >> '%s'; case \"$PWD\" in *_batch*) case $(grep -c _batch '%s') in 1) exit 1;; 2) exit %d;; esac;; esac",
+			runs, runs, model.TestsUnavailableExit)})
+	h.merges.unavailableRetry = 200 * time.Millisecond
+	tds := h.reviewed(titles...)
+	h.approveTogether(tds)
+	for _, td := range tds {
+		td = h.waitFor(td.ID, model.StatusMerged)
+		if len(td.Feedback) != 0 {
+			t.Errorf("%s was blamed: feedback %q", td.Title, td.Feedback)
+		}
+		log := h.logOf(td.ID)
+		for _, want := range []string{"testing its tasks one by one", "not blaming the task, trying again"} {
+			if !strings.Contains(log, want) {
+				t.Errorf("%s's log should contain %q:\n%s", td.Title, want, log)
+			}
+		}
+	}
+	h.drained()
+}
+
 // Tasks that conflict with each other aren't tested together: the later one
 // waits for a later merge (here, sent back to resolve the conflict).
 func TestConflictingTasksAreNotBatchedTogether(t *testing.T) {
