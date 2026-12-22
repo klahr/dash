@@ -394,6 +394,153 @@ function escTask() {
   else closeDetail();
 }
 
+// The keys that scroll half a page or a page, on every page.
+const SCROLL_KEYS = new Set(["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"]);
+
+// escapeKey closes one thing (Esc or q): the first open one, in this order.
+function escapeKey(k) {
+  if (menuOpen()) return setMenu(false);
+  // Picked drafts first (tags.js has the same key; whichever runs first clears them).
+  if (k === "Escape" && state.view === "board" && !state.detail && picking()) return clearPicked();
+  // First out of maximized, then the pane; not while Draw takes its snapshot.
+  if (previewMaxed()) return draw.busy ? undefined : setPreviewMax(false);
+  if (k === "Escape" && pane.open && paneOverlays()) return toggleChatPane(false);
+  if (state.detail) return escTask();
+  if (runWindowOpen()) return draw.busy ? undefined : hideCommitPreview(); // the Run's window: hidden, still running
+  if (cp.sha) return previewingCommit() ? hideCommitPreview() : closeCommit(); // a commit's preview first
+  if (gp.open) return closeGoal();
+  if (dp.open) return closeDeploy();
+  if (cardOpen()) return closeCard();
+  if (state.needs.open) return closeNeed();
+  if (releaseOpen()) return closeReleaseRow();
+}
+
+// detailKey handles the open task's keys.
+async function detailKey(k, n) {
+  const t = state.todos.get(state.detail);
+  if (SCROLL_KEYS.has(k) || ["j", "k", "gg", "G"].includes(k)) return scrollBy(scroller(), k, n);
+  if (["h", "l"].includes(k)) {
+    const panes = ["timeline", "diff"];
+    state.pane = panes[(panes.indexOf(state.pane) + (k === "l" ? 1 : panes.length - 1)) % panes.length];
+    return renderPane();
+  }
+  if (state.pane === "timeline" && k === "i") return todoChat.input.focus();
+  if (t && k === "v" && state.pane === "diff") return toggleViewedKey();
+  if (t && k === "P" && pv.todo === t.id) return startDraw(); // P: pen on the preview (D is Deploy, on the Shell page)
+  if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
+  if (t) await todoKey(t, k);
+}
+
+async function boardKey(k, n, hadCount) {
+  if (!state.project && !state.all) return;
+  const { lane, row } = keys.cur;
+  if (SCROLL_KEYS.has(k)) return scrollBy(scroller(), k, n);
+  switch (k) {
+    case "j": case "ArrowDown": return moveCursor(lane, keys.active ? row + n : row);
+    case "k": case "ArrowUp": return moveCursor(lane, row - n);
+    case "h": case "ArrowLeft": return moveCursor(stepLane(lane, -n), row);
+    case "l": case "ArrowRight": return moveCursor(stepLane(lane, n), row);
+    case "gg": return moveCursor(lane, hadCount ? n - 1 : 0);
+    case "G": return moveCursor(lane, hadCount ? n - 1 : Infinity);
+    case "w": case "b": {
+      const step = k === "w" ? 1 : -1;
+      for (let li = lane + step; li >= 0 && li < laneCount(); li += step) {
+        if (laneTodos(li).length && !laneSkipped(li)) return moveCursor(li, 0);
+      }
+      return;
+    }
+    case "Enter": case "Space": case " ": {
+      // With the cursor hidden (by the mouse, or not shown yet), a key
+      // only shows it: what it was on may have moved.
+      if (!keys.active) return moveCursor(lane, row);
+      const t = cursorTodo();
+      if (parentKey(t, LANES[lane].key)) return; // a group opens or closes in this column (parents.js)
+      if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
+      if (t) return openDetail(t.id);
+      return;
+    }
+    // a approves, as in an open task: only the task under a shown cursor,
+    // in Review. (New task is n.)
+    case "a": {
+      const t = keys.active && cursorTodo();
+      if (t?.status !== "review") throw new Error("Press a on a task in Review to approve it. To make a new task, press n.");
+      return todoKey(t, "a");
+    }
+  }
+  // The task actions (s, x, dd…) act only on a shown cursor's task.
+  if (!keys.active) return moveCursor(lane, row);
+  const t = cursorTodo();
+  if (t) await todoKey(t, k);
+}
+
+// runKey handles the Shell page.
+async function runKey(k) {
+  const cur = state.procs.find((p) => p.id === attached);
+  switch (k) {
+    case "i": case "Enter": return term.focus();
+    case "x":
+      if (!cur?.running || !await ask({ title: "Stop this process?", body: "It is stopped at once.", ok: "Stop", danger: true })) return;
+      await api("DELETE", `/api/processes/${cur.id}`); toast("Stopping"); return;
+    case "R": return startProc({ kind: "web", preset: "run" });
+    case "T": return startProc({ kind: "task", preset: "test" });
+    case "D": return openPipeline(state.project, { at: "envs" });
+    case "!": return openShell();
+  }
+}
+
+// tryKey handles the Shell page at a commit.
+function tryKey(k) {
+  if (k === "i" || k === "Enter") return focusTry();
+}
+
+function historyKey(k, n, hadCount) {
+  const hashes = hist.commits.map((c) => c.hash);
+  switch (k) {
+    case "j": case "ArrowDown": return moveCommit(stepCommit(hashes, cp.sha, n));
+    case "k": case "ArrowUp": return moveCommit(stepCommit(hashes, cp.sha, -n));
+    case "gg": return moveCommit(hadCount ? hashes[Math.min(n, hashes.length) - 1] : hashes[0]);
+    case "G": return moveCommit(hadCount ? hashes[Math.min(n, hashes.length) - 1] : hashes.at(-1));
+    case "r": return refreshHistory();
+    case "P": if (pv.commit) return startDraw(); break; // P: pen on the commit's preview
+  }
+  // With a commit open, the keys that scroll read it.
+  if (SCROLL_KEYS.has(k)) return scrollBy(cp.sha ? commitScroller() : scroller(), k, n);
+}
+
+// The pages that are a list with a pane: step moves the selection, open opens
+// it, ends gives the page gg and G, and scroller is what the scroll keys move
+// (null: the page).
+const LIST_VIEWS = {
+  goals: { step: stepGoal, scroller: () => (gp.open ? $("#gd-body") : null) },
+  // Called through a function: these modules may load after this one.
+  needs: { step: stepNeed, open: openSelected, ends: true, scroller: () => needsScroller() },
+  releases: { step: stepRelease, open: openSelectedRelease, ends: true, scroller: () => releasesScroller() },
+};
+
+function listKey(view, k, n) {
+  const list = LIST_VIEWS[view];
+  switch (k) {
+    case "j": case "ArrowDown": return list.step(n);
+    case "k": case "ArrowUp": return list.step(-n);
+    case "gg": return list.ends && list.step(-Infinity);
+    case "G": return list.ends && list.step(Infinity);
+    case "Enter": case " ": return list.open?.();
+  }
+  if (SCROLL_KEYS.has(k)) return scrollBy(list.scroller() || scroller(), k, n);
+}
+
+// Each page's own keys, after the global ones. A page not here has none, or
+// handles them itself.
+const VIEW_KEYS = {
+  board: boardKey,
+  run: runKey,
+  try: tryKey,
+  history: historyKey,
+  goals: (k, n) => listKey("goals", k, n),
+  needs: (k, n) => listKey("needs", k, n),
+  releases: (k, n) => listKey("releases", k, n),
+};
+
 async function handleNormal(k, n, hadCount) {
   if (sidebarList(document.activeElement) && sidebarKey(k, n, hadCount) !== false) return;
   // An open commit (desktop): n/p step through its files, before n (new
@@ -426,22 +573,7 @@ async function handleNormal(k, n, hadCount) {
     case "m": // the live preview maximized, or back (desktop)
       if ((pv.todo || pv.commit) && desktop.matches && !$("#d-preview").hidden && !runWindowOpen()) return togglePreviewMax();
       break;
-    case "Escape": case "q":
-      if (menuOpen()) return setMenu(false);
-      // Picked drafts first (tags.js has the same key; whichever runs first clears them).
-      if (k === "Escape" && state.view === "board" && !state.detail && picking()) return clearPicked();
-      // First out of maximized, then the pane; not while Draw takes its snapshot.
-      if (previewMaxed()) return draw.busy ? undefined : setPreviewMax(false);
-      if (k === "Escape" && pane.open && paneOverlays()) return toggleChatPane(false);
-      if (state.detail) return escTask();
-      if (runWindowOpen()) return draw.busy ? undefined : hideCommitPreview(); // the Run's window: hidden, still running
-      if (cp.sha) return previewingCommit() ? hideCommitPreview() : closeCommit(); // a commit's preview first
-      if (gp.open) return closeGoal();
-      if (dp.open) return closeDeploy();
-      if (cardOpen()) return closeCard();
-      if (state.needs.open) return closeNeed();
-      if (releaseOpen()) return closeReleaseRow();
-      return;
+    case "Escape": case "q": return escapeKey(k);
     // Permission requests: y allow, A always allow, X deny. (Not n: n is
     // always a new task, so it can't deny by surprise.)
     case "y": case "A": case "X":
@@ -458,125 +590,8 @@ async function handleNormal(k, n, hadCount) {
       break;
   }
 
-  // Detail view.
-  if (state.detail) {
-    const t = state.todos.get(state.detail);
-    if (["j", "k", "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b", "gg", "G"].includes(k)) return scrollBy(scroller(), k, n);
-    if (["h", "l"].includes(k)) {
-      const panes = ["timeline", "diff"];
-      state.pane = panes[(panes.indexOf(state.pane) + (k === "l" ? 1 : panes.length - 1)) % panes.length];
-      return renderPane();
-    }
-    if (state.pane === "timeline" && k === "i") return todoChat.input.focus();
-    if (t && k === "v" && state.pane === "diff") return toggleViewedKey();
-    if (t && k === "P" && pv.todo === t.id) return startDraw(); // P: pen on the preview (D is Deploy, on the Shell page)
-    if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
-    if (t) await todoKey(t, k);
-    return;
-  }
-
-  switch (state.view) {
-    case "board": {
-      if (!state.project && !state.all) return;
-      const { lane, row } = keys.cur;
-      switch (k) {
-        case "j": case "ArrowDown": return moveCursor(lane, keys.active ? row + n : row);
-        case "k": case "ArrowUp": return moveCursor(lane, row - n);
-        case "h": case "ArrowLeft": return moveCursor(stepLane(lane, -n), row);
-        case "l": case "ArrowRight": return moveCursor(stepLane(lane, n), row);
-        case "gg": return moveCursor(lane, hadCount ? n - 1 : 0);
-        case "G": return moveCursor(lane, hadCount ? n - 1 : Infinity);
-        case "ctrl+d": case "ctrl+u": case "ctrl+f": case "ctrl+b": return scrollBy(scroller(), k, n);
-        case "w": case "b": {
-          const step = k === "w" ? 1 : -1;
-          for (let li = lane + step; li >= 0 && li < laneCount(); li += step) {
-            if (laneTodos(li).length && !laneSkipped(li)) return moveCursor(li, 0);
-          }
-          return;
-        }
-        case "Enter": case "Space": case " ": {
-          // With the cursor hidden (by the mouse, or not shown yet), a key
-          // only shows it: what it was on may have moved.
-          if (!keys.active) return moveCursor(lane, row);
-          const t = cursorTodo();
-          if (parentKey(t, LANES[lane].key)) return; // a group opens or closes in this column (parents.js)
-          if (t && k === "Enter" && enterKey(t)) return todoKey(t, enterKey(t));
-          if (t) return openDetail(t.id);
-          return;
-        }
-        // a approves, as in an open task: only the task under a shown cursor,
-        // in Review. (New task is n.)
-        case "a": {
-          const t = keys.active && cursorTodo();
-          if (t?.status !== "review") throw new Error("Press a on a task in Review to approve it. To make a new task, press n.");
-          return todoKey(t, "a");
-        }
-      }
-      // The task actions (s, x, dd…) act only on a shown cursor's task.
-      if (!keys.active) return moveCursor(lane, row);
-      const t = cursorTodo();
-      if (t) await todoKey(t, k);
-      return;
-    }
-    case "run": {
-      const cur = state.procs.find((p) => p.id === attached);
-      switch (k) {
-        case "i": case "Enter": return term.focus();
-        case "x":
-          if (!cur?.running || !await ask({ title: "Stop this process?", body: "It is stopped at once.", ok: "Stop", danger: true })) return;
-          await api("DELETE", `/api/processes/${cur.id}`); toast("Stopping"); return;
-        case "R": return startProc({ kind: "web", preset: "run" });
-        case "T": return startProc({ kind: "task", preset: "test" });
-        case "D": return openPipeline(state.project, { at: "envs" });
-        case "!": return openShell();
-      }
-      return;
-    }
-    case "try": // the Shell page at a commit
-      if (k === "i" || k === "Enter") return focusTry();
-      return;
-    case "history": {
-      const hashes = hist.commits.map((c) => c.hash);
-      switch (k) {
-        case "j": case "ArrowDown": return moveCommit(stepCommit(hashes, cp.sha, n));
-        case "k": case "ArrowUp": return moveCommit(stepCommit(hashes, cp.sha, -n));
-        case "gg": return moveCommit(hadCount ? hashes[Math.min(n, hashes.length) - 1] : hashes[0]);
-        case "G": return moveCommit(hadCount ? hashes[Math.min(n, hashes.length) - 1] : hashes.at(-1));
-        case "r": return refreshHistory();
-        case "P": if (pv.commit) return startDraw(); break; // P: pen on the commit's preview
-      }
-      // With a commit open, the keys that scroll read it.
-      if (["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"].includes(k)) return scrollBy(cp.sha ? commitScroller() : scroller(), k, n);
-      return;
-    }
-    case "goals":
-      switch (k) {
-        case "j": case "ArrowDown": return stepGoal(n);
-        case "k": case "ArrowUp": return stepGoal(-n);
-      }
-      if (["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"].includes(k)) return scrollBy(gp.open ? $("#gd-body") : scroller(), k, n);
-      return;
-    case "needs":
-      switch (k) {
-        case "j": case "ArrowDown": return stepNeed(n);
-        case "k": case "ArrowUp": return stepNeed(-n);
-        case "gg": return stepNeed(-Infinity);
-        case "G": return stepNeed(Infinity);
-        case "Enter": case " ": return openSelected();
-      }
-      if (["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"].includes(k)) return scrollBy(needsScroller() || scroller(), k, n);
-      return;
-    case "releases":
-      switch (k) {
-        case "j": case "ArrowDown": return stepRelease(n);
-        case "k": case "ArrowUp": return stepRelease(-n);
-        case "gg": return stepRelease(-Infinity);
-        case "G": return stepRelease(Infinity);
-        case "Enter": case " ": return openSelectedRelease();
-      }
-      if (["ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b"].includes(k)) return scrollBy(releasesScroller() || scroller(), k, n);
-      return;
-  }
+  if (state.detail) return detailKey(k, n);
+  return VIEW_KEYS[state.view]?.(k, n, hadCount);
 }
 
 // Forms: Ctrl-Enter (⌘-Enter on a Mac) adds to the queue, Ctrl-Shift-Enter or Ctrl-S saves a draft.
