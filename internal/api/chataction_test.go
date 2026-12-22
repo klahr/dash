@@ -157,15 +157,20 @@ func TestProjectChatActionNotes(t *testing.T) {
 // The answer is saved with the tasks it made before the client hears the
 // turn ended, also when it failed or said nothing, so a card's Queue or
 // Discard right away can add its note. A stopped answer is saved too, a
-// moment after the client let go of it.
+// moment after the client let go of it, even if the page hadn't shown its
+// text yet: the draft exists, and needs its card.
 func TestProjectChatTasksSavedBeforeTurnEnds(t *testing.T) {
-	for _, tc := range []struct{ end, last, content string }{
-		{"", "done", "Made it."},
-		{"silent", "done", ""},
-		{"fail", "error", "Made it."},
-		{"wait", "", "Made it."},
+	for _, tc := range []struct {
+		name, end, last, content string
+		unseen                   bool // the page hadn't shown the reply's text when it was stopped
+	}{
+		{name: "done", end: "", last: "done", content: "Made it."},
+		{name: "silent", end: "silent", last: "done", content: ""},
+		{name: "fail", end: "fail", last: "error", content: "Made it."},
+		{name: "stopped", end: "wait", content: "Made it."},
+		{name: "stopped unseen", end: "wait", content: "Made it.", unseen: true},
 	} {
-		t.Run("end="+tc.end, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			s, _, p := boardServer(t)
 			st := raw(s)
 			td, _ := st.CreateTodo(model.Todo{ProjectID: p.ID, Title: "Fix login", Prompt: "x"})
@@ -186,7 +191,7 @@ func TestProjectChatTasksSavedBeforeTurnEnds(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err := conn.WriteJSON(map[string]any{"type": "cancel"}); err != nil {
+				if err := conn.WriteJSON(map[string]any{"type": "cancel", "unseen": tc.unseen}); err != nil {
 					t.Fatal(err)
 				}
 				waitFor(t, "the stopped answer to be saved", func() bool { return len(st.ProjectChat(p.ID, owner.User)) == 2 })
