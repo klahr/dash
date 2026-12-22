@@ -31,7 +31,8 @@ const rowOf = (el) => (grouping() ? el?.closest(".swimlane")?.dataset.project ||
 // another draft's card (GROUP_EDGE keeps its top and bottom for the gap)
 // and the two go under one parent, or the draft joins the group that card
 // is in, or heads. A gap among an open group's drafts puts the draft in that
-// group; a gap anywhere else in Drafts takes it out.
+// group (of its project); the gap after the last of them keeps a draft of the
+// group in it; a gap anywhere else in Drafts takes it out.
 
 // What dropping a todo of a status into a lane does (null = not allowed).
 function dropAction(t, lane) {
@@ -62,8 +63,8 @@ function dropAction(t, lane) {
 const sameDrop = (a, b) => a.kind === b.kind && a.verb === b.verb && a.drop === b.drop && a.status === b.status;
 
 // What is dragged is the task; target is where it would drop: { lane, action, index },
-// in Drafts with parent (the parent the gap is in, "" none), or { group: id }
-// to group with the card id.
+// in Drafts with parent (the parent the gap is in, "" none; unset where the
+// card was), or { group: id } to group with the card id.
 let target = null;
 
 // GROUP_EDGE is the share of a card's height, at its top and at its bottom,
@@ -164,10 +165,12 @@ function moveDrag(x, y) {
     return;
   }
   // Measured where the cards rest, not mid-glide, so the gap doesn't flicker.
-  const items = list ? [...list.children].filter((li) => li !== drag.slot && li !== drag.li) : [];
+  const cards = list ? [...list.children].filter((li) => li !== drag.slot) : [];
+  const items = cards.filter((li) => li !== drag.li);
   const before = dropBefore(items, y);
   target.index = before ? items.indexOf(before) : items.length;
-  if (lane === "draft" && drag.data.status === "draft") target.parent = gapParent(items, target.index);
+  // Back in its own place, a draft stays in its group, or out of one.
+  if (lane === "draft" && drag.data.status === "draft" && target.index !== cards.indexOf(drag.li)) target.parent = gapParent(items, target.index);
   const body = col.querySelector(".col-body");
   if (list) drag.place(list, before);
   else if (body) drag.place(body, body.firstChild);
@@ -190,14 +193,19 @@ function groupTarget(under, y) {
   return y > r.top + edge && y < r.bottom - edge ? card : null;
 }
 
-// gapParent is the parent a gap at index among items (Drafts' list items,
-// not the dragged one's) is in: among its children, or right under its
-// card while open. "" for none.
+// gapParent is the parent the dragged draft gets in a gap at index among
+// items (Drafts' list items, not the dragged one's): among a parent's
+// children, right under its card while open, or after its last child for a
+// draft already in it. "" for none, as in another project's group: a task's
+// parent is in its own project.
 function gapParent(items, index) {
+  const { project_id, parent_id } = drag.data;
   const next = items[index], prev = items[index - 1];
-  if (next?.dataset.parent) return next.dataset.parent;
-  if (prev?.matches(".parent-item[data-open]")) return prev.dataset.id;
-  return "";
+  let id = "";
+  if (next?.dataset.parent) id = next.dataset.parent;
+  else if (prev?.matches(".parent-item[data-open]")) id = prev.dataset.id;
+  else if (parent_id && prev?.dataset.parent === parent_id) id = parent_id;
+  return id && state.todos.get(id)?.project_id === project_id ? id : "";
 }
 
 async function endDrag(t, target) {

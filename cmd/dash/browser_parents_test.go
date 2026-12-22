@@ -9,6 +9,13 @@ import (
 	"github.com/chromedp/chromedp/kb"
 )
 
+// noteParentPUTs keeps the page's requests that change a task's parent in
+// window.parentPUTs.
+const noteParentPUTs = `window.parentPUTs = [];
+	const send = window.fetch;
+	window.fetch = (url, o) => { if (o?.method === "PUT" && /\/parent$/.test(String(url))) window.parentPUTs.push(String(url)); return send(url, o); };
+	true`
+
 // A parent task groups drafts under a header in Drafts that opens and
 // closes (remembered across a reload); a search match inside opens it;
 // dropping a draft onto the middle of a child's card puts it in the parent,
@@ -84,6 +91,36 @@ func TestBrowserParentTasks(t *testing.T) {
 		t.Fatalf("Gamma's parent after the drop: %q, want %q", got, parent.ID)
 	}
 	b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
+
+	// Gamma, the group's last task, picked up and dropped where it was stays
+	// in the group, and so does Alpha dropped after it, at the group's end.
+	b.run("note parent changes", noteParentPUTs)
+	b.run("drop Gamma back in its place", dragJS+fmt.Sprintf(`
+		const src = document.querySelector(%q), r = src.getBoundingClientRect();
+		fire("pointerdown", r.left + 60, r.top + 20, src);
+		fire("pointermove", r.left + 70, r.top + 26);
+		window.e2e = { end: shown(document.querySelector("#board .col[data-lane=draft] .cards")).at(-1).matches(".drop-slot") };
+		fire("pointerup", r.left + 70, r.top + 26);
+		true`, cardSel(c)))
+	b.waitJS("the gap was the group's last place", `window.e2e.end`)
+	b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
+	b.run("drag Alpha to the group's end", dragJS+fmt.Sprintf(`
+		const src = document.querySelector(%q), r = src.getBoundingClientRect();
+		fire("pointerdown", r.left + 60, r.top + 20, src);
+		fire("pointermove", r.left + 70, r.top + 26);
+		const last = document.querySelector(%q).getBoundingClientRect();
+		fire("pointermove", last.left + 80, last.bottom - 3);
+		window.e2e = { end: shown(document.querySelector("#board .col[data-lane=draft] .cards")).at(-1).matches(".drop-slot") };
+		fire("pointerup", last.left + 80, last.bottom - 3);
+		true`, cardSel(a), cardSel(c)))
+	b.waitJS("the gap was after Gamma", `window.e2e.end`)
+	b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
+	b.waitJS("no parent changed", fmt.Sprintf(`window.parentPUTs.length === 0 && %s === "3 drafts"`, bar))
+	for _, id := range []string{a, b2, c} {
+		if got := parentOf(id); got != parent.ID {
+			t.Fatalf("%s's parent after drops at the group's end: %q, want %q", id, got, parent.ID)
+		}
+	}
 
 	// Dragged above the parent's card, out of its list, it leaves it.
 	b.run("drag Gamma out", dragJS+fmt.Sprintf(`
@@ -222,4 +259,46 @@ func TestBrowserParentTasks(t *testing.T) {
 	if got := parentOf(a); got != "" {
 		t.Fatalf("Alpha's parent after Ungroup: %q", got)
 	}
+}
+
+// On the all-projects board's mixed view, a draft dropped among another
+// project's group is only reordered: it isn't offered that group, which the
+// server would refuse.
+func TestBrowserAllBoardDropInOtherProjectsGroup(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	api := h.api
+	var shop struct{ ID string }
+	api.must("POST", "/api/projects", map[string]any{"name": "shop", "remote_url": "https://example.com/shop.git", "runs_on": []string{"any"}}, http.StatusCreated, &shop)
+	draft := func(pid, title string) string {
+		var td struct{ ID string }
+		api.must("POST", "/api/projects/"+pid+"/todos", map[string]any{"title": title, "prompt": "Stay a draft", "priority": 5}, http.StatusCreated, &td)
+		return td.ID
+	}
+	one, two, other := draft(h.project.ID, "One"), draft(h.project.ID, "Two"), draft(shop.ID, "Other")
+	var parent struct{ ID string }
+	api.must("POST", "/api/projects/"+h.project.ID+"/parents", map[string]any{"title": "Login fixes", "ids": []string{one, two}}, http.StatusCreated, &parent)
+
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+	b.do("open All projects", chromedp.Navigate(h.base+"/all"))
+	b.waitCard(other, "draft")
+	b.until("open the group", fmt.Sprintf(`!!document.querySelector(%q)`, cardSel(two)), chromedp.Click(chromedp.CSS(cardSel(parent.ID)+" .parent-toggle")))
+	b.waitJS("the cards settled", `document.getAnimations().every((a) => a.playState !== "running")`)
+	b.run("note parent changes", noteParentPUTs)
+	b.run("drop Other between One and Two", dragJS+fmt.Sprintf(`
+		const src = document.querySelector(%q), r = src.getBoundingClientRect();
+		fire("pointerdown", r.left + 60, r.top + 20, src);
+		fire("pointermove", r.left + 70, r.top + 26);
+		const t = document.querySelector(%q).getBoundingClientRect();
+		fire("pointermove", t.left + 80, t.bottom - 3);
+		window.e2e = { between: document.querySelector(".drop-slot").nextElementSibling?.dataset.id === %q };
+		fire("pointerup", t.left + 80, t.bottom - 3);
+		true`, cardSel(other), cardSel(one), two))
+	b.waitJS("the gap was in the group", `window.e2e.between`)
+	// The parent would be sent once its new place is saved.
+	b.run("wait for a late request", `window.waited = false; setTimeout(() => { window.waited = true; }, 1000); true`)
+	b.waitJS("no parent asked for", `window.waited && window.parentPUTs.length === 0`)
+	b.waitJS("Other on its own", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q).closest("li.child-item")`, cardSel(other), cardSel(other)))
 }

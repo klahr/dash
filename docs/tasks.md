@@ -153,9 +153,11 @@ is highlighted instead of a gap.
   right away and press <kbd>Enter</kbd>, or <kbd>Esc</kbd> to keep it.
 - Onto a group's header, or onto a task in a group: the dragged draft joins that group.
 - Drop it near the top or bottom edge of a card to move it between cards, as before. Dropped
-  among an expanded group's tasks, it joins that group.
+  among an expanded group's tasks, it joins that group, if the group is in the same project.
 - Drag a task out of its group's list, anywhere else in *Drafts*, to take it out. A parent left
-  with one task goes, and that task stands on its own.
+  with one task goes, and that task stands on its own. Right below the group's last task is still
+  in the group: drop it above the group's header or past the next card, or use **⋯**
+  (see [Group without dragging](#group-without-dragging)).
 - On a phone, long-press a card to drag it.
 - Only drafts group by dragging. Dropping on a card in another column moves the card as usual.
 
