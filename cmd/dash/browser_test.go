@@ -23,6 +23,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/testload"
 )
 
 // The web client's main flows, clicked through in headless Chrome against
@@ -1007,25 +1008,11 @@ func browserLimit() int {
 	return max(2, runtime.GOMAXPROCS(0)/2)
 }
 
-// slow stretches a browser step's deadline d on a loaded machine, by
-// whichever is larger: $DASH_TEST_SLOW (a factor, say 3), or how far the
-// load average is over the CPUs (on Linux), up to 4 times. A step that takes
-// a second alone can take a minute with several checkouts' tests at a load
-// of 90 on 16 CPUs. A wait asks again as it goes, as the load changes.
-func slow(d time.Duration) time.Duration {
-	f := 1.0
-	if v, err := strconv.ParseFloat(os.Getenv("DASH_TEST_SLOW"), 64); err == nil && v > f {
-		f = v
-	}
-	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
-		if fields := strings.Fields(string(raw)); len(fields) > 0 {
-			if load, err := strconv.ParseFloat(fields[0], 64); err == nil {
-				f = max(f, min(4, load/float64(runtime.NumCPU())))
-			}
-		}
-	}
-	return time.Duration(float64(d) * f)
-}
+// slow stretches a step's deadline d on a loaded machine (testload.Slow). A
+// step that takes a second alone can take a minute with several checkouts'
+// tests at a load of 90 on 16 CPUs. A wait asks again as it goes, as the
+// load changes.
+func slow(d time.Duration) time.Duration { return testload.Slow(d) }
 
 // signIn signs in to the hub and waits for the board with its project.
 func (b *browser) signIn(h *runnerHub) {
@@ -1548,13 +1535,13 @@ func waitTodo(t *testing.T, api *client, pid, prompt string) string {
 func waitStatus(t *testing.T, api *client, path, status string, ok func(todo) bool) {
 	t.Helper()
 	var td todo
-	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+	for start := time.Now(); ; time.Sleep(100 * time.Millisecond) {
 		td = todo{}
 		api.must("GET", path, nil, http.StatusOK, &td)
 		if td.Status == status && (ok == nil || ok(td)) {
 			return
 		}
-		if td.Status == "failed" && status != "failed" || time.Now().After(deadline) {
+		if td.Status == "failed" && status != "failed" || time.Since(start) > slow(time.Minute) {
 			_, log := api.try("GET", path+"/log", nil)
 			raw, _ := json.Marshal(td)
 			t.Fatalf("%s isn't %s: %s\n%s", path, status, raw, log)

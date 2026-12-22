@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/model"
+	"github.com/klahr/dash/internal/testload"
 )
 
 // ownedHarness is followHarness for a clone the runner made itself: Dash
@@ -214,7 +215,7 @@ func TestTaskCommandsIgnoreInheritedGitDir(t *testing.T) {
 	t.Setenv("GIT_DIR", filepath.Join(clone, ".git", "worktrees", "wt"))
 
 	tmp := filepath.Join(t.TempDir(), "scratch")
-	exit, tail, err := runShell(context.Background(), wt, "git init -q "+sq(tmp), time.Minute, nil, func(string) {})
+	exit, tail, err := runShell(context.Background(), wt, "git init -q "+sq(tmp), testload.Slow(time.Minute), nil, func(string) {})
 	if err != nil || exit != 0 {
 		t.Fatalf("git init: %d %v %s", exit, err, tail)
 	}

@@ -507,7 +507,13 @@ func (s *syncBuffer) String() string {
 // waitTimeout is how long waitFor waits. These tests run real dash processes
 // and, under `go test ./...`, compete for the CPU with every other package's
 // tests, so it is far longer than the few seconds each wait usually takes.
-const waitTimeout = 3 * time.Minute
+// On a loaded machine it stretches (slow), up to maxWaitTimeout: a wait that
+// fails must say so before go test's limit for the package (15 minutes in
+// scripts/check.sh) ends the whole run.
+const (
+	waitTimeout    = 3 * time.Minute
+	maxWaitTimeout = 8 * time.Minute
+)
 
 // waitFor polls ok until it holds. On timeout it fails with the API
 // responses of its last poll and the end of p's log (p may be nil), so the
@@ -517,7 +523,7 @@ func waitFor(t *testing.T, p *proc, what string, ok func() bool) {
 	start := time.Now()
 	polls := pollsOf(t)
 	for polls.reset(); !ok(); polls.reset() {
-		if time.Since(start) > waitTimeout {
+		if time.Since(start) > min(slow(waitTimeout), maxWaitTimeout) {
 			note := fmt.Sprintf("timed out after %s waiting for %s", time.Since(start).Round(time.Second), what)
 			failNotes.Store(t.Name(), note)
 			msg := fmt.Sprintf("%s: %s\nthe last poll's API responses:\n%s", t.Name(), note, polls.get())

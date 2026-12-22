@@ -31,6 +31,13 @@ const quitGrace = 10 * time.Second
 // only set when the command could not run, timed out or was killed for
 // using more memory than the runner allows.
 func runShell(ctx context.Context, dir, command string, timeout time.Duration, env []string, emit func(string)) (exit int, tail string, err error) {
+	return runShellGrace(ctx, dir, command, timeout, quitGrace, env, emit)
+}
+
+// runShellGrace is runShell with its own grace in place of quitGrace, for a
+// test whose command must get to handle SIGQUIT however loaded the machine
+// is.
+func runShellGrace(ctx context.Context, dir, command string, timeout, grace time.Duration, env []string, emit func(string)) (exit int, tail string, err error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -45,7 +52,7 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, e
 	// leave the desktop without CPU (-low-priority).
 	cmd, finish, err := memlimit.Script(ctx, memlimit.ScriptOpts{
 		What: "shell: " + command, Dir: dir, Script: command, Env: env,
-		Signal: syscall.SIGKILL, Grace: quitGrace, MemGroup: "shell",
+		Signal: syscall.SIGKILL, Grace: grace, MemGroup: "shell",
 		LowPriority: true,
 	})
 	if err != nil {

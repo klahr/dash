@@ -200,12 +200,15 @@ with `go test -run TestBrowserMainFlows -v ./cmd/dash`; when a step fails it log
 text and saves a screenshot.
 
 The browser tests run half as many at once as there are CPUs; set `DASH_TEST_BROWSERS=2` to run
-fewer. Their waits stretch with the load average (on Linux, up to 4 times). On a busy machine
-without `/proc/loadavg`, stretch them yourself, for example 3 times:
+fewer. Their waits stretch with the load average (on Linux and macOS, up to 4 times). On a busy
+Windows machine, stretch them yourself, for example 3 times:
 
 ```sh
 DASH_TEST_SLOW=3 go test ./cmd/dash
 ```
+
+When a test needs a deadline for something that starts processes, use `testload.Slow(d)`
+([`internal/testload`](internal/testload)), which stretches it the same way.
 
 ## Code style
 

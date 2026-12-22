@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/klahr/dash/internal/localrun"
+	"github.com/klahr/dash/internal/testload"
 )
 
 // A line over maxShellLine is skipped, with a note, and the output after it
@@ -21,7 +22,7 @@ func TestRunShellKeepsOutputAfterLongLine(t *testing.T) {
 	t.Parallel()
 	cmd := "echo before; head -c 9000000 /dev/zero | tr '\\0' x; echo; echo after"
 	var emitted []string
-	exit, tail, err := runShell(context.Background(), t.TempDir(), cmd, time.Minute, nil, func(l string) { emitted = append(emitted, l) })
+	exit, tail, err := runShell(context.Background(), t.TempDir(), cmd, testload.Slow(time.Minute), nil, func(l string) { emitted = append(emitted, l) })
 	if err != nil || exit != 0 {
 		t.Fatalf("runShell: %d %v", exit, err)
 	}
@@ -48,7 +49,9 @@ func TestRunShellQuitsAtTheTimeLimit(t *testing.T) {
 	// comes before it, and `bash -l` can take longer than any fixed time
 	// limit to get there on a loaded machine.
 	deadline := newExpiringCtx()
-	_, tail, err := runShell(deadline, t.TempDir(), cmd, time.Minute, nil, func(l string) {
+	// The grace is far longer than quitGrace: at low priority on a loaded
+	// machine, bash can need more than that to get to its trap.
+	_, tail, err := runShellGrace(deadline, t.TempDir(), cmd, testload.Slow(time.Minute), testload.Slow(time.Minute), nil, func(l string) {
 		if l == "started" {
 			deadline.expire()
 		}
@@ -67,7 +70,7 @@ func TestRunShellQuitsAtTheTimeLimit(t *testing.T) {
 		cancel()
 	}()
 	var once bool
-	_, tail, err = runShell(ctx, t.TempDir(), cmd, time.Minute, nil, func(l string) {
+	_, tail, err = runShell(ctx, t.TempDir(), cmd, testload.Slow(time.Minute), nil, func(l string) {
 		if l == "started" && !once {
 			once = true
 			close(started)
@@ -114,7 +117,7 @@ func TestRunShellLowPriority(t *testing.T) {
 	t.Parallel()
 	run := func(cmd string) string {
 		t.Helper()
-		exit, tail, err := runShell(context.Background(), t.TempDir(), cmd, time.Minute, nil, func(string) {})
+		exit, tail, err := runShell(context.Background(), t.TempDir(), cmd, testload.Slow(time.Minute), nil, func(string) {})
 		if err != nil || exit != 0 {
 			t.Fatalf("runShell %q: %d %v %s", cmd, exit, err, tail)
 		}
