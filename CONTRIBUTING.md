@@ -86,10 +86,13 @@ time too ([`scripts/exec-gate.sh`](scripts/exec-gate.sh)): each waits only for i
 behind the others. The tests still run side by side once started. On macOS this turns off go
 test's cache.
 
-When `syspolicyd` crashes, or those requests time out, the binaries it was checking don't start. `scripts/check.sh` kills a test binary that is still
-waiting to start after 2 minutes, prints `never started (stuck at exec …)`, waits (up to 5
-minutes) until a new program starts again, and runs those packages once more, linked so that
-each binary is a new file to `syspolicyd`.
+When `syspolicyd` crashes, or those requests time out, the binaries it was checking don't start.
+`scripts/check.sh` kills a test binary that is still waiting to start after 2 minutes, prints
+`never started (stuck at exec …)`, waits (up to 5 minutes) until a new program starts again, and
+runs those packages again, linked so that each binary is a new file to `syspolicyd`. It repeats
+this while binaries are held and there is time. The `dash` and `claude` that the tests in
+[`cmd/dash`](cmd/dash) build get 4 minutes, and then that package runs again too. When another test
+failed as well, nothing runs again.
 
 When every test binary waits like that, killing them one at a time takes longer than the
 **Test time limit**. So 16 minutes after `scripts/check.sh` started, while binaries still wait to
@@ -113,8 +116,9 @@ After each crash, launchd waits longer before it starts `syspolicyd` again: up t
 it has crashed many times in a row. Until then no new program starts on the Mac, not even a signed
 one. `scripts/check.sh` then prints `macOS's syspolicyd isn't running`, kills a test binary that
 is waiting to start after 40 seconds rather than 2 minutes, and fails rather than running those
-packages again. When those are its only failures, it exits with status 75: Dash then tries the
-merge again later instead of sending the task back. See how often it has crashed since the Mac started:
+packages again. When those are its only failures, it exits with status 75, as it does when there is
+no time left to run held packages again: Dash then tries the merge again later instead of sending
+the task back. See how often it has crashed since the Mac started:
 
 ```sh
 launchctl print system/com.apple.security.syspolicy | grep -E 'state|crashes|minimum runtime'

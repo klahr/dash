@@ -18,8 +18,9 @@ import (
 
 // The end-to-end tests (hub*_test.go, browser_test.go) run dash's real
 // binaries. They build them once per package run, into a directory TestMain
-// removes, and run in parallel: each has its own temporary directories and
-// free ports. `go test -short` skips them.
+// removes (or, in scripts/check.sh on macOS, one in $DASH_TEST_BIN_DIR that
+// the script removes), and run in parallel: each has its own temporary
+// directories and free ports. `go test -short` skips them.
 
 func TestMain(m *testing.M) {
 	store.UseMigratedTemplateInTests() // in-process stores; the built dash migrates for real
@@ -31,7 +32,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "dash e2e: servers may outlive a killed test run:", err)
 	}
 	code := testgit.Run(m)
-	if bins.dir != "" {
+	if bins.dir != "" && os.Getenv("DASH_TEST_BIN_DIR") == "" {
 		_ = os.RemoveAll(bins.dir)
 	}
 	os.Exit(code)
@@ -59,7 +60,7 @@ func endToEnd(t *testing.T) {
 func buildDash(t *testing.T) (dash, fakeClaude string) {
 	t.Helper()
 	bins.once.Do(func() {
-		if bins.dir, bins.err = os.MkdirTemp("", "dash-e2e-"); bins.err != nil {
+		if bins.dir, bins.err = os.MkdirTemp(os.Getenv("DASH_TEST_BIN_DIR"), "dash-e2e-"); bins.err != nil {
 			return
 		}
 		bins.dash = filepath.Join(bins.dir, testbin.Exe("dash"))
@@ -68,7 +69,7 @@ func buildDash(t *testing.T) (dash, fakeClaude string) {
 		errs := make([]error, 2)
 		for i, b := range [][2]string{{bins.dash, "."}, {bins.fake, "./testdata/fakeclaude"}} {
 			wg.Go(func() {
-				if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
+				if out, err := exec.Command("go", "build", "-ldflags", os.Getenv("DASH_TEST_LDFLAGS"), "-o", b[0], b[1]).CombinedOutput(); err != nil {
 					errs[i] = fmt.Errorf("go build %s: %v\n%s", b[1], err, out)
 				}
 			})
@@ -95,7 +96,9 @@ func buildDash(t *testing.T) (dash, fakeClaude string) {
 // a minute or more: longer than the 30 seconds dash gives `claude
 // --version` (clicheck.RunTimeout; a dash that finds no claude takes no
 // task), and a large part of the time a test gives a hub to start. Here
-// the check is paid once, before any test runs the binary.
+// the check is paid once, before any test runs the binary. scripts/check.sh
+// kills a binary that still hasn't started after 4 minutes, and knows the
+// tests that failed for it by this error ("run dash once: signal: killed").
 func warmUp(bin string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

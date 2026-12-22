@@ -123,6 +123,13 @@ MINGW* | MSYS* | CYGWIN*)
 	;;
 esac
 export GOTMPDIR
+# On macOS cmd/dash builds the dash and fake claude its end-to-end tests
+# start in here too (see buildDash), and leaves them: the watchdog then sees
+# them, and none is deleted while syspolicyd still scans it (see -work).
+if [ "$(uname -s)" = Darwin ]; then
+	DASH_TEST_BIN_DIR=$GOTMPDIR
+	export DASH_TEST_BIN_DIR
+fi
 trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$gotmp"' EXIT
 
 # On macOS, syspolicyd checks each new test binary before it starts: it asks
@@ -139,6 +146,12 @@ trap 'rm -rf "$out" "$status" "$stuck" "$gaveup" "$gotmp"' EXIT
 # should fail with the reason rather than at the Test time limit.
 # A healthy check takes seconds.
 #
+# The dash and claude that cmd/dash's tests build (in $GOTMPDIR/dash-e2e-*)
+# are checked the same way. They get 4 minutes: they don't go through
+# exec-gate.sh, so each can wait behind the other and one test binary. That
+# is less than the 5 minutes warmUp gives them. Killing one fails the tests
+# that need it, and cmd/dash counts as a package that was held.
+#
 # watch_exec GOTEST watches the go test process GOTEST. Past the deadline,
 # while binaries are stuck at exec, it stops it and every test binary it
 # started, and notes that in $gaveup: the rest would wait just the same.
@@ -149,29 +162,39 @@ watch_exec() {
 	while sleep 20 >/dev/null 2>&1; do
 		now=
 		limit=6
+		down= # set when syspolicyd is down
 		waiting= # set when a binary has been at exec for 40s or more
 		for pid in $(ps -A -o pid=,rss=,time=,command= | awk -v dir="$GOTMPDIR/" '
-			index($4, dir) == 1 && $4 ~ /\.test$/ && $2 < 1024 && $3 ~ /^0:00\.0/ { print $1 }'); do
+			index($4, dir) == 1 && $4 ~ /(\.test|\/dash-e2e-[^\/]*\/(dash|fakebin\/claude))$/ && $2 < 1024 && $3 ~ /^0:00\.0/ { print $1 }'); do
 			n=$(printf '%s\n' $seen | awk -F : -v p="$pid" '$1 == p { n = $2 } END { print n + 1 }')
 			now="$now $pid:$n"
-			if [ "$n" -ge 2 ] && [ "$limit" = 6 ] && syspolicyd_down >/dev/null; then
-				limit=2
+			if [ "$n" -ge 2 ] && [ -z "$down" ] && syspolicyd_down >/dev/null; then
+				down=1
 				if [ -z "$told" ]; then syspolicyd_down; told=1; fi
 			fi
 			if [ "$n" -ge 2 ]; then waiting=1; fi
+			bin=$(ps -o command= -p "$pid" | awk '{ print $1 }')
+			case "$bin" in
+			*/dash-e2e-*) pkg=dash limit=12 ;;
+			*) pkg=$(basename "$bin" .test) limit=6 ;;
+			esac
+			if [ -n "$down" ]; then limit=2; fi
 			if [ "$n" -ge "$limit" ]; then
-				bin=$(ps -o command= -p "$pid" | awk '{ print $1 }')
-				kill -KILL "$pid" 2>/dev/null || continue
+				kill -0 "$pid" 2>/dev/null || continue
+				# Noted before the kill: when this is the last package, go
+				# test ends at once, and run_tests then stops this watchdog.
+				echo "$pkg" >>"$stuck"
 				echo "== check.sh: $(basename "$bin") never started (stuck at exec for $((n * 20))s, macOS's syspolicyd); killed it"
-				basename "$bin" .test >>"$stuck"
+				kill -KILL "$pid" 2>/dev/null || true
 			fi
 		done
 		seen=$now
 		if [ "$(date +%s)" -ge "$deadline" ] && { [ -n "$waiting" ] || [ -s "$stuck" ]; }; then
 			echo "== check.sh: macOS still holds test binaries at exec after ${deadline_min}m; stopping go test before the Test time limit (DASH_TEST_DEADLINE)"
 			echo 1 >"$gaveup"
+			trap '' TERM # run_tests stops this once go test ends: kill them all first
 			kill -TERM "$gotest" 2>/dev/null || true
-			for pid in $(ps -A -o pid=,command= | awk -v dir="$GOTMPDIR/" 'index($2, dir) == 1 && $2 ~ /\.test$/ { print $1 }'); do
+			for pid in $(ps -A -o pid=,command= | awk -v dir="$GOTMPDIR/" 'index($2, dir) == 1 && $2 ~ /(\.test|\/dash-e2e-[^\/]*\/(dash|fakebin\/claude))$/ { print $1 }'); do
 				kill -KILL "$pid" 2>/dev/null || true
 			done
 			return
@@ -268,19 +291,33 @@ run_tests() {
 	kill "$watcher" 2>/dev/null || true
 }
 
+# tests_failed succeeds when a test in $out failed for some other reason than
+# a dash or claude the watchdog killed (warmUp's "run dash once: signal:
+# killed"), or a test binary panicked.
+tests_failed() {
+	awk '
+		/^--- FAIL: / { if (open) bad = 1; open = 1; next }
+		/: run (dash|claude) once: signal: killed/ { open = 0 }
+		/^FAIL/ { if (open) bad = 1; open = 0 }
+		/^panic: / { bad = 1 }
+		END { exit !(bad || open) }' "$out"
+}
+
 run_tests ./... | tee "$out"
 # held is set when the watchdog killed a binary that never started: a
 # failing run then says how to keep syspolicyd from checking them at all.
 held=
-# unavailable is set when every failing package never started because
-# syspolicyd is down: the run then exits 75 (EX_TEMPFAIL), which tells Dash
-# this Mac can't run the tests just now, so it tries again later rather
-# than blaming the change (model.TestsUnavailableExit).
+# unavailable is set when every failing package was held at exec, and can't
+# run again because syspolicyd is down or the deadline has passed: the run
+# then exits 75 (EX_TEMPFAIL), which tells Dash this Mac can't run the tests
+# just now, so it tries again later rather than blaming the change
+# (model.TestsUnavailableExit).
 unavailable=
 if [ -s "$stuck" ] || [ -s "$gaveup" ]; then held=1; fi
 # When the only packages that failed are ones the watchdog killed, run
-# those again: they never got to run their tests.
-if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ] && [ ! -s "$gaveup" ]; then
+# those again: they never got to run their tests. A binary can be held again
+# then, so this repeats while there is time: wait_exec fails past the deadline.
+while [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ] && [ ! -s "$gaveup" ]; do
 	failed=$(awk -F '\t' '$1 == "FAIL" && NF >= 2 { print $2 }' "$out" | sort -u)
 	rerun=
 	for pkg in $failed; do
@@ -291,25 +328,29 @@ if [ "$(cat "$status")" != 0 ] && [ -s "$stuck" ] && [ ! -s "$gaveup" ]; then
 			break
 		fi
 	done
+	if [ -z "$rerun" ] || tests_failed; then break; fi
 	# While syspolicyd is down, running them again would only get them
 	# stuck again, past the Test time limit: stop now, and say why.
-	if [ -n "$rerun" ] && ! wait_exec; then
-		if syspolicyd_down >/dev/null; then unavailable=1; fi
+	if ! wait_exec; then
+		unavailable=1
 		{
 			syspolicyd_down || echo "== check.sh: past the ${deadline_min}m deadline (DASH_TEST_DEADLINE); they would not finish before the Test time limit"
 			echo "== check.sh: not running$rerun again: they would not start either"
 		} | tee -a "$out"
-	elif [ -n "$rerun" ]; then
-		echo "== go test again:$rerun"
-		: >"$stuck"
-		# go test would link the same bytes again, and syspolicyd can keep
-		# holding a file it got stuck on while it lets others through. An
-		# -X for a variable no package has changes only the build ID, so
-		# each binary is a new file to it. Like the first run, this one
-		# starts them through exec-gate.sh (see run_tests).
-		run_tests "-ldflags=-X=checksh.rerun=$$-$(date +%s)" $rerun | tee "$out"
+		break
 	fi
-fi
+	echo "== go test again:$rerun"
+	: >"$stuck"
+	# go test would link the same bytes again, and syspolicyd can keep
+	# holding a file it got stuck on while it lets others through. An
+	# -X for a variable no package has changes only the build ID, so
+	# each binary is a new file to it. buildDash links its binaries with
+	# DASH_TEST_LDFLAGS for the same reason. Like the first run, this one
+	# starts the test binaries through exec-gate.sh (see run_tests).
+	DASH_TEST_LDFLAGS="-X=checksh.rerun=$$-$(date +%s)"
+	export DASH_TEST_LDFLAGS
+	run_tests "-ldflags=$DASH_TEST_LDFLAGS" $rerun | tee "$out"
+done
 if [ "$(cat "$status")" != 0 ]; then
 	echo "== go test failed:"
 	grep -E -e '--- FAIL|^FAIL|^panic:|^== check\.sh:|^[[:space:]]+(running tests:|Test[^ ]* \([0-9])' "$out" || true
@@ -317,7 +358,7 @@ if [ "$(cat "$status")" != 0 ]; then
 		echo "== check.sh: macOS's syspolicyd held test binaries back at exec. Programs started by one in System Settings → Privacy & Security → Developer Tools skip that check: add the terminal, or the Dash runner's dash binary. See CONTRIBUTING.md (syspolicyd)."
 	fi
 	if [ -n "$unavailable" ]; then
-		echo "== check.sh: no test ran, so nothing failed: exiting 75 (this Mac can't run tests just now). Dash tries again later."
+		echo "== check.sh: no test failed, but some could not run: exiting 75 (this Mac can't run tests just now). Dash tries again later."
 		exit 75
 	fi
 	exit 1
