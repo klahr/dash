@@ -42,7 +42,7 @@ import { hideCommitPreview, previewingCommit, runWindowOpen } from "./commitprev
 import { closeGoal, goalsOn, gp, openGoalSheet, stepGoal } from "./goals.js";
 import { closeDeploy, dp } from "./deploys.js";
 import { cardOpen, closeCard } from "./planning.js";
-import { closeNeed, needsScroller, openSelected, openedPerm, stepNeed } from "./needs.js";
+import { closeNeed, needsScroller, openSelected, stepNeed } from "./needs.js";
 import { closeReleaseRow, openPipeline, openSelectedRelease, releaseOpen, releasesScroller, showReleases, stepRelease } from "./releasesview.js";
 import { focusTry, openTry } from "./try.js";
 import { startVoiceMode } from "./voicemode.js";
@@ -578,9 +578,7 @@ async function handleNormal(k, n, hadCount) {
     // Permission requests: y allow, A always allow, X deny. (Not n: n is
     // always a new task, so it can't deny by surprise.)
     case "y": case "A": case "X":
-      // On Needs you: the open item's request.
-      if (state.view === "needs" && !state.detail && openedPerm()) return permKey(k, openedPerm(), "");
-      if (await permKey(k) === false) toast("No permission request waiting");
+      if (await permKey(k) === false) toast("No permission request in view");
       return;
     case "n": case "N":
       // n is a new task (quick sheet), N one with all options (full form).

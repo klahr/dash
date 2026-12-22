@@ -4,7 +4,7 @@ import * as store from "./store.js";
 import { state } from "./state.js";
 import { showView } from "./nav.js";
 import { dictationSupported, fieldControl, speech, stopDictation } from "./dictation.js";
-import { cursorTodo, keys, laneCount, laneTodos, moveCursor, pendingPerm, permKey, todoKey } from "./vim.js";
+import { cursorTodo, keys, laneCount, laneTodos, moveCursor, permKey, todoKey } from "./vim.js";
 import { title } from "./branches.js";
 import { openDetail } from "./detail.js";
 import { toggleChatPane } from "./chatpane.js";
@@ -71,6 +71,12 @@ export function commandOf(result) {
   return id && id !== "stop" && id !== "readall" ? id : null;
 }
 
+// waitingPerm is the request voice mode answers: the open task's, or with none
+// open, the first waiting. Its view covers the page, so what the page shows
+// doesn't matter: Dash says requests as they come, and reads one back before
+// it approves it.
+const waitingPerm = () => state.perms.find((p) => !state.detail || p.todo_id === state.detail) || null;
+
 // runVoiceCommand runs command id for voice mode: { ok, text }, text what it
 // did (a command that changes something) or why it couldn't.
 // ref is what describeCommand read back (approve: the permission request's
@@ -84,6 +90,10 @@ export async function runVoiceCommand(id, ref) {
       const p = state.perms.find((x) => x.id === ref);
       if (!p) return { ok: false, text: "That permission request no longer waits. Nothing was approved." };
       done = (await permKey("y", p)) === true ? undefined : null;
+    } else if (id === "deny") {
+      const p = waitingPerm();
+      if (!p) return { ok: false, text: "No permission request waiting." };
+      done = (await permKey("X", p)) === true ? undefined : null;
     } else if (id === "queue" && ref != null) {
       const t = state.todos.get(ref);
       if (!t) return { ok: false, text: "That draft is gone. Nothing was queued." };
@@ -100,7 +110,7 @@ export async function runVoiceCommand(id, ref) {
 // that changes something ({ text }), or why it can't run ({ error }).
 export function describeCommand(id) {
   if (id === "approve") {
-    const p = pendingPerm();
+    const p = waitingPerm();
     if (!p) return { error: "No permission request waiting." };
     if (isQuestion(p)) return { error: "Claude asked a question. Answer it on the screen." };
     return { text: `Approve: Claude wants to ${speakable(describePerm(p).title).replace(/[.\s]+$/, "")}`, ref: p.id };
@@ -146,7 +156,7 @@ async function queueDraft(t) {
 // answer: the permission request in view, as y / X do.
 async function answer(k) {
   const r = await permKey(k);
-  if (r === false) throw new Error("No permission request waiting.");
+  if (r === false) throw new Error("No permission request in view.");
   return r === true ? undefined : null; // not true: it said why it didn't
 }
 

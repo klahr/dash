@@ -60,8 +60,8 @@ func TestBrowserVoiceCommands(t *testing.T) {
 		[...document.querySelectorAll("#chat-pane .msg.user")].some((m) => m.textContent.includes("Hello voice")) &&
 		[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Heard “Send.”")))`)
 	b.waitJS("open history", `(e2eRec().say("open the history", true), document.querySelector("#view-history").classList.contains("active"))`)
-	b.waitJS("approve with nothing waiting", `(e2eRec().say("approve", true),
-		[...document.querySelectorAll(".toast.error")].some((t) => t.textContent.includes("No permission request waiting")))`)
+	b.waitJS("approve with no request in view", `(e2eRec().say("approve", true),
+		[...document.querySelectorAll(".toast.error")].some((t) => t.textContent.includes("No permission request in view")))`)
 	b.waitJS("open the board", `(e2eRec().say("go to board", true), document.querySelector("#view-board").classList.contains("active"))`)
 	b.until("Esc stops", `e2eRec().state === "aborted" && !document.querySelector(".voice-bar") && document.querySelector("#voice-open").getAttribute("aria-pressed") === "false"`,
 		chromedp.KeyEvent(kb.Escape))

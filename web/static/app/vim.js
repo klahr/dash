@@ -4,6 +4,8 @@ import { api } from "./api.js";
 import { ask, attempt, railOf, toast } from "./dialogs.js";
 import { LANES, projectFirst, state } from "./state.js";
 import { showView } from "./nav.js";
+import { allShows } from "./allboard.js";
+import { openSelected, openedPerm, selectedPerm } from "./needs.js";
 import { cleanup, isHub, loadProjects, openNewProject, openProjects, selectProject } from "./projects.js";
 import { pushDone } from "./board.js";
 import { closable, closeTodo, hasPriority, laneItems, renderBoard, shownTodo, title, toggleMine } from "./branches.js";
@@ -173,16 +175,29 @@ export async function todoKey(t, k) {
   return false; // not a todo key
 }
 
-// y / A / X answer the permission request in view: the open todo's, else the oldest.
-// It returns false when none waits and true when it answered one.
-// pendingPerm is the permission request y / X answer: the open task's, or
-// with none open, the first waiting. null when there's none.
-export const pendingPerm = () => state.perms.find((x) => x.todo_id === state.detail) || (!state.detail && state.perms[0]) || null;
+// permInView is the permission request on screen that y / A / X answer: the
+// open task's, Needs you's open one, or the first in the board's banner
+// (review.js renderPerms). { p, prefix }, prefix the computer p is on
+// (undefined: its project's), or null when none shows.
+function permInView() {
+  let p, prefix;
+  if (state.detail) p = state.perms.find((x) => x.todo_id === state.detail);
+  else if (state.view === "needs") { p = openedPerm(); prefix = ""; }
+  else if (state.view === "board") p = state.perms.find((x) => !state.all || allShows(x.project_id));
+  return p ? { p, prefix } : null;
+}
 
-// p is the request to answer (default: pendingPerm()), on the computer of
-// prefix (Needs you's requests: this one's).
-export async function permKey(k, p = pendingPerm(), prefix = undefined) {
-  if (!p) return false;
+// permKey answers the request in view, or p when given. It returns true when
+// it answered, false when no request is in view, and otherwise nothing: it
+// said why it didn't. A request only selected on Needs you is opened first,
+// as its row doesn't show the command.
+export async function permKey(k, given = null) {
+  const { p, prefix } = given ? { p: given } : permInView() || {};
+  if (!p) {
+    if (state.detail || state.view !== "needs" || !selectedPerm()) return false;
+    openSelected();
+    return toast("Read the request, then answer it");
+  }
   const decision = { y: "allow", A: "always", X: "deny" }[k];
   if (isQuestion(p) && decision !== "deny") return toast("Answer Claude's question in its card");
   if (isSettingsChange(p) && decision === "always") return toast("Settings changes are allowed one at a time");

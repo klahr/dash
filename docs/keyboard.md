@@ -101,6 +101,9 @@ On a live preview, a task's or a commit's in **History**, `P` starts drawing (se
 | `A` | always allow that tool in the project |
 | `X` | deny                                  |
 
+These keys answer only a request on screen: the open task's, the open one on **Needs you**, or the
+first one above the **Board**. Elsewhere they do nothing.
+
 A question from Claude has no key for an answer: answer it in its card. `X` declines it.
 
 ## Code → Shell
@@ -123,7 +126,8 @@ A question from Claude has no key for an answer: answer it in its card. `X` decl
   it or restore it, `r` refresh (fetch origin and show its new commits).
 - **Goals**: `j`/`k` open the next / previous goal, `q`/`Esc` close it.
 - **Needs you**: `j`/`k` next / previous row (with one open, open that one), `gg`/`G` first / last,
-  `Enter` open it, `y`/`A`/`X` allow, always allow or deny its permission request, `q`/`Esc` close it.
+  `Enter` open it, `y`/`A`/`X` allow, always allow or deny the open permission request
+  (on a row that is only selected, they open it first), `q`/`Esc` close it.
 - **Releases**: `j`/`k` next / previous project (with one open, open that one), `gg`/`G` first / last,
   `Enter` open its pipeline, `Ctrl-d`/`Ctrl-u` scroll it, `q`/`Esc` close the open deploy, else the pipeline.
   See [Releases](releases.md).

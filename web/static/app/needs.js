@@ -408,3 +408,5 @@ export const needsScroller = () => (nd().open ? $("#nd-body") : null);
 
 // For the keys: the open item's request, which y, A and X answer.
 export const openedPerm = () => openedNeed()?.perm || null;
+// The request of the row selected while no item is open.
+export const selectedPerm = () => (!nd().open && nd().list.find((n) => needKey(n) === nd().sel)?.perm) || null;

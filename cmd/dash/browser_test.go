@@ -198,7 +198,19 @@ func TestBrowserMainFlows(t *testing.T) {
 	api.must("POST", peer+"/api/projects/"+local.ID+"/todos", map[string]any{"title": "Needs a command", "prompt": "ask permission to run a command", "enqueue": true},
 		http.StatusCreated, &third)
 	b.waitJS("the permission request", `[...document.querySelectorAll("#perm-banner .perm")].some((p) => p.textContent.includes("echo fake-permission-check"))`)
-	b.do("allow the command", chromedp.Click(chromedp.CSS(`#perm-banner .perm button.allow`)))
+	// y answers only a request on screen: not from another page, nor from
+	// Needs you with nothing open (the runner's request isn't listed there).
+	blur := `document.activeElement?.blur(), document.querySelectorAll(".toast").forEach((t) => t.remove()), true`
+	for _, view := range []string{"history", "needs"} {
+		b.until("open "+view, `document.querySelector("#view-`+view+`.active")`, chromedp.Click(chromedp.CSS(`.nav [data-view=`+view+`]`)))
+		b.waitJS("focus off the nav", blur)
+		b.do("press y on "+view, chromedp.KeyEvent("y"))
+		b.waitJS("nothing to answer on "+view, `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("No permission request in view"))`)
+	}
+	b.until("back to the board", `document.querySelector("#view-board.active")`, chromedp.Click(chromedp.CSS(`.nav [data-view=board]`)))
+	b.waitJS("the request still waiting", `!!document.querySelector("#perm-banner .perm")`)
+	b.waitJS("focus off the nav again", blur)
+	b.do("allow the command with y", chromedp.KeyEvent("y"))
 	waitStatus(t, api, peer+"/api/todos/"+third.ID, "review", nil)
 	b.waitCard(third.ID, "review")
 	b.waitJS("the permission request to go", `!document.querySelector("#perm-banner .perm")`)
@@ -568,6 +580,31 @@ func TestBrowserNeedsYou(t *testing.T) {
 	title := func(s string) string {
 		return fmt.Sprintf(`!document.querySelector("#need-detail").hidden && document.querySelector("#nd-title").textContent === %q`, s)
 	}
+	// A permission request listed first: y opens the row selected, to be read
+	// before it is answered, and does nothing on an open item that isn't a
+	// request.
+	list := func(what, change string) {
+		b.waitJS(what, `(import("/app/needs.js").then(async (m) => {
+			const { state } = await import("/app/state.js"), l = state.needs.list;
+			`+change+`
+			m.renderNeeds();
+		}), true)`)
+	}
+	list("add a request", `if (!l.some((n) => n.perm)) l.unshift({ kind: "permission", since: new Date().toISOString(), project_id: l[0].project_id,
+		perm: { id: "e2e-perm", tool: "Bash", input: { command: "echo e2e-needs" } } });`)
+	b.waitJS("the request listed", rows+`.length === 3`)
+	b.do("select the request", chromedp.KeyEvent("j"))
+	b.waitJS("the request selected", rows+`[0]?.classList.contains("selected") && document.querySelector("#need-detail").hidden`)
+	b.do("press y on the selected row", chromedp.KeyEvent("y"))
+	b.waitJS("the request opened, not answered", `!document.querySelector("#need-detail").hidden && document.querySelector("#nd-perm").textContent.includes("echo e2e-needs") &&
+		[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Read the request"))`)
+	b.do("open the review", chromedp.KeyEvent("j"))
+	b.waitJS("the review open", title(needs[0].Todo.Title))
+	b.do("press y on the review", chromedp.KeyEvent("y"))
+	b.waitJS("no request in the open item", `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("No permission request in view"))`)
+	list("close it and take the request out", `m.closeNeed(); state.needs.list = l.filter((n) => !n.perm); state.needs.sel = null;`)
+	b.waitJS("the reviews only", rows+`.length === 2 && document.querySelector("#need-detail").hidden && !document.querySelector("#needs-list .selected")`)
+
 	b.do("press j", chromedp.KeyEvent("j"))
 	b.waitJS("the first row selected", rows+`[0]?.classList.contains("selected")`)
 	b.do("press Enter", chromedp.KeyEvent("\r"))
