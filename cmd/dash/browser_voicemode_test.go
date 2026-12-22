@@ -43,7 +43,8 @@ const fakeHandsFree = `(() => {
 // ending a listen on an error starts another; a microphone that isn't
 // allowed is shown and said; Esc and "exit voice mode" leave and stop
 // listening. What is no command is asked in the project chat at once, can be
-// cancelled, and its answer is read. It fits a phone.
+// cancelled, and its answer is read; behind another reply it is queued, and
+// cancelling it leaves that reply alone. It fits a phone.
 func TestBrowserVoiceMode(t *testing.T) {
 	endToEnd(t)
 	chrome := needChrome(t)
@@ -102,6 +103,34 @@ func TestBrowserVoiceMode(t *testing.T) {
 	b.waitJS("the answer is read", `e2eSay("q3", "what is running right now") && e2eHeard("Hello from the runner")`)
 	b.waitJS("asking ends with the answer", `(e2eEnd(), `+st("listening")+`)`)
 	b.waitJS("a stray word isn't asked", `e2eSay("q4", "hello") && `+text("#vm-note")+`.includes("not a command") && `+st("listening"))
+
+	// Asked while another message's reply streams, the question is queued.
+	// "cancel" takes it out of the queue and leaves that reply running; when
+	// that reply is stopped, Dash says the question wasn't asked, and the
+	// question is in the message box. e2eSaid is emptied before each step:
+	// Dash has said "Question cancelled." above.
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const panel = `#chat-pane .chat-panel:not([hidden])`
+	const queued = `[...document.querySelectorAll("` + panel + ` .chat-queue .queued-body")].map((n) => n.textContent).join("|")`
+	running := `document.querySelectorAll("` + panel + ` .msg.assistant.pending").length === 1 && ` + chatUser + `.includes("Hi from the keyboard")`
+	b.run("send a typed message", `const box = document.querySelector("`+panel+` textarea"); box.value = "Hi from the keyboard"; box.form.requestSubmit(); e2eSaid.length = 0; true`)
+	b.waitJS("its reply streams", running+` && document.querySelector("`+panel+` .msg.assistant.pending").textContent.includes("Hello from the runner")`)
+	b.waitJS("a question behind it is queued", `e2eSay("w1", "what tasks are waiting here") && e2eHeard("A reply is still running") && `+st("asking")+` && `+queued+` === "what tasks are waiting here" && `+running)
+	b.run("forget what was said", `e2eSaid.length = 0; true`)
+	b.waitJS("cancel takes it out of the queue", `e2eSay("w2", "cancel") && e2eHeard("Question cancelled.") && (e2eEnd(), `+st("listening")+`) && `+queued+` === ""`)
+	b.waitJS("the reply before it runs on", running+` && !!document.querySelector("`+panel+` form button.stop")`)
+	b.run("forget what was said", `e2eSaid.length = 0; true`)
+	b.waitJS("queued again", `e2eSay("w3", "what tasks are waiting now") && e2eHeard("A reply is still running") && `+st("asking")+` && `+queued+` === "what tasks are waiting now" && `+running)
+	// Voice mode covers the page: the script presses Stop.
+	b.run("stop the reply before it", `document.querySelector("`+panel+` form button.stop").click(); true`)
+	b.waitJS("Dash says it wasn't asked, and listens", `e2eHeard("the question wasn't asked") && (e2eEnd(), `+st("listening")+`) && `+queued+` === "" &&
+		!document.querySelector("`+panel+` .msg.assistant.pending") && `+chatUser+`.includes("Hi from the keyboard") &&
+		document.querySelector("`+panel+` textarea").value === "what tasks are waiting now"`)
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
 
 	// A network error: it listens again (after a backoff), without a word.
 	b.waitJS("a network error", `(window.e2eFailed ||= (e2eEnd(), e2eRec().fail("network"), e2eRecs.length)) && e2eRecs.length > e2eFailed && e2eRec().state === "listening" && `+vm+`.open && document.querySelector("#vm-error").hidden`)
