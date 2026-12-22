@@ -449,6 +449,15 @@ export function setModelField(f, m) {
   if (m && ![...sel.options].some((o) => o.value === m)) sel.append(h("option", { value: m, "data-custom": "" }, m));
   sel.value = m;
 }
+// setProjectField picks value in a task form's project select. When it isn't
+// one of the options (a draft's project that is gone), the select asks for
+// one instead: nothing is picked until the person does.
+export function setProjectField(sel, value) {
+  sel.querySelector("option[data-ask]")?.remove();
+  const known = !!value && [...sel.options].some((o) => o.value === value);
+  if (!known) sel.prepend(h("option", { value: "", disabled: true, "data-ask": "" }, "Pick a project…"));
+  sel.value = known ? value : "";
+}
 // resizeHandle makes handle (a focusable role="separator") resize panel: drag
 // it, press the arrow keys (Shift for bigger steps) or double-click to reset.
 // edge is the side of panel the handle sits on, "left" or "right". apply(w,

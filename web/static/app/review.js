@@ -23,9 +23,10 @@ export const canComment = (t) => !!t && ["review", "failed"].includes(t.status);
 
 // applyTodo shows the task as the server answered a change to its comments
 // at once; its todo.updated event follows. With viewed, only the files
-// marked viewed changed: the diff as drawn shows that (renderViewed).
+// marked viewed changed: the diff as drawn shows that (renderViewed). A task
+// the board doesn't have (another project opened meanwhile) stays off it.
 function applyTodo(t, { viewed = false } = {}) {
-  if (!t?.id) return;
+  if (!t?.id || !state.todos.has(t.id)) return;
   state.todos.set(t.id, t);
   if (state.detail !== t.id) return;
   if (viewed) renderViewed();
@@ -164,12 +165,13 @@ export function commentRow(c) {
     h("span", { class: "comment-tools" },
       ib({ class: "link", type: "button", "aria-label": `Edit comment on ${c.file} ${linesLabel(c)}`, onclick: edit }, "edit", "Edit"),
       ib({ class: "link", type: "button", "aria-label": `Delete comment on ${c.file} ${linesLabel(c)}`, onclick: attempt(async () => {
-        const id = t.id;
-        applyTodo(await api("DELETE", `/api/todos/${id}/comments/${c.id}`));
+        // Undo may come after another project opened: it goes to this one's computer.
+        const id = t.id, prefix = here(`/api/todos/${id}`);
+        applyTodo(await api("DELETE", `/api/todos/${id}/comments/${c.id}`, null, prefix));
         // Undo adds it again, as a new comment on the same lines.
         toast("Comment deleted", { action: { label: "Undo", run: async () => {
           const { file, side, line, end_line, code, text } = c;
-          applyTodo(await api("POST", `/api/todos/${id}/comments`, { file, side, line, end_line, code, text }));
+          applyTodo(await api("POST", `/api/todos/${id}/comments`, { file, side, line, end_line, code, text }, prefix));
         } } });
       }) }, "trash", "Delete")));
 }
@@ -275,12 +277,13 @@ function moveLegacy(t) {
   const id = t.id;
   if (legacyMoving.has(id) || !store.getJSON("dash.comments", null)?.[id]?.length) return;
   legacyMoving.add(id);
+  const prefix = here(`/api/todos/${id}`); // another project may open meanwhile
   (async () => {
     let res = null;
     for (;;) {
       const c = store.getJSON("dash.comments", null)?.[id]?.[0];
       if (!c) break;
-      res = await api("POST", `/api/todos/${id}/comments`, { file: c.file, side: c.side, line: c.line, code: c.code, text: c.text });
+      res = await api("POST", `/api/todos/${id}/comments`, { file: c.file, side: c.side, line: c.line, code: c.code, text: c.text }, prefix);
       const legacy = store.getJSON("dash.comments", null) || {};
       legacy[id] = (legacy[id] || []).slice(1);
       if (!legacy[id].length) delete legacy[id];

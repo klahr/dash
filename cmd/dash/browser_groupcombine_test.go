@@ -142,14 +142,13 @@ func TestBrowserGroupAndCombineAllProjects(t *testing.T) {
 		};
 		true`)
 
-	// Drafts of two projects: refused, and nothing is asked. The cards have
-	// no pick boxes here, so the page's own pickDrafts picks them.
-	b.run("pick drafts of both projects", fmt.Sprintf(`import("/app/tags.js").then((m) => m.pickDrafts([%q, %q, %q])); true`, appIDs[0], shopIDs[0], shopIDs[1]))
-	b.waitJS("three picked", `/3 selected/.test(document.querySelector("#combine-bar .combine-count")?.textContent)`)
-	b.until("drafts of two projects are refused", `/Pick drafts of one project to group\./.test(document.querySelector("#toasts").textContent)`,
-		chromedp.Click(chromedp.CSS(`#combine-bar .group-combine`)))
+	// Drafts of two projects: refused, and nothing is asked. This board has
+	// no picking (no boxes, no bar), so the page's own code is asked directly.
+	b.run("group drafts of both projects", fmt.Sprintf(`import("/app/groupcombine.js").then((m) => m.groupAndCombine([%q, %q, %q])).catch((e) => { window.e2e.refused = e.message; }); true`, appIDs[0], shopIDs[0], shopIDs[1]))
+	b.waitJS("drafts of two projects are refused", `window.e2e.refused === "Pick drafts of one project to group."`)
 	b.waitJS("no proposal asked for or shown", `window.e2e.asked.length === 0 && !`+sheet)
-	b.until("clear", `document.querySelector("#combine-bar").hidden`, chromedp.Click(chromedp.CSS(`#combine-bar .clear-picks`)))
+	b.run("pick drafts from the page's code", fmt.Sprintf(`import("/app/tags.js").then((m) => { m.pickDrafts([%q, %q]); window.e2e.picked = m.picked.size; }); true`, shopIDs[0], shopIDs[1]))
+	b.waitJS("nothing picked, and no bar", `window.e2e.picked === 0 && document.querySelector("#combine-bar").hidden`)
 
 	// Drafts of one project: that project is asked, and only it changes.
 	b.until("open shop's group's menu", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.CSS(cardSel(shopParent)+" .parent-menu")))

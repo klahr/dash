@@ -1,11 +1,11 @@
 import { mdEditor } from "../editor.js";
 import { sentence } from "../textcase.js";
 import { drafts } from "./sheetdraft.js";
-import { $, $$, h, ib, plural, setModelField } from "./dom.js";
+import { $, $$, h, ib, plural, setModelField, setProjectField } from "./dom.js";
 import { api, here } from "./api.js";
 import { ask, attempt, busy, guardDiscard, toast } from "./dialogs.js";
 import { attachBox } from "./attachments.js";
-import { statusLabel, state } from "./state.js";
+import { projectFirst, statusLabel, state } from "./state.js";
 import { projectKey } from "./events.js";
 import { byPriority, title } from "./branches.js";
 import { agoText } from "../time.js";
@@ -23,14 +23,20 @@ export const promptEditor = mdEditor($("#todo-form").prompt);
 export const todoAttach = attachBox($("#todo-attach"), promptEditor.el, () => draft.changed());
 dictation({ ed: promptEditor }, { place: (b) => $("#todo-refine").before(b), text: true, cls: "btn small attach-btn" });
 
+// formProject is the project the form files a new task into: the one picked
+// in it (null while it asks for one), else the open one.
+export const formProject = () => (pickProject ? state.projects.find((x) => projectKey(x) === $("#todo-form").project.value) || null : state.project);
+// forOpenProject reports whether that is the open project, whose tasks and
+// runners the form's pickers list.
+const forOpenProject = () => !pickProject || (!!state.project && projectKey(state.project) === $("#todo-form").project.value);
+
 // formProjectID is the id of the project the form's task t is in: t's own
 // when editing, else the one picked in the form, else the open one. On the
 // all-projects board state.todos holds every project's tasks, and a task can
 // only depend on or build on one of its own project's (the server refuses others).
 function formProjectID(t) {
   if (t?.project_id) return t.project_id;
-  const picked = pickProject && state.projects.find((x) => projectKey(x) === $("#todo-form").project.value);
-  return (picked || state.project)?.id || "";
+  return (formProject() || state.project)?.id || "";
 }
 const sameProject = (x, pid) => !pid || !x.project_id || x.project_id === pid;
 
@@ -57,7 +63,7 @@ export const depPicker = (() => {
     self = t;
     const opts = depOptions(t, ids);
     // The list is of the open project; a form picking another one can't use it.
-    const usable = !pickProject || projectKey(state.project) === $("#todo-form").project.value;
+    const usable = forOpenProject();
     field.hidden = !usable || !opts.length;
     list.replaceChildren(...opts);
   };
@@ -100,7 +106,7 @@ export const buildOnPicker = (() => {
     const opts = buildOnOptions(t, id);
     sel.replaceChildren(...(opts || []));
     sel.value = id || "";
-    const usable = !pickProject || projectKey(state.project) === $("#todo-form").project.value;
+    const usable = forOpenProject();
     // Building on a task continues its session: not offered for an agent that can't resume one.
     field.hidden = !usable || !opts || (!id && !agentCan(state.project, "resume"));
     field.title = agentCan(state.project, "resume") ? "" : cantSay(state.project, "resume");
@@ -204,7 +210,7 @@ export const runOnPicker = (() => {
   let self = null;
   const reset = (t, id = "") => {
     self = t;
-    const usable = !pickProject || projectKey(state.project) === $("#todo-form").project.value;
+    const usable = forOpenProject();
     const opts = usable ? runOnOptions(state.project, id, t) : null;
     sel.replaceChildren(...(opts || []));
     sel.value = id || "";
@@ -229,7 +235,7 @@ export const preferPicker = (() => {
   const field = $("#todo-prefer-field"), f = $("#todo-form");
   const reset = (prefers = [], wait = 0) => {
     const p = state.project;
-    const usable = !pickProject || projectKey(p) === f.project.value;
+    const usable = forOpenProject();
     field.hidden = !(usable && p && !p.prefix && Array.isArray(state.runners)) && !prefers?.length;
     f.prefers.value = (prefers || []).join(", ");
     f.prefer_wait.value = wait ? String(wait) : "";
@@ -270,13 +276,27 @@ export const tagPicker = (() => {
 
 // The todo form autosaves to this browser while you type; reopening the
 // form (even after a reload or a crash) brings the draft back.
-export const draftKey = (t) => `${projectKey(state.project)}/${t?.id || "new"}`;
+// On the all-projects board a new task's draft is the board's own, whichever
+// task is open: it keeps the project picked for it (draftProject).
+export const draftKey = (t) => `${state.all && !t ? "" : projectKey(state.project)}/${t?.id || "new"}`;
+const draftProject = {
+  read: () => (pickProject ? $("#todo-form").project.value : undefined),
+  write(v) {
+    if (!pickProject) return;
+    const sel = $("#todo-form").project;
+    setProjectField(sel, v);
+    sel.dispatchEvent(new Event("change")); // the pickers follow; it doesn't bubble, so it's no edit
+  },
+};
 // The form's fields as a draft holds them, and back.
 function readForm() {
   const f = $("#todo-form");
   return { title: f.title.value, prompt: f.prompt.value, priority: f.priority.value, model: f.model.value, attachments: todoAttach.items(), depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.list(), prefers: preferPicker.prefers(), prefer_wait: preferPicker.wait() };
 }
-function writeForm(d) {
+// moved: d was for another project than the one picked, whose tasks and
+// runners mean nothing here.
+function writeForm(d, moved = false) {
+  if (moved) d = { ...d, depends_on: [], builds_on: "", run_on: "" };
   const f = $("#todo-form");
   f.title.value = d.title ?? "";
   f.prompt.value = d.prompt ?? "";
@@ -300,6 +320,7 @@ export function setFormModel(m) {
 export const draft = drafts({
   read: readForm,
   write: writeForm,
+  project: draftProject,
   onStatus(st, at) {
     const el = $("#todo-draft");
     if (st === "typing") return;
@@ -352,12 +373,13 @@ $("#todo-clear").addEventListener("click", () => {
   promptEditor.render();
   draft.open(key);
   f.prompt.focus();
-  toast("Cleared", { action: { label: "Undo", run: () => undoClear(before, key) } });
+  toast("Cleared", { action: { label: "Undo", run: () => undoClear(before, key, project) } });
 });
-function undoClear(before, key) {
+function undoClear(before, key, project) {
   if (draftKey(null) !== key) throw new Error("The cleared task was of another project.");
   if ($("#todo-sheet").open && editing) throw new Error("Close the task you are editing first.");
   if (!$("#todo-sheet").open) openTodoForm();
+  draftProject.write(project);
   writeForm(before);
   draft.changed();
   $("#todo-form").prompt.focus();
@@ -408,6 +430,7 @@ $("#todo-split").addEventListener("click", attempt(async () => {
   const btn = $("#todo-split");
   const before = f.prompt.value;
   if (!before.trim()) throw new Error("Write the instructions to split first.");
+  if (!editing && !formProject()) { f.project.focus(); throw new Error(projectFirst()); }
   f.prompt.readOnly = true;
   try {
     await busy(btn, async () => {
@@ -548,7 +571,7 @@ split.sheet.addEventListener("close", attempt(async () => {
   if (action !== "draft" && action !== "queue") return;
   const parts = split.parts;
   for (const p of parts) { p.title = p.title.trim(); p.prompt = p.prompt.trim(); }
-  const project = (pickProject && state.projects.find((x) => projectKey(x) === $("#todo-form").project.value)) || state.project;
+  const project = formProject();
   try {
     await saveSplit(parts, project, action === "queue");
   } catch (e) {

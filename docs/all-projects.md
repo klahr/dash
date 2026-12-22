@@ -68,6 +68,9 @@ on the board, hidden ones included.
 
 **+** in a project's row (Group by project) picks that project.
 
+Text you typed but didn't save comes back with the project you picked for it. If that project is
+gone, pick another one before you save. **+** in a project's row still picks its own project.
+
 ## Project settings
 
 A project's settings open on that project's own board:

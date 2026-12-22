@@ -35,8 +35,11 @@ addEventListener("pagehide", saveAll);
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveAll(); });
 
 // drafts keeps the open form saved under a key while it is being edited.
-// read() returns the form's fields, write(d) fills them.
-export function drafts({ read, write, onStatus }) {
+// read() returns the form's fields, write(d) fills them. project, for a form
+// that picks the project its text is for: { read, write } of that pick. It is
+// kept with the draft and picked again before the fields are filled, but is
+// no change of its own: a form with only a project picked leaves no draft.
+export function drafts({ read, write, onStatus, project = null }) {
   let key = null, timer = null, base = "";
   const snapshot = () => JSON.stringify(read());
   const save = () => {
@@ -47,7 +50,7 @@ export function drafts({ read, write, onStatus }) {
     if (now === base) { draftStore.del(key); return; } // back to what's saved on the server
     // base: what the form opened with, so a restored draft only puts back
     // the fields that were changed in it (see open).
-    if (draftStore.set(key, { ...JSON.parse(now), base: JSON.parse(base), at: Date.now() })) onStatus("saved");
+    if (draftStore.set(key, { ...JSON.parse(now), project: project?.read(), base: JSON.parse(base), at: Date.now() })) onStatus("saved");
   };
   // mine is the draft d to write into the form: of a draft that knows what
   // its form opened with, only the fields changed in it; the others keep
@@ -62,14 +65,24 @@ export function drafts({ read, write, onStatus }) {
   };
   return {
     // open starts editing under key; returns the restored draft, if any.
-    open(k) {
+    // placed: the project was picked for this opening, so it stays, over the
+    // draft's; write's second argument says the draft was for another one.
+    open(k, { placed = false } = {}) {
       key = k;
       live.add(save);
-      base = snapshot();
       const d = draftStore.get(k);
+      const was = project?.read();
+      if (d && !placed) project?.write(d.project);
+      base = snapshot(); // with the project picked: fields can depend on it
       if (!d) { onStatus(""); return null; }
-      write(mine(d));
-      if (snapshot() === base) { draftStore.del(k); onStatus(""); return null; }
+      write(mine(d), placed && d.project !== was);
+      if (snapshot() === base) {
+        draftStore.del(k);
+        if (!placed) project?.write(was);
+        base = snapshot();
+        onStatus("");
+        return null;
+      }
       onStatus("restored", d.at);
       return d;
     },

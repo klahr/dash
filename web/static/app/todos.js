@@ -1,8 +1,8 @@
-import { $, $$, fitHeight, h, resizeHandle } from "./dom.js";
+import { $, $$, fitHeight, h, resizeHandle, setProjectField } from "./dom.js";
 import * as store from "./store.js";
 import { api, here } from "./api.js";
 import { ask, attempt, toast } from "./dialogs.js";
-import { buildOnPicker, depPicker, preferPicker, runOnPicker, tagPicker, draft, draftKey, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
+import { buildOnPicker, depPicker, preferPicker, runOnPicker, tagPicker, draft, draftKey, formProject, promptEditor, setFormModel, split, todoAttach } from "./todoform.js";
 import { projectFirst, state } from "./state.js";
 import { projectKey } from "./events.js";
 import { grouped, projectWhere } from "./projects.js";
@@ -87,10 +87,14 @@ export async function keepMine(base, changes) {
 export let editing = null;
 export let pickProject = false;
 // pick lets you choose the project, for todos made outside a project (the
-// global chat, the all-projects board); project is the one picked first.
+// global chat, the all-projects board); project is the one picked first,
+// over a restored draft's (without it, the draft's own is picked again).
 // text, for a new task, goes into the instructions: after a restored draft's,
 // so the draft isn't lost.
 export function openTodoForm(t = null, { pick = false, project = null, text = "" } = {}) {
+  // Opened again before the last close's event came: keep what that form held
+  // (autosave trails the typing) before the fields are filled anew.
+  draft.close();
   editing = t;
   pickProject = (pick || state.all) && !t;
   const f = $("#todo-form");
@@ -120,7 +124,7 @@ export function openTodoForm(t = null, { pick = false, project = null, text = ""
   preferPicker.reset(t?.prefers || [], t?.prefer_wait || 0);
   tagPicker.reset(t?.tags || []);
   promptEditor.render();
-  draft.open(draftKey(t));
+  draft.open(draftKey(t), { placed: !!project });
   if (text && !t) {
     const kept = f.prompt.value.trim();
     f.prompt.value = kept ? `${kept}\n\n${text}` : text;
@@ -216,12 +220,28 @@ const quickProject = () => (state.all ? allProject($("#quick-project").value) : 
 // the all-projects board, whose Projects filter hides p.
 const hiddenHere = (p) => (state.all && p && !allShows(p.id) ? ` · ${p.name} is hidden on this board` : "");
 // The project picked: what it needs (a runner) is said under the title.
-$("#quick-project").addEventListener("change", () => showRunnerNeeded($("#quick-runner-note"), quickProject()));
+$("#quick-project").addEventListener("change", () => { showRunnerNeeded($("#quick-runner-note"), quickProject()); quickDraft.changed(); });
+// needQuickProject is quickProject; without one it says to pick one.
+function needQuickProject() {
+  const p = quickProject();
+  if (p) return p;
+  if (state.all) $("#quick-project").focus();
+  throw new Error(projectFirst());
+}
 const quickDraft = drafts({
   read: () => ({ texts: quickFields().map((r) => r.value).filter((v) => v.trim()) }),
   write(d) {
     quick.rows.replaceChildren();
     (d.texts || []).forEach((t) => quickAddRow(null, t));
+  },
+  // By the field, not state.all: a switch of project changes that before the sheet's close is handled.
+  project: {
+    read: () => ($("#quick-project-field").hidden ? undefined : $("#quick-project").value),
+    write(id) {
+      if ($("#quick-project-field").hidden) return;
+      setProjectField($("#quick-project"), id);
+      showRunnerNeeded($("#quick-runner-note"), quickProject());
+    },
   },
   onStatus() {},
 });
@@ -229,7 +249,7 @@ const quickDraft = drafts({
 // openQuickAdd opens the quick sheet with its saved draft, if any, and texts
 // (what a failed save gives back) after it.
 // On the all-projects board the sheet has a Project field: project, else
-// the one allboard.js's newTaskProject picks (the chat pane's project comes
+// the restored draft's, else the one allboard.js's newTaskProject picks (the chat pane's project comes
 // right after the open task's).
 export function openQuickAdd(texts = [], project = null) {
   if (!state.project && !(state.all && allProjects().length)) return toast(projectFirst(), true);
@@ -245,7 +265,7 @@ export function openQuickAdd(texts = [], project = null) {
   $("#quick-bigger").hidden = state.all || !biggerChoices(p).length;
   quick.sheet.returnValue = "";
   quick.sheet.showModal();
-  quickDraft.open(quickDraftKey()); // with no rows yet, the base is "nothing typed"
+  quickDraft.open(quickDraftKey(), { placed: !!project }); // with no rows yet, the base is "nothing typed"
   const given = texts.filter((t) => t.trim());
   given.forEach((t) => quickAddRow(null, t));
   if (!quickFields().length) quickAddRow();
@@ -282,8 +302,7 @@ async function submitQuick(enqueue) {
     quickFields().filter((r) => r.value.trim())[bare]?.focus();
     throw new Error("Say what Claude should do, not only tags.");
   }
-  const p = quickProject();
-  if (!p) throw new Error(projectFirst());
+  const p = needQuickProject();
   // The text is in hand: forget the draft now (so opening the sheet while
   // this saves doesn't bring it back); a failed save opens the sheet again
   // with what wasn't saved, which drafts it again.
@@ -330,7 +349,7 @@ export function showNewTasks(lane, ids) {
 function quickMore() {
   const tasks = quickTexts().map(quickTags);
   const text = tasks.map((x) => x.text).filter(Boolean).join("\n\n");
-  const p = state.all ? quickProject() : null;
+  const p = state.all ? needQuickProject() : null;
   quick.sheet.close("more");
   openTodoForm(null, { project: p });
   const tags = tasks.flatMap((x) => x.tags).reduce((list, x) => addTag(list, x).tags, tagPicker.list());
@@ -375,7 +394,7 @@ $("#quick-form").addEventListener("submit", (e) => {
   attempt(submitQuick)(e.submitter?.value === "queue");
 });
 $("#quick-another").addEventListener("click", () => quickAddRow(quickFields().at(-1)));
-$("#quick-more").addEventListener("click", quickMore);
+$("#quick-more").addEventListener("click", attempt(quickMore));
 // Something bigger? A menu in both task dialogs, of what isn't a task: New
 // goal… (what was typed becomes what the goal is to get done) and Write a
 // feature brief (what was typed is the idea; the brief goes onto a new
@@ -432,6 +451,13 @@ $("#todo-sheet").addEventListener("close", attempt(async () => {
     if (draft.has(draftKey(editing)) && !kept) toast("Your draft is kept; open the form again to continue");
     return;
   }
+  // A new task without a project (its draft's is gone): the form stays, to pick one.
+  if (!editing && !formProject()) {
+    $("#todo-sheet").returnValue = "";
+    $("#todo-sheet").showModal();
+    if (pickProject) $("#todo-form").project.focus();
+    throw new Error(projectFirst());
+  }
   // The text is in hand: forget the draft now, so opening the form while
   // this saves starts clean; a failed save drafts it again.
   const redraft = draft.take();
@@ -453,7 +479,7 @@ async function saveTodoForm(action) {
   const f = $("#todo-form"), t = editing;
   const body = { title: f.title.value.trim(), prompt: f.prompt.value.trim(), priority: levelPriority(f.priority.value, t?.priority), model: f.model.value, depends_on: depPicker.ids(), builds_on: buildOnPicker.value(), run_on: runOnPicker.value(), tags: tagPicker.value(),
     prefers: preferPicker.prefers(), prefer_wait: preferPicker.wait() };
-  const p = !t && ((pickProject && state.projects.find((x) => projectKey(x) === f.project.value)) || state.project);
+  const p = !t && formProject();
   if (!t && !body.title && !body.prompt) throw new Error("Add a title or instructions before saving.");
   const attached = todoAttach.take();
   body.attachments = await attached();

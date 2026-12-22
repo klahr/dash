@@ -1,5 +1,5 @@
 import { $, h, ico, plural } from "./dom.js";
-import { api } from "./api.js";
+import { api, here } from "./api.js";
 import { attempt, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { isTyping } from "./vim.js";
@@ -53,6 +53,7 @@ function sameProject() {
   boardFilter.tags = [];
   boardFilter.q = "";
   picked.clear();
+  selecting = false;
 }
 
 // filtering reports whether the search or the tag filter narrows the
@@ -209,14 +210,15 @@ export function clearPicked() {
 
 // renderCombineBar shows "N selected · Select all · Queue · Combine · Group &
 // combine · Clear" while picking (only drafts that are still drafts count);
-// Combine from two on, Group & combine (groupcombine.js) from three.
+// Combine from two on, Group & combine (groupcombine.js) from three. Never on
+// the all-projects board: drafts are picked on their own project's.
 export function renderCombineBar() {
   sameProject();
   for (const id of [...picked]) if (state.todos.get(id)?.status !== "draft") picked.delete(id);
   const bar = $("#combine-bar");
   const n = picked.size;
   if (n) selecting = false; // the ticks keep it going; none left ends it
-  const on = n > 0 || selecting;
+  const on = !state.all && (n > 0 || selecting);
   document.body.classList.toggle("picking", on);
   bar.hidden = !on;
   if (!on) { bar.replaceChildren(); return; }
@@ -237,8 +239,9 @@ async function queuePicked() {
   picked.clear();
   renderBoard();
   let bad = 0;
+  const prefix = here(); // another project may open while they are queued
   for (const id of ids) {
-    try { await api("POST", `/api/todos/${id}/enqueue`); } catch { bad++; }
+    try { await api("POST", `/api/todos/${id}/enqueue`, null, prefix); } catch { bad++; }
   }
   toast(bad ? `Queued ${ids.length - bad}, ${bad} failed` : `Queued ${plural(ids.length, "task")}`);
 }
@@ -262,7 +265,7 @@ export function pickDrafts(ids) {
   for (const id of ids) {
     const t = state.todos.get(id);
     if (t?.status !== "draft" || t.kind === "parent") continue;
-    picked.add(id);
+    if (!state.all) picked.add(id); // the all-projects board has no picking
     if (t.parent_id) state.revealed.add(t.parent_id); // its parent opens (parents.js)
   }
   boardFilter.tags = [];
