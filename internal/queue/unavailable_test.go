@@ -1,7 +1,9 @@
 package queue
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,6 +39,75 @@ func TestUnavailableTestsRetryLater(t *testing.T) {
 		if log := h.logOf(td.ID); strings.Contains(log, "testing it on its own") {
 			t.Errorf("%s was tested on its own to find a culprit:\n%s", td.Title, log)
 		}
+	}
+}
+
+// A merge waiting to run its tests again says so, and is dropped when the
+// task leaves merging meanwhile: it isn't tested again, nor marked failed.
+func TestUnavailableTestsRetryCancelled(t *testing.T) {
+	slow(t)
+	parallel(t)
+
+	runs := runsLog(t)
+	h := newHarness(t, byTitle(t, []string{"a"}, ownFile), model.Project{Name: "p",
+		TestCommand: fmt.Sprintf("echo run >> '%s'; exit %d", runs, model.TestsUnavailableExit)})
+	// Long enough to cancel the merge before it is tried again, also on a
+	// busy machine.
+	h.merges.unavailableRetry = 2 * time.Second
+	ran := func() int {
+		t.Helper()
+		b, err := os.ReadFile(runs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "run")
+	}
+	td := h.reviewed("a")[0]
+	inReview := ran()
+
+	h.approve(td.ID)
+	h.waitStep(td.ID, "retry", atStep(model.MergeStepRetry))
+	// The worker takes this up once it is all done with the merge job, whose
+	// end (settle) must keep the step.
+	if err := h.merges.Do(context.Background(), h.proj.ID, func(context.Context) {}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.st.GetTodo(td.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != model.StatusMerging || got.MergeStep == nil || got.MergeStep.Step != model.MergeStepRetry ||
+		!strings.HasPrefix(got.Error, "Not merged yet") {
+		t.Errorf("while waiting: status %s, merge step %s, error %q", got.Status, stepString(got.MergeStep), got.Error)
+	}
+	if _, err := h.st.SetStatus(td.ID, model.StatusReview, ""); err != nil {
+		t.Fatal(err)
+	}
+	before := ran()
+	if before != inReview+1 {
+		t.Errorf("the merge ran the tests %d times before it was cancelled, want once", before-inReview)
+	}
+
+	// The wait is over once its goroutine forgets the task; a job it then
+	// queued by mistake gets a moment to show up.
+	for deadline := time.Now().Add(waitTimeout); ; time.Sleep(20 * time.Millisecond) {
+		if _, busy := h.merges.waiting.Load(td.ID); !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the wait to try again never ended")
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	h.drained()
+	if got, err = h.st.GetTodo(td.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != model.StatusReview || got.Error != "" {
+		t.Errorf("after the wait: status %s, error %q; want still in review", got.Status, got.Error)
+	}
+	if n := ran(); n != before {
+		t.Errorf("the tests ran %d more times after the merge was cancelled", n-before)
 	}
 }
 
