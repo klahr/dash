@@ -252,12 +252,13 @@ func procsTempDir(t *testing.T) string {
 	return dir
 }
 
-// lowDiskMinimum lets runner id start tasks with little disk space free:
-// test runners work in the temporary folder, which may be a small tmpfs
-// with less free than the 2 GB a runner needs by default.
+// lowDiskMinimum lets runner id start tasks with little disk space free, and
+// without a warning in the status popover: test runners work in the temporary
+// folder, which may be a small tmpfs or a nearly full disk, with less free
+// than the 2 GB a runner needs, or the 10 GB it warns below, by default.
 func lowDiskMinimum(t *testing.T, api *client, id string) {
 	t.Helper()
-	api.must("PATCH", "/api/runners/"+id, map[string]any{"disk": map[string]any{"min_free_gb": 0.01}}, http.StatusOK, nil)
+	api.must("PATCH", "/api/runners/"+id, map[string]any{"disk": map[string]any{"min_free_gb": 0.01, "warn_gb": 0.01}}, http.StatusOK, nil)
 }
 
 func run(t *testing.T, dir string, env []string, name string, args ...string) string {

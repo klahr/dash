@@ -72,8 +72,8 @@ func TestBrowserLateUpload(t *testing.T) {
 	b.until("edit the instructions", `!document.querySelector("#d-prompt-edit").hidden`, chromedp.Evaluate[chromedp.Void](`document.querySelector("#d-prompt .edit-prompt").click()`))
 	drop("#d-prompt-edit", "one.txt")
 	b.until("cancel", `document.querySelector("#d-prompt-edit").hidden`, chromedp.Click(chromedp.ID("d-prompt-cancel")))
-	b.clickText("#toasts .toast button", "Undo")
-	b.waitJS("still uploading after Undo", `!document.querySelector("#d-prompt-edit").hidden && `+uploading(inline))
+	// A click while the toast still slides in can miss its button.
+	b.clickTextUntil("#toasts .toast button", "Undo", `!document.querySelector("#d-prompt-edit").hidden && `+uploading(inline))
 
 	// Full editor… while it still uploads.
 	b.until("the full editor", open, chromedp.Click(chromedp.ID("d-prompt-full")))
@@ -115,8 +115,7 @@ func TestBrowserLateUpload(t *testing.T) {
 	b.moreOptions("open the full form")
 	drop("#todo-sheet", "four.txt")
 	b.until("clear", `!(`+uploading(form)+`)`, chromedp.Click(chromedp.ID("todo-clear")))
-	b.clickText("#toasts .toast button", "Undo")
-	b.waitJS("still uploading after Undo", uploading(form))
+	b.clickTextUntil("#toasts .toast button", "Undo", uploading(form))
 	release()
 	b.waitJS("the file back", files(form, "four.txt"))
 }

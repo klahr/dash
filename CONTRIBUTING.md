@@ -203,8 +203,16 @@ without one, or when it can't start for a missing system library (CI sets `DASH_
 with `go test -run TestBrowserMainFlows -v ./cmd/dash`; when a step fails it logs the page's
 text and saves a screenshot.
 
-The browser tests run half as many at once as there are CPUs; set `DASH_TEST_BROWSERS=2` to run
-fewer. Their waits stretch with the load average (on Linux and macOS, up to 4 times). On a busy
+On a Mac, Chrome in `/Applications` is used only when you pick tests with `-run`: a full `go test ./...`
+or `scripts/check.sh` skips the browser tests, which can pass its time limit on a busy Mac. Run
+them yourself after a change to the web client:
+
+```sh
+go test -run Browser ./cmd/dash
+```
+
+The browser tests run half as many at once as there are CPUs (a quarter on macOS); set
+`DASH_TEST_BROWSERS=2` to run fewer. Their waits stretch with the load average (on Linux and macOS, up to 4 times). On a busy
 Windows machine, stretch them yourself, for example 3 times:
 
 ```sh

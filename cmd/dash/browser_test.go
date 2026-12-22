@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -987,6 +988,9 @@ func needChrome(t *testing.T) string {
 		if os.Getenv("DASH_TEST_BROWSER") == "require" {
 			t.Fatal("no Chrome or Chromium found: set DASH_TEST_CHROME")
 		}
+		if p := firstProgram(macChromes); p != "" {
+			t.Skipf("a full run leaves the browser tests out on a Mac: pick them with -run Browser, or set DASH_TEST_CHROME=%q", p)
+		}
 		t.Skip("needs Chrome or Chromium (set DASH_TEST_CHROME)")
 	}
 	browserSlots <- struct{}{}
@@ -998,12 +1002,17 @@ func needChrome(t *testing.T) string {
 // a hub and a runner, and endToEnd runs them in parallel, by default as many
 // as there are CPUs: on a machine that runs other packages' tests (or other
 // checkouts' tests) beside them, Chrome then starves and the steps' deadlines
-// pass. $DASH_TEST_BROWSERS sets the limit; by default it is half the CPUs.
+// pass. $DASH_TEST_BROWSERS sets the limit; by default it is half the CPUs, and
+// a quarter on macOS: on a 12-CPU Mac, 6 at once took the load to 185, failed
+// a few tests and needed 12 minutes, where 3 stayed near 15 and needed 7.
 var browserSlots = make(chan struct{}, browserLimit())
 
 func browserLimit() int {
 	if n, err := strconv.Atoi(os.Getenv("DASH_TEST_BROWSERS")); err == nil && n > 0 {
 		return n
+	}
+	if runtime.GOOS == "darwin" {
+		return max(2, runtime.GOMAXPROCS(0)/4)
 	}
 	return max(2, runtime.GOMAXPROCS(0)/2)
 }
@@ -1026,12 +1035,36 @@ func (b *browser) signIn(h *runnerHub) {
 	b.waitJS("the board with the project", `document.querySelector("#project-name")?.textContent === "app" && !!document.querySelector('#board .col[data-lane="review"], #board-empty:not([hidden]) .first-task')`)
 }
 
-// findChrome is $DASH_TEST_CHROME, or a Chrome or Chromium on $PATH.
+// findChrome is $DASH_TEST_CHROME, or a Chrome or Chromium on $PATH or, when
+// browser tests are asked for (browserAsked), in a Mac's /Applications (its
+// installer puts nothing on $PATH).
 func findChrome() string {
 	if p := os.Getenv("DASH_TEST_CHROME"); p != "" {
 		return p
 	}
-	for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "headless_shell", "headless-shell"} {
+	names := []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "headless_shell", "headless-shell"}
+	if browserAsked() {
+		names = append(names, macChromes...)
+	}
+	return firstProgram(names)
+}
+
+var macChromes = []string{
+	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	"/Applications/Chromium.app/Contents/MacOS/Chromium",
+}
+
+// browserAsked reports whether this run picks its tests (-run) or requires
+// the browser tests. A full run on a Mac that happens to have Chrome leaves
+// them out: they take 7 minutes on an idle 12-CPU Mac, and beside other
+// tasks' tests they pass go test's 15-minute limit in scripts/check.sh.
+func browserAsked() bool {
+	f := flag.Lookup("test.run")
+	return f != nil && f.Value.String() != "" || os.Getenv("DASH_TEST_BROWSER") == "require"
+}
+
+func firstProgram(names []string) string {
+	for _, name := range names {
 		if p, err := exec.LookPath(name); err == nil {
 			return p
 		}
@@ -1044,16 +1077,19 @@ func findChrome() string {
 type browser struct {
 	t   *testing.T
 	ctx context.Context
-	dir string
 }
 
+// newBrowser starts Chrome with a new profile. The profile is chromedp's own
+// temporary directory, not one in t.TempDir: Chrome's child processes can
+// outlive it for a moment and write there again, which fails t.TempDir's
+// single RemoveAll ("directory not empty"). For its own directory, chromedp
+// kills those processes first and retries the removal.
+//
 // extra adds to Chrome's options (a host resolver rule, say).
 func newBrowser(t *testing.T, chrome string, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
-	dir := t.TempDir()
 	ctx, cancel := chromedp.NewContext(context.Background(), chromedp.WithAllocatorOptions(append([]chromedp.ExecAllocatorOption{
 		chromedp.ExecPath(chrome),
-		chromedp.UserDataDir(filepath.Join(dir, "profile")),
 		// Wide enough for the desktop board, every lane side by side.
 		chromedp.WindowSize(1600, 1000),
 		chromedp.Flag("no-sandbox", true), // CI containers
@@ -1067,7 +1103,7 @@ func newBrowser(t *testing.T, chrome string, extra ...chromedp.ExecAllocatorOpti
 		chromedp.Flag("blink-settings", "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"),
 	}, extra...)...))
 	t.Cleanup(cancel)
-	b := &browser{t: t, ctx: ctx, dir: dir}
+	b := &browser{t: t, ctx: ctx}
 	// The first Run starts the browser for the life of ctx (no timeout here).
 	if err := chromedp.Do(ctx, chromedp.Navigate("about:blank")); err != nil {
 		// Installed but not runnable here (a system library it needs is
@@ -1154,6 +1190,27 @@ func (b *browser) until(what, expr string, step chromedp.Action[chromedp.Void]) 
 	b.fail(what, err)
 }
 
+// truthy evaluates whether a JavaScript expression is true, or, for a promise
+// (a fetch, say), whether what it resolves to is.
+func truthy(expr string) chromedp.Action[bool] {
+	return chromedp.Evaluate[bool](`(async () => !!(await (`+expr+`)))()`, chromedp.EvalAwaitPromise)
+}
+
+// A promise counts as what it resolves to, not as true for being an object:
+// a check on a fetch would pass whatever the answer.
+func TestBrowserTruthy(t *testing.T) {
+	endToEnd(t)
+	b := newBrowser(t, needChrome(t))
+	for expr, want := range map[string]bool{
+		`1`: true, `""`: false,
+		`Promise.resolve(1)`: true, `Promise.resolve(false)`: false, `Promise.reject(new Error("no"))`: false,
+	} {
+		if got := b.check(expr); got != want {
+			t.Errorf("check(%s) = %v, want %v", expr, got, want)
+		}
+	}
+}
+
 // check reports whether a JavaScript expression is true now. It gives the
 // page a few seconds (more on a loaded machine) to answer: an evaluation
 // with no deadline that Chrome never answers (one lost under load, or sent
@@ -1163,7 +1220,7 @@ func (b *browser) until(what, expr string, step chromedp.Action[chromedp.Void]) 
 func (b *browser) check(expr string) bool {
 	ctx, cancel := context.WithTimeout(b.ctx, slow(5*time.Second))
 	defer cancel()
-	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`))
+	ok, err := chromedp.Run(ctx, truthy(expr))
 	return err == nil && ok
 }
 
@@ -1262,15 +1319,16 @@ func (b *browser) typeInto(what, sel, text string) {
 	}))
 }
 
-// waitJS waits for a JavaScript expression to be true, across page loads,
-// for a minute (more on a loaded machine: see slow).
+// waitJS waits for a JavaScript expression (or the promise it gives, see
+// truthy) to be true, across page loads, for a minute (more on a loaded
+// machine: see slow).
 func (b *browser) waitJS(what, expr string) {
 	b.t.Helper()
 	var last error
 	start := time.Now()
 	for ; time.Since(start) < slow(time.Minute); time.Sleep(100 * time.Millisecond) {
 		ctx, cancel := context.WithTimeout(b.ctx, slow(5*time.Second))
-		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!(`+expr+`)`))
+		ok, err := chromedp.Run(ctx, truthy(expr))
 		cancel()
 		if err == nil && ok {
 			return

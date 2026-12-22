@@ -135,7 +135,7 @@ func TestBrowserRunButton(t *testing.T) {
 // anywhere but where it is meant to.
 func onlyIf(guard string, step chromedp.Action[chromedp.Void]) chromedp.Action[chromedp.Void] {
 	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-		ok, err := chromedp.Evaluate[bool](`!!(`+guard+`)`)(ctx, t)
+		ok, err := truthy(guard)(ctx, t)
 		if err != nil || !ok {
 			return err
 		}
