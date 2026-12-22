@@ -97,7 +97,8 @@ failed as well, nothing runs again.
 When every test binary waits like that, killing them one at a time takes longer than the
 **Test time limit**. So 16 minutes after `scripts/check.sh` started, while binaries still wait to
 start, it stops `go test`, doesn't run them again, and fails with `macOS still holds test binaries
-at exec`. If you raise the project's **Test time limit**, raise this one too with
+at exec`. It exits with status 75 (see below) unless a test or another package failed before that.
+If you raise the project's **Test time limit**, raise this one too with
 `DASH_TEST_DEADLINE`:
 
 ```sh
