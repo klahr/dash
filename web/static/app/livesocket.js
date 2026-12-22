@@ -47,6 +47,29 @@ export function retryDelay(retryMs, maxMs, fails, rand = Math.random) {
   return fails ? Math.round(d * (0.5 + rand() / 2)) : d;
 }
 
+// reattacher connects a process's socket again after it dropped: the terminals'
+// (terminal.js, preview.js, try.js) and the preview log's. dropped(tries, …)
+// is called when the socket closed by itself, tries being how many attempts in a row
+// never attached. It asks running() whether the process still runs (it may
+// have closed because that ended), calls lost(), to say so (returning false
+// gives up), and after a delay that grows with tries calls connect(). stop()
+// ends it: call it whenever the socket is replaced or closed.
+export function reattacher({ retryMs = 1000, maxRetryMs = 15000 } = {}) {
+  let gen = 0;
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  return {
+    stop() { gen++; },
+    async dropped(tries, { running, lost, connect }) {
+      const mine = ++gen;
+      await wait(300); // the process's end is known a moment after its socket closes
+      if (mine !== gen || !await running() || mine !== gen) return;
+      if (lost() === false) return;
+      await wait(retryDelay(retryMs, maxRetryMs, tries));
+      if (mine === gen) connect();
+    },
+  };
+}
+
 // retryUnlessSignedOut is what to do after fails failed attempts in a row to
 // reach the server: signed out (/api/me answers 401) goes to the login page
 // and resolves false; otherwise it waits retryDelay(retryMs, maxMs, fails)

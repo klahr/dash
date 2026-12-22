@@ -8,7 +8,8 @@ import { state, taskProject } from "./state.js";
 import { renderBoard } from "./branches.js";
 import { openDetail, renderActions } from "./detail.js";
 import { askFrame, canRework, draw, endDraw, popMenu, previewsSheet, renderPreviewsStatus, reworkTodo, startDraw } from "./drawmode.js";
-import { procTerminal } from "./terminal.js";
+import { procTerminal, sayLost } from "./terminal.js";
+import { reattacher } from "./livesocket.js";
 import { changed } from "./routes.js";
 import { liveMenuItems, renderLive, restartButton } from "./liveedit.js";
 import { stripAnsi } from "./ansi.js";
@@ -23,6 +24,7 @@ export const pv = {
   proc: null,   // process whose log is streamed
   ws: null,
   log: "",
+  logLost: false, // the log's connection dropped, and is being tried again
   shown: null,  // process the iframe was loaded for
   crashed: null, // process whose crash already opened the log
   width: store.get("dash.pvWidth", "full"),
@@ -168,21 +170,51 @@ function previewTarget(p) {
   return { src: local ? p.local_url : null, url: p.local_url };
 }
 
+// previewRuns asks p's computer whether its process still runs (as last
+// known, when it can't be reached), for a socket that dropped.
+async function previewRuns(p) {
+  await loadPreviews({ name: p.machine, prefix: p.prefix }).catch(() => {});
+  const now = state.previews.get(pvKey(p.machine, p.todo_id));
+  return now?.process_id === p.process_id && now.state !== "crashed";
+}
+
+const logRetry = reattacher();
 function disconnectLog() {
+  logRetry.stop();
   pv.ws?.close();
   pv.ws = null;
   pv.proc = null;
 }
 
-export function connectLog(p) {
+// connectLog streams p's log, again after it dropped (tries: see
+// reattacher): then what is there stays until the server replays it.
+export function connectLog(p, tries = 0) {
+  const again = pv.proc === p.process_id;
   disconnectLog();
   pv.proc = p.process_id;
-  pv.log = "";
+  if (!again) { pv.log = ""; pv.logLost = false; }
+  let got = false;
   const dec = new TextDecoder();
   const ws = new WebSocket(wsURL(on(p.prefix, `/ws/proc/${p.process_id}`)));
+  const lost = (on) => { pv.logLost = on; renderLog(); };
   ws.binaryType = "arraybuffer";
+  ws.onopen = () => { if (pv.ws === ws && pv.logLost) lost(false); };
+  ws.onclose = () => {
+    if (pv.ws !== ws) return; // closed on purpose
+    const fails = got ? 0 : tries + 1;
+    logRetry.dropped(fails, {
+      running: async () => {
+        const runs = await previewRuns(p);
+        if (!runs && pv.ws === ws && pv.logLost) lost(false);
+        return runs;
+      },
+      lost: () => lost(true),
+      connect: () => connectLog(p, fails),
+    });
+  };
   ws.onmessage = (m) => {
-    if (typeof m.data === "string") return; // exit notice: the event says so too
+    if (pv.ws !== ws || typeof m.data === "string") return; // exit notice: the event says so too
+    if (!got) { got = true; pv.log = ""; }
     pv.log = (pv.log + stripAnsi(dec.decode(m.data, { stream: true }))).slice(-64000);
     renderLog();
   };
@@ -191,7 +223,7 @@ export function connectLog(p) {
 
 export function renderLog() {
   const pre = $("#pv-log-text");
-  followTail(pre, pv.log || "No output yet.", { slack: 40 });
+  followTail(pre, (pv.log || "No output yet.") + (pv.logLost ? "\nDisconnected, reconnecting…" : ""), { slack: 40 });
   const tail = $("#pv-tail");
   if (tail) tail.textContent = lastLines(8) || "No output yet.";
 }
@@ -207,18 +239,32 @@ function pvTermOnce() {
   return pvT;
 }
 
+const termRetry = reattacher();
 function disconnectTerm() {
+  termRetry.stop();
   pvT?.close();
   pv.term = null;
   pv.termProc = null;
 }
 
-export function connectTerm(p) {
+// connectTerm attaches the terminal to preview p, again after it dropped as connectLog does.
+export function connectTerm(p, tries = 0) {
+  const again = pv.termProc === p.process_id;
   disconnectTerm();
   const t = pvTermOnce();
   pv.termProc = p.process_id;
-  pv.term = t.connect(wsURL(on(p.prefix, p.terminal_url || `/ws/todos/${encodeURIComponent(p.todo_id)}/preview`)));
-  requestAnimationFrame(() => { t.fit(); if (desktop.matches) t.term.focus(); });
+  pv.term = t.connect(wsURL(on(p.prefix, p.terminal_url || `/ws/todos/${encodeURIComponent(p.todo_id)}/preview`)), {
+    again,
+    onClose: ({ got }) => {
+      const fails = got ? 0 : tries + 1;
+      termRetry.dropped(fails, {
+        running: () => previewRuns(p),
+        lost: () => { if (got || !again) sayLost(t.term); }, // once, not at each attempt
+        connect: () => connectTerm(p, fails),
+      });
+    },
+  });
+  requestAnimationFrame(() => { t.fit(); if (desktop.matches && !again) t.term.focus(); });
 }
 
 // The last n lines of the terminal on screen and in its scrollback.

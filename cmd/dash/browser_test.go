@@ -629,22 +629,7 @@ func TestBrowserTerminalPreview(t *testing.T) {
 	// Type a command: its output shows in the terminal.
 	rows := `[...document.querySelectorAll("#pv-term .xterm-rows > div")].map((r) => r.textContent.trimEnd())`
 	b.waitJS("the shell's prompt", rows+`.some((r) => r.trim() !== "")`)
-	// SendKeys' synthetic key and char events would each reach xterm.js as
-	// input (typing every letter twice): insert the text, then press Enter.
-	b.do("type echo hi",
-		chromedp.Focus(chromedp.CSS(`#pv-term textarea.xterm-helper-textarea`)),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			if _, err := cdp.Call(ctx, t, input.InsertText, input.InsertTextParams{Text: "echo hi"}); err != nil {
-				return err
-			}
-			for _, typ := range []input.DispatchKeyEventType{input.DispatchKeyEventTypeRawKeyDown, input.DispatchKeyEventTypeKeyUp} {
-				if _, err := cdp.Call(ctx, t, input.DispatchKeyEvent, input.DispatchKeyEventParams{
-					Type: typ, Key: "Enter", Code: "Enter", WindowsVirtualKeyCode: 13, NativeVirtualKeyCode: 13}); err != nil {
-					return err
-				}
-			}
-			return nil
-		}))
+	b.typeTerm("#pv-term", "echo hi")
 	b.waitJS("hi in the terminal", rows+`.some((r) => r.trim() === "hi")`)
 
 	// Send back with transcript: the terminal's text goes into the rework notes.

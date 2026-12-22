@@ -157,6 +157,7 @@ function open(p, sha, short, { alone = false } = {}) {
   Object.assign(cpv, { pid: p.id, sha, short: short || shortSHA(sha), alone });
   pv.commit = { pid: p.id, sha };
   pv.log = "";
+  pv.logLost = false;
   // Back to the page it showed when it was hidden.
   const k = cpv.kept;
   pv.path = k?.pid === p.id && (!sha || !k.sha || k.sha === sha) ? k.path : "/";

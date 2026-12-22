@@ -11,7 +11,7 @@ import { sentence } from "../textcase.js";
 import { closeDetail } from "./detail.js";
 import { loadProcs, renderProcs } from "./try.js";
 import { setMode } from "./vim.js";
-import { retryDelay } from "./livesocket.js";
+import { reattacher } from "./livesocket.js";
 import * as store from "./store.js";
 
 // ------------------------------------------------------------------ run: processes & terminal
@@ -90,6 +90,9 @@ function touchScroll(term) {
   }, { passive: false });
 }
 
+// sayLost writes in term that its connection dropped and is being tried again.
+export const sayLost = (term) => term.write("\r\n\x1b[90mDisconnected, reconnecting…\x1b[0m\r\n");
+
 const shell = procTerminal($("#term"), { visible: () => state.view === "run" });
 export const term = shell.term;
 export const fitTerm = shell.fit;
@@ -99,12 +102,12 @@ let attachedProc = null; // the process attached, as started or listed, and its 
 let attachedIn = null;
 
 export function attach(p, tries = 0) {
-  clearTimeout(reconnectTimer);
+  shellRetry.stop();
   const again = attached === p.id && attachedIn === state.project?.id && !!termWS;
-  renderShellNote();
   attached = p.id;
   attachedProc = p;
   attachedIn = state.project?.id;
+  renderShellNote();
   renderShellHead();
   const sock = shell.connect(wsURL(on(here(), `/ws/proc/${p.id}`)), { again, onClose: ({ got }) => dropped(p, sock, got ? 0 : tries + 1) });
   termWS = sock;
@@ -118,21 +121,24 @@ export function attach(p, tries = 0) {
 // dropped: the shell's socket closed by itself. While the process still runs
 // and stays attached, say so and connect again (it replays the scrollback),
 // waiting longer each time one never attaches.
-let reconnectTimer = 0;
+const shellRetry = reattacher();
 function dropped(p, sock, tries) {
   if (termWS !== sock || attached !== p.id) return;
   const project = state.project?.id;
-  reconnectTimer = setTimeout(async () => {
-    await loadProcs().catch(() => {});
-    if (termWS !== sock || attached !== p.id || state.project?.id !== project) return;
-    const now = state.procs.find((x) => x.id === p.id);
-    if (!now?.running) return;
-    if (tries > 8) { term.write("\r\n\x1b[90mDisconnected\x1b[0m\r\n"); return; } // events.js tries again when the page comes back
-    term.write("\r\n\x1b[90mDisconnected, reconnecting…\x1b[0m\r\n");
-    reconnectTimer = setTimeout(() => {
-      if (termWS === sock && attached === p.id && state.project?.id === project) attach(now, tries);
-    }, retryDelay(1000, 15000, tries));
-  }, 300);
+  let now = null;
+  shellRetry.dropped(tries, {
+    running: async () => {
+      await loadProcs().catch(() => {});
+      now = state.project?.id === project && state.procs.find((x) => x.id === p.id);
+      return !!now?.running;
+    },
+    lost: () => {
+      if (tries <= 8) return sayLost(term);
+      term.write("\r\n\x1b[90mDisconnected\x1b[0m\r\n"); // events.js tries again when the page comes back
+      return false;
+    },
+    connect: () => { if (state.project?.id === project) attach(now, tries); },
+  });
 }
 
 // A quick start (Run, Run tests) or stop in flight, per project and spec, until
@@ -162,6 +168,8 @@ async function launch(req, show) {
     return loadProcs();
   }
   closeDetail();
+  // Listed at once: ensureShell would take one it doesn't find for gone, and show another shell.
+  if (!state.procs.some((x) => x.id === p.id)) state.procs = [...state.procs, p];
   attach(p);
   showView("run");
   const listed = loadProcs().catch(() => {}); // listed now, so Run says Stop without waiting for its event
@@ -303,8 +311,27 @@ function renderShellNote(msg, title = "No terminal here") {
   $("#term-wrap").hidden = !!msg;
   $("#shell-note-title").textContent = title;
   $("#shell-note-text").textContent = sentence(msg || "");
+  $("#shell-ended").hidden = !!msg || !shellEnded();
 }
-export function ensureShell() {
+
+// shellEnded: the terminal shows a shell that has exited. Its last screen
+// stays, with Open a new shell below it, until the page is entered again.
+export const shellEnded = () => state.procs.some((x) => x.id === attached && x.kind === "pty" && !x.running);
+$("#shell-new").addEventListener("click", attempt(async () => {
+  if (opening || !state.project) return;
+  const id = shellPick();
+  opening = true;
+  try {
+    await startProc({ kind: "pty", ...(id ? { runner_id: id } : {}) });
+  } finally {
+    opening = false;
+    ensureShell(); // it may have ended meanwhile
+  }
+}));
+
+// ensureShell({ replace }): replace says the page was entered with its shell
+// ended already, which another then takes the place of.
+export function ensureShell({ replace = false } = {}) {
   // No project (once the list is in): say so instead of a blank terminal.
   if (!state.project) return state.projectsLoaded && renderShellNote("Select a project to open a shell in it.", "No project");
   if (state.view !== "run" || opening) return;
@@ -312,7 +339,7 @@ export function ensureShell() {
   // The runner picked for this project's shell: a shell elsewhere isn't kept
   // in view (it keeps running), though another process's output is.
   const want = shellPick();
-  const cur = attached && state.procs.find((p) => p.id === attached);
+  const cur = !(replace && shellEnded()) && attached && state.procs.find((p) => p.id === attached);
   if (cur && (cur.kind !== "pty" || !want || procRunner(cur) === want)) return renderShellNote();
   const blocked = shellBlocked(); // another member's shell is theirs: the runner won't attach it either
   const pty = !blocked && latestShell(want);

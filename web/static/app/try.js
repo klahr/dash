@@ -13,13 +13,13 @@ import { closeDetail } from "./detail.js";
 import { PV_ARROWS, PV_KEYS } from "./preview.js";
 import { agoText } from "../time.js";
 import { pane, renderTryBack, toggleChatPane } from "./chatpane.js";
-import { ensureShell, procTerminal, runTests, serverRunning, testStatus, toggleServer } from "./terminal.js";
+import { ensureShell, procTerminal, runTests, sayLost, serverRunning, testStatus, toggleServer } from "./terminal.js";
 import { pushDone, pushStatus } from "./board.js";
 import { buildStatus, openBuilds } from "./actions.js";
 import { previewOnRunner, renderPreviewNav, runPreviewWhy, showRunningPreview, stopCommitPreview } from "./commitpreview.js";
 import { runnerTone } from "./runners.js";
 import { runnerMark } from "../runnerstate.js";
-import { everyWhileShown } from "./livesocket.js";
+import { everyWhileShown, reattacher } from "./livesocket.js";
 
 // ------------------------------------------------------------------ try: the project's CLI on a runner
 // (tryState is declared with state, near the top: views render before this runs.)
@@ -455,27 +455,47 @@ function tryTermOnce() {
   return tryT;
 }
 
+const tryRetry = reattacher();
 function disconnectTry() {
+  tryRetry.stop();
   tryState.ws = null;
   tryState.proc = null;
   tryT?.close();
 }
 
-function connectTry(s) {
+// refuses asks the server whether it refuses to attach to s's terminal: a
+// browser doesn't say why a socket failed, but a plain GET of its address
+// answers with the reason (or 400, where only the WebSocket was missing).
+// Anything else (the server or the runner away) may pass.
+const refuses = (s) => api("GET", s.terminal_url, null, "").then(() => false, (e) => e.status === 403 || e.status === 404);
+
+// connectTry attaches the terminal to session s, again after its socket
+// dropped (tries: see reattacher), until s ends or the server refuses.
+function connectTry(s, tries = 0) {
+  const again = tryState.proc === s.process_id;
   disconnectTry();
   const t = tryTermOnce();
   tryState.proc = s.process_id;
   tryState.ws = t.connect(wsURL(s.terminal_url), {
+    again,
     onClose: ({ got }) => {
-      tryState.ws = null;
-      tryState.proc = null;
-      // Never attached (the runner refused): don't keep trying the same one.
-      if (!got) tryState.refused = s.process_id;
-      loadTry().catch(() => renderTry()); // it exited, went idle, or the runner left
+      const fails = got ? 0 : tries + 1;
+      tryRetry.dropped(fails, {
+        running: async () => {
+          await loadTry().catch(() => {}); // it exited, went idle, or the runner left: renderTry says so
+          const live = () => tryState.proc === s.process_id && tryState.session?.process_id === s.process_id && tryState.session.state === "live";
+          if (!live()) return false;
+          if (got || !await refuses(s)) return true;
+          if (live()) { tryState.refused = s.process_id; renderTry(); }
+          return false;
+        },
+        lost: () => { if (got || !again) sayLost(t.term); }, // once, not at each attempt
+        connect: () => connectTry(s, fails),
+      });
     },
   });
   // The header's Run button keeps focus when it started the run (it is Terminate now).
-  requestAnimationFrame(() => { t.fit(); if (desktop.matches && document.activeElement?.id !== "run-main") t.term.focus(); });
+  requestAnimationFrame(() => { t.fit(); if (desktop.matches && !again && document.activeElement?.id !== "run-main") t.term.focus(); });
 }
 
 function renderTry() {
@@ -502,7 +522,7 @@ function renderTry() {
   $("#try-term-wrap").hidden = !shown;
   $("#try-keys").hidden = !attachable;
   if (attachable && tryState.proc !== s.process_id) connectTry(s);
-  if (!attachable && tryState.ws) disconnectTry();
+  if (!attachable && tryState.proc) disconnectTry();
 
   const status = $("#try-status");
   const start = (label = "Start") => ib({ class: "btn primary", type: "button", onclick: attempt(() => startTry({ ref: s?.ref || "" })) }, "play", label);
@@ -516,7 +536,7 @@ function renderTry() {
   if (!tryState.runner) return say(h("strong", {}, "Pick a runner"), h("p", { class: "hint" }, "The commit runs in a throwaway worktree on the runner you pick, never in its own checkout."));
   if (!s) return say(h("strong", {}, "Not running"), h("p", { class: "hint" }, "It stops after 30 minutes without typing, and removes its worktree."), start());
   if (s.state === "crashed") return say(h("span", { class: "pv-err" }, `Exited${s.exit_code != null ? ` with code ${s.exit_code}` : ""}`), start("Start again"));
-  if (tryState.refused === s.process_id) return say(h("strong", {}, "Couldn't attach to the terminal"), h("p", { class: "hint" }, `${s.runner} refused or went away.`),
+  if (tryState.refused === s.process_id) return say(h("strong", {}, "Couldn't attach to the terminal"), h("p", { class: "hint" }, `${s.runner} refused the connection.`),
     ib({ class: "btn", type: "button", onclick: () => { tryState.refused = null; renderTry(); } }, "reload", "Try again"));
 }
 

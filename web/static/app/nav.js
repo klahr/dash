@@ -6,7 +6,7 @@ import { state } from "./state.js";
 import { applyBrand, leaveAll } from "./projects.js";
 import { setMenu } from "./menudrawer.js";
 import { pane, renderTryBack, toggleChatPane } from "./chatpane.js";
-import { ensureShell, fitTerm } from "./terminal.js";
+import { ensureShell, fitTerm, shellEnded } from "./terminal.js";
 import { enterTry, leaveTry } from "./try.js";
 import { closeCommit, loadGraph } from "./history.js";
 import { loadFiles } from "./files.js";
@@ -112,7 +112,11 @@ function applyView(name, mode = "push") {
   $("#view-run").classList.toggle("at-commit", name === "try");
   $("#shell-at-main").setAttribute("aria-pressed", String(name === "run"));
   $("#shell-at-commit").setAttribute("aria-pressed", String(name === "try"));
-  if (name === "run") requestAnimationFrame(() => { fitTerm(); ensureShell(); });
+  if (name === "run") {
+    // Coming back to a shell that has ended opens another. (No processes yet: the page is still loading, terminal.js maybe too.)
+    const replace = prev !== "run" && state.procs.length > 0 && shellEnded();
+    requestAnimationFrame(() => { fitTerm(); ensureShell({ replace }); });
+  }
   if (name === "history") loadGraph().catch(fail);
   else closeCommit();
   if (name === "goals") loadGoals().catch(fail);

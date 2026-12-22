@@ -54,6 +54,10 @@ a phone, with a row of Esc, Tab, Ctrl-C, Ctrl-D and arrow keys). Draw doesn't ap
 **Rework with transcript…** puts the terminal's last 200 lines into the rework notes, or only
 what you selected in the terminal if you selected something.
 
+If the connection to a terminal or a server log drops while its process runs, it says
+"Disconnected, reconnecting…" and connects again by itself, waiting longer after each failed
+attempt.
+
 ### Code → Shell at a commit (Try): the project itself, at any commit
 
 **Code → Shell** has a picker: **main** is a shell in the project's checkout, and **Commit…**
@@ -71,7 +75,12 @@ there with `$DASH_BIN` as above. The header shows the runner and the commit (sho
 subject); tap the commit to pick another from the branch's history (searchable, the latest 100
 matches, or type any hash, tag or branch). Picking one, or another runner, replaces the session and
 its worktree. A project has one try session; **Commit…** shows it again while it runs. It stops after 30
-minutes without typing (or with **Stop**), and its worktree is removed.
+minutes without typing (or with **Stop**), and its worktree is removed. If the runner refuses to
+attach the terminal, the page says so: press **Try again**.
+
+When the shell at **main** has ended (you typed `exit`, say), its last screen stays. Press **Open a
+new shell** below it, or leave the page and come back: that shows a shell of the project that still
+runs, or opens a new one.
 
 ### Run and Terminate: the latest commit in one click
 
