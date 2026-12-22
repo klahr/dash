@@ -152,6 +152,68 @@ func TestTerminalPreview(t *testing.T) {
 	}
 }
 
+// Stopping a terminal preview hangs it up, as an interactive shell ignores
+// SIGTERM; a web server gets only the SIGTERM. The exit codes say which
+// signal ended each.
+func TestStopSignals(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no signals on Windows")
+	}
+	// The terminal's bash is interactive (-i): it ignores SIGTERM by itself,
+	// and can trap SIGHUP even if that was ignored when it started, as it is
+	// for everything started under nohup.
+	const loop = "; echo ready; while :; do sleep 0.1; done"
+	for name, tc := range map[string]struct {
+		project model.Project
+		want    int
+	}{
+		"terminal": {terminalProject(`exec bash --norc --noprofile -i -c "trap 'exit 7' HUP` + loop + `"`), 7},
+		"web":      {model.Project{ID: "p1", RunCommand: "trap 'exit 8' TERM; trap 'exit 7' HUP" + loop}, 8},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, procs, td := setup(t, "")
+			p, err := m.Start(td, tc.project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(slowWait)
+			for {
+				if log, _ := m.Log(td.ID, 0); strings.Contains(string(log), "ready") {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the preview's command did not start")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if err := m.Stop(td.ID, "test"); err != nil {
+				t.Fatal(err)
+			}
+			for {
+				proc, err := procs.Get(p.ProcessID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !proc.Running {
+					if proc.ExitCode == nil {
+						t.Fatalf("no exit code, want %d", tc.want)
+					}
+					if *proc.ExitCode != tc.want {
+						t.Fatalf("exit code %d, want %d", *proc.ExitCode, tc.want)
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the preview's process kept running")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
+}
+
 func TestTerminalPreviewIdle(t *testing.T) {
 	t.Parallel()
 

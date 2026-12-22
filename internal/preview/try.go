@@ -18,8 +18,6 @@ package preview
 
 import (
 	"errors"
-	"fmt"
-	"log/slog"
 	"net/url"
 	"regexp"
 	"sort"
@@ -95,8 +93,7 @@ func (m *Manager) StartTry(s TryStart) (model.TrySession, error) {
 			}
 			return model.TrySession{}, err
 		}
-		info = model.Preview{ProjectID: s.Project.ID, ProcessID: proc.ID, Kind: model.PreviewWeb, Port: proc.Port,
-			State: model.PreviewStarting, LocalURL: fmt.Sprintf("http://localhost:%d/", proc.Port), StartedAt: proc.StartedAt}
+		info = webPreview(s.Project.ID, proc)
 	} else {
 		proc, err := m.startTerminal(s.Project, "", s.Dir)
 		if err != nil {
@@ -239,8 +236,7 @@ func (m *Manager) RestartTry(key, command string) (model.TrySession, error) {
 	old.mu.Unlock()
 	try.Reason, try.KeptUntil = "", nil
 	e := &entry{done: make(chan struct{}), cleanup: old.cleanup, dir: old.dir, command: old.command, try: &try,
-		info: model.Preview{ProjectID: info.ProjectID, ProcessID: proc.ID, Kind: model.PreviewWeb, Port: proc.Port,
-			State: model.PreviewStarting, LocalURL: fmt.Sprintf("http://localhost:%d/", proc.Port), StartedAt: proc.StartedAt}}
+		info: webPreview(info.ProjectID, proc)}
 	e.touch()
 	m.mu.Lock()
 	if m.entries[tryKey(key)] != old { // stopped or replaced meanwhile
@@ -251,18 +247,8 @@ func (m *Manager) RestartTry(key, command string) (model.TrySession, error) {
 	m.entries[tryKey(key)] = e
 	m.mu.Unlock()
 	// The old server goes, its worktree stays (the new entry cleans it up).
-	old.mu.Lock()
-	gone := old.gone
-	if !gone {
-		old.gone = true
-		close(old.done)
-	}
-	oldProc := old.info.ProcessID
-	old.mu.Unlock()
-	if !gone {
-		if err := m.Procs.Stop(oldProc); err != nil && !errors.Is(err, runner.ErrNotFound) {
-			slog.Warn("restart try server", "project", key, "err", err)
-		}
+	if oldProc, ok := old.retire(); ok {
+		m.endProcess(oldProc, "try server", key)
 		m.waitExited(oldProc)
 	}
 	go m.watch(e)
@@ -291,22 +277,15 @@ func (m *Manager) StopTries(reason string) {
 
 // stopEntry stops a try session already out of the map, then cleans up.
 func (m *Manager) stopEntry(e *entry, reason string) {
-	e.mu.Lock()
-	if e.gone {
-		e.mu.Unlock()
+	id, ok := e.retire()
+	if !ok {
 		return
 	}
-	e.gone = true
-	close(e.done)
+	e.mu.Lock()
 	e.try.Reason = reason
-	id, cleanup := e.info.ProcessID, e.cleanup
+	project, cleanup := e.try.ProjectID, e.cleanup
 	e.mu.Unlock()
-	// An interactive shell ignores SIGTERM: hang it up first, as closing
-	// its terminal would.
-	m.Procs.HangUp(id)
-	if err := m.Procs.Stop(id); err != nil && !errors.Is(err, runner.ErrNotFound) {
-		slog.Warn("stop try session", "project", e.try.ProjectID, "err", err)
-	}
+	m.endProcess(id, "try session", project)
 	m.waitExited(id)
 	if cleanup != nil {
 		cleanup()

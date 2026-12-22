@@ -148,9 +148,7 @@ func (m *Manager) Start(t model.Todo, p model.Project) (model.Preview, error) {
 			e.touch()
 			return s, nil
 		}
-		e.mu.Lock()
-		e.gone = true
-		e.mu.Unlock()
+		e.retire()
 		delete(m.entries, t.ID)
 	}
 	var e *entry
@@ -168,16 +166,23 @@ func (m *Manager) Start(t model.Todo, p model.Project) (model.Preview, error) {
 		if err != nil {
 			return model.Preview{}, err
 		}
-		e = &entry{done: make(chan struct{}), info: model.Preview{
-			TodoID: t.ID, ProjectID: p.ID, ProcessID: proc.ID, Title: todoTitle(t), Kind: model.PreviewWeb, Port: proc.Port, State: model.PreviewStarting,
-			LocalURL: fmt.Sprintf("http://localhost:%d/", proc.Port), StartedAt: proc.StartedAt,
-		}}
+		e = &entry{done: make(chan struct{}), info: webPreview(p.ID, proc)}
+		e.info.TodoID, e.info.Title = t.ID, todoTitle(t)
 	}
 	e.touch()
 	m.entries[t.ID] = e
 	go m.watch(e)
 	m.publish(m.info(e))
 	return m.info(e), nil
+}
+
+// webPreview is the preview of a web server just started as proc: starting,
+// until its port answers.
+func webPreview(projectID string, proc model.Process) model.Preview {
+	return model.Preview{
+		ProjectID: projectID, ProcessID: proc.ID, Kind: model.PreviewWeb, Port: proc.Port, State: model.PreviewStarting,
+		LocalURL: fmt.Sprintf("http://localhost:%d/", proc.Port), StartedAt: proc.StartedAt,
+	}
 }
 
 // info is e as the UI sees it, with the addresses it is served at now.
@@ -335,17 +340,39 @@ func (m *Manager) Stop(todoID, reason string) error {
 	if e == nil {
 		return ErrNotFound
 	}
-	e.mu.Lock()
-	e.gone = true
-	close(e.done)
-	e.mu.Unlock()
-	if err := m.Procs.Stop(e.info.ProcessID); err != nil && !errors.Is(err, runner.ErrNotFound) {
-		slog.Warn("stop preview", "todo", todoID, "err", err)
+	if id, ok := e.retire(); ok {
+		m.endProcess(id, "preview", todoID)
 	}
 	info := m.info(e)
 	info.State, info.Reason = model.PreviewStopped, reason
 	m.publish(info)
 	return nil
+}
+
+// retire marks e as stopped or replaced and ends its watcher. It returns the
+// process to end; ok is false if e was retired already.
+func (e *entry) retire() (procID string, ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.gone {
+		return "", false
+	}
+	e.gone = true
+	close(e.done)
+	return e.info.ProcessID, true
+}
+
+// endProcess stops the process id of a retired entry; what and key (a task's
+// or project's id) say in the log which one it was.
+func (m *Manager) endProcess(id, what, key string) {
+	// An interactive shell ignores SIGTERM: hang it up first, as closing its
+	// terminal would. A web server gets only the SIGTERM, to shut down cleanly.
+	if p, err := m.Procs.Get(id); err == nil && p.Kind == model.ProcPTY {
+		m.Procs.HangUp(id)
+	}
+	if err := m.Procs.Stop(id); err != nil && !errors.Is(err, runner.ErrNotFound) {
+		slog.Warn("stop "+what, "id", key, "err", err)
+	}
 }
 
 // StopAll stops every preview and reports how many there were.
