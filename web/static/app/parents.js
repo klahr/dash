@@ -208,17 +208,20 @@ export function parentCard(t, lane, cls = "", edit = false) {
 
 // groupBar is group t's status bar: a segment per status its tasks kids
 // have, as wide as its share, in that status's colour. A press on one shows
-// the group's header in that status's column.
+// the group's header in that status's column. The counts are in words under
+// it, so no status is told by its colour alone (hidden from screen readers,
+// which get them from the bar's name).
 function groupBar(t, kids) {
   const bar = statusBar(kids);
   if (!bar.segments.length) return null;
-  return h("span", { class: "group-bar", role: "group", "aria-label": bar.text, title: bar.text },
+  return [h("span", { class: "group-bar", role: "group", "aria-label": bar.text, title: bar.text },
     bar.segments.map((s) => h("button", {
       type: "button", class: `group-seg s-${s.status}`, style: `flex-grow: ${s.n}`,
       "aria-label": `${s.words}: show them`, title: s.words,
       onpointerdown: (e) => e.stopPropagation(),
       onclick: (e) => { e.stopPropagation(); showGroup(t.id, s.lane); },
-    })));
+    }))),
+  h("span", { class: "group-bar-text", "aria-hidden": "true" }, bar.text)];
 }
 
 // showGroup shows group id's header in column lane (on a phone, that

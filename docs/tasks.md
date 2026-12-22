@@ -124,9 +124,9 @@ or review, only a title and an optional description.
   off. It's the same in every column and on every device, so you can see which headers belong
   together.
 - Under the title, a thin bar shows the group's tasks by status, in the board's colours: draft,
-  queued, running, in review, merging, failed, done. Hover over it, or use a screen reader, to
-  read the counts, e.g. "3 drafts, 1 running, 2 done". Click a part of the bar to go to the
-  group's header in that status's column.
+  queued, running, in review, merging, failed, done. The counts are in words under it, in the
+  same order, e.g. "3 drafts, 1 running, 2 done". Click a part of the bar to go to the group's
+  header in that status's column.
 - Click a header to collapse or expand the group in that column. Dash remembers this per group
   and column on this device. A group starts collapsed in every column.
 - Each task under a header works like any task: open, edit, queue, review, delete.

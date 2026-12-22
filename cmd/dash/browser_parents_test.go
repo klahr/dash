@@ -146,10 +146,20 @@ func TestBrowserParentTasks(t *testing.T) {
 	b.waitJS("the highlight gone", `!document.querySelector(".parent-card.flash")`)
 	shot(b, "group-bar-focus")
 
+	// The bar's counts are in words under it too, not by colour alone.
+	counts := fmt.Sprintf(`(() => {
+		const card = document.querySelector(%q), text = card.querySelector(".group-bar-text"), r = text.getBoundingClientRect();
+		return text.textContent === "2 in review" && r.height > 0 && r.top >= card.querySelector(".group-bar").getBoundingClientRect().bottom &&
+			r.bottom <= card.getBoundingClientRect().bottom;
+	})()`, head("review"))
+	b.waitJS("the bar's counts in words", counts)
+
 	// A phone: the header in its column, opening and closing with a tap.
 	b.do("a phone's screen", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.until("the review lane", `document.querySelector('#board .col[data-lane="review"]')?.offsetWidth > 0`, chromedp.Click(chromedp.CSS(`.lane-tab[data-lane="review"]`)))
 	b.waitJS("the header fits the screen", fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()`, head("review")))
+	b.waitJS("the bar's counts in words on a phone", counts)
+	shot(b, "group-bar-phone")
 	b.until("tap closes it", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(a)), chromedp.Click(chromedp.CSS(head("review")+" .parent-toggle")))
 	b.waitJS("closed, the column still counts its tasks", `document.querySelector('.lane-tab[data-lane="review"] .n')?.textContent === "2"`)
 	b.do("a wide screen", chromedp.EmulateReset())

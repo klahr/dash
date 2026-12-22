@@ -533,7 +533,7 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 
 /* ---------- parent tasks (app/parents.js) ----------
    A group shows in every column it has tasks in: a compact header there (a chevron, its title
-   and "2 of 5", a thin status bar, ⋯), its tasks of that column under it, indented along a line
+   and "2 of 5", a thin status bar with its counts in words, ⋯), its tasks of that column under it, indented along a line
    from its dot. The bar's segments are as wide as their share, in the statuses' colours (.s-*).
    Each group has its own colour (--group-color, set inline by parents.js and branches.js): a
    stripe at its header's left in every column, and the line its tasks hang off. Its tasks' cards,
@@ -563,11 +563,13 @@ html { scroll-padding: calc(var(--top-h) + 56px) 0 calc(var(--nav-h) + var(--saf
 }
 .group-seg:first-child { border-top-left-radius: var(--r-pill); border-bottom-left-radius: var(--r-pill); }
 .group-seg:last-child { border-top-right-radius: var(--r-pill); border-bottom-right-radius: var(--r-pill); }
-/* A segment is thin to look at, 24px tall to press: up to the title (the bar's margin), down to the card's edge (its padding). */
+/* A segment is thin to look at, 24px tall to press: up to the title (the bar's margin), down over the top of the counts under it. */
 .group-seg::after { content: ""; position: absolute; inset: -9px 0 -10px; }
 .group-seg:hover { filter: brightness(1.2); }
 .group-seg:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; z-index: 1; }
 @media (pointer: coarse) { .group-bar { height: 6px; } }
+/* The bar's counts in words ("3 drafts, 1 running"), in its segments' order; they wrap in a narrow column. */
+.group-bar-text { display: block; margin-top: 5px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.35; }
 /* A status bar's segment pressed: the group's header in that column, briefly highlighted. */
 /* The highlight is a layer under the header's content that fades by its opacity, so nothing is repainted per frame. */
 .parent-card.flash { isolation: isolate; }
