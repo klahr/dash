@@ -92,6 +92,10 @@ func TestDependenciesNamedCommandsOnly(t *testing.T) {
 			t.Errorf("dependencies lacks %s: %q", want, tools)
 		}
 	}
+	// npm audit reads only the lock file of the directory it runs in.
+	if !strings.Contains(deps.Prompt, "cd <directory> && npm audit") {
+		t.Error("dependencies doesn't audit npm lock files in subdirectories")
+	}
 	for _, tool := range tools {
 		if strings.Contains(tool, "audit:*") && (strings.Contains(tool, "npm") || strings.Contains(tool, "cargo")) {
 			t.Errorf("%s allows a fix mode", tool)

@@ -62,7 +62,8 @@ Scans come from three places, marked on each card:
   lock files and metadata and installs nothing. It has no general shell: it may run only
   `govulncheck`, `npm audit` and `npm audit --json`, `pip-audit --disable-pip …`,
   `cargo-audit audit [--json] --file Cargo.lock`, and `pip show` (see
-  [Shell commands](#shell-commands)). It runs `cargo-audit` directly, never `cargo`: the
+  [Shell commands](#shell-commands)). It runs `npm audit` in every directory with an npm lock
+  file, not only the root. It runs `cargo-audit` directly, never `cargo`: the
   repository's `rust-toolchain.toml` and `.cargo/config.toml` choose what `cargo` runs.
   The CI/CD and supply chain scan (suggested weekly, Thursdays at 06:00) looks at what changed
   in the CI configuration (GitHub Actions, GitLab CI, CircleCI, Jenkins, …), Dockerfiles and

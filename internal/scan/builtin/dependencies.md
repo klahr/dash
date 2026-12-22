@@ -6,7 +6,9 @@ scope: repo
 # Only the named audit and metadata commands, in Claude Code's sandbox (see
 # docs/scans.md): no general shell. npm audit and cargo-audit only as
 # written, so no fix mode (which installs packages and runs their scripts)
-# slips in. No `cargo` at all: rustup's cargo proxy takes its toolchain from
+# slips in. `cd <dir> && npm audit --json` needs no rule of its own: Claude
+# Code checks each part of a command, and allows cd within the checkout.
+# No `cargo` at all: rustup's cargo proxy takes its toolchain from
 # the repository's rust-toolchain.toml (a `path` toolchain is a cargo
 # binary in the repository), an `[alias] audit` in its .cargo/config.toml
 # shadows the cargo-audit plugin (`audit = "run"`), and `cargo metadata`
@@ -28,7 +30,18 @@ audit --json`, `pip-audit --disable-pip --no-deps -r <requirements file>`,
 `cargo-audit audit --json --file Cargo.lock` (npm audit and cargo-audit
 exactly as written; not `cargo audit`, and no other `cargo` command). These
 and `pip show` are the only commands you can run: no other
-shell commands, no fix modes, and do not install anything. cargo-audit
+shell commands, no fix modes, and do not install anything.
+
+npm audit reads the lock file in the directory it runs in. Find every
+package-lock.json and npm-shrinkwrap.json outside node_modules, and audit
+each one's directory, not only the root: `cd <directory> && npm audit
+--json`, with the directory's absolute path and nothing else in the command.
+The cd is allowed there although it isn't in the list of commands. It may
+outlast the command, so start the next command that belongs in the root with
+a cd back to it. ENOLOCK in a directory without a lock file is not a failed
+audit: don't report it when the lock files elsewhere were audited.
+
+cargo-audit
 reads the Cargo.lock in the directory the commands run in; if the only
 Cargo.lock is elsewhere, report the Rust dependencies as "Unverified:"
 with the command to run there. Read files with
