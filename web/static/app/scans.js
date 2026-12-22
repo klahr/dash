@@ -1,5 +1,5 @@
 import { shortSHA } from "../commitnav.js";
-import { $, dateTimeText, h, ib, ico, money, plural, setModelField } from "./dom.js";
+import { $, $$, dateTimeText, focusName, h, ib, ico, keepFocus, money, plural, setModelField } from "./dom.js";
 import { api, here, on } from "./api.js";
 import { ask, attempt, busy, copy, guardDiscard, toast } from "./dialogs.js";
 import { state } from "./state.js";
@@ -31,7 +31,9 @@ export const SCAN_KINDS = {
   breaking_changes: "Breaking changes", maintainability: "Duplication & complexity", supply_chain: "CI/CD & supply chain", digest: "Digest", custom: "Custom",
 };
 const SCAN_SCOPES = { repo: "Whole repository", since_last_scan: "Changes since the last scan", since_main: "Branch vs. main", path: "One path" };
-export const scans = { list: [], problems: [], builtin: false, dir: ".dash/scans", loaded: false, history: new Map(), open: new Set() };
+export const scans = { list: [], problems: [], builtin: false, dir: ".dash/scans", loaded: false, history: new Map(), open: new Set(), folds: new Map() };
+// open has the scans whose details show; folds, the parts of a run's report
+// the user opened or closed (reportFold): "run id/part" → open.
 
 // loadScans reads the project's scans. Reads overlap (a finished run reads
 // them again): an answer older than one already taken is dropped, and the
@@ -57,6 +59,7 @@ export function resetScans() {
   Object.assign(scans, { list: [], problems: [], builtin: false, loaded: false });
   scans.history.clear();
   scans.open.clear();
+  scans.folds.clear();
   renderScans();
 }
 
@@ -70,11 +73,26 @@ async function loadScanHistory(name) {
 
 export function onScanRun(ev) {
   const run = ev.data;
+  const was = scans.list.find((x) => x.name === run.scan);
+  const step = !!was && was.running === run.id && sameButActivity(was.last_run, run);
   const s = takeRun(run);
+  // A running scan says what it does up to once a second: only its line changes.
+  if (step) { showActivity(run); return; }
   if (run.status !== "running" && s && !s.running) loadScans().catch(() => {}); // the next run time moved
   renderScans();
   scanFinished(run, state.project);
 }
+
+// sameButActivity: run b is a, still running, with at most another activity.
+const sameButActivity = (a, b) => a?.status === "running" && b.status === "running" &&
+  JSON.stringify({ ...a, activity: undefined }) === JSON.stringify({ ...b, activity: undefined });
+
+// showActivity puts what run is doing in its card's status line.
+function showActivity(run) {
+  const text = $(`#scan-list [data-scan="${CSS.escape(run.scan)}"] .scan-line.st-running .scan-line-text`);
+  if (text) text.textContent = runningText(run);
+}
+const runningText = (r) => (r.activity ? `Running… ${r.activity}` : "Running…");
 
 // takeRun puts run in its scan's card and history; it returns the scan.
 function takeRun(run) {
@@ -233,6 +251,28 @@ export async function openScans(scan) {
 }
 $("#pm-scans").addEventListener("click", attempt(() => openScans()));
 
+// controlKey names a control of the list for keepFocus: its card, the run
+// whose report it is in (if any), and the control.
+function controlKey(el) {
+  const card = el.closest(".scan-card");
+  return JSON.stringify([card?.dataset.scan, !!card?.classList.contains("shadowed"), el.closest(".scan-report")?.dataset.run || "", focusName(el)]);
+}
+// The Details button of the card a control was in, once that control is gone.
+function cardDetails(key) {
+  const [name, shadowed] = JSON.parse(key);
+  return $$("#scan-list .scan-card").find((c) => c.dataset.scan === name && c.classList.contains("shadowed") === shadowed)?.querySelector(".scan-more");
+}
+
+// drawList draws the cards again. The focus stays on its control, and an
+// agent's answer scrolled to where it was (what is open is in scans).
+function drawList(cards) {
+  const list = $("#scan-list");
+  const answers = () => $$(".scan-report .scan-answer pre", list).map((el) => [el.closest(".scan-report").dataset.run, el]);
+  const at = new Map(answers().map(([run, el]) => [run, el.scrollTop]));
+  keepFocus(list, controlKey, () => list.replaceChildren(...cards), cardDetails);
+  for (const [run, el] of answers()) if (at.get(run)) el.scrollTop = at.get(run);
+}
+
 export function renderScans() {
   const p = state.project;
   const intro = $("#scan-intro");
@@ -243,13 +283,14 @@ export function renderScans() {
     h("p", {}, "Besides Dash's built-ins, scans can live in ", h("code", {}, `${scans.dir}/`),
       " in the repository, shared with your team, or be created here with Create custom scan. With the same name, a repository scan replaces the built-in and one written here replaces either."));
   more.open = !!intro.querySelector("details[open]"); // stays open across re-renders
-  intro.replaceChildren(h("p", {}, "Scans read the code and add what they find to the Board as draft tasks, tagged with the scan's name. Run them now or on a schedule."), more);
+  keepFocus(intro, focusName, () => intro.replaceChildren(h("p", {}, "Scans read the code and add what they find to the Board as draft tasks, tagged with the scan's name. Run them now or on a schedule."), more));
   $("#scan-create").hidden = !p || !scans.loaded;
-  showRunnerNeeded($("#scan-runner-note"), scans.loaded ? p : null);
+  const note = $("#scan-runner-note");
+  keepFocus(note, focusName, () => showRunnerNeeded(note, scans.loaded ? p : null));
   const probs = $("#scan-problems");
   probs.hidden = !scans.problems.length;
   probs.replaceChildren(...scans.problems.map((x) => h("li", {}, h("code", {}, x.file), `: ${x.error}`)));
-  $("#scan-list").replaceChildren(...(p ? scans.list.map(scanCard) : []));
+  drawList(p ? scans.list.map(scanCard) : []);
   $("#scan-empty").hidden = !!p;
 }
 
@@ -267,7 +308,7 @@ function scanKind(s) {
 // scanToggle shows or hides a card's details.
 function scanToggle(s) {
   const open = scans.open.has(s.name);
-  return ib({ type: "button", class: "btn small scan-more", "aria-expanded": String(open), "aria-controls": `scan-details-${s.name}`, title: open ? "Hide details" : "Details: settings, schedule, run reports and actions",
+  return ib({ type: "button", class: "btn small scan-more", "data-focus": "more", "aria-expanded": String(open), "aria-controls": `scan-details-${s.name}`, title: open ? "Hide details" : "Details: settings, schedule, run reports and actions",
     onclick: () => { if (open) scans.open.delete(s.name); else scans.open.add(s.name); renderScans(); } }, "more", h("span", { class: "scan-more-label" }, "Details"));
 }
 
@@ -277,7 +318,7 @@ function scanLine(s) {
   const r = s.last_run;
   const text = (t) => h("span", { class: "scan-line-text" }, t);
   if (!r) return h("div", { class: "scan-line" }, text("Never run"));
-  if (r.status === "running") return h("div", { class: "scan-line st-running" }, h("span", { class: "spinner", "aria-hidden": "true" }), text(r.activity ? `Running… ${r.activity}` : "Running…"));
+  if (r.status === "running") return h("div", { class: "scan-line st-running" }, h("span", { class: "spinner", "aria-hidden": "true" }), text(runningText(r)));
   const ago = agoText(r.started_at);
   if (r.status === "failed") {
     const err = (r.error || "").split("\n")[0];
@@ -291,7 +332,7 @@ function scanLine(s) {
   const { st, badge } = runResult(r);
   const added = counts(r).added;
   return h("div", { class: "scan-line" }, text(`Last run ${ago} ·${st.open ? "" : ` ${added ? `${added} added, none still drafts` : "Nothing new"}`}`),
-    st.open ? h("button", { type: "button", class: "link scan-count new", title: "Show them on the Board", onclick: () => showRunTasks(r) }, plural(st.open, "new draft")) : null,
+    st.open ? h("button", { type: "button", class: "link scan-count new", "data-focus": "drafts", title: "Show them on the Board", onclick: () => showRunTasks(r) }, plural(st.open, "new draft")) : null,
     badge);
 }
 
@@ -322,16 +363,11 @@ function scanCard(s) {
         running
           // Stop takes Run now's place, so a double-click on Run now lands
           // here: ask before throwing the run away.
-          ? ib({ type: "button", class: "btn small", onclick: attempt(async () => {
+          ? ib({ type: "button", class: "btn small", "data-focus": "run", onclick: attempt(async () => {
               if (!await ask({ title: `Stop ${s.title}?`, body: "The run is canceled before it finishes.",ok: "Stop scan", danger: true })) return;
               await api("POST", `/api/scan-runs/${running.id}/cancel`);
             }) }, "stop", "Stop")
-          : ib({ type: "button", class: "btn small primary", onclick: attempt(async (e) => {
-              const run = await busy(e.currentTarget, () => api("POST", `/api/projects/${state.project.id}/scans/${encodeURIComponent(s.name)}/run`));
-              s.running = run.id;
-              s.last_run = run;
-              renderScans();
-            }) }, "play", "Run now"),
+          : ib({ type: "button", class: "btn small primary", "data-focus": "run", onclick: attempt((e) => startScan(s, e.currentTarget)) }, "play", "Run now"),
         scanToggle(s))),
     scanApprovals(s, patch),
     !scans.open.has(s.name) ? null : h("div", { class: "scan-details", id: `scan-details-${s.name}` },
@@ -339,24 +375,38 @@ function scanCard(s) {
       scanActions(s),
       h("div", { class: "scan-sched" },
         h("label", { class: "scan-switch", title: sch.cron ? (sch.enabled ? "Turn the schedule off" : "Turn the schedule on") : "Set a schedule first" },
-          h("input", { type: "checkbox", role: "switch", checked: sch.enabled, disabled: !sch.cron, onchange: attempt((e) => revertOnFail(e.target, patch(
+          h("input", { type: "checkbox", role: "switch", checked: sch.enabled, disabled: !sch.cron, "data-focus": "scheduled", onchange: attempt((e) => revertOnFail(e.target, patch(
             // Turning on a repository schedule never approved approves the one shown.
             e.target.checked && sch.requested && sch.cron === sch.requested ? { approve_schedule: sch.requested } : { enabled: e.target.checked }))) }),
           h("span", {}, "Scheduled")),
-        h("button", { type: "button", class: "link scan-cron", title: sch.cron ? `${sch.cron} — change` : "Set a schedule", onclick: editCron },
+        h("button", { type: "button", class: "link scan-cron", "data-focus": "cron", title: sch.cron ? `${sch.cron} — change` : "Set a schedule", onclick: editCron },
           sch.cron ? describeCron(sch.cron) : "No schedule"),
         sch.enabled && s.next_run ? h("span", { class: "scan-next", title: dateTimeText(s.next_run) }, `Next ${untilText(s.next_run)}`) : null,
-        sch.custom ? h("button", { type: "button", class: "link scan-reset", title: `Back to the template's schedule${sch.default ? ` (${sch.default})` : ""}, off` , onclick: attempt(() => patch({ reset: true })) }, "Reset") : null,
+        sch.custom ? h("button", { type: "button", class: "link scan-reset", "data-focus": "reset", title: `Back to the template's schedule${sch.default ? ` (${sch.default})` : ""}, off` , onclick: attempt(() => patch({ reset: true })) }, "Reset") : null,
         !sch.enabled && sch.cron && s.builtin && !sch.custom ? h("span", { class: "scan-hint" }, "Suggested; off until turned on") : null),
       scanEarly(s, patch),
       s.last_run ? scanReport(s.last_run, false, true) : null,
       s.last_report && s.last_report.id !== s.last_run?.id ? scanReport(s.last_report, true) : null,
       !s.last_run ? null : h("div", { class: "scan-foot" },
-        h("button", { type: "button", class: "link", "aria-expanded": String(!!hist), onclick: attempt(() => {
+        h("button", { type: "button", class: "link", "data-focus": "earlier", "aria-expanded": String(!!hist), onclick: attempt(() => {
           if (hist) { scans.history.delete(s.name); renderScans(); } else return loadScanHistory(s.name);
         }) }, hist ? "Hide earlier runs" : "Earlier runs")),
       hist ? h("ol", { class: "scan-history" }, ...earlier.map((r) => h("li", {}, scanReport(r, true))),
         earlier.length ? null : h("li", { class: "scan-never" }, "No earlier runs.")) : null));
+}
+
+// startScan runs scan s now (body: how), with btn, the button pressed, busy
+// meanwhile. Busy, it can't keep the focus: that goes to the card's button in
+// its place after.
+async function startScan(s, btn, body) {
+  const had = btn === document.activeElement, key = controlKey(btn);
+  const run = await busy(btn, () => api("POST", `/api/projects/${state.project.id}/scans/${encodeURIComponent(s.name)}/run`, body));
+  s.running = run.id;
+  s.last_run = run;
+  renderScans();
+  if (!had || document.activeElement !== document.body) return;
+  const now = $$("#scan-list button").find((b) => !b.disabled && controlKey(b) === key) || cardDetails(key);
+  now?.focus({ preventScroll: true });
 }
 
 // revertOnFail flips a switch back when the change it sent fails.
@@ -374,12 +424,12 @@ function scanEarly(s, patch) {
   return h("div", { class: "scan-early" },
     h("div", { class: "scan-sched" },
       h("label", { class: "scan-switch", title: sch.cron ? null : "Set a schedule first" },
-        h("input", { type: "checkbox", role: "switch", checked: on, disabled: !sch.cron,
+        h("input", { type: "checkbox", role: "switch", checked: on, disabled: !sch.cron, "data-focus": "early",
           onchange: attempt((ev) => revertOnFail(ev.target, patch({ early: { on: ev.target.checked } }))) }),
         h("span", {}, "Run early if there's spare usage")),
       !sch.cron ? h("span", { class: "scan-hint" }, "Needs a schedule") : null,
       on ? h("label", { class: "scan-early-when" }, h("span", {}, "When"),
-        h("select", { onchange: attempt((ev) => patch({ early: { when: ev.target.value } })) },
+        h("select", { "data-focus": "early-when", onchange: attempt((ev) => patch({ early: { when: ev.target.value } })) },
           h("option", { value: "any", selected: e.when !== "night" }, "Any time"),
           h("option", { value: "night", selected: e.when === "night" }, "At night only"))) : null),
     h("p", { class: "scan-early-hint" }, "Runs the scan up to an hour before your Claude usage resets if less than 70% is used. Otherwise it runs at the scheduled time."));
@@ -424,20 +474,15 @@ function scanActions(s) {
     if (v !== null) await copy(`${v}\n`, `Copied ${file}`);
   });
   // A scan of the changes since its last run can be asked to look at everything once.
-  const full = attempt(async (e) => {
-    const run = await busy(e.currentTarget, () => api("POST", `${url}/run`, { full: true }));
-    s.running = run.id;
-    s.last_run = run;
-    renderScans();
-  });
+  const full = attempt((e) => startScan(s, e.currentTarget, { full: true }));
   const running = s.last_run?.status === "running" && s.running;
   return h("div", { class: "scan-actions" },
-    s.scope === "since_last_scan" && !s.shadowed_by ? h("button", { type: "button", class: "link", disabled: !!running,
+    s.scope === "since_last_scan" && !s.shadowed_by ? h("button", { type: "button", class: "link", "data-focus": "full", disabled: !!running,
       title: "Scan the whole repository once, not only what changed since the last run", onclick: full }, "Full scan") : null,
-    dash ? h("button", { type: "button", class: "link", onclick: () => openScanEditor(s, true) }, "Edit") : null,
-    h("button", { type: "button", class: "link", onclick: () => openScanEditor(s, false) }, "Duplicate"),
-    dash && s.markdown ? h("button", { type: "button", class: "link", onclick: exp }, "Export to repo") : null,
-    dash ? h("button", { type: "button", class: "link danger", onclick: del }, "Delete…") : null);
+    dash ? h("button", { type: "button", class: "link", "data-focus": "edit", onclick: () => openScanEditor(s, true) }, "Edit") : null,
+    h("button", { type: "button", class: "link", "data-focus": "duplicate", onclick: () => openScanEditor(s, false) }, "Duplicate"),
+    dash && s.markdown ? h("button", { type: "button", class: "link", "data-focus": "export", onclick: exp }, "Export to repo") : null,
+    dash ? h("button", { type: "button", class: "link danger", "data-focus": "delete", onclick: del }, "Delete…") : null);
 }
 
 // scanEditing is the scan the editor changes; null: it makes a new one.
@@ -568,12 +613,12 @@ function scanApprovals(s, patch) {
       note ? h("span", {}, h("strong", {}, "Needs approval: "), note, " Tools: ", h("code", {}, s.tools.join(", ")), ". ")
         : h("span", {}, s.approved_tools?.length ? "The template now asks for other tools: " : "The template asks for tools beyond read-only: ",
           h("code", {}, s.tools.join(", ")), ". It runs read-only until you approve them."),
-      h("button", { type: "button", class: "btn small", onclick: approveTools }, "Approve tools")) : null,
+      h("button", { type: "button", class: "btn small", "data-focus": "approve-tools", onclick: approveTools }, "Approve tools")) : null,
     askSched ? h("p", {},
       h("span", {}, changed
         ? `The template's schedule changed to ${describeCron(sch.requested)} (${sch.requested}); it keeps running ${describeCron(sch.cron)} until you approve the new one.`
         : `The template asks to run ${describeCron(sch.requested)} (${sch.requested}); it stays off until you turn it on.`),
-      h("button", { type: "button", class: "btn small", onclick: attempt(() => patch({ approve_schedule: sch.requested })) }, changed ? "Approve new schedule" : "Approve and turn on")) : null);
+      h("button", { type: "button", class: "btn small", "data-focus": "approve-schedule", onclick: attempt(() => patch({ approve_schedule: sch.requested })) }, changed ? "Approve new schedule" : "Approve and turn on")) : null);
 }
 
 // runStatus sorts the drafts a run added by what became of them since:
@@ -623,6 +668,18 @@ const RUN_TRIGGER = {
   manual: "by hand",
 };
 
+// reportFold is a part ("digest" or "answer") of run r's report that opens
+// and closes, and stays as the user left it when the report is drawn again.
+function reportFold(r, part, label, body, open = false) {
+  const key = `${r.id}/${part}`;
+  const el = h("details", { class: `scan-${part}` }, h("summary", { "data-focus": part }, label), body);
+  let was = el.open = scans.folds.get(key) ?? open;
+  el.addEventListener("toggle", () => { // also fires for one drawn open
+    if (el.open !== was) scans.folds.set(key, was = el.open);
+  });
+  return el;
+}
+
 // scanReport is a run's full report. For the run the card's status line
 // already sums up (lead), what that line says is left out.
 function scanReport(r, compact = false, lead = false) {
@@ -644,34 +701,32 @@ function scanReport(r, compact = false, lead = false) {
     const { st, badge, pickable } = runResult(r);
     const since = (n, text, title) => n ? h("span", { class: "scan-count muted", title }, `${n} ${text}`) : null;
     body = h("p", { class: "scan-counts" },
-      lead ? null : st.open ? h("button", { type: "button", class: "scan-count link new", title: "Show them on the Board", onclick: () => showRunTasks(r) }, `${c.added} added`) : h("span", { class: "scan-count" }, `${c.added} added`),
+      lead ? null : st.open ? h("button", { type: "button", class: "scan-count link new", "data-focus": "drafts", title: "Show them on the Board", onclick: () => showRunTasks(r) }, `${c.added} added`) : h("span", { class: "scan-count" }, `${c.added} added`),
       c.reopened ? h("span", { class: "scan-count", title: "Issues a merged task had fixed that came back: new drafts" }, `${c.reopened} came back`) : null,
       c.there ? h("span", { class: "scan-count", title: "A task already had them: it counts the report (×N)" }, `${c.there} already there`) : null,
       since(st.task, "in a task", "Drafts from this run that were queued since: running, in review or failed"),
       since(st.fixed, "fixed", "Drafts from this run that were merged since"),
       since(st.gone, "deleted", "Drafts from this run deleted since or merged into another draft"),
       lead ? null : badge,
-      pickable > 1 ? ib({ type: "button", class: "btn small scan-select", onclick: () => showRunTasks(r) }, "checks", `Select ${pickable} on the Board`) : null,
-      pickable > 2 ? ib({ type: "button", class: "btn small scan-group", title: "Dash sorts them into groups of related drafts; you check the groups, then each becomes one task", onclick: (e) => attempt(() => groupRun(r, e.currentTarget))() }, "box", "Group & combine…") : null);
+      pickable > 1 ? ib({ type: "button", class: "btn small scan-select", "data-focus": "select", onclick: () => showRunTasks(r) }, "checks", `Select ${pickable} on the Board`) : null,
+      pickable > 2 ? ib({ type: "button", class: "btn small scan-group", "data-focus": "group", title: "Dash sorts them into groups of related drafts; you check the groups, then each becomes one task", onclick: (e) => attempt(() => groupRun(r, e.currentTarget))() }, "box", "Group & combine…") : null);
     if (lead && !body.children.length) body = null;
   } else if (!lead || r.status === "failed") {
     body = h("p", { class: `scan-msg${r.status === "failed" ? " error" : ""}` }, r.status === "running" ? h("span", { class: "spinner", "aria-hidden": "true" }) : null, scanSummary(r));
   }
   let digest = null;
   if (r.status === "succeeded" && r.digest) {
-    // The lead run's digest shows open; earlier ones a click away. (Not an
-    // h() prop: h() takes props starting with "on" for event handlers.)
-    digest = h("details", { class: "scan-digest" }, h("summary", {}, compact ? digestLine(r.digest) : "Digest"), digestBody(r.digest));
-    digest.open = !compact;
+    // The lead run's digest shows open; earlier ones a click away.
+    digest = reportFold(r, "digest", compact ? digestLine(r.digest) : "Digest", digestBody(r.digest), !compact);
   }
-  return h("div", { class: `scan-report st-${r.status}${compact ? " compact" : ""}` },
+  return h("div", { class: `scan-report st-${r.status}${compact ? " compact" : ""}`, "data-run": r.id },
     h("div", { class: "scan-report-head" },
       h("span", { class: "scan-status" }, icon ? ico(icon) : null, label),
       h("span", { class: "scan-when", title: r.invalid ? "Dropped: findings the scan returned that were not valid; see the log" : null }, bits.join(" · ")),
-      h("a", { class: "link scan-log", href: on(here(), `/api/scan-runs/${r.id}/log`), target: "_blank", rel: "noopener" }, "Log")),
+      h("a", { class: "link scan-log", "data-focus": "log", href: on(here(), `/api/scan-runs/${r.id}/log`), target: "_blank", rel: "noopener" }, "Log")),
     body,
     digest,
-    r.answer ? h("details", { class: "scan-answer" }, h("summary", {}, "The agent's answer"), h("pre", {}, r.answer)) : null,
+    r.answer ? reportFold(r, "answer", "The agent's answer", h("pre", {}, r.answer)) : null,
     r.note && r.status === "succeeded" ? h("p", { class: "scan-note" }, r.note) : null,
     r.resumed_as ? h("p", { class: "scan-note" }, `↻ Resumed as ${r.resumed_as}`) : null,
     r.resumed_from ? h("p", { class: "scan-note" }, `Restarts run ${r.resumed_from}, which Dash's restart interrupted`) : null);

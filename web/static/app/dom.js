@@ -367,7 +367,7 @@ export const ib = (props, name, ...kids) => h("button", props, ico(name), ...kid
 // focuses fallback(key), if given. One that comes back disabled (its request
 // in flight) gets the focus back on a later rebuild, once it is enabled,
 // if focus hasn't gone elsewhere meanwhile.
-const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]";
+const FOCUSABLE = "button, a[href], input, select, textarea, summary, [tabindex]";
 const focusWanted = new WeakMap(); // box → { key, at }
 export function keepFocus(box, keyOf, build, fallback = null) {
   const a = document.activeElement;

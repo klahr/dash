@@ -604,15 +604,20 @@ function fillChecks(t) {
 export function permCard(p, where, prefix = here(`/api/permissions/${p.id}`)) {
   const withTodo = where === "board";
   if (isQuestion(p)) return questionCard(p, where, prefix);
-  const d = describePerm(p);
   const t = state.todos.get(p.todo_id);
+  // The card drawn before, unless what it shows has changed.
+  const key = `${p.id}:${where}`;
+  const shows = JSON.stringify([p, prefix, withTodo && t ? title(t) : null]);
+  const kept = permCards.get(key);
+  if (kept?.shows === shows) return kept.card;
+  const d = describePerm(p);
   // One decision per card: a double click, or Allow then Deny, sends one.
   const decide = (decision) => attempt(async (e) => {
     const buttons = [...e.currentTarget.closest(".perm-actions").querySelectorAll("button.btn")];
     await lockUntilFail(buttons, () => api("POST", `/api/permissions/${p.id}`, { decision }, prefix));
     toast(decision === "deny" ? "Denied" : decision === "always" ? `${p.tool} always allowed in this project` : "Allowed");
   });
-  return h("div", { class: "perm", role: "group", "aria-label": `Permission request: ${d.title}` },
+  const card = h("div", { class: "perm", role: "group", "aria-label": `Permission request: ${d.title}` },
     h("p", { class: "perm-q" }, `Claude wants to ${d.title}`,
       withTodo && t ? h("span", { class: "todo-ref" }, ` · ${title(t)}`) : null),
     d.note ? h("p", { class: "hint", style: "margin:0" }, d.note) : null,
@@ -622,11 +627,14 @@ export function permCard(p, where, prefix = here(`/api/permissions/${p.id}`)) {
       isSettingsChange(p) ? null : ib({ class: "btn", title: "Always allow (A)", onclick: decide("always") }, "checks", `Always allow ${p.tool}`),
       ib({ class: "btn danger", title: "Deny (X)", onclick: decide("deny") }, "x", "Deny"),
       withTodo && t ? ib({ class: "link", onclick: () => openDetail(t.id) }, "right", "Open task") : null));
+  permCards.set(key, { card, shows });
+  return card;
 }
 
-// Question cards are kept across renders, so that a choice made in one isn't
-// lost when another request comes or goes: request id and place → card.
-const questionCards = new Map();
+// Cards are kept across renders, so that the focus in one, or a choice made
+// in it, isn't lost when another request comes or goes: request id and
+// place → { card, shows } (shows: what a permission's card was drawn from).
+const permCards = new Map();
 
 // questionCard answers Claude's AskUserQuestion request p: each question
 // with its header, its options (checkboxes when several may be chosen), an
@@ -634,7 +642,7 @@ const questionCards = new Map();
 function questionCard(p, where, prefix) {
   const withTodo = where === "board";
   const key = `${p.id}:${where}`;
-  if (questionCards.has(key)) return questionCards.get(key);
+  if (permCards.has(key)) return permCards.get(key).card;
   const t = state.todos.get(p.todo_id);
   const { qs, groups, answers, focusMissing } = questionGroups(p, `ask-${p.id}-${where[0]}`);
   const send = (body, done) => attempt(async () => {
@@ -664,30 +672,40 @@ function questionCard(p, where, prefix) {
     ...groups.map((g) => g.el),
     h("div", { class: "perm-actions" }, ...buttons,
       withTodo && t ? ib({ class: "link", type: "button", onclick: () => openDetail(t.id) }, "right", "Open task") : null));
-  questionCards.set(key, card);
+  permCards.set(key, { card });
   return card;
 }
 
-// forgetQuestionCards drops the kept question cards of where whose requests
-// aren't pending any more (ids: those that are).
-export function forgetQuestionCards(where, ids) {
-  for (const key of questionCards.keys()) {
+// forgetPermCards drops the kept cards of where whose requests aren't
+// pending any more (ids: those that are).
+export function forgetPermCards(where, ids) {
+  for (const key of permCards.keys()) {
     const i = key.lastIndexOf(":");
-    if (key.slice(i + 1) === where && !ids.includes(key.slice(0, i))) questionCards.delete(key);
+    if (key.slice(i + 1) === where && !ids.includes(key.slice(0, i))) permCards.delete(key);
   }
+}
+
+// placeCards makes cards the children of box. One already there is left in
+// place: taken out and put back, it would lose the focus in it.
+function placeCards(box, cards) {
+  const focused = document.activeElement;
+  for (const el of [...box.children]) if (!cards.includes(el)) el.remove();
+  cards.forEach((c, i) => { if (box.children[i] !== c) box.insertBefore(c, box.children[i] || null); });
+  // The order changed, and the card with the focus moved.
+  if (box.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 
 export function renderPerms() {
   const ids = state.perms.map((p) => p.id);
-  forgetQuestionCards("board", ids);
-  forgetQuestionCards("task", ids);
+  forgetPermCards("board", ids);
+  forgetPermCards("task", ids);
   const banner = $("#perm-banner");
   // On the all-projects board, the projects its Projects filter shows.
   const shown = state.all ? state.perms.filter((p) => allShows(p.project_id)) : state.perms;
   banner.hidden = !shown.length;
-  banner.replaceChildren(...shown.map((p) => permCard(p, "board")));
+  placeCards(banner, shown.map((p) => permCard(p, "board")));
   const mine = state.perms.filter((p) => p.todo_id === state.detail);
   $("#d-perms").hidden = !mine.length;
-  $("#d-perms").replaceChildren(...mine.map((p) => permCard(p, "task")));
+  placeCards($("#d-perms"), mine.map((p) => permCard(p, "task")));
   renderBoard();
 }

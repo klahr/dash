@@ -10,7 +10,7 @@ import { projectDot } from "./projects.js";
 import { title } from "./branches.js";
 import { describePerm, isQuestion } from "./chatparts.js";
 import { detailBackground, fillActions } from "./detail.js";
-import { forgetQuestionCards, permCard } from "./review.js";
+import { forgetPermCards, permCard } from "./review.js";
 import { diffFileFold, diffStat, parseDiff, todoImageURL } from "./drawmode.js";
 import { detailPane } from "./detailpane.js";
 import { changed, href } from "./routes.js";
@@ -134,7 +134,7 @@ function withTask(list, p) {
 function setNeeds(list) {
   const before = nd().list, open = nd().open;
   nd().list = list;
-  forgetQuestionCards("needs", list.filter((n) => n.perm).map((n) => n.perm.id));
+  forgetPermCards("needs", list.filter((n) => n.perm).map((n) => n.perm.id));
   if (nd().sel && !list.some((n) => needKey(n) === nd().sel)) nd().sel = nextKey(before, list, nd().sel);
   renderNeeds();
   if (!open) return;

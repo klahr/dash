@@ -1,4 +1,4 @@
-import { $, $$, dateText, dateTimeText, debounce, enterSubmits, fill, fillAvatar, fitHeight, h, ib, ico, isTyping, nameHue, plural, projectIconEl, rovingKey, searchBox, sizeText } from "./dom.js";
+import { $, $$, dateText, dateTimeText, debounce, enterSubmits, fill, fillAvatar, fitHeight, h, ib, ico, isTyping, keepFocus, nameHue, plural, projectIconEl, rovingKey, searchBox, sizeText } from "./dom.js";
 import { previewText, renderMarkdown } from "../markdown.js";
 import { agoText } from "../time.js";
 import { popMenu } from "./popmenu.js";
@@ -404,7 +404,8 @@ function renderBoards() {
     ondblclick: () => editBoard(b.id), oncontextmenu: (e) => { e.preventDefault(); boardMenu(b, e.currentTarget); },
   }));
   if (pl.boards.length > 1) kids.unshift(tab(BOARDS_ALL, "All boards"));
-  fill(el, ...kids);
+  // The tab focused stays so (the board shown's, if its board is gone).
+  keepFocus(el, (x) => x.dataset.board, () => fill(el, ...kids), () => $("[aria-selected=true]", el));
   const shown = !allBoards() && pl.boards.find((b) => b.id === on);
   const more = $("#pl-board-more");
   more.hidden = !shown;
@@ -437,7 +438,7 @@ function boardTabsKey(e) {
   const t = rovingKey(e, tabs);
   if (!t) return;
   t.focus();
-  pickBoard(t.dataset.board);
+  pickBoard(t.dataset.board); // renderBoards keeps the focus on it
 }
 
 // laneTabsKey: Arrow keys, Home and End move between the column tabs (the
