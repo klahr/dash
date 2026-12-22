@@ -222,12 +222,15 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
     if (view === "releases") setReleasesScope(r.relOne);
     if (view === "planning") setPlanningFilters(r.plProject || "", r.plTags || [], r.plTarget || "", !!r.plMine, r.plBoard || "");
 
+    // What r doesn't name closes, except at startup: nothing is left over from
+    // another place then, so what is open the user opened while the page
+    // loaded. It stays, and start() writes its URL.
     if (r.task) {
       if (state.detail !== r.task) {
         if (state.todos.has(r.task)) { await openDetail(r.task); if (stale()) return false; }
         else { closeDetail(); missing.push("task"); }
       }
-    } else if (state.detail) closeDetail();
+    } else if (!startup && state.detail) closeDetail();
 
     if (r.goal) {
       if (gp.open !== r.goal) {
@@ -236,7 +239,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         if (state.goals.has(r.goal)) { await openGoal(r.goal); if (stale()) return false; }
         else missing.push("goal");
       }
-    } else if (gp.open) closeGoal();
+    } else if (!startup && gp.open) closeGoal();
 
     if (r.sha) {
       if (cp.sha !== r.sha) {
@@ -244,7 +247,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         if (stale()) return false;
         if (cp.error) { closeCommit(); missing.push("commit"); }
       }
-    } else if (cp.sha) closeCommit();
+    } else if (!startup && cp.sha) closeCommit();
 
     // An old link to an issue opens the task it became, if there is one;
     // else the board.
@@ -261,7 +264,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         if (stale()) return false;
         if (!opened) { closeNeed(); missing.push("item"); }
       }
-    } else if (state.needs.open) closeNeed();
+    } else if (!startup && state.needs.open) closeNeed();
 
     if (r.relOpen) {
       if (releaseOpen() !== r.relOpen) {
@@ -270,7 +273,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         // One project's page says why it has no pipeline (nothing to release).
         if (!opened) { closeReleaseRow(); if (!r.relOne) missing.push("project"); }
       }
-    } else if (releaseOpen()) closeReleaseRow();
+    } else if (!startup && releaseOpen()) closeReleaseRow();
 
     // A deploy opens over its project's pipeline (deploys.js reads them for it).
     if (r.deploy && releaseOpen()) {
@@ -280,7 +283,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         if (dp.list.some((d) => d.id === r.deploy)) { await openDeploy(r.deploy); if (stale()) return false; }
         else missing.push("deploy");
       }
-    } else if (dp.open) closeDeploy();
+    } else if (!startup && dp.open) closeDeploy();
 
     if (r.card) {
       if (cardId() !== r.card) {
@@ -288,7 +291,7 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
         if (stale()) return false;
         if (cardError()) { closeCard(); missing.push("card"); }
       }
-    } else if (cardId()) closeCard();
+    } else if (!startup && cardId()) closeCard();
 
     // A maximized preview: kept as the choice, for the pane when it opens (a
     // task's opens on its own beside it, once its preview is known; a
