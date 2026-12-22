@@ -308,7 +308,30 @@ export async function deleteParent(t) {
   toast(`Deleted ${plural(kids.length, "task")} and the group`);
 }
 
-// ---- grouping, by dragging (dnd.js)
+// groupChoices are draft t's choices in its own menu (detail.js), opened from
+// anchor: the same moves as dragging it into a group, or out of its own.
+// None for a task that isn't a draft, as only drafts are dragged so.
+export function groupChoices(t, anchor) {
+  if (t.status !== "draft" || isParent(t)) return [];
+  const own = parentOf(t);
+  const others = [...state.todos.values()]
+    .filter((p) => isParent(p) && p.status === "draft" && p.project_id === t.project_id && p.id !== t.parent_id)
+    .sort((a, b) => title(a).localeCompare(title(b)));
+  const choices = [];
+  if (others.length) {
+    choices.push(["box", "Move to group…", () => popMenu(anchor,
+      [others.map((p) => ["box", title(p), () => groupOnto(t, p), { title: title(p) }])], { heading: "Move to group" })]);
+  }
+  if (own) {
+    choices.push(["x", "Take out of group", async () => {
+      await moveToParent(t, "");
+      toast(`Taken out of ${title(own)}`);
+    }, { title: `Take it out of ${title(own)}` }]);
+  }
+  return choices;
+}
+
+// ---- grouping, by dragging (dnd.js) or from a draft's menu (groupChoices)
 // groupOnto groups draft t with draft (or parent) onto: into onto's parent,
 // or onto itself if it is one; else both go into a new parent named after
 // onto, renamed on its card at once.

@@ -1,6 +1,6 @@
 import { shortSHA } from "../commitnav.js";
 import { renderMarkdown } from "../editor.js";
-import { isParent, showParent } from "./parents.js";
+import { groupChoices, isParent, showParent } from "./parents.js";
 import { $, $$, dateText, dateTimeText, h, ib, ico, keepFocus, money, plural, webURL, whenText } from "./dom.js";
 import { desktop } from "./viewport.js";
 import "./detailpane.js"; // fills and names #d-close, a .pane-close
@@ -488,6 +488,7 @@ $("#d-more").addEventListener("click", attempt(async (e) => {
   if (webURL(t.pr?.url)) worktree.push(["external", `Open pull request #${t.pr.number}`, () => window.open(t.pr.url, "_blank", "noopener")]);
 
   if (settled) organise.push(["copy", "Duplicate as a new draft", () => api("POST", `/api/todos/${t.id}/duplicate`).then(() => toast("Duplicated as a draft"))]);
+  organise.push(...groupChoices(t, btn));
   // Planning is the hub's: its cards link to the tasks it has.
   if (!state.project?.prefix) organise.push(["plan", "Link to a planning card…", () => linkToCard("task", t.id)]);
   if (todoChat.history.length && state.detail === t.id) danger.push(["x", "Clear this task's chat…", () => todoChat.clear(), { danger: true }]);

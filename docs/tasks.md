@@ -159,6 +159,18 @@ is highlighted instead of a gap.
 - On a phone, long-press a card to drag it.
 - Only drafts group by dragging. Dropping on a card in another column moves the card as usual.
 
+### Group without dragging
+
+Open the draft (<kbd>Space</kbd> on its card) and use **⋯** at its top:
+
+- **Move to group…** lists the project's other open groups. Pick one to move the draft there.
+  It shows only when there is such a group.
+- **Take out of group** takes the draft out of its group. A parent left with one task goes, and
+  that task stands on its own.
+
+In the menus, the arrow keys move and <kbd>Enter</kbd> picks. To make a new group, pick drafts and
+use **Keep N groups** in [Group & combine](#group--combine).
+
 ## Tags
 
 A task can have tags: short labels such as `backend` or `docs`. They show as chips on the card

@@ -101,6 +101,57 @@ func TestBrowserParentTasks(t *testing.T) {
 		t.Fatalf("Gamma's parent after dragging it out: %q", got)
 	}
 
+	// The same without dragging, by keyboard: Gamma's own ⋯ moves it to the
+	// group, picked from a list, and takes it out again.
+	focused := func(label string) string {
+		return fmt.Sprintf(`document.activeElement?.matches(".pop-menu [role=menuitem]") && document.activeElement.querySelector(".menu-label").textContent === %q`, label)
+	}
+	// A scroll closes a menu, and the board scrolls as it settles beside the
+	// task just opened or moved: the keys wait until it has been still a while.
+	b.run("note scrolls", `window.scrolled = performance.now(); document.addEventListener("scroll", () => { window.scrolled = performance.now(); }, true); true`)
+	still := func() {
+		t.Helper()
+		b.waitJS("the page still", `performance.now() - window.scrolled > 400 && document.getAnimations().every((a) => a.playState !== "running")`)
+	}
+	pick := func(label string) {
+		t.Helper()
+		still()
+		b.run("focus ⋯", `document.querySelector("#d-more").focus(); true`)
+		b.do("Enter on ⋯", chromedp.KeyEvent(kb.Enter))
+		b.waitJS("its menu", `!!document.activeElement?.closest(".pop-menu")`)
+		for i := 0; i < 12 && !b.check(focused(label)); i++ {
+			b.do("Down", chromedp.KeyEvent(kb.ArrowDown))
+		}
+		b.waitJS(label+" has the focus", focused(label))
+		shot(b, "group-menu")
+		b.do("pick "+label, chromedp.KeyEvent(kb.Enter))
+	}
+	const inMenu = `[...document.querySelectorAll(".pop-menu .menu-label")].some((e) => e.textContent === %q)`
+	b.until("open Gamma", `!document.querySelector("#detail").hidden`, chromedp.Click(chromedp.CSS(cardSel(c)+" .todo-open")))
+	still()
+	b.until("open its menu", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("d-more")))
+	b.waitJS("nothing to take it out of", fmt.Sprintf(inMenu+" && !"+inMenu, "Move to group…", "Take out of group"))
+	b.do("close the menu", chromedp.KeyEvent(kb.Escape))
+	pick("Move to group…")
+	b.waitJS("the open groups", focused("Login fixes"))
+	shot(b, "group-pick")
+	b.do("pick the group", chromedp.KeyEvent(kb.Enter))
+	b.waitJS("Gamma in the group by its menu", fmt.Sprintf(`!!document.querySelector(%q)?.closest("li.child-item") && %s === "3 drafts"`, cardSel(c), bar))
+	if got := parentOf(c); got != parent.ID {
+		t.Fatalf("Gamma's parent after Move to group: %q, want %q", got, parent.ID)
+	}
+	still()
+	b.until("open its menu again", `!!document.querySelector(".pop-menu")`, chromedp.Click(chromedp.ID("d-more")))
+	b.waitJS("no other group to move it to", fmt.Sprintf(inMenu+" && !"+inMenu, "Take out of group", "Move to group…"))
+	b.do("close the menu", chromedp.KeyEvent(kb.Escape))
+	pick("Take out of group")
+	b.waitJS("Gamma alone by its menu", fmt.Sprintf(`!!document.querySelector(%q) && !document.querySelector(%q)?.closest("li.child-item") && %s === "2 drafts"`,
+		cardSel(c), cardSel(c), bar))
+	if got := parentOf(c); got != "" {
+		t.Fatalf("Gamma's parent after Take out of group: %q", got)
+	}
+	b.until("close Gamma", `document.querySelector("#detail").hidden`, chromedp.Click(chromedp.ID("d-close")))
+
 	// A child that leaves Drafts goes to its own column, under a header of
 	// its group there, collapsed at first; the header in Drafts counts the
 	// one left.
