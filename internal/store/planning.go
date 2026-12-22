@@ -224,6 +224,44 @@ func cardFiles(q rowsQuerier, where string, args ...any) (map[string][]model.Car
 		" ORDER BY f.added_at, f.rowid", args...)
 }
 
+// fillCards sets the members, dependencies, tags and files of cards, whose
+// rows (planning_cards c) where selects. A card without any keeps the list
+// it has.
+func fillCards(q rowsQuerier, cards []model.Card, where string, args ...any) error {
+	members, err := cardMembers(q, where, args...)
+	if err != nil {
+		return err
+	}
+	deps, err := cardDeps(q, where, args...)
+	if err != nil {
+		return err
+	}
+	tags, err := cardTags(q, where, args...)
+	if err != nil {
+		return err
+	}
+	files, err := cardFiles(q, where, args...)
+	if err != nil {
+		return err
+	}
+	for i := range cards {
+		c := &cards[i]
+		if m := members[c.ID]; m != nil {
+			c.Members = m
+		}
+		if d := deps[c.ID]; d != nil {
+			c.DependsOn = d
+		}
+		if t := tags[c.ID]; t != nil {
+			c.Tags = t
+		}
+		if f := files[c.ID]; f != nil {
+			c.Files = f
+		}
+	}
+	return nil
+}
+
 // setTags makes the card's tags tags, in that order (cleaned by
 // model.CleanTags).
 func setTags(tx *sql.Tx, cardID string, tags []string) error {
@@ -268,35 +306,8 @@ func (o *OrgStore) BoardCards(boardID, projectID string) ([]model.Card, error) {
 	if err != nil {
 		return nil, err
 	}
-	members, err := cardMembers(o.s.db, "c.org_id = ?", o.org)
-	if err != nil {
+	if err := fillCards(o.s.db, out, "c.org_id = ?", o.org); err != nil {
 		return nil, err
-	}
-	deps, err := cardDeps(o.s.db, "c.org_id = ?", o.org)
-	if err != nil {
-		return nil, err
-	}
-	tags, err := cardTags(o.s.db, "c.org_id = ?", o.org)
-	if err != nil {
-		return nil, err
-	}
-	files, err := cardFiles(o.s.db, "c.org_id = ?", o.org)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		if m := members[out[i].ID]; m != nil {
-			out[i].Members = m
-		}
-		if d := deps[out[i].ID]; d != nil {
-			out[i].DependsOn = d
-		}
-		if t := tags[out[i].ID]; t != nil {
-			out[i].Tags = t
-		}
-		if f := files[out[i].ID]; f != nil {
-			out[i].Files = f
-		}
 	}
 	return out, nil
 }
@@ -317,32 +328,9 @@ func getCard(q interface {
 	if err != nil {
 		return c, err
 	}
-	members, err := cardMembers(q, "c.id = ?", id)
-	if err != nil {
-		return c, err
-	}
-	if m := members[id]; m != nil {
-		c.Members = m
-	}
-	deps, err := cardDeps(q, "c.id = ?", id)
-	if err != nil {
-		return c, err
-	}
-	if d := deps[id]; d != nil {
-		c.DependsOn = d
-	}
-	tags, err := cardTags(q, "c.id = ?", id)
-	if err != nil {
-		return c, err
-	}
-	if t := tags[id]; t != nil {
-		c.Tags = t
-	}
-	files, err := cardFiles(q, "c.id = ?", id)
-	if f := files[id]; f != nil {
-		c.Files = f
-	}
-	return c, err
+	cards := []model.Card{c}
+	err = fillCards(q, cards, "c.id = ?", id)
+	return cards[0], err
 }
 
 // cardProject checks that a card's project, if it names one, is the org's.
