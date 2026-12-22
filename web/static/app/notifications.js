@@ -6,7 +6,7 @@ import { renderProjectList, selectProject } from "./projects.js";
 import { title } from "./branches.js";
 import { openDetail } from "./detail.js";
 import { projectKey } from "./events.js";
-import { showGoal, waitingGoals } from "./goals.js";
+import { showGoal } from "./goals.js";
 import { go } from "./router.js";
 import { notifyOn, onPushOpen, pushSubscribe, pushTest, setNotify } from "./pushsub.js";
 import "../projecticon.js"; // sets ProjectIcon
@@ -139,13 +139,11 @@ if (notifyOn()) {
 // A click on a pushed notification while Dash is open: go to its task, by
 // a link into the app (routes.js), older ones too.
 onPushOpen((url) => go(url).catch(fail));
-// Tab title shows how many things wait for you: reviews, permission requests
-// and goals waiting for you.
-export function updateNeedsYou(items) {
-  state.needsYou = (items?.review?.length || 0) + state.perms.length + waitingGoals().length;
-  renderTitle();
-}
+// renderTitle draws the tab title: how many things wait for you, in every
+// project, as the Needs you badge counts them (needs.js renderNeeds), and
+// the open project.
 export function renderTitle() {
+  const waiting = state.needs.list.length;
   const base = state.all ? "All projects | Dash" : state.project ? `${state.project.name} | Dash` : "Dash";
-  document.title = state.needsYou ? `(${state.needsYou}) ${base}` : base;
+  document.title = waiting ? `(${waiting}) ${base}` : base;
 }

@@ -21,6 +21,7 @@ import { openPipeline } from "./releasesview.js";
 import { ROLE_WORD } from "../deploypick.js";
 import { agoText } from "../time.js";
 import { everyWhileShown } from "./livesocket.js";
+import { renderTitle } from "./notifications.js";
 
 // ------------------------------------------------------------------ needs you
 // One list of what waits on the user across every project: tasks in Review,
@@ -145,9 +146,11 @@ function setNeeds(list) {
 
 // ---- the list
 
-// renderNeeds draws the list (when its page shows) and the nav's count.
+// renderNeeds draws the list (when its page shows), and the count in the nav
+// and the tab title.
 export function renderNeeds() {
   const list = nd().list;
+  renderTitle();
   const badge = $("#needs-badge");
   if (badge) {
     badge.hidden = !list.length;

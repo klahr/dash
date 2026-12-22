@@ -17,7 +17,6 @@ import { shotThumb } from "./screenshots.js";
 import { plusMinus, reviewTodo } from "./drawmode.js";
 import { cardProgress } from "./review.js";
 import { renderRunnerStatus, runnerName, welcomeScreen } from "./runners.js";
-import { updateNeedsYou } from "./notifications.js";
 import { loadRemote } from "./origin.js";
 import { loadGraph } from "./history.js";
 import { loadFiles } from "./files.js";
@@ -693,12 +692,10 @@ function cardItem(t, li, ri, next) {
   return h("li", { "data-id": t.id }, todoRow(t, li, ri));
 }
 
-// The Board's badge: what waits on you, and Needs you's count.
+// The Board's badge: what waits on you in this project.
 function renderReviewBadge() {
   // What needs you counts every task, whatever the board is filtered to.
   const every = laneItems(true);
-  updateNeedsYou(every);
-
   const goals = waitingGoals().length;
   const review = every.review.length + state.perms.length + goals;
   const badge = $("#review-badge");

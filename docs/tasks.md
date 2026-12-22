@@ -369,8 +369,9 @@ full diff, with a note.
 ## Needs you
 
 **Needs you** in the sidebar (the bottom bar on a phone) lists everything that waits on you,
-across all the projects you can see. Its badge counts it. Open it with <kbd>g</kbd> <kbd>i</kbd>
-or from <kbd>Ctrl</kbd>+<kbd>k</kbd>.
+across all the projects you can see. Its badge counts it, and so does the
+number in the browser tab's title. Open it with <kbd>g</kbd> <kbd>i</kbd> or from
+<kbd>Ctrl</kbd>+<kbd>k</kbd>.
 
 It lists, oldest first:
 

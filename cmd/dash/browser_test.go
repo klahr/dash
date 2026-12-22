@@ -541,9 +541,16 @@ func TestBrowserNeedsYou(t *testing.T) {
 		t.Fatalf("GET /api/needs: %+v", needs)
 	}
 
+	api.must("POST", "/api/projects", map[string]any{"name": "shop", "remote_url": "https://example.com/shop.git", "runs_on": []string{"any"}}, http.StatusCreated, nil)
+
 	b := newBrowser(t, chrome)
 	b.signIn(h)
 	b.waitJS("the count on the nav entry", `document.querySelector("#needs-badge")?.textContent === "2" && !document.querySelector("#needs-badge").hidden`)
+	// The tab's title has the same count, whichever project is open.
+	for _, name := range []string{"shop", "app"} {
+		b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, name, fmt.Sprintf(`document.querySelector("#project-name")?.textContent === %q`, name))
+		b.waitJS("the count in the title on "+name, fmt.Sprintf(`document.title === %q`, "(2) "+name+" | Dash"))
+	}
 	b.until("open Needs you", `document.querySelector("#view-needs.active")`, chromedp.Click(chromedp.CSS(`.nav [data-view=needs]`)))
 	// The switch to the page is animated (a view transition), and clicks
 	// land on nothing until it is over.
@@ -574,7 +581,7 @@ func TestBrowserNeedsYou(t *testing.T) {
 	b.clickTextUntil("#nd-actions button", "Approve", `[...document.querySelectorAll(".toast")].some((e) => e.textContent.includes("Approved"))`)
 	waitStatus(t, api, "/api/todos/"+needs[0].Todo.ID, "merged", nil)
 	b.waitJS("the next item open", title(needs[1].Todo.Title))
-	b.waitJS("one row left, counted", rows+`.length === 1 && document.querySelector("#needs-badge").textContent === "1"`)
+	b.waitJS("one row left, counted", rows+`.length === 1 && document.querySelector("#needs-badge").textContent === "1" && document.title.startsWith("(1) ")`)
 
 	// Esc closes the pane.
 	if _, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.activeElement?.blur(), true`)); err != nil {

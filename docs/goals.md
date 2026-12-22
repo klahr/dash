@@ -116,7 +116,7 @@ pinned. On a phone the chat is a page of its own: its **Goal** button leads back
 On a goal task's **Changes** tab, the coordinator's review note shows above the diff. It only
 advises: **Approve** and **Merge** stay yours.
 
-Goals waiting for you count in the **Board** badge, the **Goals** badge and the tab title, and
+Goals waiting for you count in the **Board** badge and the **Goals** badge, and
 you get a notification (see [notifications](notifications.md)).
 
 ## On the board
@@ -127,7 +127,7 @@ in a colour of its own that stays the same for that goal.
 - Tap a card's goal chip to show only that goal's tasks. The chip at the top of the board names
   the goal; tap it to show every task again.
 - The task's timeline shows what the coordinator did in the goal's colour.
-- The review count and the tab title still count every task, filtered or not.
+- The review count still counts every task, filtered or not.
 
 ## How a goal runs
 
