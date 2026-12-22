@@ -116,7 +116,7 @@ func (f *fakeDisk) monitor() *Monitor {
 			return DirSize(dir)
 		},
 		GoCache: func(context.Context) (string, error) { return "/home/u/.cache/go-build", nil },
-		CleanGo: func(context.Context) error { f.cleaned++; f.free += f.cache; f.cache = 0; return nil },
+		CleanGo: func(context.Context, string) error { f.cleaned++; f.free += f.cache; f.cache = 0; return nil },
 		Busy:    func() bool { return f.busy },
 	}
 }

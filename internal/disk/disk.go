@@ -37,8 +37,8 @@ type Settings struct {
 	WarnGB      float64 `json:"warn_gb,omitempty"`
 	// MinFreeGB: below it, the runner starts no task.
 	MinFreeGB float64 `json:"min_free_gb,omitempty"`
-	// TrimGoCacheGB: when set, the runner runs `go clean -cache` once the
-	// Go build cache is bigger than this, while no task builds. 0: off.
+	// TrimGoCacheGB: when set, the runner empties the Go build cache once
+	// it is bigger than this, while no task builds. 0: off.
 	TrimGoCacheGB float64 `json:"trim_go_cache_gb,omitempty"`
 }
 
@@ -110,7 +110,7 @@ type Folder struct {
 type GoCache struct {
 	Path string `json:"path"`
 	Size uint64 `json:"size"`
-	// Trimmed is when the runner last ran `go clean -cache` (zero: never
+	// Trimmed is when the runner last emptied it (zero: never
 	// since it started), and Freed how much that freed.
 	Trimmed string `json:"trimmed,omitempty"`
 	Freed   uint64 `json:"freed,omitempty"`

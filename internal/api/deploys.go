@@ -1582,6 +1582,10 @@ func (s *Server) hubDeployStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// Deploying reports whether a deploy (its tests, command or checks) runs on
+// this computer now.
+func (s *Server) Deploying() bool { return s.deployRuns.Busy() }
+
 // hubDeployState handles GET /api/hub/projects/{hpid}/deploys/{id}: how
 // the deploy goes (deploy.State), its secrets masked.
 func (s *Server) hubDeployState(w http.ResponseWriter, r *http.Request) {

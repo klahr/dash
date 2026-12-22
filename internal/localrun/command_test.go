@@ -78,7 +78,7 @@ var execAllowed = map[string]string{
 	"internal/agent/acp_session.go":   "ACP agents such as gemini --acp (agent's guard)",
 	"internal/agent/shell.go":         "the user's shell for a chat's ! commands (localrun.Check)",
 	"internal/clicheck/clicheck.go":   "claude and codex --version probes (agent's guard for codex; runners only)",
-	"internal/disk/monitor.go":        "go env GOCACHE and go clean -cache (localrun.Check; runners only)",
+	"internal/disk/monitor.go":        "go env GOCACHE (localrun.Check; runners only)",
 	"internal/hardware/hardware.go":   "nvidia-smi, system_profiler, sysctl and PowerShell hardware probes (runners only, when they connect)",
 	"internal/runnerctl/preflight.go": "claude auth status (`dash runner` setup)",
 	"internal/runnerctl/service.go":   "systemctl/launchctl (`dash runner` setup)",

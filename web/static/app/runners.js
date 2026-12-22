@@ -397,7 +397,7 @@ function diskSettings(r) {
         unit(input("warn_gb", "Warn below GB free"), "GB"))),
     settingRow("Start no task below", "Tasks wait instead of failing. Empty: 2 GB.",
       unit(input("min_free_gb", "Start no task below GB free"), "GB")),
-    settingRow("Trim the Go build cache above", "Runs go clean -cache, at most daily. Empty: off.",
+    settingRow("Trim the Go build cache above", "Empties the cache, at most daily, while nothing runs. Empty: off.",
       unit(input("trim_go_cache_gb", "Trim the Go build cache above GB", { placeholder: "Off" }), "GB")));
 }
 

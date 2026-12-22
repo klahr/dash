@@ -272,6 +272,13 @@ func (m *Manager) State(id string) (State, error) {
 	return r.snapshot(), nil
 }
 
+// Busy reports whether a job is running.
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.busy) > 0
+}
+
 // Stop ends job id (its commands are killed); it fails.
 func (m *Manager) Stop(id string) error {
 	m.mu.Lock()

@@ -283,6 +283,12 @@ func TestFinishedFreesKey(t *testing.T) {
 		if err := m.Start(context.Background(), "p/k", Job{ID: id, Dir: dir, Deploy: "true", Env: os.Environ()}); err != nil {
 			t.Fatalf("deploy %d: %v", i, err)
 		}
+		if st, err := m.State(id); err == nil && st.Running && !m.Busy() {
+			// It may have finished between the two.
+			if st, _ := m.State(id); st.Running {
+				t.Fatalf("deploy %d runs, but the manager isn't busy", i)
+			}
+		}
 		// Asked without a pause, to start the next the moment this one is done.
 		for deadline := time.Now().Add(30 * time.Second); ; {
 			if st, err := m.State(id); err != nil {
@@ -294,6 +300,9 @@ func TestFinishedFreesKey(t *testing.T) {
 				t.Fatal("the deploy didn't finish")
 			}
 		}
+	}
+	if m.Busy() {
+		t.Error("busy with every deploy finished")
 	}
 }
 

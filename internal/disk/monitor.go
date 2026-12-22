@@ -1,7 +1,6 @@
 package disk
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -46,8 +45,8 @@ type Monitor struct {
 	// cache trimmed (nil: for real).
 	Measure  func([]Target) []Volume
 	Size     func(dir string) (uint64, error)
-	GoCache  func(ctx context.Context) (string, error) // `go env GOCACHE`
-	CleanGo  func(ctx context.Context) error           // `go clean -cache`
+	GoCache  func(ctx context.Context) (string, error)   // `go env GOCACHE`
+	CleanGo  func(ctx context.Context, dir string) error // cleanGoCache
 	Now      func() time.Time
 	Name     string // the runner's name, for messages
 	Interval time.Duration
@@ -246,13 +245,20 @@ func (m *Monitor) measureGoCache(ctx context.Context) (path string, size uint64,
 	if err != nil || path == "" {
 		return "", 0, err
 	}
+	if m.CleanGo == nil && localrun.Allowed() {
+		// Left by a trim that Dash's end cut short.
+		if err := removeTrimmed(ctx, path); err != nil {
+			slog.Warn("runner: remove what an earlier trim of the Go build cache left", "err", err)
+		}
+	}
 	size, err = m.size(path)
 	return path, size, err
 }
 
-// TrimGoCache runs `go clean -cache` if the Go build cache is bigger than
-// the limit set, and no task is running; with one running, it tries again
-// once none is. It reports whether it trimmed.
+// TrimGoCache empties the Go build cache if it is bigger than the limit
+// set, and no task is running; with one running, it tries again once none
+// is. A task may start while the old entries are being deleted: they are
+// out of the cache by then (cleanGoCache). It reports whether it trimmed.
 func (m *Monitor) TrimGoCache(ctx context.Context) bool {
 	m.mu.Lock()
 	limit := m.settings.TrimAbove()
@@ -278,7 +284,7 @@ func (m *Monitor) TrimGoCache(ctx context.Context) bool {
 	}
 	m.setPending(false)
 	slog.Info("runner: trimming the Go build cache", "path", path, "size", Size(size), "limit", Size(limit))
-	err = m.cleanGo(ctx)
+	err = m.cleanGo(ctx, path)
 	after, _ := m.size(path)
 	m.mu.Lock()
 	c := GoCache{Path: path, Size: after, Trimmed: m.now().UTC().Format(time.RFC3339)}
@@ -286,7 +292,7 @@ func (m *Monitor) TrimGoCache(ctx context.Context) bool {
 		c.Freed = size - after
 	}
 	if err != nil {
-		c.Error = "go clean -cache: " + err.Error()
+		c.Error = "trim the Go build cache: " + err.Error()
 		slog.Warn("runner: trim the Go build cache", "err", err)
 	}
 	m.gocache = &c
@@ -326,23 +332,12 @@ func (m *Monitor) goCachePath(ctx context.Context) (string, error) {
 	return p, nil
 }
 
-func (m *Monitor) cleanGo(ctx context.Context) error {
+func (m *Monitor) cleanGo(ctx context.Context, dir string) error {
 	if m.CleanGo != nil {
-		return m.CleanGo(ctx)
+		return m.CleanGo(ctx, dir)
 	}
-	if err := localrun.Check("go clean -cache"); err != nil {
+	if err := localrun.Check("trim the Go build cache"); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "clean", "-cache")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return fmt.Errorf("%w: %s", err, msg)
-		}
-		return err
-	}
-	return nil
+	return cleanGoCache(ctx, dir)
 }

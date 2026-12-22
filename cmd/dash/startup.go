@@ -1271,11 +1271,11 @@ func (a *app) newDiskMonitor(name string) *disk.Monitor {
 			{Label: "worktrees", Path: a.merges.WorktreeRoot}, {Label: "cache", Path: cacheDir}},
 		CacheDir: cacheDir,
 		// Not under a running build: a task running or merging (its checks)
-		// in this process now, or a test or deploy command. A stored status
+		// in this process now, a deploy, or a one-shot command. A stored status
 		// alone doesn't count: a row left in progress or merging by a crash,
 		// or merging while it waits on its pull request, has nothing running.
 		Busy: func() bool {
-			if len(todos.Live()) > 0 || len(merges.Live()) > 0 {
+			if len(todos.Live()) > 0 || len(merges.Live()) > 0 || (a.apiSrv != nil && a.apiSrv.Deploying()) {
 				return true
 			}
 			return slices.ContainsFunc(procs.List(""), func(p model.Process) bool { return p.Running && p.Kind == model.ProcTask })

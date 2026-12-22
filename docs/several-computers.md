@@ -1350,9 +1350,10 @@ default.
 ### Trim the Go build cache
 
 **Trim the Go build cache above** (GB) is off by default. When you set it, the runner checks the
-size of `go env GOCACHE` once a day and when space runs low, and runs `go clean -cache` when it is
-bigger than the limit. It waits until no task, check or test command is running on the runner, so
-it doesn't break a build. Dash deletes nothing else on its own.
+size of `go env GOCACHE` once a day and when space runs low, and empties the cache when it is
+bigger than the limit. It waits until no task, merge, test or deploy is running on the runner. It
+moves the old entries aside before it deletes them, so tasks can start and build during the
+delete. Dash deletes nothing else on its own.
 
 To free space by hand, run this on the runner:
 
