@@ -19,12 +19,9 @@ package mcpext
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/klahr/dash/internal/netutil"
@@ -52,13 +49,8 @@ func CheckURL(raw string, allowPrivate bool) (*url.URL, error) {
 	default:
 		return nil, errors.New("the server's URL must start with https://")
 	}
-	if !allowPrivate {
-		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-			return nil, ErrPrivateAddress
-		}
-		if ip, err := netip.ParseAddr(host); err == nil && netutil.BlockedIP(ip) {
-			return nil, ErrPrivateAddress
-		}
+	if !allowPrivate && netutil.BlockedHost(host) {
+		return nil, ErrPrivateAddress
 	}
 	return u, nil
 }
@@ -75,31 +67,13 @@ func checkEndpoint(raw string, allowPrivate bool) error {
 	return nil
 }
 
-// NewClient is the HTTP client Dash calls MCP and OAuth servers with.
-// Without allowPrivate it refuses to connect to blocked addresses, checked
-// on the address dialled (after DNS). It ignores proxy settings and
-// follows no redirects. timeout 0 is none (a proxied stream).
+// NewClient is the HTTP client Dash calls MCP and OAuth servers with:
+// netutil.GuardedClient, which refuses blocked addresses unless
+// allowPrivate. timeout 0 is none (a proxied stream).
 func NewClient(timeout time.Duration, allowPrivate bool) *http.Client {
-	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	if !allowPrivate {
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			ap, err := netip.ParseAddrPort(address)
-			if err != nil || netutil.BlockedIP(ap.Addr()) {
-				return fmt.Errorf("%s: %w", address, ErrPrivateAddress)
-			}
-			return nil
-		}
+	blocked := ErrPrivateAddress
+	if allowPrivate {
+		blocked = nil
 	}
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         d.DialContext,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConns:        20,
-			IdleConnTimeout:     90 * time.Second,
-			TLSHandshakeTimeout: 10 * time.Second,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	return netutil.GuardedClient(timeout, blocked)
 }

@@ -3,11 +3,14 @@
 package netutil
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // LoopbackHost reports whether host (a name or IP, without a port) is this
@@ -57,6 +60,49 @@ func BlockedIP(ip netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// BlockedHost reports whether host (a URL's host name or IP, without a
+// port) is plainly one a hosted Dash must not call: a localhost name or a
+// literal blocked address. Names that resolve to such an address are caught
+// when GuardedClient dials.
+func BlockedHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && BlockedIP(ip)
+}
+
+// GuardedClient is the HTTP client for URLs users give. It refuses to
+// connect to blocked addresses with an error that wraps blocked, checked on
+// the address actually dialled (after DNS), so a name that resolves inside
+// can't slip through; a nil blocked allows every address. It follows no
+// redirects and ignores proxy settings. timeout 0 is none.
+func GuardedClient(timeout time.Duration, blocked error) *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	if blocked != nil {
+		d.Control = func(_, address string, _ syscall.RawConn) error {
+			ap, err := netip.ParseAddrPort(address)
+			if err != nil || BlockedIP(ap.Addr()) {
+				return fmt.Errorf("%s: %w", address, blocked)
+			}
+			return nil
+		}
+	}
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy:               nil,
+			DialContext:         d.DialContext,
+			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        20,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 // Bearer is the token r sends as "Authorization: Bearer <token>", trimmed of
