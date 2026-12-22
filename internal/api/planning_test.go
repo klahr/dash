@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -915,6 +916,48 @@ func TestPlanningCardAutoDone(t *testing.T) {
 	waitDone(c.ID, 2)
 	if got := get(c.ID); len(got.Discussion) != 2 || got.Discussion[1].Text != "Moved to Done: all 3 pieces of its linked work are done." {
 		t.Errorf("second note: %+v", got.Discussion)
+	}
+
+	// Work linked after a view found all the work done: the card isn't moved
+	// on that view, and nothing is noted.
+	late := decodeCard(t, do(t, a, "POST", "/api/planning/cards", `{"title":"Receipts","column":"in_progress"}`))
+	data := s.Store.ForOrg(ownerSession(t, s).Org.ID)
+	if err := data.LinkCard(late.ID, model.LinkTask, one.ID); err != nil {
+		t.Fatal(err)
+	}
+	// As a planner, whose views carry no work ids.
+	sv := &service{s: s, c: Caller{Org: ownerSession(t, s).Org.ID, Planner: true}, data: data}
+	view := func() cardView {
+		t.Helper()
+		card, err := data.GetCard(late.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vs, err := sv.viewsOf(context.Background(), []model.Card{card})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vs[0]
+	}
+	stale := view()
+	if !stale.Status.ready {
+		t.Fatalf("all done, not ready: %+v", stale.Status)
+	}
+	three, _ := raw(s).CreateTodo(model.Todo{ProjectID: p.ID, Title: "Receipt PDF", Prompt: "pdf"})
+	if err := data.LinkCard(late.ID, model.LinkTask, three.ID); err != nil {
+		t.Fatal(err)
+	}
+	if sv.autoDone(stale) {
+		t.Error("moved to Done on a stale view")
+	}
+	if got := get(late.ID); got.Column != model.CardInProgress || len(got.Discussion) != 0 {
+		t.Errorf("unfinished work linked meanwhile: in %s, notes %+v", got.Column, got.Discussion)
+	}
+	if err := data.UnlinkCard(late.ID, model.LinkTask, three.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !sv.autoDone(view()) {
+		t.Error("not moved to Done on a current view")
 	}
 
 	// A card with nothing linked never moves on its own.

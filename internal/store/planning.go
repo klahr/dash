@@ -575,33 +575,73 @@ func (o *OrgStore) MoveCard(id string, col model.CardColumn, position int) (mode
 	}
 	err := o.cardTx(id, func(tx *sql.Tx, got model.Card) error {
 		c = got
-		from := c.Column
-		dest, err := columnCardIDs(tx, o.org, c.BoardID, col, id)
+		return o.moveCard(tx, &c, col, position)
+	})
+	return c, err
+}
+
+// moveCard is MoveCard in tx, for card c as it is stored now.
+func (o *OrgStore) moveCard(tx *sql.Tx, c *model.Card, col model.CardColumn, position int) error {
+	from := c.Column
+	dest, err := columnCardIDs(tx, o.org, c.BoardID, col, c.ID)
+	if err != nil {
+		return err
+	}
+	position = max(0, min(position, len(dest)))
+	dest = slices.Insert(dest, position, c.ID)
+	now := time.Now().UTC().Truncate(time.Second)
+	if _, err := tx.Exec("UPDATE planning_cards SET col = ?, updated_at = ? WHERE id = ?", col, now.Unix(), c.ID); err != nil {
+		return err
+	}
+	if err := renumber(tx, "planning_cards", dest, 0); err != nil {
+		return err
+	}
+	if from != col {
+		rest, err := columnCardIDs(tx, o.org, c.BoardID, from, c.ID)
 		if err != nil {
 			return err
 		}
-		position = max(0, min(position, len(dest)))
-		dest = slices.Insert(dest, position, id)
-		now := time.Now().UTC().Truncate(time.Second)
-		if _, err := tx.Exec("UPDATE planning_cards SET col = ?, updated_at = ? WHERE id = ?", col, now.Unix(), id); err != nil {
+		if err := renumber(tx, "planning_cards", rest, 0); err != nil {
 			return err
 		}
-		if err := renumber(tx, "planning_cards", dest, 0); err != nil {
+	}
+	c.Column, c.Position, c.UpdatedAt = col, position, now
+	return nil
+}
+
+// errNotMoved rolls back AutoMoveDone, so that nothing is announced.
+var errNotMoved = errors.New("card not moved")
+
+// AutoMoveDone moves the card to the top of Done for Dash, whose linked
+// work, links, the caller found all done. It leaves the card alone (false)
+// if it is in Done already, if its links are no longer those (new work may
+// not be done), or if someone moved it out of Done and no new work was
+// linked to it since (HoldAutoDone).
+func (o *OrgStore) AutoMoveDone(cardID string, links []model.CardLink) (bool, error) {
+	err := o.cardTx(cardID, func(tx *sql.Tx, c model.Card) error {
+		if c.Column == model.CardDone {
+			return errNotMoved
+		}
+		held, err := queryOne(tx, scanOne[bool], "SELECT EXISTS (SELECT 1 FROM planning_auto_done_held WHERE card_id = ?)", cardID)
+		if err != nil {
 			return err
 		}
-		if from != col {
-			rest, err := columnCardIDs(tx, o.org, c.BoardID, from, id)
-			if err != nil {
-				return err
-			}
-			if err := renumber(tx, "planning_cards", rest, 0); err != nil {
-				return err
-			}
+		now, err := cardLinks(tx, o.org, cardID)
+		if err != nil {
+			return err
 		}
-		c.Column, c.Position, c.UpdatedAt = col, position, now
-		return nil
+		same := slices.EqualFunc(now[cardID], links, func(a, b model.CardLink) bool {
+			return a.Kind == b.Kind && a.WorkID == b.WorkID
+		})
+		if held || !same {
+			return errNotMoved
+		}
+		return o.moveCard(tx, &c, model.CardDone, 0)
 	})
-	return c, err
+	if errors.Is(err, errNotMoved) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // DeleteCard deletes a card with its comments, links and dependencies
@@ -762,21 +802,26 @@ func (o *OrgStore) CardComment(cardID string, id int64) (model.CardComment, erro
 // CardLinks are the links of the org's cards, by card id, oldest first.
 // With ids, only those cards'.
 func (o *OrgStore) CardLinks(ids ...string) (map[string][]model.CardLink, error) {
-	q := `SELECT l.card_id, l.kind, l.work_id, l.created_at FROM planning_links l JOIN planning_cards c ON c.id = l.card_id WHERE c.org_id = ?`
-	args := []any{o.org}
+	return cardLinks(o.s.db, o.org, ids...)
+}
+
+// cardLinks is CardLinks of org's cards, read with q.
+func cardLinks(q rowsQuerier, org int64, ids ...string) (map[string][]model.CardLink, error) {
+	query := `SELECT l.card_id, l.kind, l.work_id, l.created_at FROM planning_links l JOIN planning_cards c ON c.id = l.card_id WHERE c.org_id = ?`
+	args := []any{org}
 	if len(ids) > 0 {
-		q += " AND l.card_id IN (?" + strings.Repeat(", ?", len(ids)-1) + ")"
+		query += " AND l.card_id IN (?" + strings.Repeat(", ?", len(ids)-1) + ")"
 		for _, id := range ids {
 			args = append(args, id)
 		}
 	}
-	return groupBy(o.s.db, func(sc scanner) (string, model.CardLink, error) {
+	return groupBy(q, func(sc scanner) (string, model.CardLink, error) {
 		var l model.CardLink
 		var at int64
 		err := sc.Scan(&l.CardID, &l.Kind, &l.WorkID, &at)
 		l.CreatedAt = time.Unix(at, 0).UTC()
 		return l.CardID, l, err
-	}, q+" ORDER BY l.created_at, l.rowid", args...)
+	}, query+" ORDER BY l.created_at, l.rowid", args...)
 }
 
 // ownsWork reports whether the task or goal is the org's.
@@ -792,7 +837,7 @@ func (o *OrgStore) ownsWork(kind, id string) bool {
 
 // LinkCard links a card to one of the org's tasks or goals. Linking again
 // is no change. New work lets Dash move the card to Done again once it is
-// all done (AutoDoneHeld).
+// all done (AutoMoveDone).
 func (o *OrgStore) LinkCard(cardID, kind, workID string) error {
 	if !o.ownsWork(kind, workID) {
 		return ErrNotFound
@@ -808,12 +853,6 @@ func (o *OrgStore) LinkCard(cardID, kind, workID string) error {
 		}
 		return err
 	}, func() { o.s.indexLink(kind, workID, cardID, o.org, true) })
-}
-
-// AutoDoneHeld reports whether Dash leaves the card out of Done for now:
-// someone moved it out of Done, and no new work was linked to it since.
-func (o *OrgStore) AutoDoneHeld(cardID string) (bool, error) {
-	return queryOne(o.s.db, scanOne[bool], "SELECT EXISTS (SELECT 1 FROM planning_auto_done_held WHERE card_id = c.id) FROM planning_cards c WHERE c.id = ? AND c.org_id = ?", cardID, o.org)
 }
 
 // HoldAutoDone keeps Dash from moving the card to Done on its own until new

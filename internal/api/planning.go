@@ -120,6 +120,8 @@ type linkView struct {
 // cardView is a card as the API answers it.
 type cardView struct {
 	model.Card
+	// links are the card's links that Links and Status were made from.
+	links []model.CardLink
 	// Version is the card's model.Card.Version: send it back with a PATCH to
 	// have the edit refused (409) if someone changed the card meanwhile.
 	Version     string `json:"version"`
@@ -430,7 +432,8 @@ func (w *planningWork) views(cards, all []model.Card, links map[string][]model.C
 		if !slices.Contains(v.Members, v.Owner) {
 			v.Owner = 0
 		}
-		for _, l := range links[c.ID] {
+		v.links = links[c.ID]
+		for _, l := range v.links {
 			lv := w.link(l)
 			if w.sv.c.Planner {
 				lv.ID, lv.ProjectID = "", "" // a planner sees the work through the card only
@@ -631,9 +634,10 @@ func (sv *service) cardViews(ctx context.Context, cards []model.Card) ([]cardVie
 }
 
 // autoDone moves card v, whose linked work is all done, to the top of Done,
-// and notes on the card why, unless someone moved it out of Done since its
-// work was last linked (store.OrgStore.AutoDoneHeld). It reports whether it
-// moved it, or found it moved there meanwhile (by another call of autoDone).
+// and notes on the card why, unless its links changed since v was made or
+// someone moved it out of Done since its work was last linked
+// (store.OrgStore.AutoMoveDone). It reports whether it moved it, or found it
+// moved there meanwhile (by another call of autoDone).
 func (sv *service) autoDone(v cardView) bool {
 	if sv.writable() != nil {
 		return false
@@ -643,10 +647,7 @@ func (sv *service) autoDone(v cardView) bool {
 	if c, err := sv.data.GetCard(v.ID); err != nil || c.Column == model.CardDone {
 		return err == nil
 	}
-	if held, err := sv.data.AutoDoneHeld(v.ID); err != nil || held {
-		return false
-	}
-	if _, err := sv.data.MoveCard(v.ID, model.CardDone, 0); err != nil {
+	if moved, err := sv.data.AutoMoveDone(v.ID, v.links); err != nil || !moved {
 		return false
 	}
 	what := "its linked work is done"
