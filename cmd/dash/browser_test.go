@@ -279,6 +279,7 @@ func TestBrowserPersonalWebhook(t *testing.T) {
 	b.until("add one", `document.querySelector("#webhook-sheet").open`, chromedp.Click(chromedp.ID("me-webhook-add")))
 	b.waitJS("the personal form", `document.querySelector("#webhook-title").textContent === "Add personal webhook"`)
 	b.do("pick JSON", chromedp.Click(chromedp.CSS(`#webhook-form input[name=format][value=json]`)))
+	b.waitJS("the hint of a new JSON webhook", `document.querySelector("#webhook-format-hint").textContent.startsWith("Dash shows the signing secret once")`)
 	b.typeInto("type the URL", `#webhook-form input[name=url]`, recv.URL+"/mine")
 	b.typeInto("type the name", `#webhook-form input[name=name]`, "My receiver")
 	b.until("save it", `!document.querySelector("#webhook-sheet").open`, chromedp.Click(chromedp.CSS(`#webhook-form button[value=save]`)))
@@ -298,6 +299,21 @@ func TestBrowserPersonalWebhook(t *testing.T) {
 	b.waitJS("the History button", markText("#me-webhooks .webhook-actions button", "History"))
 	b.do("open its history", chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
 	b.waitJS("the test delivery in it", `[...document.querySelectorAll("#me-webhooks .webhook-history li")].some((e) => e.textContent.includes("Test") && e.textContent.includes("HTTP 200"))`)
+
+	// Only adding a webhook shows its signing secret: editing one points to Rotate secret….
+	openEdit := func() {
+		t.Helper()
+		b.waitJS("the Edit button", markText("#me-webhooks .webhook-actions button", "Edit…"))
+		b.until("edit it", `document.querySelector("#webhook-sheet").open`, chromedp.Click(chromedp.CSS(`[data-e2e-click]`)))
+	}
+	openEdit()
+	b.waitJS("the hint of a JSON webhook", `document.querySelector("#webhook-format-hint").textContent.startsWith("Saving keeps the signing secret.")`)
+	b.do("pick ntfy", chromedp.Click(chromedp.CSS(`#webhook-form input[name=format][value=ntfy]`)))
+	b.until("save it as ntfy", `!document.querySelector("#webhook-sheet").open`, chromedp.Click(chromedp.CSS(`#webhook-form button[value=save]`)))
+	b.waitJS("it is ntfy now", `document.querySelector("#me-webhooks .runner-name").textContent.includes("ntfy")`)
+	openEdit()
+	b.do("switch back to JSON", chromedp.Click(chromedp.CSS(`#webhook-form input[name=format][value=json]`)))
+	b.waitJS("the hint after a switch to JSON", `document.querySelector("#webhook-format-hint").textContent.startsWith("To get the signing secret, save, then choose Rotate secret…")`)
 
 	// It isn't the project's.
 	var hooks struct {

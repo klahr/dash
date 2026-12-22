@@ -244,6 +244,14 @@ const webhookFormValues = (f) => JSON.stringify([...new FormData(f)]);
 guardDiscard($("#webhook-sheet"), $("#webhook-form"), () => webhookFormValues($("#webhook-form")) !== webhookFormWas,
   () => (hooks.editing ? `Discard your changes to ${hooks.editing.name || webhookHost(hooks.editing.url)}?` : "Discard this webhook?"));
 
+// jsonHint says how to get the signing secret: only adding a webhook shows it,
+// so one that's edited (or switched to JSON) needs Rotate secret….
+function jsonHint(w) {
+  if (!w) return "Dash shows the signing secret once, after you save.";
+  if (w.format !== "json") return "To get the signing secret, save, then choose Rotate secret… in the webhook's row.";
+  return "Saving keeps the signing secret. For a new one, choose Rotate secret… in the webhook's row.";
+}
+
 function syncWebhookForm() {
   const f = $("#webhook-form");
   const fmt = f.format.value;
@@ -258,7 +266,7 @@ function syncWebhookForm() {
   hint.textContent = ({
     slack: "",
     ntfy: "Approval requests get Approve and Deny buttons that work for 15 minutes.",
-    json: "Dash shows the signing secret once, after you save.",
+    json: jsonHint(w),
   }[fmt] + priv).trim();
   hint.hidden = !hint.textContent;
 }

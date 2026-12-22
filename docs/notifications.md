@@ -212,7 +212,8 @@ stays the same when a delivery is retried, so you can drop duplicates.
 #### Verifying the signature
 
 Dash shows a JSON webhook's signing secret (`whsec_…`) once, when you create it. **Rotate
-secret** replaces it, and the old one stops working at once. Each delivery is signed the way
+secret…** replaces it, and the old one stops working at once. If you switch a Slack or ntfy
+webhook to JSON, use **Rotate secret…** to get its secret. Each delivery is signed the way
 Stripe signs its webhooks:
 
 ```
