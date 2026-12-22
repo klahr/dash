@@ -65,11 +65,10 @@ const pl = {
   message: "",
   thinking: false,
   error: "",
-  retry: null, // the interview request to send again after an error
   repo: null, // projects.js planRepo(), once a source is picked
   launch: null, // GET /api/plans/{id}/launch
   briefView: "edit",
-  saving: null, // the brief's edit not sent yet
+  saving: null, // the brief's edit not saved yet: { timer } (no timer once a save of it failed)
   flight: null, // the brief's latest save sent (flushBrief)
   visible: false,
 };
@@ -116,7 +115,7 @@ export const planner = {
 
 function reset() {
   clearTimeout(pl.saving?.timer);
-  Object.assign(pl, { cur: null, step: "idea", message: "", thinking: false, error: "", retry: null, repo: null, launch: null, saving: null, flight: null, start: "task" });
+  Object.assign(pl, { cur: null, step: "idea", message: "", thinking: false, error: "", repo: null, launch: null, saving: null, flight: null, start: "task" });
   pl.answers.clear();
   render();
 }
@@ -470,7 +469,7 @@ enterSubmits($("#plan-name"), planNext, { oneLine: true });
 // interview sends body (the answers) and shows Claude's next round.
 async function interview(body) {
   const id = pl.cur.id;
-  Object.assign(pl, { thinking: true, error: "", retry: body });
+  Object.assign(pl, { thinking: true, error: "" });
   render();
   scrollTalk();
   try {
@@ -515,6 +514,13 @@ function send() {
   interview(body);
 }
 
+// tryAgain sends the failed round again, with the answers as they are now:
+// they can be changed under the error.
+function tryAgain() {
+  if (waiting()) send();
+  else interview({});
+}
+
 const topicTitle = (id) => (pl.cur.topics || []).find((t) => t.id === id)?.title || "";
 const TOPIC_MARK = { done: ["check", "done"], skipped: ["minimize", "skipped"], open: ["circle", "open"] };
 
@@ -549,7 +555,7 @@ function renderTalk() {
   if (pl.thinking) out.push(h("div", { class: "msg assistant pending", role: "status" }, h("div", { class: "reply" }), h("span", { class: "sr-only" }, "Claude is thinking")));
   if (pl.error) {
     out.push(h("div", { class: "plan-error", role: "alert" }, ico("alert"), h("span", {}, pl.error),
-      ib({ type: "button", class: "btn small primary", onclick: () => interview(pl.retry || {}) }, "reload", "Try again")));
+      ib({ type: "button", class: "btn small primary", onclick: tryAgain }, "reload", "Try again")));
   } else if (!rounds.length && !pl.thinking) {
     out.push(h("div", { class: "plan-start" }, ib({ type: "button", class: "btn primary", onclick: () => interview({}) }, "spark", "Start the interview")));
   }
@@ -699,7 +705,11 @@ function flushBrief() {
         if (pl.cur?.id === id) pl.cur = p; // still open: not after the sheet closed
         $("#plan-saved").textContent = pl.saving ? "" : "Saved";
       } catch (e) {
-        if (pl.flight === req) $("#plan-saved").textContent = "Not saved";
+        if (pl.flight === req) { // no later save follows
+          $("#plan-saved").textContent = pl.saving ? "" : "Not saved";
+          // Still to be saved: the next step tries again.
+          if (pl.cur?.id === id) pl.saving ||= {};
+        }
         throw e;
       } finally {
         if (pl.flight === req) pl.flight = null;

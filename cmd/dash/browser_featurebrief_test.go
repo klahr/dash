@@ -109,6 +109,73 @@ func TestBrowserFeatureBrief(t *testing.T) {
 	}
 }
 
+// What the user changed after a failed request isn't lost: Try again in the
+// interview sends the answers as they are now, and an edit to the brief that
+// couldn't be saved stays in the box, and is saved by the next step.
+func TestBrowserFeatureBriefRetry(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	var c struct{ ID string }
+	h.api.must("POST", "/api/planning/cards", map[string]any{"title": "Export reports", "description": "Finance wants the reports as files.",
+		"column": "ideas", "project": h.project.ID}, http.StatusCreated, &c)
+
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+	b.until("open Planning", `document.querySelector("#view-planning.active")`,
+		chromedp.Click(chromedp.CSS(`.nav > button[data-view=planning]`)))
+	card := fmt.Sprintf(`#view-planning .pl-card[data-id=%q]`, c.ID)
+	b.until("open the card", `!document.querySelector("#card-detail").hidden && !!document.querySelector("#pd-desc")`,
+		chromedp.Click(chromedp.CSS(card+" .pl-open")))
+	b.until("write a feature brief", `document.querySelector("#feature-sheet").open && !document.querySelector("#feature-slot #plan-work").hidden`,
+		chromedp.Click(chromedp.CSS(`#pd-brief`)))
+	b.until("start the interview", interviewShows, startInterview)
+	b.waitJS("the question", `document.querySelector(".plan-q-card:not(:disabled) .plan-own")`)
+
+	// While __fail is set, answers and saves of the brief fail; __failed counts them.
+	b.run("make requests fail on demand", `(() => {
+		const real = window.fetch;
+		window.__fail = true;
+		window.__failed = 0;
+		window.fetch = async function (u, o) {
+			const url = String(u?.url || u), brief = o?.method === "PATCH" && String(o.body).includes('"brief"');
+			if (window.__fail && url.includes("/api/plans/") && (url.endsWith("/interview") || brief)) {
+				window.__failed++;
+				return new Response(JSON.stringify({ error: "no luck" }), { status: 502, headers: { "Content-Type": "application/json" } });
+			}
+			return real.apply(this, arguments);
+		};
+		return true;
+	})()`)
+	typeOver := func(sel, text string) string {
+		return fmt.Sprintf(`(() => { const e = document.querySelector(%q); e.value = %q; e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`, sel, text)
+	}
+
+	b.run("answer", typeOver(".plan-q-card .plan-own", "The old answer"))
+	b.run("send it", `document.querySelector(".plan-compose .btn.primary").click(); true`)
+	b.waitJS("the error, and the answer to change", `document.querySelector(".plan-error .btn") && document.querySelector(".plan-q-card:not(:disabled) .plan-own")?.value === "The old answer"`)
+	b.run("correct the answer", typeOver(".plan-q-card .plan-own", "The new answer"))
+	b.run("try again", `window.__fail = false; document.querySelector(".plan-error .btn").click(); true`)
+	b.waitJS("the corrected answer, sent", `document.querySelector("#plan-talk .plan-qa-a")?.textContent === "The new answer" && !document.querySelector(".plan-error")`)
+
+	b.until("review the brief", `!document.querySelector('.plan-pane[data-step="brief"]').hidden`, chromedp.Click(chromedp.CSS(`#plan-next:not(:disabled)`)))
+	b.run("edit the brief", `window.__fail = true; window.__failed = 0; true`)
+	b.run("type", typeOver("#plan-brief", "# My edit"))
+	b.waitJS("the save failed", `window.__failed === 1 && document.querySelector("#plan-saved").textContent === "Not saved"`)
+	b.run("preview", `document.activeElement?.blur(); document.querySelector('[data-brief="preview"]').click(); true`)
+	b.waitJS("the edit, in the preview", `document.querySelector("#plan-brief-preview h1")?.textContent === "My edit" && document.querySelector("#plan-brief").value === "# My edit"`)
+	b.run("next", `document.querySelector("#plan-next").click(); true`)
+	b.waitJS("the step tried again, and stays while it can't be saved", `window.__failed === 2 && document.querySelector("#plan-saved").textContent === "Not saved" &&
+		!document.querySelector('.plan-pane[data-step="brief"]').hidden`)
+	b.run("next, saved now", `window.__fail = false; document.querySelector("#plan-next").click(); true`)
+	b.waitJS("how to start", `!document.querySelector('.plan-pane[data-step="start"]').hidden`)
+	var drafts []struct{ Brief string }
+	h.api.must("GET", "/api/plans", nil, http.StatusOK, &drafts)
+	if len(drafts) != 1 || strings.TrimSpace(drafts[0].Brief) != "# My edit" {
+		t.Errorf("the saved brief: %+v", drafts)
+	}
+}
+
 // interviewShows is true once Start the interview has moved on to the
 // interview, while Claude still thinks of its first round.
 const interviewShows = `!document.querySelector('.plan-pane[data-step="interview"]').hidden`
