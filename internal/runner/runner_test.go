@@ -221,6 +221,37 @@ func TestExitedRunsAreForgotten(t *testing.T) {
 	}
 }
 
+// Of the project's shells the one that ended last is kept, also when a newer
+// one ended before it: its last screen is the one shown. Other runs keep the
+// newest, whichever ended last.
+func TestTheShellThatEndedLastIsKept(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	for _, c := range []struct {
+		name string
+		info model.Process
+		kept string
+	}{
+		{"shell", model.Process{Kind: model.ProcPTY, Main: true}, "older"},
+		{"test run", model.Process{Kind: model.ProcTask, Main: true, Preset: "test"}, "newer"},
+		{"task's terminal", model.Process{Kind: model.ProcPTY, TodoID: "t1"}, "newer"},
+	} {
+		m := NewManager(nopPub{})
+		add := func(id string, started, ended time.Time) {
+			info := c.info
+			info.ID, info.StartedAt = id, started
+			m.procs[id] = &proc{info: info, ended: ended}
+		}
+		add("older", now.Add(-time.Hour), now)
+		add("newer", now.Add(-time.Minute), now.Add(-time.Second))
+		m.prune()
+		if l := m.List(""); len(m.procs) != 1 || m.procs[c.kept] == nil {
+			t.Errorf("%s: want only the %s one kept, got %v", c.name, c.kept, l)
+		}
+	}
+}
+
 // A task the kernel killed for using too much memory says so at the end of
 // its output. Not parallel: FakeOOM is for every process started meanwhile.
 func TestTaskKilledForMemory(t *testing.T) {

@@ -47,6 +47,8 @@ type proc struct {
 	mem  *memlimit.Group // its memory cgroup (nil: no limit); wait closes it
 	buf  []byte          // scrollback, capped at scrollbackSize
 	subs map[chan []byte]struct{}
+	// ended is when it exited (zero while it runs, or when read from the store).
+	ended time.Time
 }
 
 type Manager struct {
@@ -154,13 +156,16 @@ func pruneKey(i model.Process) runKey {
 // prune forgets exited processes other than the newest exited one of each
 // pruneKey, so a long-running runner doesn't keep every terminal, preview
 // and test run it ever started (each with up to scrollbackSize of output).
+// Of the project's shells it keeps the one that ended last instead: several
+// run at once, and the one just left is the one whose last screen is shown,
+// also when it is older than another that ended before it.
 // A session still attached to a forgotten process keeps working.
 func (m *Manager) prune() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	type kept struct {
-		id      string
-		started time.Time
+		id string
+		at time.Time
 	}
 	newest := map[runKey]kept{}
 	for id, p := range m.procs {
@@ -168,14 +173,18 @@ func (m *Manager) prune() {
 		if info.Running {
 			continue
 		}
+		at := info.StartedAt
+		if info.Kind == model.ProcPTY && info.Main {
+			at = p.endedAt()
+		}
 		k := pruneKey(info)
 		cur, ok := newest[k]
 		switch {
 		case !ok:
-			newest[k] = kept{id, info.StartedAt}
-		case info.StartedAt.After(cur.started):
+			newest[k] = kept{id, at}
+		case at.After(cur.at):
 			delete(m.procs, cur.id)
-			newest[k] = kept{id, info.StartedAt}
+			newest[k] = kept{id, at}
 		default:
 			delete(m.procs, id)
 		}
@@ -417,6 +426,7 @@ func (m *Manager) wait(p *proc, r io.Closer) {
 	}
 	p.info.Running = false
 	p.info.ExitCode = &code
+	p.ended = time.Now()
 	for ch := range p.subs {
 		close(ch)
 	}
@@ -579,6 +589,12 @@ func (p *proc) snapshot() model.Process {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.info
+}
+
+func (p *proc) endedAt() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ended
 }
 
 func (m *Manager) publish(p *proc) {

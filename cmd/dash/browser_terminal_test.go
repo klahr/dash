@@ -37,7 +37,7 @@ func termHas(sel, text string) string {
 }
 
 // watchSockets keeps the terminals' sockets in window.socks; while window.cut
-// is set, new ones fail to open.
+// is set, new ones fail to open. A socket's got says whether output came.
 const watchSockets = `(() => {
 	const Real = WebSocket;
 	window.socks = [];
@@ -46,7 +46,7 @@ const watchSockets = `(() => {
 		constructor(url) {
 			const term = /\/ws\/(proc|todos|projects)\//.test(url);
 			super(term && window.cut ? new URL("/ws/none", url).href : url);
-			if (term) window.socks.push(this);
+			if (term) { window.socks.push(this); this.addEventListener("message", () => { this.got = true; }); }
 		}
 	};
 	window.drop = () => { window.cut = true; window.socks.at(-1).close(); };
@@ -63,15 +63,17 @@ func TestBrowserShellEnded(t *testing.T) {
 	b.signIn(h)
 	b.waitJS("the board", `document.querySelector("#project-name")?.textContent === "app"`)
 	b.run("watch the sockets", watchSockets)
+	// The terminal may still draw the last shell, and drops what is typed until
+	// its socket opens: wait for the new one's output.
 	shells := func(n string) string {
-		return `window.socks.length === ` + n + ` && document.querySelector("#shell-ended").hidden && [...document.querySelectorAll("#term .xterm-rows > div")].some((r) => r.textContent.trim() !== "")`
+		return `window.socks.length === ` + n + ` && window.socks.at(-1).got && document.querySelector("#shell-ended").hidden && [...document.querySelectorAll("#term .xterm-rows > div")].some((r) => r.textContent.trim() !== "")`
 	}
 	ended := `(() => {
 		const e = document.querySelector("#shell-ended"), r = document.querySelector("#shell-new").getBoundingClientRect();
 		return !e.hidden && r.width > 0 && r.right <= innerWidth && r.bottom <= innerHeight && !document.querySelector("#term-wrap").hidden;
 	})()`
 
-	b.run("open the Shell page", `document.querySelector("[data-view=run]").click(); true`)
+	b.run("open the Shell page", `document.querySelector("#view-files .page-tabs [data-tab=run]").click(); true`)
 	b.waitJS("a shell", shells("1"))
 	b.waitJS("no button while it runs", `document.querySelector("#shell-ended").hidden`)
 	b.typeTerm("#term", "exit")
@@ -90,7 +92,7 @@ func TestBrowserShellEnded(t *testing.T) {
 	// Away and back: the shell still running shows.
 	b.run("to the board", `document.querySelector("[data-view=board]").click(); true`)
 	b.waitJS("the board shows", `document.querySelector("#view-board.active")`)
-	b.run("back to the shell", `document.querySelector("[data-view=run]").click(); true`)
+	b.run("back to the shell", `document.querySelector("#view-files .page-tabs [data-tab=run]").click(); true`)
 	b.waitJS("a running shell", shells("4"))
 	b.typeTerm("#term", "exit")
 	b.waitJS("it ended", ended)
@@ -100,7 +102,7 @@ func TestBrowserShellEnded(t *testing.T) {
 	b.waitJS("the button on screen", ended)
 	b.run("to the board", `document.querySelector("[data-view=board]").click(); true`)
 	b.waitJS("the board shows", `document.querySelector("#view-board.active")`)
-	b.run("back to the shell", `document.querySelector("[data-view=run]").click(); true`)
+	b.run("back to the shell", `document.querySelector("#view-files .page-tabs [data-tab=run]").click(); true`)
 	b.waitJS("a new shell", shells("5"))
 	b.typeTerm("#term", "echo fif''th")
 	b.waitJS("it works", termHas("#term", "fifth"))
@@ -134,7 +136,8 @@ func TestBrowserPreviewReconnects(t *testing.T) {
 		b.clickTextUntil(`#side-project-list li:not(.side-all) .side-project`, name, `document.querySelector("#project-name")?.textContent === "`+name+`"`)
 		b.waitCard(task, "review")
 		b.openTask(task)
-		b.clickText("#d-actions button", "Preview")
+		// The bar moves as the review tips and the diff come in: a click can miss.
+		b.clickTextUntil("#d-actions button", "Preview", `!document.querySelector("#d-preview").hidden`)
 	}
 	// dropped cuts the socket, waits until lost shows and an attempt failed, and lets the next through.
 	dropped := func(what, lost string) {

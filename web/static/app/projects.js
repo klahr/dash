@@ -31,7 +31,7 @@ import { renderSpendBanner } from "./spending.js";
 import { labelPicker, matchList, setLabels } from "./labelpicker.js";
 import { dropdownList } from "./popmenu.js";
 import { renderChatPane } from "./chatpane.js";
-import { loadProcs, loadTry, renderProcs, renderTryButton } from "./try.js";
+import { enterTry, loadProcs, loadTry, renderProcs, renderTryButton } from "./try.js";
 import { closeCommit, loadGraph, renderGraph } from "./history.js";
 import { closeCommitPreview } from "./commitpreview.js";
 import { loadFiles, renderFile, renderFileTree } from "./files.js";
@@ -162,7 +162,10 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   resetScans();
   resetGoals();
   resetDeploys(); // the old project's deploys go, unless Releases shows their pipeline
-  loadTry().catch(() => {});
+  // A page opened at Try's link entered it before the project was in: enter it
+  // again, so it starts or attaches. A later switch only looks, starting nothing.
+  if (p && !follow && state.view === "try") enterTry().catch(fail);
+  else loadTry().catch(() => {});
   // After the resets: a view shown here loads its own data for p (nav.js),
   // so History and Files aren't loaded twice below. (Goals are: a caller
   // may open a goal once this returns. Scans are, for what
@@ -315,7 +318,7 @@ export function renderProjectHeader() {
     tone: "warn", label: "GitHub sync", text: `Can't sync ${baseBranch(p)}`,
     detail: h("div", {}, h("p", { class: "status-err" }, p.sync_error),
       h("p", { class: "hint" }, `Fix it in ${p.path}; Dash retries on the next merge.`)),
-    action: { label: "Shell", run: () => $('.nav > button[data-view="run"]').click() },
+    action: { label: "Shell", run: () => showView("run") },
   } : null);
 }
 
