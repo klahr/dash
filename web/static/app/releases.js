@@ -135,8 +135,16 @@ function tagForm(els, { onPushed }) {
       if (cur?.fields) draft.close();
       cur = null;
     },
-    // edited says the version or notes were changed from what was drafted.
-    edited: () => !!cur?.fields && draft.has(`release/${cur.project.id}/${cur.commit.sha}`),
+    // edited says the version, Pre-release or the notes were changed from
+    // what the form opened with: reading it again would drop that.
+    edited: () => !!cur?.fields && (cur.fields.chosen() || draft.has(`release/${cur.project.id}/${cur.commit.sha}`)),
+    // outdated says beside the commit that the branch has moved on since the
+    // form opened on its tip; aside is the way to the new tip.
+    outdated(subject, aside) {
+      if (!cur?.fields || cur.outdated) return;
+      cur.outdated = true;
+      commitLine(cur.project, { ...cur.commit, subject }, aside);
+    },
     shows: () => cur,
   };
 }

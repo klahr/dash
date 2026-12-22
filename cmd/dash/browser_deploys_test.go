@@ -223,6 +223,40 @@ func TestBrowserDeploys(t *testing.T) {
 	shot("tag-release-commit-wide")
 	b.until("back to the tip", `!document.querySelector("#rr-commit .rr-tip") && !document.querySelector("#rr-body").hidden`,
 		chromedp.Click(chromedp.CSS(`#rr-commit .rr-tip`)))
+	// A merge meanwhile (one more unreleased commit in GET /api/releases)
+	// keeps the version and Pre-release picked, and says the branch changed.
+	b.run("answer GET /api/releases with more commits", `(() => {
+		const real = window.fetch;
+		window.moreCommits = 0;
+		window.fetch = async (u, o) => {
+			const res = await real(u, o);
+			if (!String(u).endsWith("/api/releases")) return res;
+			const out = await res.json();
+			for (const p of out.projects) p.unreleased = { ...p.unreleased, commits: 100 + window.moreCommits };
+			return new Response(JSON.stringify(out), { status: 200, headers: { "Content-Type": "application/json" } });
+		};
+		return true;
+	})()`)
+	merge := func(what string) {
+		t.Helper()
+		b.run(what, `window.moreCommits++; window.formWas = document.querySelector("#rr-fields fieldset"); true`)
+		api.must("PATCH", "/api/projects/"+pid, map[string]any{"name": "app"}, http.StatusOK, nil) // its event has the page read the list again
+	}
+	reread := `document.querySelector("#rr-fields fieldset") && document.querySelector("#rr-fields fieldset") !== window.formWas && !document.querySelector("#rr-body").hidden`
+	merge("a merge, nothing picked")
+	b.waitJS("the form is read again", reread)
+	b.run("pick the last version", `(() => { const r = [...document.querySelectorAll("#rr-fields input[name=version]")].filter((e) => e.value !== "custom").at(-1); r.click(); window.picked = r.value; return true; })()`)
+	merge("a merge, a version picked")
+	b.waitJS("the form says so, and keeps it", `document.querySelector("#rr-commit").textContent.includes("has changed since") && document.querySelector("#rr-fields fieldset") === window.formWas && document.querySelector("#rr-fields input[name=version]:checked").value === window.picked && document.querySelector("#rr-ok").textContent.includes(window.picked)`)
+	shot("tag-release-outdated-wide")
+	b.run("start again", `document.querySelector("#rr-commit .rr-tip").click(); true`)
+	b.waitJS("the first version again", reread+` && !document.querySelector("#rr-commit .rr-tip") && document.querySelector("#rr-fields input[name=version]").checked`)
+	b.run("tick Pre-release", `document.querySelector("#rr-fields input[name=pre]").click(); true`)
+	merge("a merge, Pre-release ticked")
+	b.waitJS("Pre-release stays", `document.querySelector("#rr-commit").textContent.includes("has changed since") && document.querySelector("#rr-fields input[name=pre]").checked`)
+	b.run("untick it", `document.querySelector("#rr-fields input[name=pre]").click(); true`)
+	merge("a merge, nothing picked again")
+	b.waitJS("the form is read again, on the tip", reread+` && !document.querySelector("#rr-commit .rr-tip")`)
 	b.waitJS("no Deploy… under Build", `!document.querySelector("#rd-build .run-deploy")`)
 
 	// Deploy's picker shows each tag's release build, kept up to date while

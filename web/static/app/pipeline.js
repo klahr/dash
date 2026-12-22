@@ -36,7 +36,8 @@ const release = releaseSection({ onPushed: (_out, p) => { if (pl.project === p) 
 // showPipeline shows project p's builds and release form: once when its
 // pane opens (or opens on another project), again when its row changes.
 // row is its Releases summary (the unreleased commits and tag: the form
-// is read again when they changed, unless its text was edited).
+// is read again when they changed, unless its version or notes were edited:
+// then it stays on its commit, and says that the branch moved on).
 export function showPipeline(p, row) {
   const same = pl.project && projectKey(pl.project) === projectKey(p);
   if (!same) {
@@ -48,8 +49,14 @@ export function showPipeline(p, row) {
     if (p.remote_url) loadPipelineCI().catch(() => {});
   }
   const mark = JSON.stringify([row?.unreleased?.tag || "", row?.unreleased?.commits ?? null]);
-  if (!same || (mark !== pl.released && !release.edited())) showRelease(p, { again: same });
-  pl.released = mark;
+  if (!same || (mark !== pl.released && !release.edited())) {
+    showRelease(p, { again: same });
+    pl.released = mark;
+  } else if (mark !== pl.released && !pl.pick) {
+    const branch = p.default_branch || "main";
+    release.outdated(`was the tip of origin/${branch}, which has changed since`,
+      ib({ type: "button", class: "link inline rr-tip", onclick: () => { pl.released = mark; showRelease(p); } }, "", "Start again on the new tip"));
+  }
   tickProgress();
 }
 

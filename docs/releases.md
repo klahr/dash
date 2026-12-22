@@ -98,6 +98,9 @@ as origin has it, or a commit you chose:
 3. Read the warnings, such as a commit whose build isn't green.
 4. Press **Tag … and push**.
 
+If the default branch changes after you pick a version or edit the notes, the form keeps your choices
+and its commit, and says so. Click **Start again on the new tip** to tag the newer commit.
+
 The button names the environments the tag deploys to on its own, such as **Tag 1.4.1 · deploys to
 staging, production**. With none, it says **Tag 1.4.1 · nothing deploys**: the tag is only pushed,
 and you deploy it from an environment's **Deploy…**. Dash makes an annotated tag, pushes it, then

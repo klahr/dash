@@ -102,7 +102,8 @@ export function releaseWarnings(info, { cantTag = true } = {}) {
 // releaseFields builds the version choice and the notes for info, and
 // keeps the Other version's hint up to date; onChange gets read()'s answer
 // whenever the choice changes. read() is { tag, note } or { error }, with
-// notes (the notes as typed, trimmed).
+// notes (the notes as typed, trimmed). chosen() says whether another version
+// than the first one offered, or Pre-release, is picked.
 //
 // Pre-releases: "Pre-release" turns the Patch, Minor, Major (or First)
 // choices into their first pre-release (1.4.1-rc.1). When the latest tag is
@@ -137,7 +138,8 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
     h("label", { class: "radio" }, customRadio, h("span", {}, "Other ", custom)),
     preToggle,
     hint);
-  version.querySelector('input[name="version"]').checked = true;
+  const firstChoice = version.querySelector('input[name="version"]');
+  firstChoice.checked = true;
   const area = h("textarea", { name: "notes", rows, spellcheck: true, placeholder: `Release ${s.first || s.next || s.patch}` });
   area.value = info.notes || "";
   const notes = h("label", { class: "field" }, h("span", {}, "Release notes ", h("em", {}, "the tag's message; from the tasks merged since the last release")), area);
@@ -175,7 +177,8 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
   custom.addEventListener("focus", () => { customRadio.checked = true; sync(); });
   // Enter would press the form's first button, its Close: keep what was typed.
   custom.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ev.preventDefault(); });
-  return { version, notes, read, sync };
+  const chosen = () => !firstChoice.checked || preBox.checked;
+  return { version, notes, read, sync, chosen };
 }
 
 // releaseDeploysTo fills el with where pushing tag (r: releaseFields'
