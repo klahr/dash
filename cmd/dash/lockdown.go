@@ -60,13 +60,9 @@ func lockdownCmd(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	var notice string
 	if *noticeFile != "" {
-		b, err := os.ReadFile(*noticeFile)
-		if err != nil {
+		var err error
+		if notice, err = readNotice(*noticeFile); err != nil {
 			fmt.Fprintln(errOut, "notice:", err)
-			return 1
-		}
-		if notice = strings.TrimSpace(string(b)); notice == "" || len(notice) > store.MaxNotice {
-			fmt.Fprintln(errOut, "notice:", store.ErrBadNotice)
 			return 1
 		}
 	}
@@ -77,46 +73,20 @@ func lockdownCmd(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 
+	// Until RunLockdown nothing is done yet: any error stops the command.
 	if err := auth.LoadDotEnv(*envFile); err != nil {
 		fmt.Fprintln(errOut, "read env file:", err)
 		return 1
 	}
-	path := filepath.Join(*dataDir, "dash.db")
-	if _, err := os.Stat(path); err != nil {
-		fmt.Fprintln(errOut, "no Dash database at", path, "(use -data)")
-		return 1
-	}
-	st, err := store.Open(path, nil)
+	st, err := openDataStore(*dataDir)
 	if err != nil {
-		fmt.Fprintln(errOut, "open store:", err)
+		fmt.Fprintln(errOut, err)
 		return 1
 	}
 	defer st.Close()
-	// The server's key, never a new one: secrets sealed with another key
-	// wouldn't open on the server.
-	keyFile := filepath.Join(*dataDir, "secret.key")
-	if os.Getenv("DASH_SECRET_KEY") == "" {
-		if _, err := os.Stat(keyFile); err != nil {
-			fmt.Fprintln(errOut, "secret key: set DASH_SECRET_KEY as the server has it (or -env), or keep", keyFile)
-			return 1
-		}
-	}
-	key, err := auth.LoadSecretKey(os.Getenv("DASH_SECRET_KEY"), keyFile)
-	var sealer *auth.Sealer
-	if err == nil {
-		sealer, err = auth.NewSealer(key)
-	}
-	if err != nil {
+	if err := unlockStore(st, *dataDir, errOut); err != nil {
 		fmt.Fprintln(errOut, "secret key:", err)
 		return 1
-	}
-	st.SetSealer(sealer)
-	if _, bad, err := st.SealSecrets(); err != nil {
-		fmt.Fprintln(errOut, "secret key:", err)
-		return 1
-	} else if bad > 0 {
-		fmt.Fprintf(errOut, "warning: %d secrets in the database don't open with this secret key. Unless you just replaced the key "+
-			"because it leaked, stop and give this command the server's DASH_SECRET_KEY (-env).\n", bad)
 	}
 	acc := st.Accounts()
 	authn := auth.New(acc)
@@ -133,13 +103,9 @@ func lockdownCmd(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 1
 	}
 	printLockdownPlan(out, steps, p, email, banner, authn.MailOn(), *csvPath)
-	if !*yes {
-		fmt.Fprintf(out, "\nType %s to go on: ", auth.LockdownConfirm)
-		line, _ := bufio.NewReader(in).ReadString('\n')
-		if strings.TrimSpace(line) != auth.LockdownConfirm {
-			fmt.Fprintln(errOut, "Nothing was done.")
-			return 1
-		}
+	if !*yes && !confirmLockdown(in, out) {
+		fmt.Fprintln(errOut, "Nothing was done.")
+		return 1
 	}
 
 	res, err := authn.RunLockdown(nil, 0, store.Lockdown{LockdownSteps: steps, Now: time.Now()})
@@ -147,23 +113,11 @@ func lockdownCmd(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "lockdown:", err)
 		return 1
 	}
+
+	// The lockdown is done: from here on a failure is reported and the rest
+	// still runs.
 	if steps.Sessions {
-		// The server keeps its runners in runners.json: forget those whose
-		// tokens are gone, so they can register again under their names,
-		// and cancel the registration codes.
-		hub := &tunnel.Hub{Accounts: acc}
-		if err := hub.Keep(filepath.Join(*dataDir, "runners.json")); err != nil {
-			fmt.Fprintln(errOut, "runners.json:", err)
-		} else {
-			for _, t := range res.Revoked {
-				if t.Kind == store.TokenRunner {
-					if err := hub.Revoke(t.RunnerID); err != nil && !errors.Is(err, tunnel.ErrUnknownName) {
-						fmt.Fprintln(errOut, "forget runner", t.Name+":", err)
-					}
-				}
-			}
-			hub.DropCodes()
-		}
+		forgetRunners(acc, *dataDir, res.Revoked, errOut)
 	}
 	printLockdownResult(out, res)
 
@@ -185,32 +139,111 @@ func lockdownCmd(args []string, in io.Reader, out, errOut io.Writer) int {
 			fmt.Fprintln(out, "Wrote the active accounts' names and email addresses to", *csvPath)
 		}
 	}
-	if email {
-		if !authn.MailOn() {
-			fmt.Fprintln(out, "\nEmail is off: set DASH_SMTP_HOST, DASH_SMTP_FROM (and DASH_SMTP_USERNAME, DASH_SMTP_PASSWORD) and DASH_PUBLIC_URL to email the notice,")
-			fmt.Fprintln(out, "or send it yourself to the addresses that --csv <file> writes.")
-		} else {
-			users, err := acc.LockdownUsers()
-			if err != nil {
-				fmt.Fprintln(errOut, "email:", err)
-				return 1
-			}
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			fmt.Fprintf(out, "\nEmailing the notice to %d people…\n", len(users))
-			sent, failed := authn.MailNotice(ctx, notice, users, func(sent, failed int) {
-				fmt.Fprintf(out, "\r%d sent, %d failed of %d", sent, failed, len(users))
-			})
-			fmt.Fprintln(out)
-			_ = acc.Audit(store.AuthEvent{At: time.Now(), Kind: "admin.lockdown.emailed",
-				Detail: fmt.Sprintf("dash lockdown on the server: notice emailed: %d sent, %d failed of %d", sent, failed, len(users))})
-			if failed > 0 || sent < len(users) {
-				fmt.Fprintf(errOut, "%d of %d emails didn't go out (see above)\n", len(users)-sent, len(users))
-				code = 1
-			}
-		}
+	if email && !emailNotice(authn, acc, notice, out, errOut) {
+		code = 1
 	}
 	return code
+}
+
+// readNotice is the notice to everyone in the file at path.
+func readNotice(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	notice := strings.TrimSpace(string(b))
+	if notice == "" || len(notice) > store.MaxNotice {
+		return "", store.ErrBadNotice
+	}
+	return notice, nil
+}
+
+// unlockStore gives st the server's secret key, never a new one: secrets
+// sealed with another key wouldn't open on the server. It warns on errOut
+// about secrets the key doesn't open.
+func unlockStore(st *store.Store, dataDir string, errOut io.Writer) error {
+	keyFile := filepath.Join(dataDir, "secret.key")
+	if os.Getenv("DASH_SECRET_KEY") == "" {
+		if _, err := os.Stat(keyFile); err != nil {
+			return fmt.Errorf("set DASH_SECRET_KEY as the server has it (or -env), or keep %s", keyFile)
+		}
+	}
+	key, err := auth.LoadSecretKey(os.Getenv("DASH_SECRET_KEY"), keyFile)
+	if err != nil {
+		return err
+	}
+	sealer, err := auth.NewSealer(key)
+	if err != nil {
+		return err
+	}
+	st.SetSealer(sealer)
+	_, bad, err := st.SealSecrets()
+	if err != nil {
+		return err
+	}
+	if bad > 0 {
+		fmt.Fprintf(errOut, "warning: %d secrets in the database don't open with this secret key. Unless you just replaced the key "+
+			"because it leaked, stop and give this command the server's DASH_SECRET_KEY (-env).\n", bad)
+	}
+	return nil
+}
+
+// confirmLockdown asks to type the confirmation word, and reports whether
+// it was typed.
+func confirmLockdown(in io.Reader, out io.Writer) bool {
+	fmt.Fprintf(out, "\nType %s to go on: ", auth.LockdownConfirm)
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	return strings.TrimSpace(line) == auth.LockdownConfirm
+}
+
+// forgetRunners removes from the server's runners.json the runners whose
+// tokens were revoked, so they can register again under their names, and
+// cancels the registration codes. Failures are only reported on errOut:
+// they don't change the exit code, as the tokens are gone already.
+func forgetRunners(acc *store.Accounts, dataDir string, revoked []store.Token, errOut io.Writer) {
+	hub := &tunnel.Hub{Accounts: acc}
+	if err := hub.Keep(filepath.Join(dataDir, "runners.json")); err != nil {
+		fmt.Fprintln(errOut, "runners.json:", err)
+		return
+	}
+	for _, t := range revoked {
+		if t.Kind != store.TokenRunner {
+			continue
+		}
+		if err := hub.Revoke(t.RunnerID); err != nil && !errors.Is(err, tunnel.ErrUnknownName) {
+			fmt.Fprintln(errOut, "forget runner", t.Name+":", err)
+		}
+	}
+	hub.DropCodes()
+}
+
+// emailNotice emails the notice to everyone, or says how to when email is
+// off. It reports whether nothing failed.
+func emailNotice(authn *auth.Auth, acc *store.Accounts, notice string, out, errOut io.Writer) bool {
+	if !authn.MailOn() {
+		fmt.Fprintln(out, "\nEmail is off: set DASH_SMTP_HOST, DASH_SMTP_FROM (and DASH_SMTP_USERNAME, DASH_SMTP_PASSWORD) and DASH_PUBLIC_URL to email the notice,")
+		fmt.Fprintln(out, "or send it yourself to the addresses that --csv <file> writes.")
+		return true
+	}
+	users, err := acc.LockdownUsers()
+	if err != nil {
+		fmt.Fprintln(errOut, "email:", err)
+		return false
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	fmt.Fprintf(out, "\nEmailing the notice to %d people…\n", len(users))
+	sent, failed := authn.MailNotice(ctx, notice, users, func(sent, failed int) {
+		fmt.Fprintf(out, "\r%d sent, %d failed of %d", sent, failed, len(users))
+	})
+	fmt.Fprintln(out)
+	_ = acc.Audit(store.AuthEvent{At: time.Now(), Kind: "admin.lockdown.emailed",
+		Detail: fmt.Sprintf("dash lockdown on the server: notice emailed: %d sent, %d failed of %d", sent, failed, len(users))})
+	if failed > 0 || sent < len(users) {
+		fmt.Fprintf(errOut, "%d of %d emails didn't go out (see above)\n", len(users)-sent, len(users))
+		return false
+	}
+	return true
 }
 
 func writeUsersCSV(acc *store.Accounts, path string) error {

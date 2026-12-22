@@ -542,6 +542,30 @@ func isLoopback(addr string) bool {
 	return err == nil && netutil.LoopbackHost(host)
 }
 
+// dataStorePath is the path of the database in the server's data directory,
+// or an error that says there is none.
+func dataStorePath(dataDir string) (string, error) {
+	path := filepath.Join(dataDir, "dash.db")
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("no Dash database at %s (use -data)", path)
+	}
+	return path, nil
+}
+
+// openDataStore opens the database in the server's data directory. Unlike
+// store.Open, it never makes a new one.
+func openDataStore(dataDir string) (*store.Store, error) {
+	path, err := dataStorePath(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("open store: %w", err)
+	}
+	return st, nil
+}
+
 // resetTwoFactor is `dash reset-2fa [-data dir] <username or email>`: it
 // turns off two-factor sign-in for someone who lost their authenticator and
 // their recovery codes. It needs access to the server's data directory, which
@@ -559,14 +583,9 @@ func resetTwoFactor(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	path := filepath.Join(*dataDir, "dash.db")
-	if _, err := os.Stat(path); err != nil {
-		fmt.Fprintln(os.Stderr, "no Dash database at", path, "(use -data)")
-		return 1
-	}
-	st, err := store.Open(path, nil)
+	st, err := openDataStore(*dataDir)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "open store:", err)
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer st.Close()
@@ -618,9 +637,10 @@ func backupCmd(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	src, dest := filepath.Join(*dataDir, "dash.db"), fs.Arg(0)
-	if _, err := os.Stat(src); err != nil {
-		fmt.Fprintln(os.Stderr, "no Dash database at", src, "(use -data)")
+	dest := fs.Arg(0)
+	src, err := dataStorePath(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
