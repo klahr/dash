@@ -37,10 +37,13 @@ import (
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	// Active lets the sidebar show which projects have Claude running or work
-	// waiting for review; events keep it current from there.
+	// waiting for review; events keep it current from there. With the merging
+	// tasks and Goals, the page also knows what each had been when its first
+	// event after a load comes, so it can tell a change to announce.
 	type item struct {
 		model.Project
 		Active map[string]model.TodoStatus `json:"active,omitempty"`
+		Goals  map[string]model.GoalStatus `json:"goals,omitempty"` // the unfinished ones, as shown (model.Goal.ShownStatus)
 	}
 	sv, ok := s.service(w, r)
 	if !ok {
@@ -58,7 +61,7 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		idx[p.ID] = i
 	}
 	// One pass over the store for all projects, not one per project.
-	for _, t := range sv.data.ListTodos("", model.StatusInProgress, model.StatusReview) {
+	for _, t := range sv.data.ListTodos("", model.StatusInProgress, model.StatusReview, model.StatusMerging) {
 		i, ok := idx[t.ProjectID]
 		if !ok {
 			continue
@@ -67,6 +70,16 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 			out[i].Active = map[string]model.TodoStatus{}
 		}
 		out[i].Active[t.ID] = t.Status
+	}
+	for _, g := range sv.data.ListGoals("") {
+		i, ok := idx[g.ProjectID]
+		if !ok || g.Status == model.GoalDone {
+			continue
+		}
+		if out[i].Goals == nil {
+			out[i].Goals = map[string]model.GoalStatus{}
+		}
+		out[i].Goals[g.ID] = g.ShownStatus()
 	}
 	writeJSON(w, http.StatusOK, out)
 }

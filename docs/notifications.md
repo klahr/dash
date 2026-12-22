@@ -87,6 +87,9 @@ also pushes these to the browser, so they arrive while Dash is closed. Choose wh
 - a scan or Claude adds a draft for a new problem (off until you tick it)
 - you're mentioned or added to a [Planning card](#planning-cards), or its work needs a planner
 
+You hear about every project, also those you don't have open. Each event notifies you once: where
+the hub pushes it, the open page leaves it to the push.
+
 A notification about a project shows the project's icon, and its name on the first line under
 the title (unless the title already names it). A project with no image shows its initial on its
 color. A runner's disk and **Send a test** show Dash's own icon.

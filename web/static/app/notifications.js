@@ -18,14 +18,15 @@ export { notifyOn };
 // kind: its event (task.review, …), shown only if the user wants it pushed
 // (Account → Notifications). p is the project it's about (the current one
 // by default), where how it's named: the body's first line, as the pushed
-// ones have it, unless the title already names it.
-export function notify(what, t, detail = "", pushed = false, kind = "", p = state.project, where = p?.name) {
+// ones have it, unless the title already names it. tag is the one the hub's
+// push of it has (pushPayload in internal/notify/webpush.go), so one replaces
+// the other where both show: by default the task's, whose newer notification
+// replaces its last.
+export function notify(what, t, detail = "", pushed = false, kind = "", p = state.project, where = p?.name, tag = `dash-${t.id}`) {
   if (!notifyOn() || !("Notification" in window) || Notification.permission !== "granted") return;
   if (!wanted(kind) || othersTask(kind, t)) return;
   if (document.visibilityState === "visible" && document.hasFocus()) return; // the page already shows it
   if (pushed && state.pushOn) return;
-  // One notification per task (a newer one replaces it); one each for events with none.
-  const tag = t.id ? `dash-${projectKey(p)}-${t.id}` : `dash-${kind || what}-${projectKey(p)}-${++untagged}`;
   show(`${what}: ${title(t)}`, where === title(t) ? "" : where, detail, tag, p, () => {
     window.focus();
     (async () => {
@@ -35,15 +36,14 @@ export function notify(what, t, detail = "", pushed = false, kind = "", p = stat
     })().catch(fail);
   });
 }
-let untagged = 0;
 // notifyGoal tells you about a goal (in project p, else the current one,
 // named where) that waits for you, is done or out of budget. The hub pushes
-// these too.
-export function notifyGoal(what, g, detail = "", p = null, where = (p || state.project)?.name) {
+// these too (pushed), except for a project only another computer has.
+export function notifyGoal(what, g, detail = "", p = null, where = (p || state.project)?.name, pushed = true) {
   if (!notifyOn() || !("Notification" in window) || Notification.permission !== "granted") return;
   if (!wanted("goal.attention")) return;
   if (document.visibilityState === "visible" && document.hasFocus()) return;
-  if (state.pushOn) return;
+  if (pushed && state.pushOn) return;
   // The project it's about, as it was when the notification came: the user
   // may switch projects before clicking it.
   const proj = p || state.project;

@@ -358,24 +358,51 @@ func TestListProjectsActive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	merging, _ := raw(s).CreateTodo(model.Todo{ProjectID: p.ID, Prompt: "c"})
+	for _, st := range []model.TodoStatus{model.StatusQueued, model.StatusInProgress, model.StatusReview, model.StatusMerging} {
+		if _, err := raw(s).SetStatus(merging.ID, st, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	goal := func(status model.GoalStatus, blocked string) string {
+		t.Helper()
+		g, err := raw(s).CreateGoal(model.Goal{ProjectID: p.ID, Title: "A goal", Mode: model.GoalAsk})
+		if err == nil {
+			_, err = raw(s).UpdateGoal(g.ID, func(g *model.Goal) error {
+				g.Status, g.Blocked = status, blocked
+				return nil
+			})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g.ID
+	}
+	waiting := goal(model.GoalWaiting, "")
+	blocked := goal(model.GoalWorking, "No runner")
+	goal(model.GoalDone, "")
 	w := httptest.NewRecorder()
 	s.listProjects(w, asOwner(t, s, httptest.NewRequest("GET", "/api/projects", nil)))
 	var got []struct {
 		ID     string                      `json:"id"`
 		Active map[string]model.TodoStatus `json:"active"`
+		Goals  map[string]model.GoalStatus `json:"goals"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
 	for _, g := range got {
 		if g.ID != p.ID {
-			if len(g.Active) != 0 {
-				t.Errorf("other project active: %v", g.Active)
+			if len(g.Active) != 0 || len(g.Goals) != 0 {
+				t.Errorf("other project active: %v, goals: %v", g.Active, g.Goals)
 			}
 			continue
 		}
-		if len(g.Active) != 1 || g.Active[run.ID] != model.StatusInProgress || g.Active[draft.ID] != "" {
+		if len(g.Active) != 2 || g.Active[run.ID] != model.StatusInProgress || g.Active[merging.ID] != model.StatusMerging || g.Active[draft.ID] != "" {
 			t.Errorf("active = %v", g.Active)
+		}
+		if len(g.Goals) != 2 || g.Goals[waiting] != model.GoalWaiting || g.Goals[blocked] != model.GoalBlocked {
+			t.Errorf("goals = %v", g.Goals)
 		}
 	}
 }

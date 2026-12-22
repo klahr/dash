@@ -52,6 +52,18 @@ const GoalStoppedNote = "Stopped by you."
 // it needs its owner to fix what stops it.
 func (g Goal) IsBlocked() bool { return g.Blocked != "" && g.Status.Active() }
 
+// GoalBlocked stands for a blocked goal (Goal.IsBlocked) among the statuses
+// goals are shown with. It is never a goal's own Status.
+const GoalBlocked GoalStatus = "blocked"
+
+// ShownStatus is g's status, or GoalBlocked while its coordinator can't run.
+func (g Goal) ShownStatus() GoalStatus {
+	if g.IsBlocked() {
+		return GoalBlocked
+	}
+	return g.Status
+}
+
 // Goal modes: what the coordinator may do with the tasks it plans.
 const (
 	GoalAsk   = "ask"   // ask before queuing: its plan and new tasks wait for the user (the default)

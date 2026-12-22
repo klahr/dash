@@ -227,7 +227,7 @@ func (n *Notifier) Start(ctx context.Context) {
 	}
 	if gs, ok := n.Store.(goalLister); ok {
 		for _, g := range gs.ListGoals("") {
-			n.goals[g.ID] = goalSeen(g)
+			n.goals[g.ID] = g.ShownStatus()
 		}
 	}
 	if ds, ok := n.Store.(deployLister); ok {
@@ -385,19 +385,6 @@ func (n *Notifier) spendWarning(ctx context.Context, ev model.Event) {
 	n.toWebhooks(ctx, note, []string{note.Project.ID})
 }
 
-// goalBlocked stands for a blocked goal (model.Goal.IsBlocked) among the
-// statuses the Notifier remembers.
-const goalBlocked model.GoalStatus = "blocked"
-
-// goalSeen is g's status as the Notifier remembers it: goalBlocked for a
-// goal whose coordinator can't run.
-func goalSeen(g model.Goal) model.GoalStatus {
-	if g.IsBlocked() {
-		return goalBlocked
-	}
-	return g.Status
-}
-
 // goal notifies that a goal started waiting for its user, is done, ran
 // out of budget or is blocked (its coordinator can't run): each time its
 // status changes to one of those.
@@ -406,14 +393,14 @@ func (n *Notifier) goal(ctx context.Context, ev model.Event) {
 	if !ok {
 		return
 	}
-	seen := goalSeen(g)
+	seen := g.ShownStatus()
 	prev, known := n.goals[g.ID]
 	n.goals[g.ID] = seen
-	if prev == seen || (!known && seen != goalBlocked) {
+	if prev == seen || (!known && seen != model.GoalBlocked) {
 		return // a new goal is first seen planning
 	}
 	switch seen {
-	case model.GoalWaiting, model.GoalDone, model.GoalOutOfBudget, goalBlocked:
+	case model.GoalWaiting, model.GoalDone, model.GoalOutOfBudget, model.GoalBlocked:
 	default:
 		return
 	}
@@ -423,7 +410,7 @@ func (n *Notifier) goal(ctx context.Context, ev model.Event) {
 	}
 	note.Goal = &GoalRef{ID: g.ID, Title: g.Title, Status: g.Status, URL: n.link(g.ProjectID, applink.Goal(g.ProjectID, g.ID))}
 	note.Message = g.Note
-	if seen == goalBlocked {
+	if seen == model.GoalBlocked {
 		note.Goal.Blocked, note.Message = g.Blocked, g.Blocked
 	}
 	n.record(note, g.Owner)

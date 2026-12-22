@@ -23,6 +23,8 @@ import { speakApproval, speakStatus } from "./speech.js";
 
 // permNote is the title of a desktop notification about request p.
 const permNote = (p) => isQuestion(p) ? permHead(p) : `Claude wants to ${describePerm(p).title}`;
+// permTag is that notification's tag: the one the hub's push of it has (webpush.go).
+const permTag = (p) => `dash-perm-${p.id}`;
 // permLine is what a toast says request p asks: its first question, or what it would do.
 // The title is worded to follow "Claude wants to": at the start of a toast, a capital.
 const permLine = (p) => isQuestion(p) ? describePerm(p).detail.split("\n")[0] || "Claude has a question" : cap(describePerm(p).title);
@@ -181,7 +183,8 @@ function onEvent(ev, m = { name: "" }) {
   const cards = mine || onAllBoard(ev, m);
   const proj = state.all ? allProject(ev.project_id) : state.project;
   const where = projectName(proj);
-  if (!cards) elsewhere(ev, m);
+  const before = lastStatus(ev, m); // whichever project it's in: another may be open by its next change
+  if (!cards) elsewhere(ev, m, before);
   if (m.local) onNeedsEvent(ev); // Needs you: tasks to review, failures and requests of every project
   if (m.local) onReleasesEvent(ev, m); // Releases: every project's builds and deploys, the top bar's count
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
@@ -279,7 +282,7 @@ function announceStatus(t, id, p, where) {
   const n = STATUS_NEWS[t.status]?.(t);
   if (!n) return;
   toast(title(t), { tone: n.tone, where, head: n.head, ...(n.icon ? { icon: n.icon } : {}), ...(n.open ? { action: openTodo(id) } : {}) });
-  notify(n.note, t, n.detail || "", n.kind ? !here() : false, n.kind || "", p, where);
+  notify(n.note, t, n.detail || "", n.kind ? !p?.prefix : false, n.kind || "", p, where);
   if (n.unpushed) loadUnpushed().catch(fail);
   speakStatus(n.say, t);
 }
@@ -334,7 +337,7 @@ function onPermission({ ev, cards, proj, where }) {
     state.perms.push(p);
     const t = state.todos.get(p.todo_id);
     toast(t ? `${permLine(p)} · ${title(t)}` : permLine(p), { tone: "approval", where, head: permHead(p), action: t ? { label: isQuestion(p) ? "Answer" : "Review", run: () => openDetail(t.id) } : null });
-    if (t) notify(permNote(p), t, describePerm(p).detail, !here(), "permission.needed", proj, where);
+    if (t) notify(permNote(p), t, describePerm(p).detail, !proj?.prefix, "permission.needed", proj, where, permTag(p));
     speakApproval(p);
   }
   renderPerms();
@@ -353,7 +356,7 @@ function onCiUpdated({ ev, mine }) {
   const ci = ev.data, was = state.ci;
   if (was?.state && was.state !== "failing" && ci.state === "failing") {
     toast(ci.todo_id ? "Claude is on it" : "", { tone: "error", where: projectName(state.project), head: `Build failing on ${ci.branch}`, action: ci.todo_id ? openTodo(ci.todo_id) : null });
-    notify(`Build failing on ${ci.branch}`, { title: state.project.name, prompt: "" }, "", !here(), "build.failing");
+    notify(`Build failing on ${ci.branch}`, { title: state.project.name, prompt: "" }, "", !here(), "build.failing", state.project, state.project.name, `dash-build-${state.project.id}`);
   }
   if (was?.state === "failing" && ci.state === "passing") toast("", { tone: "ok", where: projectName(state.project), head: `Build passing again on ${ci.branch}` });
   releaseNews(was?.release, ci.release);
@@ -413,47 +416,64 @@ export const projectStatus = (p) => {
 
 // Things that happen in projects you're not looking at, possibly on another
 // computer: tell the user about the ones that need them.
-const seen = new Map(); // "machine/todo" → last status
+const seen = new Map(); // "machine/todo" and "machine/goal/goal" → last status
 // A task in one of these won't toast again; forgetting it keeps seen small.
 const finalStatus = new Set(["done", "merged", "cancelled", "canceled"]);
-function elsewhere(ev, m) {
-  const p = (state.projects || []).find((x) => x.id === ev.project_id && x.machine === m.name);
+const eventProject = (ev, m) => (state.projects || []).find((x) => x.id === ev.project_id && x.machine === m.name);
+
+// lastStatus notes the status of the task or goal event ev is about, and
+// returns the one it had before: as last seen, else (its first event since
+// the page loaded) as its project was listed with. "" when neither knows it.
+function lastStatus(ev, m) {
+  const goal = ev.type.startsWith("goal.");
+  const id = goal ? ev.data?.id : ev.todo_id;
+  if (!id) return "";
+  const key = goal ? `${m.name}/goal/${id}` : `${m.name}/${id}`;
+  if (ev.type === "todo.deleted" || ev.type === "goal.deleted") { seen.delete(key); return ""; }
+  if (ev.type !== "todo.updated" && ev.type !== "goal.updated") return "";
+  const p = eventProject(ev, m);
+  const prev = seen.get(key) || (goal ? p?.goals : p?.active)?.[id] || "";
+  const status = goal ? shownStatus(ev.data) : ev.data.status;
+  if (!goal && finalStatus.has(status)) seen.delete(key);
+  else seen.set(key, status);
+  return prev;
+}
+
+// elsewhere announces event ev; prev is the status its task or goal had
+// before (lastStatus). The hub pushes its own projects' events, not those of
+// the projects only another computer has (m.prefix). A project that computer
+// doesn't list is its copy of one of the hub's: the hub's own event tells.
+function elsewhere(ev, m, prev) {
+  const p = eventProject(ev, m);
+  if (!p && m.prefix) return;
   const where = p ? projectName(p) : m.name;
-  if (ev.type === "todo.deleted") seen.delete(`${m.name}/${ev.todo_id}`);
-  if (ev.type === "goal.deleted" && ev.data?.id) seen.delete(`${m.name}/goal/${ev.data.id}`);
+  const pushed = !m.prefix;
   if (ev.type === "todo.updated") {
-    const key = `${m.name}/${ev.todo_id}`;
-    const prev = seen.get(key);
-    if (finalStatus.has(ev.data.status)) seen.delete(key);
-    else seen.set(key, ev.data.status);
     if (!prev || prev === ev.data.status) return;
     const go = p ? { label: "Go", run: async () => { await selectProject(p); await openDetail(ev.todo_id); } } : null;
-    if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where, head: "Ready for review", action: go }); notify("Ready for review", ev.data, "", false, "task.review", p || null, where); speakStatus("Ready for review", ev.data, where); }
-    if (ev.data.status === "failed") { notify("Failed", ev.data, ev.data.error, false, "task.failed", p || null, where); speakStatus("Task failed", ev.data, where); }
+    if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where, head: "Ready for review", action: go }); notify("Ready for review", ev.data, "", pushed, "task.review", p || null, where); speakStatus("Ready for review", ev.data, where); }
+    if (ev.data.status === "failed") { notify("Failed", ev.data, ev.data.error, pushed, "task.failed", p || null, where); speakStatus("Task failed", ev.data, where); }
   }
   if (ev.type === "scan.run" && ev.data.trigger !== "manual") scanFinished(ev.data, p, where);
-  if (ev.type === "goal.updated") goalElsewhere(ev.data, p, m, where);
+  if (ev.type === "goal.updated") goalElsewhere(ev.data, p, prev, where, pushed);
   if (ev.type === "permission.updated" && !ev.data.decision) {
     toast(permLine(ev.data), { tone: "approval", where, head: permHead(ev.data), action: p ? { label: "Go", run: async () => { await selectProject(p); await openDetail(ev.data.todo_id); } } : null });
-    notify(permNote(ev.data), { id: ev.data.todo_id, title: where, prompt: "" }, describePerm(ev.data).detail, false, "permission.needed", p || null, where);
+    notify(permNote(ev.data), { id: ev.data.todo_id, title: where, prompt: "" }, describePerm(ev.data).detail, pushed, "permission.needed", p || null, where, permTag(ev.data));
     speakApproval(ev.data, where);
   }
 }
 
 // A goal in another project now waits for you, can't run (or ended): say so, with a
 // way to go there.
-function goalElsewhere(g, p, m, where) {
+function goalElsewhere(g, p, prev, where, pushed) {
   if (!g?.id) return;
-  const key = `${m.name}/goal/${g.id}`;
-  const prev = seen.get(key);
   const status = shownStatus(g);
-  seen.set(key, status);
   if (!prev || prev === status) return;
   const head = { waiting_for_you: "Goal waits for you", blocked: "Goal can't run", done: "Goal done", out_of_budget: "Goal out of budget" }[status];
   if (!head) return;
   const go = p ? { label: "Go", run: async () => { await selectProject(p); await showGoal(g.id); } } : null;
   toast(g.title, { where, tone: status === "out_of_budget" || status === "blocked" ? "error" : status === "done" ? "ok" : "review", head, icon: "target", action: go });
-  notifyGoal(head, g, "", p || null, where);
+  notifyGoal(head, g, "", p || null, where, pushed);
 }
 
 // projectName names project p in a toast: with its machine when the sidebar
