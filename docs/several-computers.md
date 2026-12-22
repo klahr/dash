@@ -109,6 +109,9 @@ Change it later in **Project settings → Agent & runners**.
   delete dialog says so). To put it on GitHub later, run `gh repo create --source . --push` in
   the folder and share it as a new project.
 
+You can close the sheet while it adds the project, and keep working. You stay in the project you
+are in, and a message says when the new one is ready: click **Open** to go to it.
+
 Listing and creating repositories use the runner owner's GitHub login, so only the runner's owner
 can use those two (anyone can paste a URL); the hub has no GitHub login of its own. The **Name**
 shows once there is a repository, filled in with the repository's (change it to show the project

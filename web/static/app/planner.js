@@ -110,7 +110,9 @@ export const planner = {
   },
   // closed: the sheet closed. An edit to the brief not saved yet is saved.
   closed() { if (pl.saving) flushBrief().catch(fail); reset(); },
-  launched() { pl.drafts = null; reset(); },
+  // launched: a project's plan was launched. A feature's brief opened since
+  // (the Add project sheet can be closed meanwhile) stays.
+  launched() { pl.drafts = null; if (pl.kind === "project") reset(); },
 };
 
 function reset() {

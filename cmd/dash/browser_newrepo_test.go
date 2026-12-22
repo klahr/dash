@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/klahr/dash/internal/testbin"
 )
 
@@ -122,6 +123,31 @@ func TestBrowserNewGitHubRepoOwner(t *testing.T) {
 	if calls, _ := os.ReadFile(ghLog); !strings.Contains(string(calls), "repo create alice/mine --private\n") {
 		t.Errorf("gh calls:\n%s", calls)
 	}
+
+	// The sheet closed while it adds one: the project shown stays, with the
+	// sheet open in it, and the toast's Open goes to the new one.
+	b.do("a wide screen", chromedp.EmulateViewport(1600, 1000))
+	const shown = `localStorage.getItem("dash.project")`
+	js("hold the adding", `(() => {
+		const real = window.fetch;
+		window.shownBefore = `+shown+`;
+		window.fetch = async (url, o) => {
+			if (o?.method === "POST" && String(url).endsWith("/api/projects")) await new Promise((ok) => { window.letAdd = ok; });
+			return real(url, o);
+		};
+		return true;
+	})()`)
+	openCreate()
+	b.waitJS("the owners listed", `document.querySelector("#new-project-owner").value !== ""`)
+	setName("later")
+	b.until("create alice/later", `!!window.letAdd`, chromedp.Click(chromedp.CSS(`#new-project-go:not(:disabled)`)))
+	b.until("close the sheet meanwhile", `!document.querySelector("#new-project-sheet").open`, chromedp.KeyEvent(kb.Escape))
+	js("open a form", `(() => { document.querySelector("#quick-sheet").showModal(); window.letAdd(); return true; })()`)
+	const openToast = `[...document.querySelectorAll("#toasts .toast")].find((t) => t.textContent.includes("Created later"))?.querySelector(".toast-action")`
+	b.waitJS("a toast with Open", openToast+`?.textContent === "Open"`)
+	b.waitJS("the project and its form stay", shown+` === window.shownBefore && document.querySelector("#quick-sheet").open`)
+	js("Open", `(() => { document.querySelector("#quick-sheet").close(); `+openToast+`.click(); return true; })()`)
+	b.waitJS("the new project shown", shown+` !== window.shownBefore`)
 
 	// A second runner of hers, whose gh can't list the owners.
 	badDir, _ := fakeGhForRunner(t, true)

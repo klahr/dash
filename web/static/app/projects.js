@@ -908,7 +908,8 @@ $("#gh-filter").addEventListener("keydown", (e) => {
 // the runner's clone, which the hub has it make at once (POST
 // /api/runners/{id}/links, as the Runners page does) so a remote it can't
 // read says so here. A step that fails shows why, with Try again; what was
-// entered stays. Done, the sheet closes on the new project.
+// entered stays. Done, the sheet closes on the new project; closed before
+// that, the project shown stays and a toast offers to open the new one.
 const CLONE_WAIT_MS = 45000; // then the clone carries on out of sight
 const STEP_ICONS = { ok: "check", fail: "x", note: "clock" };
 
@@ -1094,18 +1095,21 @@ function failActions(run) {
 }
 
 // finishAdd opens the new project and closes the sheet, cleared for the next.
+// With the sheet closed already, the user is back at work elsewhere: they stay
+// there, and the toast has Open.
 async function finishAdd(run) {
   if (run.done) return;
   run.done = true;
   const { r, mode } = run;
   const d = $(`#${SHEET}`), f = $("#new-project");
   renderRun(run);
-  let made;
+  let made, away = false;
   try {
     await loadProjects();
     made = run.mode === "local" ? state.projects.find((x) => x.id === run.project.id && x.machine === r.name)
       : state.projects.find((x) => x.id === run.project.id && !x.prefix);
-    if (made) await selectProject(made);
+    away = !d.open;
+    if (made && !away) await selectProject(made);
     if (!reduceMotion.matches && d.open) await new Promise((ok) => setTimeout(ok, 500)); // a moment to see it all ticked
   } finally {
     // The project is made either way: the sheet is cleared for the next one,
@@ -1119,28 +1123,35 @@ async function finishAdd(run) {
     if (d.open) d.close();
     showProgress(false);
   }
-  if (run.plan) return finishPlan(run, made);
+  if (run.plan) return finishPlan(run, made, away);
   const clone = run.steps.at(-1);
   const name = run.project.name;
   // Only platform admins see runners' own projects in this dashboard.
   toast(mode === "local" ? (made ? `Created ${name} on ${r.name}, local only` : `Created ${name} on ${r.name}, local only: open it from ${r.name}'s own dashboard`)
     : `${mode === "create" ? "Created" : "Added"} ${name}; ${clone.state === "ok" ? `cloned on ${r.name}` : clone.state === "fail" ? `${r.name} couldn't clone it yet` : `${r.name} clones it into its projects folder`}`,
-  { tone: clone.state === "fail" ? "info" : "ok" });
+  { tone: clone.state === "fail" ? "info" : "ok",
+    // Not when it is the one shown: the first project opens by itself.
+    action: away && made && projectKey(made) !== projectKey(state.project) ? { label: "Open", run: () => selectProject(made) } : null });
 }
 
 // finishPlan goes to the launched plan's goal, whose coordinator is reading
-// the brief, and leaves the planner ready for the next plan.
-async function finishPlan(run, made) {
+// the brief (away: its toast offers to), and leaves the planner ready for the
+// next plan.
+async function finishPlan(run, made, away) {
   planner.launched();
   const g = run.goal;
   if (!made || !g) {
     toast(`Launched ${run.project.name}: open it from ${run.r.name}'s own dashboard`, { tone: "ok" });
     return;
   }
-  gp.project = made;
-  if (!state.goals.has(g.id)) state.goals.set(g.id, { ...g, log: undefined });
-  toast(g.title || made.name, { tone: "ok", head: `Launched ${made.name}`, icon: "rocket" });
-  await showGoal(g.id);
+  const open = async () => {
+    if (away) await selectProject(made);
+    gp.project = made;
+    if (!state.goals.has(g.id)) state.goals.set(g.id, { ...g, log: undefined });
+    await showGoal(g.id);
+  };
+  toast(g.title || made.name, { tone: "ok", head: `Launched ${made.name}`, icon: "rocket", action: away ? { label: "Open", run: open } : null });
+  if (!away) await open();
 }
 
 // showProgress swaps the fields for the steps (or back), with the source,

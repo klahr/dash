@@ -66,7 +66,8 @@ Dash then:
 1. adds the project, and the runner clones it,
 2. commits `BRIEF.md` and a starter `CLAUDE.md` to its default branch (a file that is already
    there is kept),
-3. starts a goal, "Build the first version of …", in **ask before queuing** mode, and opens it.
+3. starts a goal, "Build the first version of …", in **ask before queuing** mode, and opens it. If you closed the sheet
+   meanwhile, you stay where you are: click **Open** in the message to go to the goal.
 
 The starter `CLAUDE.md` takes the stack and the commands to run and check the project from the
 brief, and adds conventions every task follows. Edit both files like any other.
