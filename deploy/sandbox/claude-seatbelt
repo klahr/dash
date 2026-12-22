@@ -23,13 +23,32 @@ set -eu
 [ -x /usr/bin/sandbox-exec ] || { echo "claude-seatbelt: no /usr/bin/sandbox-exec (macOS only)" >&2; exit 127; }
 [ $# -gt 0 ] || { echo "claude-seatbelt: no command to run" >&2; exit 2; }
 
+# The script uses the shell's own string operations rather than dirname,
+# basename and sed where it can: it handles dozens of paths, and on a busy
+# Mac starting a few hundred small programs took longer than the run itself.
+
+# parent sets $up1 to the folder above the absolute path $1.
+parent() {
+	up1=${1%/*}
+	up1=${up1:-/}
+}
+
 # Seatbelt matches real paths: /tmp is /private/tmp, and so on.
 canon() {
 	if [ -d "$1" ]; then
 		(cd -P "$1" && pwd)
-	elif [ -e "$1" ] || [ -d "$(dirname "$1")" ]; then
-		d=$(cd -P "$(dirname "$1")" && pwd)
-		printf '%s\n' "${d%/}/$(basename "$1")"
+		return
+	fi
+	case $1 in
+	*/ | [!/]*) # relative, or ends in a slash: leave the splitting to dirname
+		dir=$(dirname "$1") base=$(basename "$1") ;;
+	*)
+		parent "$1"
+		dir=$up1 base=${1##*/} ;;
+	esac
+	if [ -d "$dir" ]; then
+		dir=$(cd -P "$dir" && pwd)
+		printf '%s\n' "${dir%/}/$base"
 	else
 		printf '%s\n' "$1"
 	fi
@@ -50,11 +69,10 @@ cfg=${DASH_SANDBOX_CLAUDE:-$HOME/.local/share/dash-runner/claude-sandbox}
 (umask 077 && mkdir -p "$cfg")
 cfg=$(canon "$cfg")
 mine=$(canon "$mine")
+rm -rf "${cfg:?}/CLAUDE.md" "$cfg/rules" "$cfg/agents" "$cfg/commands" "$cfg/skills" "$cfg/settings.json"
 for f in CLAUDE.md rules agents commands skills; do
-	rm -rf "${cfg:?}/$f"
 	[ ! -e "$mine/$f" ] || ln -s "$mine/$f" "$cfg/$f"
 done
-rm -f "$cfg/settings.json"
 if [ -f "$mine/settings.json" ]; then
 	cp "$mine/settings.json" "$cfg/settings.json"
 else
@@ -91,7 +109,12 @@ trap 'exit 143' TERM HUP INT
 
 # The profile: last matching rule wins.
 p=$(mktemp "$tmp/profile.XXXXXX")
-q() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+q() {
+	case $1 in
+	*[\\\"]*) printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')" ;;
+	*) printf '"%s"' "$1" ;;
+	esac
+}
 rule() { printf '%s\n' "$*" >>"$p"; }
 paths() { # filter path...: (subpath "path") for each path given
 	kind=$1
@@ -116,27 +139,35 @@ rule "(allow file-write* (subpath \"/dev\")$(paths subpath "$wt" "$tmp" /private
 # login), the folder of your projects, your own Claude config, browsers'
 # and apps' data.
 data=
-d=$(dirname "$(dirname "$wt")")
-[ "$(basename "$d")" != worktrees ] || data=$(dirname "$d")
+parent "$wt"
+parent "$up1"
+case $up1 in
+*/worktrees)
+	parent "$up1"
+	data=$up1 ;;
+esac
 projects=
 repo=
 gitdir=
 if common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
 	common=$(canon "$common")
 	gitdir=$(canon "$(git -C "$wt" rev-parse --absolute-git-dir)")
-	repo=$(dirname "$common")
-	[ "$(basename "$common")" = .git ] || repo=$common
-	projects=$(dirname "$repo")
-	case $projects in "$home" | / | "$(dirname "$home")") projects= ;; esac
+	repo=$common
+	case $common in */.git)
+		parent "$common"
+		repo=$up1 ;;
+	esac
+	parent "$repo"
+	projects=$up1
+	parent "$home"
+	case $projects in "$home" | / | "$up1") projects= ;; esac
 else
 	common=
 fi
-hide="$data $projects $home/dash-projects $home/.local/share/dash-runner $mine $home/.claude.json
-	$home/Library/Application?Support $home/Library/Cookies $home/Library/Mail $home/Library/Messages ${DASH_SANDBOX_HIDE:-}"
-# (The space in "Application Support" is a ? above, put back here.)
 set -f
-hidden=
-for h in $hide; do hidden="$hidden$(paths subpath "$(printf '%s' "$h" | tr '?' ' ')")"; done
+# shellcheck disable=SC2086
+hidden=$(paths subpath "$data" "$projects" "$home/dash-projects" "$home/.local/share/dash-runner" "$mine" "$home/.claude.json" \
+	"$home/Library/Application Support" "$home/Library/Cookies" "$home/Library/Mail" "$home/Library/Messages" ${DASH_SANDBOX_HIDE:-})
 set +f
 rule "(deny file-read-data file-read-xattr$hidden)"
 
@@ -159,8 +190,9 @@ rule "(allow $read$allow$(paths subpath ${DASH_SANDBOX_RO:-} ${DASH_SANDBOX_BIND
 up=
 for a in "$wt" "$common" "$gitdir"; do
 	while [ -n "$a" ] && [ "$a" != / ]; do
-		a=$(dirname "$a")
-		up="$up$(paths literal "$a")"
+		parent "$a" # a real path already, as $a is
+		a=$up1
+		up="$up (literal $(q "$a"))"
 	done
 done
 rule "(allow file-read-data$up)"
