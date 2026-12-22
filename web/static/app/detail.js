@@ -497,7 +497,8 @@ $("#d-more").addEventListener("click", attempt(async (e) => {
     danger.push(["trash", "Delete task…", async () => {
       if (await ask({ title: "Delete this task?", body: deleteBody(t), ok: "Delete", danger: true })) {
         await api("DELETE", `/api/todos/${t.id}`);
-        closeDetail();
+        // Another task may have been opened while the request ran.
+        if (state.detail === t.id) closeDetail();
         toast("Task deleted");
       }
     }, { danger: true }]);
