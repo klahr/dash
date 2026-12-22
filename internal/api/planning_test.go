@@ -825,21 +825,27 @@ func TestPlanningCardAutoDone(t *testing.T) {
 			t.Fatalf("link: %d %s", w.Code, w.Body)
 		}
 	}
-	// waitDone waits for the card to be in Done, without reading it through
-	// the API (which would move it too).
-	waitDone := func(id string) {
+	// waitDone waits for the card to be in Done with notes notes of Dash's
+	// (each is added just after the move), without reading it through the
+	// API (which would move it too).
+	waitDone := func(id string, notes int) {
 		t.Helper()
+		data := s.Store.ForOrg(ownerSession(t, s).Org.ID)
 		deadline := time.Now().Add(waitTimeout)
 		for {
-			c, err := s.Store.ForOrg(ownerSession(t, s).Org.ID).GetCard(id)
+			c, err := data.GetCard(id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.Column == model.CardDone {
+			ms, err := data.CardComments(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Column == model.CardDone && len(ms) >= notes {
 				return
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("card still in %s", c.Column)
+				t.Fatalf("card in %s with %d notes, want Done with %d", c.Column, len(ms), notes)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -870,7 +876,7 @@ func TestPlanningCardAutoDone(t *testing.T) {
 	}
 	// Both merged: the event moves it.
 	s.ObservePlanning(model.Event{Type: model.EvTodoUpdated, TodoID: two.ID, Data: setTask(two.ID, model.StatusMerged)})
-	waitDone(c.ID)
+	waitDone(c.ID, 1)
 	got := get(c.ID)
 	if len(got.Discussion) != 1 || !got.Discussion[0].Dash || got.Discussion[0].Author != 0 ||
 		got.Discussion[0].Text != "Moved to Done: all 2 pieces of its linked work are done." || got.Comments != 0 {
@@ -906,7 +912,7 @@ func TestPlanningCardAutoDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.ObservePlanning(model.Event{Type: model.EvGoalUpdated, Data: g})
-	waitDone(c.ID)
+	waitDone(c.ID, 2)
 	if got := get(c.ID); len(got.Discussion) != 2 || got.Discussion[1].Text != "Moved to Done: all 3 pieces of its linked work are done." {
 		t.Errorf("second note: %+v", got.Discussion)
 	}

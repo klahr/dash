@@ -343,15 +343,17 @@ func TestDeployTriggers(t *testing.T) {
 	}
 	sha1, sha2 := strings.Repeat("1", 40), strings.Repeat("2", 40)
 	t1 := merge("one", sha1)
-	var staging []model.Deploy
+	// triggerDeploy records a blocked deploy awaiting, then fails it: wait
+	// for the end.
+	var staging, frozen []model.Deploy
 	eventually(t, "the merge's deploys", func() bool {
-		staging = raw(s).ListDeploys(p.ID, "staging")
-		return len(staging) == 1 && len(raw(s).ListDeploys(p.ID, "frozen")) == 1
+		staging, frozen = raw(s).ListDeploys(p.ID, "staging"), raw(s).ListDeploys(p.ID, "frozen")
+		return len(staging) == 1 && len(frozen) == 1 && frozen[0].Status.Done()
 	})
 	if d := staging[0]; d.Status != model.DeployQueued || d.Trigger != model.DeployByMerge || d.Ref != sha1 || d.TriggerRef != t1.ID || d.By != 0 {
 		t.Errorf("merge deploy: %+v", d)
 	}
-	if d := raw(s).ListDeploys(p.ID, "frozen")[0]; d.Status != model.DeployFailed || !strings.Contains(d.Error, "frozen") || !strings.Contains(d.Error, "code freeze") {
+	if d := frozen[0]; d.Status != model.DeployFailed || !strings.Contains(d.Error, "frozen") || !strings.Contains(d.Error, "code freeze") {
 		t.Errorf("frozen merge deploy: %+v", d)
 	}
 	// The same task again: nothing more.
