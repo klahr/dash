@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/gorilla/websocket"
 
+	"github.com/klahr/dash/internal/runnerctl"
 	"github.com/klahr/dash/internal/tunnel"
 )
 
@@ -104,6 +106,90 @@ func TestTwoRunnersWithOneIdentity(t *testing.T) {
 	waitFor(t, h.hub, "the hub's warning", func() bool {
 		return strings.Contains(h.hub.String(), "two runners are using one runner's token") && strings.Contains(h.hub.String(), "runner=laptop")
 	})
+}
+
+// A runner that restarted itself, or that its service started, waits for the
+// runner it replaces to let go of the data directory, then comes online. The
+// programs it starts don't see that it restarted.
+func TestRestartedRunnerWaitsForTheLock(t *testing.T) {
+	endToEnd(t)
+	h := startRunnerHub(t)
+	data := runnerDataDir(t, h)
+	online := func() bool {
+		var rs struct {
+			Runners []struct {
+				ID     string
+				Online bool
+			}
+		}
+		h.api.must("GET", "/api/runners", nil, http.StatusOK, &rs)
+		for _, r := range rs.Runners {
+			if r.ID == h.runnerID {
+				return r.Online
+			}
+		}
+		return false
+	}
+
+	// What UnderService looks for on each system.
+	service := runnerctl.SupervisedEnv + "=1"
+	switch runtime.GOOS {
+	case "linux":
+		service = "INVOCATION_ID=test"
+	case "darwin":
+		service = "XPC_SERVICE_NAME=" + runnerctl.LaunchdLabel
+	}
+	for _, c := range []struct{ name, env string }{
+		{"restarted", runnerctl.RestartedEnv + "=1"},
+		{"started by its service", service},
+	} {
+		h.runner.stop()
+		waitFor(t, h.hub, "the runner to go offline", func() bool { return !online() })
+
+		// This test stands in for the old runner, still stopping.
+		lock, err := runnerctl.LockData(data)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		t.Cleanup(func() { lock.Close() })
+		seen := filepath.Join(t.TempDir(), "restarted-env")
+		// Neither variable but c's: the test itself may run under a service.
+		env := append(slices.Clone(h.runnerEnv), "XPC_SERVICE_NAME=", "INVOCATION_ID=",
+			runnerctl.SupervisedEnv+"=", runnerctl.RestartedEnv+"=", "FAKECLAUDE_RESTARTED_LOG="+seen, c.env)
+		h.runner = startDash(t, h.dash, env, h.runnerArgs...)
+		waitFor(t, h.runner, "the runner to start", func() bool {
+			return strings.Contains(h.runner.String(), "msg=dash version=")
+		})
+		time.Sleep(2 * time.Second) // one that doesn't wait gives up at once
+		if strings.Contains(h.runner.String(), "is already running with data directory") {
+			t.Fatalf("%s: the runner gave up instead of waiting for the lock:\n%s", c.name, h.runner)
+		}
+		if pid, held := runnerctl.LockHolder(data); !held || pid != os.Getpid() {
+			t.Fatalf("%s: the lock's holder is pid %d (held %v), want this test, %d", c.name, pid, held, os.Getpid())
+		}
+		if online() {
+			t.Fatalf("%s: the runner came online without the lock", c.name)
+		}
+
+		if err := lock.Close(); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, h.runner, "the "+c.name+" runner to come online", online)
+		if pid, held := runnerctl.LockHolder(data); !held || pid != h.runner.cmd.Process.Pid {
+			t.Errorf("%s: the lock's holder is pid %d (held %v), want the runner, %d", c.name, pid, held, h.runner.cmd.Process.Pid)
+		}
+
+		var got []byte
+		waitFor(t, h.runner, "the runner to check its claude", func() bool {
+			got, _ = os.ReadFile(seen)
+			return strings.HasSuffix(string(got), "\n")
+		})
+		for _, l := range strings.Fields(string(got)) {
+			if l != `""` {
+				t.Errorf("%s: a program the runner started has %s=%s, want it cleared", c.name, runnerctl.RestartedEnv, l)
+			}
+		}
+	}
 }
 
 // The Runners sheet shows the warning on the runner, wide and on a phone.

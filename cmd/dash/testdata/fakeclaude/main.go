@@ -31,6 +31,14 @@ func main() {
 	args := os.Args[1:]
 	stdin, _ := io.ReadAll(os.Stdin)
 	has := func(a string) bool { return slices.Contains(args, a) }
+	// The restart marker as a program the runner starts sees it, one quoted
+	// line per call: the runner clears it (runnerctl.RestartedEnv).
+	if f := os.Getenv("FAKECLAUDE_RESTARTED_LOG"); f != "" {
+		if lf, err := os.OpenFile(f, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			fmt.Fprintf(lf, "%q\n", os.Getenv("DASH_RUNNER_RESTARTED"))
+			lf.Close()
+		}
+	}
 	// Dash's check of the CLI (internal/claudecli): its version, and -p
 	// without a prompt, which Claude Code refuses.
 	if has("--version") {
