@@ -119,7 +119,7 @@ function takeRun(run) {
 // high issues.
 export function scanFinished(run, p, where = projectName(p)) {
   if (run.status === "running" || !run.finished_at) return;
-  const there = async () => { if (projectKey(state.project) !== projectKey(p)) await selectProject(p); };
+  const there = async () => { if (state.all || projectKey(state.project) !== projectKey(p)) await selectProject(p); };
   const go = p ? { label: "Show", run: async () => { await there(); showRunTasks(run); } } : null;
   // Many drafts: offer to sort them into groups and combine each.
   const group = p && runTasks(run).length > 2 ? { label: "Group & combine", run: async () => { await there(); await groupRun(run); } } : null;

@@ -101,14 +101,14 @@ const NO_HOME = { owner: () => null, keep: () => {}, note: () => {} };
 // chat runs on), chatEdits (with edit: taking back the last turn to edit
 // or retry it) and chatJump (the button to the end of the conversation).
 export function makeChat({ log, empty, form, target, prefix = () => target().prefix || "", actions, clear, scroller = () => log, saved = () => {}, stale = () => {}, resume = false, labels = null, merge = (nodes) => nodes, onRunner = () => {}, onState = () => {}, shell = false, mode = () => null, home = NO_HOME, tasks = null, edit = false }) {
-  // waiting: ids of the permission requests the current turn waits on an answer to.
+  // waiting: the permission requests the current turn waits on an answer to, by id.
   // queue: messages written while a reply streams ({q, files}), sent together
   // as one message once it's done.
   // turns numbers the turns sent (see chatSocket); answered is the number of the
   // last one completed in the conversation shown (0: none), which a suggestion must be for.
   // box counts the times the composer was given something else to hold (another
   // task's draft, an edit): a message waiting for its uploads isn't sent then.
-  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Set(), queue: [], target, resumeTries: 0, turns: 0, answered: 0, box: 0, home };
+  const c = { history: [], current: null, ws: null, prefix: "", waiting: new Map(), queue: [], target, resumeTries: 0, turns: 0, answered: 0, box: 0, home };
   chatView(c, { log, empty, labels, actions, scroller, merge, tasks, prefix });
   const composer = chatComposer(c, { form, mode, shell, clear });
   const turns = chatTurns(c, { stale, onState });
@@ -548,9 +548,9 @@ function chatTurns(c, { stale, onState }) {
   };
 
   // reset shows another (or a cleared) conversation. A reply still streaming
-  // is left to finish on its own socket.
+  // is left to finish on its own socket, the requests it waits on denied.
   function reset(saved = []) {
-    if (c.current) { c.ws = null; finish(); }
+    if (c.current) { denyWaiting(c); c.ws = null; finish(); }
     // An edit under way ends: the draft from before it comes back, with the
     // edited text (now a new message to send, or not) after it.
     c.leaveEdit();
@@ -606,6 +606,7 @@ function chatTurns(c, { stale, onState }) {
     c.current ? c.current.el.replaceWith(next.el) : c.log.append(next.el);
     c.toEnd(true);
     c.current = next;
+    c.waiting.clear(); // an earlier try's went with its connection
     c.suggest();
     c.busyButton();
     c.onState();
@@ -794,13 +795,7 @@ function leftTurn(c, ws, d, saved) {
   // What a turn stopped before this one still sends isn't this one's.
   if (left && d.turn && d.turn !== left.turn) return;
   if (d.kind === "permission") {
-    // Nobody sees its approval requests any more.
-    ws.send(JSON.stringify({ type: "permission", id: d.id, decision: "deny" }));
-    if (left && !left.denied) {
-      left.denied = true; // said once a turn, however many it asks for
-      const what = d.tool === "AskUserQuestion" ? "Claude asked you a question" : `Claude asked to use ${d.tool || "a tool"}`;
-      c.home.note(left.owner, `${what}, but you had left the task, so the answer was no. Ask again from its chat.`, { head: "Request denied" });
-    }
+    denyLeft(c, ws, d);
     return;
   }
   if (left && d.kind === "text" && d.text) left.text = true;
@@ -817,6 +812,24 @@ function leftTurn(c, ws, d, saved) {
   }
   ws.left = null;
   ws.close();
+}
+
+// denyLeft answers no to permission request d of the turn left on ws: nobody
+// sees it any more. A left task's is told, once a turn however many it asks for.
+function denyLeft(c, ws, d) {
+  ws.send(JSON.stringify({ type: "permission", id: d.id, decision: "deny" }));
+  const left = ws.left;
+  if (!left || left.denied) return;
+  left.denied = true;
+  const what = d.tool === "AskUserQuestion" ? "Claude asked you a question" : `Claude asked to use ${d.tool || "a tool"}`;
+  c.home.note(left.owner, `${what}, but you had left the task, so the answer was no. Ask again from its chat.`, { head: "Request denied" });
+}
+
+// denyWaiting denies the requests on screen as the conversation is left (see
+// reset): their cards go with it.
+function denyWaiting(c) {
+  if (c.ws?.readyState === 1) for (const d of c.waiting.values()) denyLeft(c, c.ws, d);
+  c.waiting.clear();
 }
 
 // leftUnanswered puts the message of ws.left, which got no answer (why), back
@@ -978,10 +991,14 @@ function chatStreamHandler(c) {
     // A log at its end follows the reply. It's measured before the delta
     // grows it: a permission card or a figure can add more than STICK_SLACK.
     const end = atEnd(sc, STICK_SLACK);
+    const answered = (id) => { if (c.waiting.delete(id)) c.onState(); };
     if (d.kind === "usage") cur.usage = d.usage;
     else applyChatDelta(cur, d, {
       log: c.log,
-      decide: (id, decision, answers) => ws.send(JSON.stringify({ type: "permission", id, decision, answers })),
+      decide: (id, decision, answers) => {
+        ws.send(JSON.stringify({ type: "permission", id, decision, answers }));
+        answered(id); // now: leaving before the server confirms it mustn't deny it
+      },
       toolResult: (t, d) => {
         // A task create_todo made: its card shows under the answer once the
         // turn ends (settleTurn), when the server has saved it with the task.
@@ -995,10 +1012,10 @@ function chatStreamHandler(c) {
       },
       permission: (d) => {
         speakApproval(d);
-        c.waiting.add(d.id);
+        c.waiting.set(d.id, d);
         c.onState();
       },
-      permissionDecided: (d) => { if (c.waiting.delete(d.id)) c.onState(); },
+      permissionDecided: (d) => answered(d.id),
       error: (d) => {
         cur.el.classList.add("error");
         cur.reply.append(h("p", {}, d.text));

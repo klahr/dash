@@ -98,14 +98,31 @@ func TestBrowserTaskChatLeft(t *testing.T) {
 	b.waitJS("the other draft untouched", value+` === "Two's draft"`)
 	b.clickTextUntil("#toasts .toast-action", "Open", value+` === "Second question"`)
 
+	// Requests on screen when the task is left are denied and told of, but
+	// not one already answered.
+	send("Second question again")
+	b.waitJS("the turn sent", asked(3, one.ID, "Second question again"))
+	runJS(t, b, `(() => {
+		document.querySelectorAll("#toasts .toast").forEach((x) => x.remove());
+		return ["w1", "w2"].every((id) => window.__chat.say({ kind: "permission", id, tool: "Write", input: { file_path: "a.txt" } }));
+	})()`)
+	b.waitJS("the requests on screen", `document.querySelectorAll("#d-chat-log .perm .allow").length === 2`)
+	runJS(t, b, `document.querySelector('#d-chat-log .perm[data-id="w1"] .allow').click(), true`)
+	b.openTask(two.ID)
+	b.waitJS("told of the denied request", toast("Request denied: Task one", "Write"))
+	b.waitJS("one allowed, the other denied", `window.__chat.sent.filter((m) => m.type === "permission" && m.id.startsWith("w")).map((m) => m.id + m.decision).join() === "w1allow,w2deny"`)
+	runJS(t, b, `window.__chat.say({ kind: "text", text: "Fine" }) && window.__chat.say({ kind: "done" })`)
+	b.openTask(one.ID)
+	b.waitJS("an empty box", value+` === ""`)
+
 	// A queued message goes to its own task though the pane was closed.
 	send("Third question")
-	b.waitJS("the turn sent", asked(3, one.ID, "Third question"))
+	b.waitJS("the turn sent", asked(4, one.ID, "Third question"))
 	send("Queued")
 	b.waitJS("queued", `!!document.querySelector("#d-chat-form .queued")`)
 	b.until("close the task", `document.querySelector("#detail").hidden`, chromedp.Click(chromedp.ID("d-close")))
 	runJS(t, b, `window.__chat.say({ kind: "text", text: "Answer" }) && window.__chat.say({ kind: "done" })`)
-	b.waitJS("the queued message sent to its task", asked(4, one.ID, "Queued"))
+	b.waitJS("the queued message sent to its task", asked(5, one.ID, "Queued"))
 	runJS(t, b, `window.__chat.say({ kind: "text", text: "Answer" }) && window.__chat.say({ kind: "done" })`)
 
 	// Sent while a file uploads, then another task opened: nothing is sent,
@@ -124,13 +141,13 @@ func TestBrowserTaskChatLeft(t *testing.T) {
 	b.waitJS("two's draft", value+` === "Two's draft"`)
 	runJS(t, b, `window.__chat.hold(), true`)
 	b.waitJS("told it wasn't sent", toast("Not sent: Task one"))
-	b.waitJS("nothing sent", `window.__chat.turns().length === 4 && `+value+` === "Two's draft"`)
+	b.waitJS("nothing sent", `window.__chat.turns().length === 5 && `+value+` === "Two's draft"`)
 	b.openTask(one.ID)
 	b.waitJS("the message and its file", value+` === "With a file" && document.querySelector("#d-chat-form .attach").textContent.includes("notes.txt")`)
 
 	// An edit of a sent message is kept with its task's draft.
 	b.do("send it again", chromedp.SendKeys(chromedp.CSS(box), "\r"))
-	b.waitJS("sent, with its file", asked(5, one.ID, "With a file")+` && window.__chat.last().messages.at(-1).attachments.length === 1`)
+	b.waitJS("sent, with its file", asked(6, one.ID, "With a file")+` && window.__chat.last().messages.at(-1).attachments.length === 1`)
 	runJS(t, b, `window.__chat.say({ kind: "text", text: "Answer" }) && window.__chat.say({ kind: "done" })`)
 	b.waitJS("the pencil", `!!document.querySelector("#d-chat-log .msg-edit")`)
 	write("My draft")

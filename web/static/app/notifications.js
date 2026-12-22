@@ -50,7 +50,8 @@ export function notifyGoal(what, g, detail = "", p = null, where = (p || state.p
   show(`${what}: ${g.title}`, where, detail, `dash-goal-${g.id}`, proj, () => {
     window.focus();
     (async () => {
-      if (proj && projectKey(proj) !== projectKey(state.project)) await selectProject(proj);
+      // On the all-projects board an open task's project is state.project, its goals not loaded.
+      if (proj && (state.all || projectKey(proj) !== projectKey(state.project))) await selectProject(proj);
       await showGoal(g.id);
     })().catch(fail);
   });

@@ -184,7 +184,7 @@ function onEvent(ev, m = { name: "" }) {
   const proj = state.all ? allProject(ev.project_id) : state.project;
   const where = projectName(proj);
   const before = lastStatus(ev, m); // whichever project it's in: another may be open by its next change
-  if (!cards) elsewhere(ev, m, before);
+  if (!mine) elsewhere(ev, m, before, cards);
   if (m.local) onNeedsEvent(ev); // Needs you: tasks to review, failures and requests of every project
   if (m.local) onReleasesEvent(ev, m); // Releases: every project's builds and deploys, the top bar's count
   if (ev.type === "todo.updated" || ev.type === "todo.deleted") { trackActive(ev, m); chatTaskEvent(ev); }
@@ -443,19 +443,22 @@ function lastStatus(ev, m) {
 // before (lastStatus). The hub pushes its own projects' events, not those of
 // the projects only another computer has (m.prefix). A project that computer
 // doesn't list is its copy of one of the hub's: the hub's own event tells.
-function elsewhere(ev, m, prev) {
+// cards: the all-projects board shows its tasks and requests, whose handlers
+// announce them; its goals and scans are announced here all the same.
+function elsewhere(ev, m, prev, cards) {
   const p = eventProject(ev, m);
   if (!p && m.prefix) return;
   const where = p ? projectName(p) : m.name;
   const pushed = !m.prefix;
+  if (ev.type === "scan.run" && ev.data.trigger !== "manual") scanFinished(ev.data, p, where);
+  if (ev.type === "goal.updated") goalElsewhere(ev.data, p, prev, where, pushed);
+  if (cards) return;
   if (ev.type === "todo.updated") {
     if (!prev || prev === ev.data.status) return;
     const go = p ? { label: "Go", run: async () => { await selectProject(p); await openDetail(ev.todo_id); } } : null;
     if (ev.data.status === "review") { toast(title(ev.data), { tone: "review", where, head: "Ready for review", action: go }); notify("Ready for review", ev.data, "", pushed, "task.review", p || null, where); speakStatus("Ready for review", ev.data, where); }
     if (ev.data.status === "failed") { notify("Failed", ev.data, ev.data.error, pushed, "task.failed", p || null, where); speakStatus("Task failed", ev.data, where); }
   }
-  if (ev.type === "scan.run" && ev.data.trigger !== "manual") scanFinished(ev.data, p, where);
-  if (ev.type === "goal.updated") goalElsewhere(ev.data, p, prev, where, pushed);
   if (ev.type === "permission.updated" && !ev.data.decision) {
     toast(permLine(ev.data), { tone: "approval", where, head: permHead(ev.data), action: p ? { label: "Go", run: async () => { await selectProject(p); await openDetail(ev.data.todo_id); } } : null });
     notify(permNote(ev.data), { id: ev.data.todo_id, title: where, prompt: "" }, describePerm(ev.data).detail, pushed, "permission.needed", p || null, where, permTag(ev.data));

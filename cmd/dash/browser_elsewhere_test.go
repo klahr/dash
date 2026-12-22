@@ -98,6 +98,18 @@ func TestBrowserNotifiesElsewhere(t *testing.T) {
 	b.waitJS("the goal's first change: a toast", toasted("Goal done", "Goal elsewhere"))
 	b.waitJS("and a notification", note("dash-goal-"+goal.ID, "Goal done"))
 
+	// The all-projects board, which has every project's tasks but not their goals.
+	var second struct{ ID string }
+	api.must("POST", "/api/goals", map[string]any{"project": pid, "title": "Goal on all", "description": "Export.\nAsk first: Which format?", "mode": "ask"}, http.StatusCreated, &second)
+	b.waitJS("the second goal waits: a toast", toasted("Goal waits for you", "Goal on all"))
+	b.run("open All projects", `import("/app/projects.js").then((m) => m.selectAll()); true`)
+	b.waitJS("the all-projects board", `window.e2eState.all`)
+	api.must("POST", "/api/goals/"+second.ID+"/stop", nil, http.StatusOK, nil)
+	b.waitJS("a goal's change there: a toast", toasted("Goal done", "Goal on all"))
+	b.waitJS("and a notification", note("dash-goal-"+second.ID, "Goal done"))
+	b.run("back to the other project", fmt.Sprintf(`import("/app/projects.js").then((m) => m.selectProject(window.e2eState.projects.find((p) => p.id === %q))); true`, open.ID))
+	b.waitJS("the other project open again", `!window.e2eState.all`)
+
 	// Push on: the hub pushes its own project's events, the page only the rest.
 	b.run("push on", `window.e2eState.pushOn = true; window.e2eNotes = []; window.e2eToasts = []; true`)
 	pushed := ask("", pid)
