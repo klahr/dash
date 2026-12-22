@@ -205,3 +205,70 @@ func TestBrowserSwitchProjectWhileLoading(t *testing.T) {
 	b.reload()
 	b.waitJS("app after a reload", name("app"))
 }
+
+// Switching project (Back and Forward can, while a sheet is open) closes the
+// new task forms, which would otherwise save into the project switched to:
+// nothing is saved, and what was typed is a draft of the project it was
+// written in, not of the other one.
+func TestBrowserSwitchProjectWithFormOpen(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	var web struct{ ID string }
+	h.api.must("POST", "/peer/laptop/api/projects", map[string]any{"name": "web"}, http.StatusCreated, &web)
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+
+	shown := func(name, path string) string {
+		return fmt.Sprintf(`document.querySelector("#project-name")?.textContent === %q && location.pathname.startsWith(%q)`, name, path)
+	}
+	inApp, inWeb := shown("app", "/p/"+h.project.ID+"/"), shown("web", "/p/"+web.ID+"@laptop/")
+	const projects = `#side-project-list li:not(.side-all) .side-project`
+	b.waitJS("both projects", fmt.Sprintf(`document.querySelectorAll(%q).length === 2`, projects))
+	// History: web, then app, so Back from app opens web and Forward app again.
+	b.clickTextUntil(projects, "web", inWeb)
+	b.clickTextUntil(projects, "app", inApp)
+
+	for _, form := range []struct {
+		name, sheet, field string
+		open               chromedp.Action[chromedp.Void]
+	}{
+		{"quick", "#quick-sheet", "#quick-rows .quick-row", chromedp.Click(chromedp.ID("new-todo"))},
+		{"full", "#todo-sheet", "#todo-form input[name=title]", chromedp.KeyEvent("N")},
+	} {
+		text := "Only for app, " + form.name
+		isOpen := fmt.Sprintf(`document.querySelector(%q).open`, form.sheet)
+		holds := func(v string) string {
+			return isOpen + fmt.Sprintf(` && (() => { const f = document.querySelectorAll(%q); return f.length === 1 && f[0].value === %q; })()`, form.field, v)
+		}
+
+		b.until("open the "+form.name+" form in app", isOpen, form.open)
+		b.typeInto("write a task in the "+form.name+" form", form.field, text)
+		b.do("go back to web", chromedp.NavigateBack())
+		b.waitJS("web shown, the "+form.name+" form closed", inWeb+` && !`+isOpen)
+		b.waitJS("a toast that nothing was saved", `[...document.querySelectorAll(".toast")].some((e) => e.textContent.includes("Nothing was saved"))`)
+		b.run("dismiss the toasts", `document.querySelectorAll("#toasts .toast-close").forEach((x) => x.click()); true`)
+		b.waitJS("no toast", `!document.querySelector("#toasts .toast")`)
+
+		b.until("open the "+form.name+" form in web", isOpen, form.open)
+		b.waitJS("the "+form.name+" form empty in web", holds(""))
+		b.until("close it in web", `!`+isOpen, chromedp.KeyEvent(kb.Escape))
+
+		b.do("go forward to app", chromedp.NavigateForward())
+		b.waitJS("app shown", inApp)
+		b.until("open the "+form.name+" form in app again", isOpen, form.open)
+		b.waitJS("the text back in app's "+form.name+" form", holds(text))
+		b.until("close it in app", `!`+isOpen, chromedp.KeyEvent(kb.Escape))
+	}
+
+	for name, path := range map[string]string{
+		"app": "/api/projects/" + h.project.ID + "/todos",
+		"web": "/peer/laptop/api/projects/" + web.ID + "/todos",
+	} {
+		var todos []todo
+		h.api.must("GET", path, nil, http.StatusOK, &todos)
+		if len(todos) != 0 {
+			t.Errorf("%s has %d tasks, want none: %+v", name, len(todos), todos)
+		}
+	}
+}
