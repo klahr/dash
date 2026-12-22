@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
@@ -166,4 +169,81 @@ func TestBrowserVoiceMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.waitJS("exit voice mode", `e2eSay("h", "exit voice mode") && !`+vm+`.open && e2eRec().state !== "listening"`)
+}
+
+// "queue" in voice mode queues the draft that was read back, not the one
+// open by the time "yes" is heard, and queues nothing once that draft is
+// queued or deleted.
+func TestBrowserVoiceQueueRef(t *testing.T) {
+	endToEnd(t)
+	chrome := needChrome(t)
+	h := startRunnerHub(t)
+	api := h.api
+	var first, second todo
+	for title, td := range map[string]*todo{"Draft A": &first, "Draft B": &second} {
+		api.must("POST", "/api/projects/"+h.project.ID+"/todos", map[string]any{"title": title, "prompt": "Work on " + title}, http.StatusCreated, td)
+	}
+	b := newBrowser(t, chrome)
+	b.signIn(h)
+	b.waitCard(first.ID, "draft")
+	b.waitCard(second.ID, "draft")
+
+	type reply struct {
+		OK               bool
+		Text, Ref, Error string
+	}
+	// voice calls a function of voice.js in the page and returns its answer.
+	voice := func(call string) reply {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(b.ctx, slow(30*time.Second))
+		defer cancel()
+		r, err := chromedp.Run(ctx, chromedp.Evaluate[reply](`import("/app/voice.js").then((m) => m.`+call+`)`, chromedp.EvalAwaitPromise))
+		if err != nil {
+			b.fail(call, err)
+		}
+		return r
+	}
+	queue := func(ref string) reply {
+		t.Helper()
+		return voice(fmt.Sprintf(`runVoiceCommand("queue", %q)`, ref))
+	}
+	wantDraft := func(td todo, want bool) {
+		t.Helper()
+		var now todo
+		api.must("GET", "/api/todos/"+td.ID, nil, http.StatusOK, &now)
+		if (now.Status == "draft") != want {
+			t.Fatalf("%s is %q, want a draft: %v", td.Title, now.Status, want)
+		}
+	}
+
+	b.openTask(first.ID)
+	read := voice(`describeCommand("queue")`)
+	if read.Ref != first.ID || read.Text != "Queue the draft: Draft A" || read.Error != "" {
+		t.Fatalf("read back %+v, want Draft A (%s)", read, first.ID)
+	}
+
+	// Another draft is open when "yes" is heard.
+	b.openTask(second.ID)
+	if r := voice(`describeCommand("queue")`); r.Ref != second.ID {
+		t.Fatalf("with Draft B open, read back %+v, want %s", r, second.ID)
+	}
+	if r := queue(read.Ref); !r.OK || r.Text != "Queued “Draft A”" {
+		t.Fatalf("queue Draft A: %+v", r)
+	}
+	wantDraft(first, false)
+	wantDraft(second, true)
+
+	// The same draft again: it is no longer one.
+	b.waitJS("Draft A left Drafts", fmt.Sprintf(`!document.querySelector('#board .col[data-lane="draft"] .todo[data-id=%q]')`, first.ID))
+	if r := queue(read.Ref); r.OK || r.Text != "Draft A is no longer a draft. Nothing was queued." {
+		t.Fatalf("queue Draft A again: %+v", r)
+	}
+	wantDraft(second, true)
+
+	// A draft deleted since it was read back.
+	api.must("DELETE", "/api/todos/"+second.ID, nil, http.StatusNoContent, nil)
+	b.waitJS("Draft B gone", fmt.Sprintf(`!document.querySelector(%q)`, cardSel(second.ID)))
+	if r := queue(second.ID); r.OK || r.Text != "That draft is gone. Nothing was queued." {
+		t.Fatalf("queue the deleted Draft B: %+v", r)
+	}
 }
