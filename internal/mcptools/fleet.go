@@ -671,7 +671,7 @@ var ProjectSettings = []Param{
 	{"chat_permission_mode", "string", "Permission mode of the project's chats: \"\" (ask), \"auto\" or \"acceptEdits\".", false},
 	{"review_prompt", "string", "What the task chat's Review button asks Claude (\"\" for the default).", false},
 	{"task_instructions", "string", "Extra instructions appended to Claude's system prompt in every task of the project (\"\" for none).", false},
-	{"test_timeout_minutes", "integer", "Time limit in minutes for one run of the test command (0 for the default, 20).", false},
+	{"test_timeout_minutes", "integer", "Time limit in minutes for one run of the test command (0 for the default: 20, or 40 on Windows).", false},
 	{"merge_tests", "string", "How the merge queue runs the test command before a task lands: \"\" (full, the default) or \"short\" (with DASH_CHECK_SHORT=1 set, so the command can skip slow checks; the task's own run before review stays full).", false},
 	{"max_auto_fixes", "integer", "How often failing tests or conflicts go back to Claude before asking a human.", false},
 	{"auto_push", "boolean", "Push the default branch after every merge.", false},
