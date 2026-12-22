@@ -281,6 +281,11 @@ Each lets that role and the roles above it. Dash checks them on the hub, whateve
 - **Needs approval from**: a deploy waits as **Awaiting approval** on the card, on **Releases** and
   in [**Needs you**](tasks.md#needs-you), until someone with that role presses **Approve** or
   **Reject**. You can't approve your own deploy, unless the org has one admin.
+- **Who may change settings**: for anyone else the environment is read-only in **Project settings →
+  Deploy**, which says why. So is one that names a role above yours.
+
+A member may add an environment, or change a script, only when they own every runner the project
+runs on.
 
 ## Requirements and freezes
 

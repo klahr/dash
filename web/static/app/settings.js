@@ -16,6 +16,7 @@ import { loadWebhooks } from "./webhooks.js";
 import { loadBoard } from "./backend.js";
 import { refreshDeploys } from "./deploys.js";
 import { agentRunners, missingLabels, parseLabels, projectAgent, servesProject } from "../groups.js";
+import { RANK } from "./roles.js";
 import { runnerMark } from "../runnerstate.js";
 import { FEATURES, NOTES, agentSetup, agentTitle, alternativeTo, loadAgents, signInState } from "./agents.js";
 import { docsLabels, labelPicker, matchList, setLabels } from "./labelpicker.js";
@@ -33,6 +34,9 @@ export function openSettings() {
   const p = state.project;
   sheetKey = projectKey(p);
   const f = $("#settings-form");
+  // The last time's errors go first: a kept environments draft shows its own below.
+  for (const el of f.querySelectorAll(".field-error")) el.remove();
+  for (const el of f.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");
   f.elements.name.value = p.name || "";
   f.test_command.value = p.test_command || "";
   f.test_timeout_minutes.value = p.test_timeout_minutes || "";
@@ -94,8 +98,6 @@ export function openSettings() {
   loadRepoInfo();
   loadSpendTrend(p).catch(fail);
   markShown(f);
-  for (const el of f.querySelectorAll(".field-error")) el.remove();
-  for (const el of f.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");
   $("#settings-sheet").showModal();
   changed("push");
 }
@@ -265,18 +267,48 @@ const AUTO_HELP = {
 };
 const ROLE_OPTS = [["member", "Members"], ["admin", "Admins"], ["owner", "Owners"]];
 
-// envDrafts keeps, per project, environments left unfinished when the sheet
-// closed, to open with again.
+// What the user may change here, as the hub checks it (checkEnvSettings in
+// internal/api/deploypolicy.go, checkCommandChange in internal/api/handlers.go).
+// Dash without accounts, and another computer's own project, ask for no role.
+const myRank = (p) => (p.prefix || !state.me?.org ? RANK.owner : RANK[state.me.org.role] ?? 0);
+const WHO = { member: "members, admins and owners", admin: "admins and owners", owner: "owners" };
+// commandsLocked: the user may not change the project's commands, as it
+// runs on runners that aren't theirs and they are no admin.
+const commandsLocked = (p) => myRank(p) < RANK.admin && !p.prefix
+  && (state.runners || []).some((r) => !r.mine && servesProject(r, p));
+const mayAddEnv = (p) => myRank(p) >= RANK.member && !commandsLocked(p);
+// envSaved: an environment being edited → the name it is saved under (none: a new one).
+const envSaved = new WeakMap();
+const savedEnv = (p, e) => (p.environments || []).find((x) => x.name === envSaved.get(e));
+// envLock says why the user may not change the saved environment e of p ("": they may).
+function envLock(p, e) {
+  const mine = myRank(p), roles = roleDefaults(e);
+  if (RANK[roles.settings_role] > mine) return `Read-only: only ${WHO[roles.settings_role]} may change this environment's settings.`;
+  // The hub refuses any change that leaves it naming a role above the user's.
+  const above = [roles.deploy_role, roles.approve_role].filter((r) => RANK[r] > mine).sort((a, b) => RANK[b] - RANK[a])[0];
+  return above ? `Read-only: only ${WHO[above]} may change this environment, as Who and when names a role above yours.` : "";
+}
+
+// envDrafts keeps, per project, environments that weren't saved when the
+// sheet closed, to open with again: { draft, why }.
 const envDrafts = new Map();
 const ENV_INCOMPLETE = "Give each environment a name and a deploy command to save it.";
+const envsChanged = () => JSON.stringify(cleanEnvs(envDraft)) !== shownEnvs;
 
 function renderEnvEditor(p) {
   const kept = envDrafts.get(projectKey(p));
   envDrafts.delete(projectKey(p));
   envDraft = cleanEnvs(p.environments || []);
   shownEnvs = JSON.stringify(envDraft);
-  if (kept) envDraft = kept;
-  fieldError($("#settings-envs"), kept ? ENV_INCOMPLETE : "");
+  for (const e of envDraft) envSaved.set(e, e.name);
+  if (kept) {
+    // Those the user may not change are as saved now, not as when the draft was kept.
+    const locked = envDraft.filter((e) => envLock(p, e));
+    const now = (e) => locked.find((x) => x.name === envSaved.get(e));
+    const names = new Set(kept.draft.map((e) => envSaved.get(e)));
+    envDraft = [...kept.draft.map((e) => now(e) || e), ...locked.filter((e) => !names.has(e.name))];
+  }
+  fieldError($("#settings-envs"), kept && envsChanged() ? kept.why : "");
   drawEnvs();
   $("#settings-env-history").replaceChildren();
   loadEnvHistory().catch(() => {});
@@ -350,19 +382,35 @@ async function loadEnvHistory() {
 function drawEnvs() {
   const list = $("#settings-envs");
   list.replaceChildren(...(envDraft.length ? envDraft.map(envEditor) : [h("li", { class: "hint" }, "No environments: the project isn't deployed from Dash.")]));
+  const p = sheetProject(), may = mayAddEnv(p);
+  $("#settings-env-add").hidden = !may;
+  $("#settings-env-add-why").hidden = may;
+  $("#settings-env-add-why").textContent = may ? "" : myRank(p) < RANK.member ? "Only members, admins and owners may add an environment."
+    : "Only admins, or the owner of every runner the project runs on, may add an environment.";
   renderEnvHints();
 }
 
+// ENV_COMMANDS are the text fields that count as the project's deploy
+// command (model.DeployScripts), beside Runs on.
+const ENV_COMMANDS = ["name", "deploy_command", "verify_command"];
+
 function envEditor(e, i) {
+  const p = sheetProject(), saved = savedEnv(p, e);
+  const lock = saved ? envLock(p, saved) : "";
+  const noCommands = !lock && !!saved && commandsLocked(p);
   const field = (label, em, control) => h("label", { class: "field" }, h("span", {}, label, " ", h("em", {}, em)), control);
-  const text = (k, props) => h(props.rows ? "textarea" : "input", { ...props, value: e[k] || "", spellcheck: false, autocomplete: "off", autocapitalize: "off",
+  const text = (k, props) => h(props.rows ? "textarea" : "input", { ...props, readonly: noCommands && ENV_COMMANDS.includes(k) ? true : null, value: e[k] || "", spellcheck: false, autocomplete: "off", autocapitalize: "off",
     oninput: (ev) => { e[k] = ev.target.value; if (k === "name") renderEnvHints(); } });
-  const runsOn = envOnHub() ? labelPicker({ value: (e.runs_on || []).join(", "), label: `${e.name || "Environment"} runs on`, placeholder: "e.g. prod",
-    onChange: (ls) => { e.runs_on = ls; renderEnvHints(); saveEnvs(); } }) : null;
-  return h("li", { class: "env-edit" },
+  const labels = (e.runs_on || []).join(", ");
+  const runsOn = !envOnHub() ? null : lock || noCommands
+    ? { el: h("input", { value: labels, placeholder: "any", readonly: true, "aria-label": `${e.name} runs on` }) } : labelPicker({ value: labels, label: `${e.name || "Environment"} runs on`, placeholder: "e.g. prod",
+    onChange: (ls) => { e.runs_on = ls; renderEnvHints(); saveEnvs(); } });
+  const why = lock || (noCommands ? "Only admins, or the owner of every runner the project runs on, may remove this environment or change its name, commands and Runs on." : "");
+  const li = h("li", { class: `env-edit${lock ? " locked" : ""}` },
+    why ? h("p", { class: "hint env-lock" }, why) : null,
     h("div", { class: "env-edit-head" },
       field("Name", "a lowercase word", text("name", { placeholder: "production", maxlength: 32, pattern: "[a-z0-9][a-z0-9_\\-]*" })),
-      ib({ type: "button", class: "btn small danger", title: `Remove ${e.name || "this environment"}`, onclick: () => removeEnv(i) }, "trash", "Remove")),
+      noCommands ? null : ib({ type: "button", class: "btn small danger", title: `Remove ${e.name || "this environment"}`, onclick: () => removeEnv(i) }, "trash", "Remove")),
     field("Deploy command", ["a bash script that runs the whole build and deploy. On a promotion or a rollback $DASH_ARTIFACT names what was built: skip the build then · ", docsLink("releases.md#the-script-contract", "Variables")],
       text("deploy_command", { rows: 4, class: "script-field", placeholder: "set -e\n# $DASH_ENV, $DASH_COMMIT, $DASH_PREV_COMMIT\n./deploy.sh \"$DASH_ENV\" \"$DASH_COMMIT\"" })),
     field("URL", "optional; checked once a deploy is done", text("url", { type: "url", placeholder: "https://example.com" })),
@@ -380,6 +428,13 @@ function envEditor(e, i) {
         h("span", {}, "Roll back on its own when the checks fail ", h("em", {}, "to the last good deploy")))),
     envPolicy(e, i, field),
     h("p", { class: "hint env-hint" }));
+  // Read-only, not disabled: a long script can still be scrolled and copied.
+  if (lock) {
+    for (const el of $$("input:not([type=checkbox]), textarea", li)) el.readOnly = true;
+    for (const el of $$("input[type=checkbox], select", li)) el.disabled = true;
+    for (const el of $$("button", li)) el.remove();
+  }
+  return li;
 }
 
 // envPolicy edits who may deploy, approve and change e (the i-th), where
@@ -405,6 +460,9 @@ function envPolicy(e, i, field) {
   };
   const select = (k, opts, props = {}) => h("select", { ...props, onchange: (ev) => { e[k] = ev.target.value; syncSource(); } },
     ...opts.map(([v, label]) => h("option", { value: v, selected: e[k] === v }, label)));
+  // Only roles the user may name, and those it has.
+  const mine = myRank(sheetProject());
+  const roles = (k) => ROLE_OPTS.filter(([v]) => RANK[v] <= mine || e[k] === v);
   // Source: Main / Releases / Promote from ▾ env, on one line.
   const source = h("div", { class: "field env-source" }, h("span", { id: `env-source-${i}` }, "Source ", sourceHelp),
     h("div", { class: "env-source-row" }, select("source", SOURCE_OPTS, { "aria-labelledby": `env-source-${i}` }), promoteFrom));
@@ -421,9 +479,9 @@ function envPolicy(e, i, field) {
   return h("fieldset", { class: "env-checks env-policy" },
     h("legend", {}, "Who and when ", h("em", {}, "the hub enforces these")),
     h("div", { class: "env-check-row env-role-row" },
-      field("Who may deploy", "and roll back", select("deploy_role", ROLE_OPTS)),
-      field("Needs approval from", "not their own deploy", select("approve_role", [["none", "No one"], ...ROLE_OPTS])),
-      field("Who may change settings", "of this environment", select("settings_role", ROLE_OPTS))),
+      field("Who may deploy", "and roll back", select("deploy_role", roles("deploy_role"))),
+      field("Needs approval from", "not their own deploy", select("approve_role", [["none", "No one"], ...roles("approve_role")])),
+      field("Who may change settings", "of this environment", select("settings_role", roles("settings_role")))),
     source,
     prereleases,
     auto,
@@ -468,8 +526,12 @@ function renderEnvHints() {
 
 function addEnv() {
   const names = envDraft.map((e) => e.name);
-  const name = ["production", "staging", "preview"].find((n) => !names.includes(n)) || "";
-  envDraft.push({ name, deploy_command: "", runs_on: [], url: "", source: "main" });
+  // A member's names only roles they may set (the defaults name admins), and
+  // isn't production unless they call it that.
+  const admin = myRank(sheetProject()) >= RANK.admin;
+  const name = [...(admin ? ["production"] : []), "staging", "preview"].find((n) => !names.includes(n)) || "";
+  const roles = admin ? {} : { deploy_role: "member", approve_role: "none", settings_role: "member" };
+  envDraft.push({ name, deploy_command: "", runs_on: [], url: "", source: "main", ...roles });
   drawEnvs();
   $$("#settings-envs .env-edit").at(-1)?.querySelector("textarea")?.focus();
 }
@@ -482,28 +544,52 @@ async function removeEnv(i) {
   saveEnvs();
 }
 
+// keepEnvs keeps draft, environments of p that weren't saved when the sheet
+// closed, and says why, with Finish to go on with them. The sheet opened
+// again meanwhile shows them at once, unless they were changed there.
+function keepEnvs(p, draft, why) {
+  const key = projectKey(p);
+  const here = () => isOpenProject(p) && $("#settings-sheet").open && sheetKey === key;
+  envDrafts.set(key, { draft, why });
+  if (here() && !envsChanged()) renderEnvEditor(sheetProject());
+  toast(why, { tone: "error", head: `${p.name}: environments not saved`, action: { label: "Finish", run: () => {
+    if (!isOpenProject(p)) return;
+    if (!$("#settings-sheet").open) openSettings();
+    else if (!here()) return;
+    else if (envDrafts.has(key)) renderEnvEditor(sheetProject());
+    $('#settings-sheet .rail-item[data-rail="deploy"]')?.click();
+  } } });
+}
+
 // saveEnvs saves the environments as they are now, to the project they are of.
 function saveEnvs() {
   const p = sheetProject(), el = $("#settings-envs"), draft = envDraft, shownThen = shownEnvs;
   const v = cleanEnvs(draft), json = JSON.stringify(v), closing = !$("#settings-sheet").open;
+  // Those the user may not change are sent as the project has them.
+  const body = v.map((e, i) => { const was = savedEnv(p, draft[i]); return was && envLock(p, was) ? was : e; });
+  // A save from before the sheet closed says nothing: closing saved again, and tells.
+  const failed = (why) => {
+    if (closing) keepEnvs(p, draft, why);
+    else if (envDraft === draft && $("#settings-sheet").open) fieldError(el, why);
+  };
   return queueSave(async () => {
     const here = isOpenProject(p);
     if (json === (here ? shownEnvs : shownThen)) { if (here) fieldError(el, ""); return; }
-    if (v.some((e) => !e.name || !e.deploy_command)) {
-      if (!closing) { fieldError(el, ENV_INCOMPLETE); return; }
-      // Closed unfinished: kept for the next open, and said so now.
-      envDrafts.set(projectKey(p), draft);
-      toast(ENV_INCOMPLETE, { tone: "error", head: `${p.name}: environments not saved`, action: { label: "Finish", run: () => {
-        if (!isOpenProject(p) || $("#settings-sheet").open) return;
-        openSettings();
-        $('#settings-sheet .rail-item[data-rail="deploy"]')?.click();
-      } } });
-      return;
-    }
+    if (v.some((e) => !e.name || !e.deploy_command)) { failed(ENV_INCOMPLETE); return; }
     await saveField(el, async () => {
-      const saved = await api("PATCH", `/api/projects/${p.id}`, { environments: v }, p.prefix || "");
+      let saved;
+      try {
+        saved = await api("PATCH", `/api/projects/${p.id}`, { environments: body }, p.prefix || "");
+      } catch (e) {
+        failed(e.message || String(e));
+        return false;
+      }
+      envDrafts.delete(projectKey(p)); // older than what is saved now
       if (!savedProject(p, saved)) return;
+      // Opened again before this was saved: it shows what was there before.
+      const stale = envDraft !== draft && !envsChanged();
       shownEnvs = JSON.stringify(cleanEnvs(saved.environments || []));
+      if (stale) renderEnvEditor(saved);
       renderProjectHeader();
       renderApprove();
       loadEnvHistory().catch(() => {});
@@ -516,7 +602,7 @@ $("#settings-env-add").addEventListener("click", addEnv);
 $("#settings-envs").addEventListener("change", (e) => { if (e.target.matches("input:not([type=hidden]), textarea, select")) saveEnvs(); });
 // Enter in one of its one-line fields saves the list (the form's own handler keeps it from submitting).
 $("#settings-envs").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.target.matches("input:not(.label-picker-input)")) saveEnvs(); });
-$("#settings-sheet").addEventListener("close", () => { if (JSON.stringify(cleanEnvs(envDraft)) !== shownEnvs) saveEnvs(); });
+$("#settings-sheet").addEventListener("close", () => { if (envsChanged()) saveEnvs(); });
 
 // renderRunsOnPreview lists the org's runners as the typed labels would
 // have it: those that would work on the project first.
@@ -775,6 +861,8 @@ function saveSetting(key) {
         renderAgentFallback(saved.agent_fallback || []);
         shown.agent_fallback = JSON.stringify(readAgentFallback());
       }
+      // Whose runners it runs on decides whether a member may change its environments.
+      if (["runs_on", "agent", "agent_fallback"].includes(key) && myRank(saved) < RANK.admin) drawEnvs();
       if (key === "agent") { renderRunsOnPreview(); syncMergeHint(); }
       if (key === "screenshots" || key === "run_command" || key === "preview_kind") shotsHint(saved);
       if (key === "spending") { spendingHint(saved); loadSpendTrend(p).catch(fail); }

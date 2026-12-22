@@ -4828,6 +4828,8 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .env-edit-head { display: flex; align-items: flex-end; gap: 10px; }
 .env-edit-head .field { flex: 1; margin-bottom: 0; }
 .env-edit .env-hint { margin: 6px 0 0; }
+.env-edit .env-lock { margin: 0 0 10px; }
+.env-edit :is(input, textarea):read-only:not([type=checkbox]) { color: var(--muted); background: transparent; }
 .env-checks { margin: 4px 0 0; padding: 10px 12px 4px; border: 1px solid var(--line); border-radius: var(--r-s); min-width: 0; }
 .env-checks legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
 .env-checks legend em { font-weight: 400; color: var(--muted); font-style: normal; }
