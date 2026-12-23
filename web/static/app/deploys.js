@@ -13,20 +13,22 @@ import { openSettings } from "./settings.js";
 import { changed, href, linkTo } from "./routes.js";
 import { go } from "./router.js";
 import { openRelease } from "./pipeline.js";
+import { openFold, renderFolds } from "./releasesview.js";
 import { refreshGraph } from "./history.js";
 import { estimate, etaText } from "../deployeta.js";
-import { ROLE_WORD, candidateChoice, deployButtonText, envChains, needsApproval } from "../deploypick.js";
+import { ROLE_WORD, candidateChoice, deployButtonText, needsApproval } from "../deploypick.js";
 
 // ------------------------------------------------------------------ deploys
-// The Environments section of a project's pipeline on Releases
-// (releasesview.js): one card per environment of the project (what is live
-// there, since when, how far it is ahead of the others, what is on its way)
-// and the deploys, newest first. A deploy opens in a pane over the pipeline
-// (full screen with Back on a phone); Esc closes it, back to the pipeline.
+// Two folded sections of a project's pane on Releases (releasesview.js).
+// Deploys and rollback: a card per environment with Deploy…, Roll back and
+// what is on its way there, then the deploys, newest first. Environment
+// details: a card per environment with what is live there and how it is set
+// up. A deploy opens in a pane over the project's (full screen with Back on
+// a phone); Esc closes it, back to the project.
 // The project's own scripts do the deploying, on a runner; Dash records
 // what is live where (docs/releases.md).
 //
-// dp is one project's: the pipeline's while its pane is open (dp.pane is
+// dp is one project's: the one shown on Releases while its pane is open (dp.pane is
 // that project's key then), else the open project's, whose deploys History
 // marks on its commits.
 export const DEPLOY_STATUS = {
@@ -64,7 +66,7 @@ const CHECK = { health: "Health check", verify: "Verify command", soak: "Soak" }
 
 export const dp = {
   project: null, // the project the deploys are of
-  pane: "",      // projectKey of the project whose pipeline shows them, "" while none does
+  pane: "",      // projectKey of the project whose pane shows them, "" while none does
   envs: [],      // its environments, as GET /environments has them
   list: [],      // its deploys, newest first, without their logs
   loaded: false,
@@ -88,7 +90,7 @@ export const commitLabel = (d) => {
 // project's by default). Reads overlap (each deploy.updated refreshes
 // History, which reads them again): an answer older than one already taken
 // is dropped, and the deploy.updated events seen while a read was on its
-// way are replayed over its answer. While the pipeline shows a project,
+// way are replayed over its answer. While Releases shows a project,
 // only its are taken.
 let deploysSeq = 0, deploysTaken = 0;
 // wanted says the deploys of p are the ones to keep now.
@@ -114,12 +116,12 @@ export async function loadDeploys(p = state.project) {
 }
 
 // refreshDeploys reads the environments and deploys again when the
-// pipeline shows them: Project settings → Deploy changed the environments.
+// project's pane shows them: Project settings → Deploy changed the environments.
 export function refreshDeploys() {
   if (dp.pane && dp.project) loadDeploys(dp.project).catch(() => {});
 }
 
-// deploysPane says the pipeline shows project p's environments and deploys
+// deploysPane says the pane shows project p's environments and deploys
 // (null: its pane closed): they are read, and kept while it shows them.
 export function deploysPane(p) {
   const key = p ? projectKey(p) : "";
@@ -138,7 +140,7 @@ export function deploysPane(p) {
 }
 
 // resetDeploys forgets the deploys read (another project opened), unless
-// the pipeline shows them.
+// its pane shows them.
 export function resetDeploys() {
   if (dp.pane) return;
   closeDeploy();
@@ -177,37 +179,16 @@ export function renderDeploys() {
   fill($("#deploy-empty-text"), p ? ["An environment is a place the project is deployed to, such as production or staging, with the script that deploys it. Add one in ",
     h("button", { type: "button", class: "link inline", onclick: () => openDeploySettings() }, "Project settings → Deploy"), "."] : "");
   $("#deploy-settings").hidden = !p;
-  renderChain();
-  renderEnvCards();
+  $("#rd-deploys").hidden = none && !dp.list.length;
+  renderEnvCards($("#env-cards"), deployCard);
+  renderEnvCards($("#env-details"), detailCard);
   renderList();
-}
-
-// chainSource says where a chain's order comes from: the source of each
-// environment after the first (Promote from …).
-function chainSource(chain) {
-  const promoting = chain.slice(1).map((e) => e.name);
-  const settings = h("button", { type: "button", class: "link inline", onclick: () => openDeploySettings() }, "Project settings → Deploy");
-  return h("p", { class: "hint env-chain-hint" }, "Promote sends a release to the next one. Set by ", h("strong", {}, "Source: Promote"),
-    ` (on ${promoting.join(", ")}), in `, settings, ".");
-}
-
-// renderChain shows the environments in the order Promote follows, with
-// the version live on each (above the cards).
-function renderChain() {
-  const box = $("#env-chain");
-  const chains = envChains(dp.envs);
-  box.hidden = !chains.length;
-  fill(box, chains.map((chain) => h("div", { class: "env-chain-row" },
-    h("ol", { class: "env-chain-steps", "aria-label": `Promote order: ${chain.map((e) => e.name).join(" then ")}` },
-      ...chain.map((e) => h("li", { title: e.live ? `Live on ${e.name}: ${commitLabel(e.live)}` : `Nothing live on ${e.name}` },
-      h("span", { class: "env-chain-name" }, e.name), " ",
-      e.live ? h("code", {}, e.live.tag || e.live.version || shortSHA(e.live.commit)) : h("span", { class: "hint" }, "none")))),
-    chainSource(chain))));
+  if (dp.pane) renderFolds();
 }
 
 // openDeploySettings opens Project settings → Deploy of the deploys'
-// project: over the pipeline when it is the open project, else that
-// project's own pipeline opens with it.
+// project: over the pane when it is the open project, else that
+// project's own page opens with it.
 function openDeploySettings() {
   const p = dp.project;
   if (!p) return;
@@ -219,24 +200,55 @@ function openDeploySettings() {
   go(href({ view: "releases", relOne: true, relOpen: p.id, sheet: "settings", section: "deploy" }, p)).catch(fail);
 }
 
-// An environment's card: what is live, what is on its way, Deploy… (when
-// the caller's role allows it and nothing blocks it: the one place to
-// deploy, a promotion too), what a deploy needs, and the deploys waiting
-// for an approval or their release build.
-function envCard(e) {
-  const live = e.live, active = e.active, pol = e.policy || {};
-  const blocked = pol.blocked || [];
-  const deployTitle = !pol.can_deploy ? `Only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`
-    : pol.frozen ? sentence(pol.frozen)
-    : `${e.source === "promote" ? `Promote what is live on ${e.promote_from} to` : `Pick what to deploy to`} ${e.name}${needsApproval(e) ? " (once approved)" : ""}`;
-  const ahead = Object.entries(e.ahead || {}).map(([other, n]) => `${plural(n, "commit")} ahead of ${other}`);
-  const url = live?.url || e.url;
+// deployCard is environment e under Deploys and rollback: Deploy… (when the
+// caller's role allows it and nothing blocks it: the one place to deploy, a
+// promotion too), what a deploy needs or what blocks one, what is on its
+// way, the deploys waiting for an approval or their release build, and Roll
+// back.
+function deployCard(e) {
+  const active = e.active, pol = e.policy || {};
+  const noRole = pol.can_deploy ? "" : `Only ${ROLE_WORD[e.deploy_role] || "some roles"} may deploy to ${e.name}`;
+  const deployTitle = noRole || (pol.frozen ? sentence(pol.frozen)
+    : `${e.source === "promote" ? `Promote what is live on ${e.promote_from} to` : `Pick what to deploy to`} ${e.name}${needsApproval(e) ? " (once approved)" : ""}`);
   return h("li", { class: `env-card${active ? " busy" : ""}`, "data-env": e.name },
     h("div", { class: "env-head" },
       h("h3", { class: "env-name" }, e.name),
-      url ? h("a", { class: "env-url", href: webURL(url) || null, target: "_blank", rel: "noopener" }, url.replace(/^https?:\/\//, "")) : null,
-      ib({ type: "button", class: "btn small primary env-deploy", title: deployTitle, disabled: !pol.can_deploy || pol.frozen ? true : null,
+      ib({ type: "button", class: "btn small env-deploy", title: deployTitle, disabled: !pol.can_deploy || pol.frozen ? true : null,
         onclick: attempt(() => pickDeploy(e)) }, "rocket", "Deploy…")),
+    active ? h("button", { type: "button", class: "env-line env-active", onclick: () => openDeploy(active.id).catch(fail) },
+      h("span", { class: "act-spin", "aria-hidden": "true" }), `${DEPLOY_STATUS[active.status]} ${shortSHA(active.commit)}…`) : null,
+    e.queued ? h("p", { class: "env-line hint" }, `${plural(e.queued, "deploy")} queued`) : null,
+    ...waitingOn(e).map((d) => h("p", { class: "env-line" },
+      h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
+      " ", h("span", { class: "hint" }, `${d.tag || shortSHA(d.ref)} deploys once its release build passes`),
+      pol.can_deploy_anyway ? [" ", deployAnywayButton(d)] : null)),
+    pol.awaiting?.length ? h("ul", { class: "env-line env-awaiting", "aria-label": `Deploys to ${e.name} awaiting approval` }, ...pol.awaiting.map((d) => h("li", {},
+      h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
+      h("code", {}, shortSHA(d.ref || d.commit) || "tip"),
+      h("span", { class: "env-subject hint" }, startedBy(d)),
+      ...approveButtons(d, pol)))) : null,
+    noRole ? h("p", { class: "env-line hint" }, `${noRole}.`) : null,
+    pol.frozen ? h("p", { class: "env-line warn" }, sentence(pol.frozen)) : null,
+    (pol.blocked || []).filter((b) => b !== pol.frozen).map((b) => h("p", { class: "env-line hint" }, sentence(b))),
+    pol.needs?.length ? h("p", { class: "env-line hint" }, `Deploys need ${pol.needs.join(", ")}.`) : null,
+    e.rollback ? h("div", { class: "env-line env-rollback" },
+      rollbackButton(e.name, e.rollback.of, e.rollback.to)) : null);
+}
+
+// waitingOn are the deploys to e that wait for their release build.
+const waitingOn = (e) => dp.list.filter((d) => d.environment === e.name && d.status === "waiting_build");
+
+// detailCard is environment e under Environment details: its address, the
+// deploy that is live there, how far it is ahead of the others, what
+// deploys there, and its runners.
+function detailCard(e) {
+  const live = e.live;
+  const ahead = Object.entries(e.ahead || {}).map(([other, n]) => `${plural(n, "commit")} ahead of ${other}`);
+  const url = live?.url || e.url;
+  return h("li", { class: "env-card", "data-env": e.name },
+    h("div", { class: "env-head" },
+      h("h3", { class: "env-name" }, e.name),
+      url ? h("a", { class: "env-url", href: webURL(url) || null, target: "_blank", rel: "noopener" }, url.replace(/^https?:\/\//, "")) : null),
     live
       ? h("button", { type: "button", class: "env-live", onclick: () => openDeploy(live.id).catch(fail), title: "Open the deploy that is live" },
         h("span", { class: "status d-live" }, "Live"),
@@ -246,42 +258,24 @@ function envCard(e) {
       : h("p", { class: "hint" }, "Nothing deployed here yet."),
     live?.version ? h("p", { class: "env-line" }, "Version ", h("code", {}, live.version)) : null,
     ahead.length ? h("p", { class: "env-line" }, `${e.name} is ${ahead.join(", ")}.`) : null,
-    active ? h("button", { type: "button", class: "env-line env-active", onclick: () => openDeploy(active.id).catch(fail) },
-      h("span", { class: "act-spin", "aria-hidden": "true" }), `${DEPLOY_STATUS[active.status]} ${shortSHA(active.commit)}…`) : null,
-    e.queued ? h("p", { class: "env-line hint" }, `${plural(e.queued, "deploy")} queued`) : null,
-    ...dp.list.filter((d) => d.environment === e.name && d.status === "waiting_build").map((d) => h("p", { class: "env-line" },
-      h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
-      " ", h("span", { class: "hint" }, `${d.tag || shortSHA(d.ref)} deploys once its release build passes`),
-      pol.can_deploy_anyway ? [" ", deployAnywayButton(d)] : null)),
     envSourceLine(e) ? h("p", { class: "env-line hint" }, envSourceLine(e)) : null,
-    pol.awaiting?.length ? h("ul", { class: "env-line env-awaiting", "aria-label": `Deploys to ${e.name} awaiting approval` }, ...pol.awaiting.map((d) => h("li", {},
-      h("button", { type: "button", class: "link", onclick: () => openDeploy(d.id).catch(fail) }, statusTag(d)),
-      h("code", {}, shortSHA(d.ref || d.commit) || "tip"),
-      h("span", { class: "env-subject hint" }, startedBy(d)),
-      ...approveButtons(d, pol)))) : null,
-    pol.frozen ? h("p", { class: "env-line warn" }, sentence(pol.frozen)) : null,
-    blocked.filter((b) => b !== pol.frozen).map((b) => h("p", { class: "env-line hint" }, sentence(b))),
-    pol.needs?.length ? h("p", { class: "env-line hint" }, `Deploys need ${pol.needs.join(", ")}.`) : null,
-    e.rollback ? h("div", { class: "env-line env-rollback" },
-      rollbackButton(e.name, e.rollback.of, e.rollback.to)) : null,
     e.runners?.length ? h("p", { class: "env-line hint" }, "Runs on ", e.runners.map((r) => `${r.name}${r.online ? "" : " (offline)"}`).join(", ")) : null,
     e.warning ? h("p", { class: "env-line hint warn" }, e.warning) : null);
 }
 
-// The cards are rebuilt only where their environment changed: a card that
+// renderEnvCards draws a card of each environment in list (ul), made by
+// make. A card is rebuilt only where its environment changed: one that
 // keeps its node keeps its focus, and a button busy() disabled stays so.
 // A rebuilt card gets back the focus it had, by the focused control's place.
-const cardKey = (e) => JSON.stringify([e, dp.list.filter((d) => d.environment === e.name && d.status === "waiting_build")]);
-function renderEnvCards() {
-  const list = $("#env-cards");
-  const had = document.activeElement?.closest?.("#env-cards li.env-card");
+function renderEnvCards(list, make) {
+  const had = list.contains(document.activeElement) ? document.activeElement.closest("li.env-card") : null;
   const at = had ? $$("button, a", had).indexOf(document.activeElement) : -1;
   const old = new Map($$(":scope > li.env-card", list).map((li) => [li.dataset.env, li]));
   dp.envs.forEach((e, i) => {
-    const key = cardKey(e);
+    const key = JSON.stringify([e, waitingOn(e)]);
     let li = old.get(e.name);
     if (!li || li.cardKey !== key) {
-      const fresh = envCard(e);
+      const fresh = make(e);
       fresh.cardKey = key;
       if (li) li.replaceWith(fresh);
       li = fresh;
@@ -434,8 +428,8 @@ function sourceHead(res, branch) {
 // what is live on the environment before it (promote). A release whose
 // build still runs deploys once it passes, as Waiting for build; an admin
 // may deploy it anyway instead, and only an admin may deploy one whose
-// build failed. want (a tag, a commit, or "@promote") is chosen to begin
-// with, when listed. project is e's (the pipeline's by default).
+// build failed. want (a tag, or "@promote") is chosen to begin with, when
+// it can be. project is e's (the one shown by default).
 export async function pickDeploy(e, { want = "", project = dp.project } = {}) {
   const p = project;
   const pol = e.policy || {};
@@ -444,7 +438,7 @@ export async function pickDeploy(e, { want = "", project = dp.project } = {}) {
   const { dialog, closed } = openSheet({ title: `Deploy to ${e.name}`, body: [body], footer: ok });
   let res;
   try {
-    res = await api("GET", `/api/projects/${p.id}/environments/${encodeURIComponent(e.name)}/candidates`, null, p.prefix || "");
+    res = await api("GET", `/api/projects/${p.id}/environments/${encodeURIComponent(e.name)}/candidates${want && want !== "@promote" ? `?tag=${encodeURIComponent(want)}` : ""}`, null, p.prefix || "");
   } catch (err) {
     fill(body, h("p", { class: "err-text" }, err.message));
     return;
@@ -469,8 +463,8 @@ export async function pickDeploy(e, { want = "", project = dp.project } = {}) {
     note);
   const radios = () => $$('input[name="pick"]', body);
   const at = (r) => list[+r.value];
-  (radios().find((r) => want && !r.disabled && (want === "@promote" ? promote : at(r).tag === want || at(r).commit.startsWith(want))) ||
-    radios().find((r) => !r.disabled) || {}).checked = true;
+  // Not what was asked for (it is gone, or can't be picked): nothing is chosen for them.
+  (radios().find((r) => !r.disabled && (!want || (want === "@promote" ? promote : at(r).tag === want))) || {}).checked = true;
 
   const picked = () => { const r = radios().find((x) => x.checked); return r ? at(r) : null; };
   function sync() {
@@ -544,7 +538,7 @@ function candidateRow(c, i, { res, e, pol, anyway }) {
 
 // nothingToDeploy is what Deploy's picker says when e's source offers
 // nothing (res: GET …/candidates): no release tag yet (with Tag release…,
-// the pipeline's Release section), nothing live to promote, or no commits.
+// the project's New release), nothing live to promote, or no commits.
 function nothingToDeploy(p, res, dialog) {
   const branch = p.default_branch || "main";
   if (res.source === "promote") {
@@ -602,7 +596,7 @@ function queued(d, what) {
 
 // deployIn opens Deploy… on project p's environment env, with want (a tag,
 // or "@promote") chosen to begin with: the Releases row's next step, once
-// its pipeline is open.
+// its pane is open.
 export async function deployIn(p, env, { want = "" } = {}) {
   const envs = await readEnvs(p, { fresh: true });
   const e = envs.find((x) => x.name === env);
@@ -639,7 +633,7 @@ export async function decide(d, approve, { prefix: pre = prefix(), onDecided = n
   const x = await api("POST", `/api/deploys/${d.id}/${approve ? "approve" : "reject"}`, body, pre);
   toast(approve ? `Deploy to ${d.environment} approved` : `Deploy to ${d.environment} rejected`);
   onDecided?.(x);
-  // The pipeline shows it when it is of the project there.
+  // The pane shows it when it is of the project there.
   if (dp.project?.id !== x.project_id || (dp.project?.prefix || "") !== pre) return;
   mergeDeploy(x);
   loadEnvs().catch(() => {});
@@ -694,7 +688,7 @@ async function loadEnvs() {
 }
 
 // ------------------------------------------------------------------ the deploy pane
-// Over the pipeline's pane: on a phone the pipeline is under it too.
+// Over the project's pane: on a phone that one is under it too.
 const deployPane = detailPane({
   pane: () => $("#deploy-detail"),
   background: () => [...detailBackground(), $("#release-detail")],
@@ -706,6 +700,7 @@ const deployPane = detailPane({
 export async function openDeploy(id) {
   const pane = $("#deploy-detail");
   if (dp.open === id && !pane.hidden) return;
+  openFold("deploys"); // it is one of those listed there, and Close goes back to it
   dp.open = id;
   dp.detail = dp.list.find((d) => d.id === id) || null;
   dp.error = "";

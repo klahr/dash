@@ -161,7 +161,7 @@ export async function selectProject(p, { follow = true, restore = follow } = {})
   renderChatPane();
   resetScans();
   resetGoals();
-  resetDeploys(); // the old project's deploys go, unless Releases shows their pipeline
+  resetDeploys(); // the old project's deploys go, unless Releases shows them
   // A page opened at Try's link entered it before the project was in: enter it
   // again, so it starts or attaches. A later switch only looks, starting nothing.
   if (p && !follow && state.view === "try") enterTry().catch(fail);

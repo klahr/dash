@@ -321,7 +321,7 @@ function onGoalDeletedEvent({ ev, m, mine }) {
 }
 
 function onDeployUpdated({ ev, m, mine }) {
-  onDeployEvent(ev, m); // the pipeline's project's, or the open project's (History's markers)
+  onDeployEvent(ev, m); // the project Releases shows, or the open project's (History's markers)
   if (mine && ev.data?.status === "live") { refreshGraph(); forgetLive(ev.project_id); } // History's markers, tasks' "Live in"
 }
 

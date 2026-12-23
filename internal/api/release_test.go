@@ -299,3 +299,56 @@ func TestRunnerGuardAllowsReleases(t *testing.T) {
 		}
 	}
 }
+
+// The release info lists the commits since the latest tag, newest first
+// (what Releases shows as waiting); before the first tag it lists none.
+func TestReleaseInfoChanges(t *testing.T) {
+	parallel(t)
+	rr := newReleaseRepo(t, "X.Y.Z")
+	first := rr.commit(t, "Add login", "", true)
+	if info := rr.info(t, first); info.Changes == nil || len(info.Changes) != 0 {
+		t.Errorf("before the first release: changes %+v, want an empty list", info.Changes)
+	}
+	rgit(t, rr.repo, "tag", "1.0.0", first)
+	rgit(t, rr.repo, "push", "-q", "origin", "1.0.0")
+	rr.commit(t, "Add logout", "", true)
+	last := rr.commit(t, "Fix login", "", true)
+	got := rr.info(t, last).Changes
+	if len(got) != 2 || got[0] != (releaseChange{SHA: last, Subject: "Fix login"}) || got[1].Subject != "Add logout" {
+		t.Errorf("changes %+v, want Fix login, then Add logout", got)
+	}
+}
+
+// With source main the candidates are the branch's newest commits; ?tag=
+// adds a release tag older than those, so Releases' next step can pick it.
+func TestCandidatesWithOlderTag(t *testing.T) {
+	parallel(t)
+	rr := newReleaseRepo(t, "X.Y.Z")
+	holdDeploys(rr.s)
+	withEnvs(t, rr.s, rr.p, model.Environment{Name: "production", DeployCommand: "true"})
+	rgit(t, rr.repo, "tag", "1.0.0")
+	tagged := rgit(t, rr.repo, "rev-parse", "HEAD")
+	for range maxCandidateCommits {
+		rgit(t, rr.repo, "commit", "-q", "--allow-empty", "-m", "more")
+	}
+	rgit(t, rr.repo, "push", "-q", "origin", "main", "1.0.0")
+	list := func(q string) []deployCandidate {
+		t.Helper()
+		w := rr.call(t, "GET", "/environments/production/candidates"+q, "")
+		var out envCandidates
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("candidates: %d %s", w.Code, w.Body)
+		}
+		return out.Candidates
+	}
+	if got := list(""); len(got) != maxCandidateCommits {
+		t.Errorf("%d candidates, want the newest %d commits", len(got), maxCandidateCommits)
+	}
+	got := list("?tag=1.0.0")
+	if n := len(got); n != maxCandidateCommits+1 || got[n-1].Tag != "1.0.0" || got[n-1].Commit != tagged {
+		t.Errorf("with ?tag=1.0.0: %d candidates, last %+v, want 1.0.0 too", n, got[n-1])
+	}
+	if got := list("?tag=9.9.9"); len(got) != maxCandidateCommits {
+		t.Errorf("an unknown tag: %d candidates", len(got))
+	}
+}

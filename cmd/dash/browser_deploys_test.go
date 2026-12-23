@@ -42,10 +42,10 @@ func (h *runnerHub) putReleaseBuild(t *testing.T, pid, tag, sha, state string, r
 	}
 }
 
-// A project's environments on its pipeline on Releases (History's Releases →
-// opens it), against a real hub and runner: a card per environment, Deploy on
-// one runs its script on the runner and goes live; the deploy opens in a pane
-// over the pipeline with its log, and Esc closes it, back to the pipeline.
+// A project's environments in its pane on Releases (History's Releases →
+// opens it at Deploys and rollback), against a real hub and runner: Deploy…
+// on an environment's card runs its script on the runner and goes live; the
+// deploy opens in a pane over the project's with its log, and Esc closes it.
 // Deploy… is the one place to deploy: it lists what the environment's
 // source allows (here main: the default branch's commits, newest first and
 // chosen), with their release tags; a tag made with POST /tags (which only
@@ -53,13 +53,12 @@ func (h *runnerHub) putReleaseBuild(t *testing.T, pid, tag, sha, state string, r
 // with no question; one whose build failed only an admin may deploy, as
 // Deploy anyway. Once a newer commit is live, the card offers Roll back to
 // the one before, which deploys it again after asking; its pane shows how
-// its checks went. History's Tag release… opens the pipeline's Release
-// section with the commit chosen: the one place to tag. On a phone's
-// screen the panes cover the page and their close buttons read Back.
-// Project settings → Deploy lists the environments to edit, with their
-// checks and Source: Promote from ▾ an environment makes the chain, and
-// Promote is Deploy… on the next one. History → Deploys' old link opens
-// the pipeline.
+// its checks went. History's Tag release… opens New release with the commit
+// chosen: the one place to tag. On a phone's screen the panes cover the
+// page and their close buttons read Back. Project settings → Deploy lists
+// the environments to edit, with their checks and Source: with Promote from
+// ▾ an environment, promoting is the next step, and Deploy… on that one.
+// History → Deploys' old link opens the deploys.
 //
 // $DASH_TEST_SHOTS, if set, is a folder the page's screenshots are saved
 // in (wide and narrow), for a person to look at.
@@ -104,12 +103,12 @@ func TestBrowserDeploys(t *testing.T) {
 	b.until("open History", `document.querySelector("#view-history.active")`,
 		chromedp.Click(chromedp.CSS(`.nav [data-view=history]`)))
 	pipeline := `document.querySelector("#view-releases.active") && !document.querySelector("#release-detail").hidden && location.pathname === "/p/` + pid + `/releases/pipeline"`
-	b.until("its Releases → opens the pipeline", pipeline, chromedp.Click(chromedp.ID("history-releases")))
-	b.waitJS("the strip, a step per environment", `document.querySelector('#rd-strip [data-step="env:staging"]') && document.querySelector('#rd-strip [data-step="env:production"]')?.textContent === "production nothing live"`)
-	b.until("a step goes to its card", `document.querySelector('#env-cards [data-env="staging"]').classList.contains("pipe-flash")`,
-		chromedp.Click(chromedp.CSS(`#rd-strip [data-step="env:staging"]`)))
+	b.until("its Releases → opens the project", pipeline, chromedp.Click(chromedp.ID("history-releases")))
+	open := func(id string) string { return `document.querySelector("#` + id + `").open` }
+	b.waitJS("at Deploys and rollback, the only section open", open("rd-deploys")+` && document.querySelectorAll("#release-detail .rel-fold[open]").length === 1`)
+	b.waitJS("what is live, a line per environment", `[...document.querySelectorAll("#rd-live-list li")].map((e) => e.textContent).join() === "productionnothing live yet,stagingnothing live yet"`)
 	b.waitJS("a card per environment", `[...document.querySelectorAll("#env-cards .env-card .env-name")].map((e) => e.textContent).join() === "production,staging"`)
-	b.waitJS("nothing deployed yet", `document.querySelector('#env-cards [data-env="production"]').textContent.includes("Nothing deployed here yet")`)
+	b.waitJS("nothing deployed yet", `document.querySelector('#env-details [data-env="production"]').textContent.includes("Nothing deployed here yet")`)
 
 	// Deploy production: it needs an admin's approval (the owner is the
 	// org's only admin, so their own will do); approved, it runs on the
@@ -146,16 +145,16 @@ func TestBrowserDeploys(t *testing.T) {
 		chromedp.Click(chromedp.CSS(`#env-cards [data-env="production"] .env-awaiting button.primary`)))
 	b.until("approve it", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
 	b.waitJS("the deploy live in the list", `document.querySelector("#deploy-list li .status.d-live")`)
-	b.waitJS("the card shows it live", `document.querySelector('#env-cards [data-env="production"] .env-live .status.d-live')`)
+	b.waitJS("the card shows it live", `document.querySelector('#env-details [data-env="production"] .env-live .status.d-live')`)
 	shot("deploys-wide")
 
-	// Its pane: over the pipeline, beside the list of projects, with the log.
+	// Its pane: over the project's pane, beside the list of projects, with the log.
 	b.until("open the deploy", `!document.querySelector("#deploy-detail").hidden`,
 		chromedp.Click(chromedp.CSS(`#deploy-list li .deploy-open`)))
 	b.waitJS("its title and log", `document.querySelector("#dd-title").textContent === "Deploy to production" && document.querySelector("#dd-log").textContent.includes("deploying production at ")`)
 	b.waitJS("its phases", `[...document.querySelectorAll("#dd-phases .deploy-phase-name")].map((e) => e.textContent).join() === "Awaiting approval,Queued,Deploying,Verifying,Live" || [...document.querySelectorAll("#dd-phases .deploy-phase-name")].map((e) => e.textContent).join() === "Awaiting approval,Queued,Deploying,Live"`)
-	b.waitJS("over the pipeline, the projects beside it", `(() => { const d = document.querySelector("#deploy-detail").getBoundingClientRect(), p = document.querySelector("#release-detail").getBoundingClientRect();
-		return Math.abs(d.left - p.left) < 1 && document.querySelector("#releases-table").getBoundingClientRect().right <= d.left + 1 && document.querySelector("#dd-close").getAttribute("aria-label") === "Close"; })()`)
+	b.waitJS("over the project's pane, the projects beside it", `(() => { const d = document.querySelector("#deploy-detail").getBoundingClientRect(), p = document.querySelector("#release-detail").getBoundingClientRect();
+		return Math.abs(d.left - p.left) < 1 && document.querySelector("#releases-list").getBoundingClientRect().right <= d.left + 1 && document.querySelector("#dd-close").getAttribute("aria-label") === "Close"; })()`)
 	b.waitJS("the address names it", `location.pathname === "/p/`+pid+`/deploys/" + document.querySelector("#deploy-list li.selected").dataset.id`)
 	b.waitJS("who approved it", `document.querySelector("#dd-facts").textContent.includes("Approved by")`)
 	shot("deploy-pane-wide")
@@ -163,7 +162,7 @@ func TestBrowserDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.do("press Esc", chromedp.KeyEvent(kb.Escape))
-	b.waitJS("the pane closed, the pipeline again", `document.querySelector("#deploy-detail").hidden && !document.querySelector("#deploy-list li.selected") && `+pipeline)
+	b.waitJS("the pane closed, the project's pane again", `document.querySelector("#deploy-detail").hidden && !document.querySelector("#deploy-list li.selected") && `+pipeline)
 
 	// Staging, checked by its verify command and a soak; then a newer
 	// commit, and Roll back to the first.
@@ -172,7 +171,7 @@ func TestBrowserDeploys(t *testing.T) {
 	// longer than until waits between clicks.
 	stagingDeploys := `[...document.querySelectorAll("#deploy-list li .deploy-env")].filter((e) => e.textContent === "staging").length`
 	stagingLiveAt := func(tag, commit string) string {
-		return `document.querySelector('#env-cards [data-env="staging"] .env-live .status.d-live') && document.querySelector('#env-cards [data-env="staging"] .env-live code')?.textContent === "` + tag + ` (` + commit[:7] + `)"`
+		return `document.querySelector('#env-details [data-env="staging"] .env-live .status.d-live') && document.querySelector('#env-details [data-env="staging"] .env-live code')?.textContent === "` + tag + ` (` + commit[:7] + `)"`
 	}
 	stagingIdle := `!document.querySelector('#env-cards [data-env="staging"].busy')`
 	pickTag("staging", "1.0.0")
@@ -189,27 +188,28 @@ func TestBrowserDeploys(t *testing.T) {
 	b.until("ask to roll back", `document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-rollback button`)))
 	b.until("roll back", `!document.querySelector("#ask-sheet").open`, chromedp.Click(chromedp.ID("ask-ok")))
 	b.waitJS("rolled back", stagingDeploys+` === 3 && document.querySelector("#deploy-list .status.d-rolled_back") && `+stagingLiveAt("1.0.0", first))
+	b.until("open Environment details", open("rd-envs"), chromedp.Click(chromedp.CSS(`#rd-envs > summary`)))
 	b.until("open the rollback", `document.querySelector("#dd-title").textContent === "Rollback to staging" && !document.querySelector("#dd-checks-wrap").hidden`,
-		chromedp.Click(chromedp.CSS(`#env-cards [data-env="staging"] .env-live`)))
+		chromedp.Click(chromedp.CSS(`#env-details [data-env="staging"] .env-live`)))
 	b.waitJS("its checks", `[...document.querySelectorAll("#dd-checks .deploy-check")].map((e) => e.textContent).join() === "PassedVerify command,PassedSoak"`)
 	b.waitJS("its log says it rolled back", `document.querySelector("#dd-log").textContent.includes("staging rollback=1")`)
 	b.waitJS("no rollback to the commit just rolled back", `!document.querySelector("#dd-actions").textContent.includes("Roll back") && !document.querySelector('#env-cards [data-env="staging"] .env-rollback')`)
 	shot("deploy-rollback-pane-wide")
 	closeDeploy("close the pane")
 	// History → Commits: the commit is marked live in both, and its pane lists
-	// its deploys, each opening over the pipeline.
+	// its deploys, each opening over the project's pane.
 	b.until("History → Commits", `document.querySelector("#view-history.active")`,
 		chromedp.Click(chromedp.CSS(`.nav [data-view=history]`)))
 	b.waitJS("live in both", `[...document.querySelectorAll('#graph li[data-hash="`+first+`"] .graph-ref.env')].map((e) => e.textContent).join() === "Live in production,Live in staging"`)
 	b.until("open the commit", `document.querySelector("#cd-facts .commit-deploys")`,
 		chromedp.Click(chromedp.CSS(`#graph li[data-hash="`+first+`"] .graph-commit`)))
 	b.waitJS("its deploys", `document.querySelectorAll("#cd-facts .commit-deploys button").length === 3`)
-	b.until("open one over the pipeline", `document.querySelector("#view-releases.active") && !document.querySelector("#release-detail").hidden && !document.querySelector("#deploy-detail").hidden && location.pathname.includes("/deploys/")`,
+	b.until("open one over the project's pane", `document.querySelector("#view-releases.active") && !document.querySelector("#release-detail").hidden && !document.querySelector("#deploy-detail").hidden && location.pathname.includes("/deploys/") && `+open("rd-deploys"),
 		chromedp.Click(chromedp.CSS(`#cd-facts .commit-deploys button`)))
 	b.waitJS("no Deploy again on its pane: Deploy… on the card does it", `!document.querySelector('#dd-actions [data-act="again"]') && document.querySelector('#dd-actions [data-act="link"]')`)
 	closeDeploy("close the pane")
 
-	// History's Tag release… opens the pipeline's Release section, with the
+	// History's Tag release… opens New release, with the
 	// commit chosen; History has no Deploy to….
 	b.until("History → Commits again", `document.querySelector("#view-history.active")`,
 		chromedp.Click(chromedp.CSS(`.nav [data-view=history]`)))
@@ -218,7 +218,8 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("its pane, with Tag release…", `!document.querySelector("#commit-detail").hidden && [...document.querySelectorAll("#cd-actions button")].some((e) => e.textContent === "Tag release…")`)
 	b.waitJS("no Deploy to…", `![...document.querySelectorAll("#cd-actions button")].some((e) => e.textContent.startsWith("Deploy"))`)
 	b.run("Tag release…", `[...document.querySelectorAll("#cd-actions button")].find((e) => e.textContent === "Tag release…").click(); true`)
-	b.waitJS("the Release section, on the commit", pipeline+` && document.querySelector("#rr-commit").textContent.includes("`+first[:7]+`") && document.querySelector("#rr-commit .rr-tip") && !document.querySelector("#rr-body").hidden`)
+	b.waitJS("New release open, on the commit", pipeline+` && `+open("rd-release")+` && document.querySelector("#rr-commit").textContent.includes("`+first[:7]+`") && document.querySelector("#rr-commit .rr-tip") && !document.querySelector("#rr-body").hidden`)
+	b.waitJS("the changes waiting are the branch's, not the commit's", `document.querySelector("#rd-changes-head").textContent === "No changes waiting"`)
 	b.waitJS("no release sheet", `!document.querySelector("#release-sheet")`)
 	shot("tag-release-commit-wide")
 	b.until("back to the tip", `!document.querySelector("#rr-commit .rr-tip") && !document.querySelector("#rr-body").hidden`,
@@ -257,13 +258,14 @@ func TestBrowserDeploys(t *testing.T) {
 	b.run("untick it", `document.querySelector("#rr-fields input[name=pre]").click(); true`)
 	merge("a merge, nothing picked again")
 	b.waitJS("the form is read again, on the tip", reread+` && !document.querySelector("#rr-commit .rr-tip")`)
-	b.waitJS("no Deploy… under Build", `!document.querySelector("#rd-build .run-deploy")`)
+	b.waitJS("no Deploy… under Builds", `!document.querySelector("#rd-build .run-deploy")`)
 
 	// Deploy's picker shows each tag's release build, kept up to date while
 	// one builds, with a link to its runs. A tag whose build failed is an
 	// admin's only (the owner is one): its button reads Deploy anyway, and
 	// nothing deploys unless they press it. One whose build still runs waits
 	// for it, with no question; an admin may tick Deploy anyway instead.
+	b.run("open Deploys and rollback", `(() => { const d = document.querySelector("#rd-deploys"); if (!d.open) d.querySelector("summary").click(); return true; })()`)
 	h.putReleaseBuild(t, pid, "1.1.0", next, "building")
 	build := func(tag string) string {
 		return `document.querySelector('dialog.sheet[open] .tag-pick-row[data-tag="` + tag + `"] .tag-build')`
@@ -345,10 +347,10 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("full screen with Back", `document.querySelector("#deploy-detail").getBoundingClientRect().width >= 389 && document.querySelector("#dd-close").getAttribute("aria-label") === "Back"`)
 	shot("deploy-pane-narrow")
 	closeDeploy("go back")
-	// (One click: the pipeline's own Back lies under it while it slides away.)
-	b.waitJS("the pipeline, full screen with Back", `(() => { const r = document.querySelector("#release-detail").getBoundingClientRect(); return !document.querySelector("#release-detail").hidden && r.left <= 0 && r.width >= innerWidth - 1 && document.querySelector("#rd-close").getAttribute("aria-label") === "Back"; })()`)
-	b.waitJS("the strip fits the phone", `(() => { const s = document.querySelector("#rd-strip"); return s.scrollWidth <= s.clientWidth + 1 && [...s.querySelectorAll("button")].every((e) => e.getBoundingClientRect().right <= innerWidth); })()`)
-	shot("pipeline-narrow")
+	// (One click: the project's own Back lies under it while it slides away.)
+	b.waitJS("the project's pane, full screen with Back", `(() => { const r = document.querySelector("#release-detail").getBoundingClientRect(); return !document.querySelector("#release-detail").hidden && r.left <= 0 && r.width >= innerWidth - 1 && document.querySelector("#rd-close").getAttribute("aria-label") === "Back"; })()`)
+	b.waitJS("what is live, on top, fits the phone", `(() => { const s = document.querySelector("#rd-live-list"); return s.textContent.includes("staging1.1.1") && s.getBoundingClientRect().right <= innerWidth && document.querySelector("#rd-body").scrollWidth <= innerWidth; })()`)
+	shot("release-pane-narrow")
 	// The picker fits the phone.
 	openPicker("open staging's Deploy on the phone", "staging", `document.querySelector('dialog.sheet[open] .tag-pick input[name=pick]:checked')`)
 	b.waitJS("it fits the phone", `(() => { const d = document.querySelector("dialog.sheet[open]"); return d.getBoundingClientRect().right <= innerWidth + 1 && d.querySelector("form").scrollWidth <= d.clientWidth + 1; })()`)
@@ -357,6 +359,7 @@ func TestBrowserDeploys(t *testing.T) {
 
 	// Project settings → Deploy lists the environments.
 	b.do("a desktop's screen", chromedp.EmulateViewport(1600, 1000))
+	b.run("open Environment details for its Settings…", `(() => { const d = document.querySelector("#rd-envs"); if (!d.open) d.querySelector("summary").click(); return true; })()`)
 	b.until("open the environments' settings", `document.querySelector("#settings-sheet").open && document.querySelectorAll("#settings-envs .env-edit").length === 2`,
 		chromedp.Click(chromedp.ID("deploy-settings")))
 	b.waitJS("the Deploy section shown", `document.querySelector('#settings-sheet .rail-section[data-section="deploy"]').classList.contains("current")`)
@@ -373,12 +376,10 @@ func TestBrowserDeploys(t *testing.T) {
 	b.waitJS("the checks fit the phone", `[...document.querySelectorAll("#settings-envs .env-checks")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth)`)
 	shot("settings-deploy-narrow")
 
-	// The promote chain: while nothing promotes there is none; with
-	// production's Source set to Promote from ▾ staging, staging →
-	// production shows above the cards, with the version live on each and
-	// where the order comes from.
+	// The promote order: with production's Source set to Promote from ▾
+	// staging, staging is above production in what is live, and
+	// Environment details says where production deploys from.
 	b.do("a desktop's screen for the settings", chromedp.EmulateViewport(1600, 1000))
-	b.waitJS("no chain while nothing promotes", `document.querySelector("#env-chain").hidden`)
 	b.run("production: Source → Promote from", `(() => { const s = `+sources+`[0]; s.value = "promote"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`)
 	b.waitJS("which environment, beside it", `(() => { const s = document.querySelectorAll("#settings-envs .env-live-on")[0]; return !s.hidden && s.parentElement === `+sources+`[0].parentElement && [...s.options].map((o) => o.value).join() === ",staging"; })()`)
 	b.run("from staging", `(() => { const s = document.querySelectorAll("#settings-envs .env-live-on")[0]; s.value = "staging"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`)
@@ -397,17 +398,14 @@ func TestBrowserDeploys(t *testing.T) {
 	}
 	// Closing it goes Back a moment later (router.js): navigating before that lands aborts the load.
 	b.until("close the settings", `!document.querySelector("#settings-sheet").open && !new URLSearchParams(location.search).has("sheet")`, chromedp.KeyEvent(kb.Escape))
-	b.do("a phone's screen for the chain", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
-	chain := `document.querySelector("#env-chain")`
+	b.do("a phone's screen for the promote order", chromedp.EmulateViewport(390, 844, chromedp.EmulatePortrait, chromedp.EmulateMobile, chromedp.EmulateTouch))
 	b.do("open History → Deploys' old link", chromedp.Navigate(h.base+"/p/"+pid+"/deploys"))
-	b.waitJS("the pipeline", pipeline)
-	b.waitJS("the chain staging → production", `!`+chain+`.hidden && [...`+chain+`.querySelectorAll(".env-chain-name")].map((e) => e.textContent).join() === "staging,production"`)
-	b.waitJS("the version live on each", `[...`+chain+`.querySelectorAll(".env-chain-steps code")].map((e) => e.textContent).join() === "1.1.1,1.0.0"`)
-	b.waitJS("named by its source", chain+`.querySelector(".env-chain-hint").textContent.includes("Source: Promote (on production)")`)
-	b.waitJS("the chain fits the phone", chain+`.scrollWidth <= `+chain+`.clientWidth + 1 && `+chain+`.getBoundingClientRect().bottom <= document.querySelector("#env-cards").getBoundingClientRect().top`)
+	b.waitJS("its deploys on Releases", pipeline+` && `+open("rd-deploys"))
+	b.waitJS("staging, then production, with the version live on each", `[...document.querySelectorAll("#rd-live-list li")].map((e) => e.querySelector(".rel-live-env").textContent + " " + e.querySelector(".rel-live-version").textContent).join() === "staging 1.1.1,production 1.0.0"`)
+	b.waitJS("where production deploys from", `document.querySelector('#env-details [data-env="production"]').textContent.includes("Promotes what is live on staging, when someone does.")`)
+	b.waitJS("the next step, for the row and the pane", `document.querySelector("#rd-next .rel-main")?.textContent === "Promote to production" && document.querySelector("#releases-list .rel-text").textContent === "1.1.1 is on staging, not on production yet"`)
 	shot("deploys-chain-narrow")
 	b.do("a desktop's screen again", chromedp.EmulateViewport(1600, 1000))
-	b.waitJS("the chain on one line", `(() => { const li = `+chain+`.querySelectorAll(".env-chain-steps li"); return li.length === 2 && li[0].getBoundingClientRect().top === li[1].getBoundingClientRect().top; })()`)
 	shot("deploys-chain-wide")
 
 	// Promote is Deploy… on production: what is live on staging, the only
@@ -419,6 +417,7 @@ func TestBrowserDeploys(t *testing.T) {
 			document.querySelector("dialog.sheet[open] footer button[value=ok]").textContent === "Promote 1.1.1 to production"; })()`)
 	shot("deploy-promote-wide")
 	b.until("promote it", `!document.querySelector("dialog.sheet[open] .tag-pick")`, chromedp.Click(chromedp.CSS(`dialog.sheet[open] footer button[value=ok]`)))
+	b.waitJS("the next step is to approve it", `document.querySelector("#rd-next .rel-main")?.textContent.startsWith("Approve")`)
 	b.waitJS("it awaits approval on production", `document.querySelector('#env-cards [data-env="production"] .env-awaiting')`)
 }
 

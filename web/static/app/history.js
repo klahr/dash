@@ -24,7 +24,7 @@ import { PV_LABEL } from "./preview.js";
 // History → Commits: the default branch's commit graph, a dot per commit on
 // coloured lanes, as GUI git clients draw it, each commit with the
 // environments it is live in and the other deploys that shipped it. The
-// environments and deploys themselves are on the project's pipeline on
+// environments and deploys themselves are in the project's pane on
 // Releases (releasesview.js, deploys.js): History's Releases → opens it.
 let graphSeq = 0; // only the latest load draws: an older one can land after a Refresh
 export async function loadGraph() {
@@ -88,12 +88,12 @@ function deployRefs(hash) {
   return out;
 }
 
-// showDeploy opens deploy id over the project's pipeline on Releases.
+// showDeploy opens deploy id over the project's pane on Releases.
 const showDeploy = (id) => openPipeline(state.project, { deploy: id });
 
-// Releases → in History's tabs: the project's pipeline.
+// Releases → in History's tabs: the project's deploys there.
 $("#history-releases").addEventListener("click", () => {
-  if (state.project && !state.all) openPipeline(state.project).catch(fail);
+  if (state.project && !state.all) openPipeline(state.project, { at: "deploys" }).catch(fail);
   else showView("releases");
 });
 
@@ -403,7 +403,7 @@ function renderCommit() {
   cp.listFocus = false;
 }
 
-// deployFacts list the commit's deploys, each opening over the pipeline on Releases
+// deployFacts list the commit's deploys, each opening over the project's pane on Releases
 // (where Promote and Roll back are).
 function deployFacts(hash) {
   const list = deploysOf(hash);

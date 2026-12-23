@@ -32,7 +32,7 @@ Claude lists the pages its change affects at the end of its summary, after a lin
 ```
 Screenshot pages:
 - /settings — Settings → Board
-- /p/app/releases/pipeline — Releases, the project's pipeline
+- /p/app/releases/pipeline — Releases, the project's pane
 ```
 
 Dash tells Claude to do this in every task of a project with screenshots on. Dash captures the

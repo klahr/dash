@@ -268,14 +268,14 @@ async function apply(r, { startup = false, settle = !startup, taskView = null, p
 
     if (r.relOpen) {
       if (releaseOpen() !== r.relOpen) {
-        const opened = await openReleaseRow(r.relOpen);
+        const opened = await openReleaseRow(r.relOpen, { at: r.relAt || "" });
         if (stale()) return false;
-        // One project's page says why it has no pipeline (nothing to release).
+        // One project's page says why it has none (nothing to release).
         if (!opened) { closeReleaseRow(); if (!r.relOne) missing.push("project"); }
       }
     } else if (!startup && releaseOpen()) closeReleaseRow();
 
-    // A deploy opens over its project's pipeline (deploys.js reads them for it).
+    // A deploy opens over its project's pane (deploys.js reads them for it).
     if (r.deploy && releaseOpen()) {
       if (dp.open !== r.deploy) {
         if (!dp.loaded) await loadDeploys(dp.project).catch(() => {});

@@ -31,7 +31,7 @@ import { projectKey } from "./events.js";
 //            #view-run
 // Scans, once a page, are the Scans sheet (scans.js), each run's drafts
 // grouped under a parent task on the Board; "scans" still opens there, for old links and keys.
-// History's Deploys tab ("deploys") is the projects' pipelines on Releases now.
+// History's Deploys tab ("deploys") is on Releases now.
 // (Function declarations: modules in an import cycle call into nav.js before it runs.)
 export function navView(name) {
   if (name === "files" || name === "run" || name === "try") return "code";

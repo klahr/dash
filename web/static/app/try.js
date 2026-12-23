@@ -216,7 +216,7 @@ function actionRows() {
   return [
     t && ["check", t.label, runTests, { note: t.note, tone: t.state, keys: "T", title: t.title }],
     push && ["push", push.label, pushDone, { disabled: !push.n, keys: ":push", title: push.title }],
-    b && ["checks", "Builds…", openBuilds, { note: b.note, tone: b.state, keys: ":ci", title: "GitHub Actions on the default branch, on the project's pipeline on Releases" }],
+    b && ["checks", "Builds…", openBuilds, { note: b.note, tone: b.state, keys: ":ci", title: "GitHub Actions on the default branch, on Releases" }],
   ].filter(Boolean);
 }
 

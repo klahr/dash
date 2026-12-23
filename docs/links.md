@@ -24,21 +24,21 @@ Any other page can be shared by copying the address bar.
 | `/p/<project>/tasks/<id>`       | a task, over the board                   |
 | `/p/<project>/goals/<id>`       | a goal, on **Goals**                     |
 | `/p/<project>/history/<sha>`    | a commit, on **History → Commits**       |
-| `/p/<project>/deploys/<id>`     | a deploy, over the project's pipeline on **Releases** |
+| `/p/<project>/deploys/<id>`     | a deploy, over the project's pane on **Releases** |
 | `/p/<project>/board?sheet=scans` | the **Scans** sheet, over the board     |
 | `/planning`                     | **Planning**                             |
 | `/planning/cards/<id>`          | a Planning card                          |
 | `/all`                          | [**All projects**](all-projects.md): every project's tasks on one board |
 | `/all/tasks/<id>`               | a task, over **All projects**            |
 | `/releases`                     | [**Releases**](releases.md#the-releases-page): every project's builds, releases and deploys |
-| `/releases/<project>`           | a project's pipeline, open on **Releases** |
-| `/releases/<project>/deploys/<id>` | a deploy, over that pipeline          |
+| `/releases/<project>`           | a project, open in its pane on **Releases** |
+| `/releases/<project>/deploys/<id>` | a deploy, over that pane              |
 | `/p/<project>/releases`         | **Releases** of one project              |
-| `/p/<project>/releases/pipeline` | that project's pipeline, open           |
+| `/p/<project>/releases/pipeline` | that project, open in its pane          |
 
 Older addresses still open, at the new place: `files` opens **Code → Files**, `run` **Code →
 Shell**, `scans` the **Scans** sheet over the board, and `deploys` (**History → Deploys** before)
-the project's pipeline on **Releases**.
+the project's deploys on **Releases**.
 
 `<project>` is the project's id, so a link keeps working when the project is renamed. A
 project on another computer of a hub is `<id>@<computer>`.

@@ -5,10 +5,10 @@
 `commit → release → environments in a row`
 
 1. Work lands on the default branch. Its CI is the [build](#build).
-2. You [tag a release](#tag-a-release) in one place, the pipeline's **Release** section.
+2. You [tag a release](#tag-a-release) in one place, **New release** on the project's Releases pane.
 3. Each [environment](#environments) deploys from its **Source**: the default branch, the release
    tags, or what is live on the environment before it. You deploy in one place too, the
-   environment card's **Deploy…**.
+   environment's **Deploy…**.
 
 Your own scripts do the deploying. Dash runs them on a runner, tells them what they deploy, and
 keeps a record of each deploy, so you can see what is live where.
@@ -19,46 +19,62 @@ rewritten, see [Upgrading](#upgrading).
 
 ## The Releases page
 
-Open it with **Releases** in the sidebar (on a phone, in the menu), <kbd>g</kbd> <kbd>r</kbd>,
-the build count in the top bar (such as **1 failing**), or `/releases`. One project's row is at
-`/p/<project>/releases`.
+The page says what each project needs now. Open it with **Releases** in the sidebar (on a phone,
+in the menu), <kbd>g</kbd> <kbd>r</kbd>, the build count in the top bar (such as **1 failing**),
+or `/releases`. One project's row is at `/p/<project>/releases`.
 
-A row shows:
+A row has the project, one sentence and at most one button. The rows are in three groups:
 
-- **Project**, with a stripe in the project's color.
-- **Build**: how the latest build of the default branch went, such as **Passed · 4m ago**. Click it
-  to open the run on GitHub.
-- **Unreleased**: the commits on the default branch since the last release tag.
-- A column for each environment, in promote order. Each shows the version live there and its
-  state: **Live 2h**, **Up to date**, **1 behind staging**, **Awaiting approval**,
-  **Waiting for build**, **Deploying 1.4.1** or **Deploy failed**.
+- **Needs you**: there is a next step, or something failed.
+- **In progress**: something is building, deploying or waiting, and needs nothing from you.
+- **Up to date**: nothing to do. The sentence says what is live, such as **1.4.1 live**.
 
-A project with neither a GitHub repository nor environments isn't listed.
+The sentence is the most important thing, and the button is the next step:
 
-Each row has one button for the next step:
+| Sentence                                          | Button                   | Does |
+|---------------------------------------------------|--------------------------|------|
+| **Build failed: test**                            | **Ask Claude to fix it** | queues a task to find out why and fix it |
+| **1.4.1 is waiting for your approval**            | **Approve 1.4.1**        | approves the deploy |
+| **Deploy to production failed**                   | the next step below, else **See what failed** | opens the deploy, with its log |
+| **Release build of 1.4.1 failed**                 | the next step below, else **Ask Claude to fix it** | queues a task to fix it |
+| **1.4.1 is not on production yet**                | **Deploy to production** | opens **Deploy…** with the release chosen |
+| **1.4.1 is on staging, not on production yet**    | **Promote to production** | opens **Deploy…** with the promotion chosen |
+| **4 changes ready to ship**                       | **New release**          | opens the form to [tag a release](#tag-a-release) |
 
-| Button                   | When                                              | Does |
-|--------------------------|---------------------------------------------------|------|
-| **Ask Claude to fix it** | the build failed                                  | queues a task to find out why and fix it |
-| **Approve x.y.z**        | a deploy waits for your approval                  | approves it |
-| **Deploy to X**          | the latest release isn't on X, which takes releases and doesn't deploy on its own | opens X's **Deploy…** with the release chosen |
-| **Promote to Y**         | Y is behind the environment it promotes from      | opens Y's **Deploy…** with the promotion chosen |
-| **New release**          | the build passed and there are unreleased commits | opens the pipeline at **Release** |
+When several are true, the first in this table wins. **Deploy to** suggests the latest release for
+an environment that takes **Main** or **Releases** and doesn't deploy on its own. It never suggests
+going backwards: when what is live there already has the release, there is nothing to deploy. It
+suggests a pre-release only where **Include pre-releases** is on.
 
-The **…** beside it has the rest, such as **Re-run build** and **Deploy…**. **Projects** above the
-list hides projects, as on [All projects](all-projects.md#show-and-hide-projects).
+A *change* is a commit on the default branch since the last release tag. Changes are ready to ship
+once their build passes.
 
-## The pipeline
+The **…** beside the button has the rest, such as **Re-run build** and **Deploy…**. **Projects**
+above the list hides projects, as on [All projects](all-projects.md#show-and-hide-projects). A
+project with neither a GitHub repository nor environments isn't listed.
 
-Click a row to open the project's pipeline in a pane beside the list (full screen on a phone, with
-**Back**). Close it with the X, or <kbd>Esc</kbd>. You also get there with <kbd>g</kbd>
-<kbd>d</kbd>, `:ci`, **Builds…** in the **▾** menu beside **Run**, **Releases →** in **History**,
-or **Open on Releases** on a deploy in **Needs you**. Its address is
-`/p/<project>/releases/pipeline`.
+## A project's pane
 
-The strip at the top shows the steps, such as `main (3 new) → 1.4.0 built → staging live →
-production 1 behind`. Click one to go to its section: [Build](#build), **Release** and
-[Environments](#environments).
+Click a row to open the project in a pane beside the list (full screen on a phone, with **Back**).
+Close it with the X, or <kbd>Esc</kbd>. Its address is `/p/<project>/releases/pipeline`. From top
+to bottom it shows:
+
+1. **Live**: each environment in promote order, with the version live there and since when.
+2. **The changes waiting**: how many, and the first few. Click **3 more** to see the rest.
+3. **Next step**: the same button as the row's.
+4. Four folded sections: [Deploys and rollback](#deploy), [Builds](#build),
+   [Environment details](#environments) and [New release](#tag-a-release).
+
+Click a section to open it. One opens by itself when something in it failed or needs you, and when
+a button or link leads to it. Once you open or close a section, it stays that way until you close
+the pane.
+
+These go straight to a section:
+
+- **Deploys and rollback**: <kbd>g</kbd> <kbd>d</kbd>, **Releases →** in **History**, and **Open
+  on Releases** on a deploy in **Needs you**.
+- **Builds**: `:ci`, and **Builds…** in the **▾** menu beside **Run**.
+- **New release**: **Tag release…** on a commit in **History**.
 
 ## Build
 
@@ -66,7 +82,7 @@ production 1 behind`. Click one to go to its section: [Build](#build), **Release
 starts. Everything an environment does to ship (compiling, packaging, uploading) is its
 [deploy script](#the-deploy-script).
 
-The **Build** section shows the default branch's GitHub Actions runs, newest first, with a bar and
+The **Builds** section shows the default branch's GitHub Actions runs, newest first, with a bar and
 the time left on a running one. **Ask Claude to fix it** queues a task for a failed build, **Retry
 failed jobs** and **Re-run build** run it again on GitHub, and **Check now** reads the builds now.
 To set up the workflows, see [Builds](github.md#builds).
@@ -79,7 +95,7 @@ Approval & push → Fix failed builds automatically** is off.
 ### Release builds
 
 Dash also follows the runs a release tag starts, whether Dash pushed the tag or you did. A run for
-a tag in the project's [tag format](#tag-format) is a release build, shown in **Build** as building,
+a tag in the project's [tag format](#tag-format) is a release build, shown in **Builds** as building,
 published or failed, and saved across restarts. Dash checks it every 15 seconds, or every 3
 minutes with a working [GitHub webhook](github-webhooks.md).
 
@@ -88,7 +104,7 @@ minutes with a working [GitHub webhook](github-webhooks.md).
 A release is a git tag in the project's [tag format](#tag-format), such as `1.4.0`. Only the
 organization's owners and admins can tag.
 
-The pipeline's **Release** section is the one place to tag. It tags the tip of the default branch,
+**New release** in the project's pane is the one place to tag. It tags the tip of the default branch,
 as origin has it, or a commit you chose:
 
 1. Pick **Patch**, **Minor** or **Major**, or type another version. Tick **Pre-release** for a
@@ -107,7 +123,7 @@ and you deploy it from an environment's **Deploy…**. Dash makes an annotated t
 follows its [release build](#release-builds).
 
 To tag an older commit, open **History → Commits**, click the commit and choose **Tag release…**.
-It opens **Release** with that commit chosen.
+It opens **New release** with that commit chosen.
 
 On a hub, a runner makes and pushes the tag. For a project on another computer, it is made there.
 
@@ -215,13 +231,14 @@ environment variables, and the runner masks their values in the log. The hub nev
 
 ## Deploy
 
-The pipeline's **Environments** section has a card for each environment: what is live there, since
-when, and its version (`1.4.0 (a1b2c3d4)`); its source and whether it deploys on its own; how far
-it is ahead of the others; a deploy that is running, queued or waiting; and on a hub, its runners.
-The chain shows above the cards, such as `staging 1.4.1 → production 1.4.0`.
+**Deploys and rollback** in the project's pane has a card for each environment, and the deploys
+below. A card has **Deploy…**, **Roll back** and **Approve**, when they apply, and shows a deploy
+that is running, queued or waiting. When **Deploy…** is greyed out, the card says why: your role,
+or a freeze.
 
-A card has **Deploy…**, **Roll back** and **Approve**, when they apply. When **Deploy…** is greyed
-out, the card says why: your role, or a freeze.
+**Environment details** has the rest of each environment: its URL; what is live there, since when,
+and its version (`1.4.0 (a1b2c3d4)`); its source and whether it deploys on its own; how far it is
+ahead of the others; and on a hub, its runners. **Settings…** opens **Project settings → Deploy**.
 
 ### Deploy…
 
@@ -230,7 +247,7 @@ environment's [source](#source) allows, newest first: commits on the default bra
 or **Promote 1.4.1 from staging**. Each shows how far it is from what the environment runs now.
 What is live there now can't be picked. Press the button, such as **Deploy 1.4.1 to staging**.
 
-The picker doesn't tag. To make a new release, tag it in **Release**, then deploy it.
+The picker doesn't tag. To make a new release, tag it in **New release**, then deploy it.
 
 Promoting deploys what is live on the environment before it: the same commit, and the same
 artifact in `DASH_ARTIFACT`. Have the script report its artifact and skip its build when
@@ -390,7 +407,8 @@ An environment that already had a source is left as it is. The API still reads t
 ## API
 
 - `GET /api/releases`: one summary per project you can see (`?hide=<id>,<id>` leaves projects
-  out): its `build`, `unreleased` commits, `environments` in promote order, and `next_action`.
+  out): its `build`, the `unreleased` commits, the last `release_build`, `environments` in promote
+  order, and `next_action`.
   Read it again on the `ci.updated`, `deploy.updated` and `releases.updated` events.
 - `POST /api/projects/{id}/tags` with `{"bump": "minor"}` or `{"version": "1.4.0"}`, and optional
   `sha` and `notes`: tag the tip of the default branch (or `sha`) and push. This is the one way to
@@ -400,6 +418,7 @@ An environment that already had a source is left as it is. The API still reads t
   the others, its runners, and in `policy` what you may do there and what blocks a deploy.
 - `GET /api/projects/{id}/environments/{env}/candidates`: what a deploy there may deploy, from its
   source, newest first. Each has `commit`, `subject`, `tag`, `prerelease`, `build` and `live`.
+  With source `main`, `?tag=1.4.0` adds that release when it is older than the commits listed.
 - `POST /api/projects/{id}/deploys` with `{"environment": "production", "commit": "<sha>"}`: queue
   a deploy. This is the one way to deploy. `commit` may be a tag, and must be one of the
   environment's candidates, or the deploy gets `409` with the reason. Source `main` with no

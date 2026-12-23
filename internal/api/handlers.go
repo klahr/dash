@@ -1674,7 +1674,7 @@ func (s *Server) getCI(w http.ResponseWriter, r *http.Request) {
 }
 
 // ciStatusJSON is a project's CI status as its endpoints send it: with the
-// successful runs of its past release builds, which the pipeline's Build
+// successful runs of its past release builds, which Releases' Builds
 // progress bars measure release-only workflows by (ci.ReleaseHistory).
 // ci.updated events leave them out; the browser keeps the ones it has.
 type ciStatusJSON struct {

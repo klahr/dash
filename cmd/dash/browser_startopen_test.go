@@ -33,8 +33,8 @@ func TestBrowserPaneOpenedWhileLoading(t *testing.T) {
 		return err
 	}))
 	b.do("open /releases", chromedp.Navigate(h.base+"/releases"))
-	b.waitJS("the row, with the page still loading", `window.e2eHeld && !!document.querySelector("#releases-table tbody tr .rel-open") && !history.state?.dash`)
-	b.run("open it", `document.querySelector("#releases-table tbody tr .rel-open").click(); true`)
+	b.waitJS("the row, with the page still loading", `window.e2eHeld && !!document.querySelector("#releases-list .rel-row .rel-open") && !history.state?.dash`)
+	b.run("open it", `document.querySelector("#releases-list .rel-row .rel-open").click(); true`)
 	b.waitJS("the pane", `!document.querySelector("#release-detail").hidden`)
 	b.run("let the page load", `window.e2eRelease(); true`)
 	b.waitJS("the router started", `!!history.state?.dash`)

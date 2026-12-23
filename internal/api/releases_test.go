@@ -75,6 +75,17 @@ func awaitOn(in *releaseInput, env string, may bool) {
 	in.MayApprove = func(x model.Deploy) bool { return may && x.ID == d.ID }
 }
 
+// mainInput is a project whose one environment, production, takes the
+// default branch's commits and doesn't deploy on its own (Dash's own is
+// one): relA live there, the latest release 1.2.0 on relB, and pairs the
+// commits counted between them.
+func mainInput(pairs map[commitPair]int) releaseInput {
+	in := relInput(relCI("success"))
+	in.Project.Environments = []model.Environment{{Name: "production", Source: model.SourceMain}}
+	in.Counts.TagCommit, in.Counts.Pairs = relB, pairs
+	return in
+}
+
 func envNamedIn(t *testing.T, sum releaseSummary, name string) releaseEnv {
 	t.Helper()
 	for _, e := range sum.Environments {
@@ -148,6 +159,44 @@ func TestReleaseNextActionPrecedence(t *testing.T) {
 				relLive("d3", "beta", relA, "1.1.0", time.Hour)}
 			return in
 		}, releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
+		{"to an environment on Main that doesn't deploy on its own", func() releaseInput {
+			return mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
+		}, releaseNext{Kind: relActDeploy, Environment: "production", Version: "1.2.0"}},
+		{"not on Main when a newer commit is live: it has the release", func() releaseInput {
+			return mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
+		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		{"not on Main until it is counted", func() releaseInput { return mainInput(nil) },
+			releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		{"not on Main when the release's commit is live, untagged", func() releaseInput {
+			in := mainInput(nil)
+			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "", time.Hour)}
+			return in
+		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		{"on Main with nothing live yet", func() releaseInput {
+			in := mainInput(nil)
+			delete(in.Deploys, "production")
+			return in
+		}, releaseNext{Kind: relActDeploy, Environment: "production", Version: "1.2.0"}},
+		{"not on Main when it deploys on its own", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
+			in.Project.Environments[0].AutoDeploy = true
+			return in
+		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		{"not a pre-release on Main", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
+			in.Counts.Tag = "1.3.0-rc.1"
+			return in
+		}, releaseNext{Kind: relActRelease, From: "1.3.0-rc.1"}},
+		{"not a release whose build failed", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
+			in.CI.Release = &ci.Release{Tag: "1.2.0", State: ci.ReleaseFailed}
+			return in
+		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		{"never backwards where releases go either", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
+			in.Project.Environments[0].Source = model.SourceReleases
+			return in
+		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
 		{"then a promotion", func() releaseInput { return relInput(relCI("success")) },
 			releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
 		{"then a release", func() releaseInput {
@@ -396,16 +445,36 @@ func TestReleaseCountsInBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	pair := commitPair{Base: commits[0], Head: commits[2]}
-	got := s.relCounts.get(s, p, commits[2], []commitPair{pair}, time.Now())
+	got := s.relCounts.get(s, p, countsAsk{SHA: commits[2], Pairs: []commitPair{pair}}, time.Now())
 	deadline := time.Now().Add(10 * time.Second)
 	for got.Since == nil || len(got.Pairs) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("counts = %+v, never counted", got)
 		}
 		time.Sleep(20 * time.Millisecond)
-		got = s.relCounts.get(s, p, commits[2], []commitPair{pair}, time.Now())
+		got = s.relCounts.get(s, p, countsAsk{SHA: commits[2], Pairs: []commitPair{pair}}, time.Now())
 	}
 	if got.Tag != "1.0.0" || *got.Since != 2 || got.Pairs[pair] != 2 {
 		t.Errorf("counts = %+v (since %d), want 2 commits since 1.0.0, and 2 apart", got, *got.Since)
+	}
+
+	// The release tag against what is live: a later commit has it (0 it
+	// hasn't), whether the tag was counted already or not.
+	has := commitPair{Base: commits[1], Head: commits[0]}
+	for name, c := range map[string]*releaseCounts{"tag known": &s.relCounts, "all at once": {}} {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			got := c.get(s, p, countsAsk{SHA: commits[2], Live: []string{commits[1]}}, time.Now())
+			if n, ok := got.Pairs[has]; ok {
+				if n != 0 || got.TagCommit != commits[0] {
+					t.Errorf("%s: counts = %+v, want the release in what is live", name, got)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: counts = %+v, the tag never counted against what is live", name, got)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 }

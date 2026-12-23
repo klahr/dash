@@ -14,12 +14,12 @@
 //                                  /p/{project} is its board. Older links still open, at the
 //                                  new place: files (code), run (shell), scans (the board with
 //                                  the Scans sheet: ?sheet=scans), checklist and issues (the
-//                                  board), deploys (History's old Deploys tab: its pipeline on
+//                                  board), deploys (History's old Deploys tab: its deploys on
 //                                  Releases)
 //   /p/{project}/tasks/{id}        a task, open (over the board, after a reload)
 //   /p/{project}/goals/{id}        a goal, open on Goals
 //   /p/{project}/history/{sha}     a commit, open on History
-//   /p/{project}/deploys/{id}      a deploy, open over its pipeline on the project's Releases
+//   /p/{project}/deploys/{id}      a deploy, open over its project on the project's Releases
 //   /p/{project}/issues/{id}       the draft task an issue became (from before issues
 //                                  were drafts), open over the board
 //   /planning                      Planning (the org's, not one project's)
@@ -30,10 +30,10 @@
 //   /all/tasks/{id}                a task, open over it
 //   /releases                      Releases: every project's builds, releases and
 //                                  deploys (releasesview.js), with the Projects filter
-//   /releases/{project}            a project's pipeline, open beside it
-//   /releases/{project}/deploys/{id} a deploy, open over that pipeline
+//   /releases/{project}            a project, open in its pane beside it
+//   /releases/{project}/deploys/{id} a deploy, open over that pane
 //   /p/{project}/releases          Releases of that one project
-//   /p/{project}/releases/pipeline its pipeline, open beside it
+//   /p/{project}/releases/pipeline the project, open in its pane beside it
 //
 // Query parameters, on any of them:
 //   board=<id>, project=<id>, tag=<tag> (any number), target=<target>, mine=1
@@ -64,7 +64,7 @@ const PATH_VIEW = { code: "files", shell: "run" };
 const ITEMS = { tasks: "task", goals: "goal", history: "sha", issues: "issue", deploys: "deploy" };
 const ITEM_VIEW = { task: "board", goal: "goals", sha: "history", issue: "board", deploy: "releases" };
 // OLD_VIEWS are views Dash no longer has, and the view their links open
-// (with a sheet over it, for scans; the project's pipeline, for deploys).
+// (with a sheet over it, for scans; the project's deploys on Releases, for deploys).
 const OLD_VIEWS = { checklist: { view: "board" }, issues: { view: "board" }, scans: { view: "board", sheet: "scans" }, deploys: { view: "releases", pipeline: true } };
 
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return null; } };
@@ -94,7 +94,7 @@ export function findProject(list, ref) {
 //   { project: {id, machine} | null, all, view, task, goal, sha, issue, deploy, card, need,
 //     relOne, relOpen, plBoard, plProject, plTags, plTarget, plMine, sheet, section, pvMax, named }
 // all is the all-projects board (its project is null). relOne is Releases of
-// one project (the route's), relOpen the project whose pipeline is open there
+// one project (the route's), relOpen the project whose pane is open there
 // (its id; with relOne, the route's project's), deploy a deploy open over it.
 // named is false for a plain / (no place in it: the saved one applies). A
 // path that isn't the app's parses as / with named false.
@@ -153,13 +153,13 @@ export function parse(loc) {
       const old = OLD_VIEWS[parts[2]];
       r.view = old.view;
       if (old.sheet && !r.sheet) { r.sheet = old.sheet; r.section = null; }
-      if (old.pipeline) { r.relOne = true; r.relOpen = r.project.id; }
+      if (old.pipeline) { r.relOne = true; r.relOpen = r.project.id; r.relAt = "deploys"; }
     }
     else if (parts.length === 4 && ITEMS[parts[2]] && parts[3]) {
       const k = ITEMS[parts[2]];
       r[k] = parts[3];
       r.view = ITEM_VIEW[k];
-      // A deploy opens over its project's pipeline.
+      // A deploy opens over its project's pane.
       if (k === "deploy") { r.relOne = true; r.relOpen = r.project.id; }
     } else { r.project = null; r.named = false; }
     return r;

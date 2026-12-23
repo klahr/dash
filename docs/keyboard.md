@@ -34,7 +34,7 @@ page you are on.
 | `gn`       | **Scans**, over the Board      |
 | `go`       | **Goals**                      |
 | `gh`       | **History → Commits**          |
-| `gd`       | the project's pipeline on **Releases**, at **Environments** (on **All projects**: **Releases**) |
+| `gd`       | the project on **Releases**, at **Deploys and rollback** (on **All projects**: **Releases**) |
 | `gf`       | **Code → Files**               |
 | `gs`       | **Code → Shell**               |
 | `gw`       | **Preview**: the running preview, or what can run |
@@ -115,7 +115,7 @@ A question from Claude has no key for an answer: answer it in its card. `X` decl
 | `x`           | stop what runs in it       |
 | `R`           | run the server in the checkout |
 | `T`           | run the tests              |
-| `D`           | the project's pipeline on **Releases**, at **Environments** |
+| `D`           | the project on **Releases**, at **Deploys and rollback** |
 | `!`           | a new shell                |
 
 ## History, Goals, Needs you and Releases
@@ -129,7 +129,7 @@ A question from Claude has no key for an answer: answer it in its card. `X` decl
   `Enter` open it, `y`/`A`/`X` allow, always allow or deny the open permission request
   (on a row that is only selected, they open it first), `q`/`Esc` close it.
 - **Releases**: `j`/`k` next / previous project (with one open, open that one), `gg`/`G` first / last,
-  `Enter` open its pipeline, `Ctrl-d`/`Ctrl-u` scroll it, `q`/`Esc` close the open deploy, else the pipeline.
+  `Enter` open it, `Ctrl-d`/`Ctrl-u` scroll it, `q`/`Esc` close the open deploy, else the project.
   See [Releases](releases.md).
 
 ## Chat
@@ -170,7 +170,7 @@ Type `:` and a command.
 | `:run cmd` `:shell`             | run a command / open **Code → Shell**                     |
 | `:try`                          | **Code → Shell** at a commit                              |
 | `:push`                         | push merged work                                          |
-| `:ci` `:builds`                 | the project's pipeline on **Releases**, at **Build**      |
+| `:ci` `:builds`                 | the project on **Releases**, at **Builds**                |
 | `:cleanup`                      | clean up leftovers                                        |
 | `:pause` `:resume`              | pause or resume the whole queue, every project (platform admins only) |
 | `:usage`                        | Claude usage                                              |
@@ -195,10 +195,10 @@ To pause one project rather than the queue, use **Pause this project** in `Ctrl-
 
 - Scans, Shell, Files and Deploys are no longer pages of their own; their keys open where they
   moved: `gn` the **Scans** sheet over the Board, `gs` **Code → Shell**, `gf` **Code → Files**,
-  `gd` the project's pipeline on **Releases** (History's Deploys tab moved there).
-- `:ci` opens the project's pipeline on **Releases** at **Build** (it opened the Builds sheet).
+  `gd` the project's deploys on **Releases** (History's Deploys tab moved there).
+- `:ci` opens the project on **Releases** at **Builds** (it opened the Builds sheet).
 - **Scans** is `gn` (it was `gS`, too close to `gs` for the Shell).
 - `a` only approves; a new task is `n`.
 - Deny is `X` (it was `n`, which is also a new task).
 - Draw on a preview is `P` (it was `D`, which is also Deploy on the Shell page).
-- `D` on **Code → Shell** opens the project's pipeline on **Releases** (it ran the deploy command, which is an environment now).
+- `D` on **Code → Shell** opens the project's deploys on **Releases** (it ran the deploy command, which is an environment now).

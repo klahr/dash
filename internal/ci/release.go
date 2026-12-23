@@ -506,7 +506,7 @@ func (w *Watcher) ReleaseBuild(projectID, tag string) (Release, error) {
 const HistoryBuilds = 5
 
 // HistoryRun is a finished, successful run of a past release build, with
-// only what the pipeline's Build needs to say how long its workflow takes.
+// only what Builds on Releases needs to say how long its workflow takes.
 type HistoryRun struct {
 	ID         int64     `json:"id"`
 	Workflow   string    `json:"workflow"`

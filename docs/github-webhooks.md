@@ -68,8 +68,8 @@ reachable and Dash polls at the normal pace again.
 
 ## See its status
 
-Open **Builds…** (in the **▾** menu beside **Run**): it opens the project's pipeline on **Releases**. On a hub with a public URL, its **Build** section has a
-**Webhook** line:
+Open **Builds…** (in the **▾** menu beside **Run**): it opens the project's **Builds** on
+**Releases**. On a hub with a public URL, they have a **Webhook** line:
 
 - **active**: GitHub's deliveries arrive.
 - **waiting**: registered, with no delivery yet.

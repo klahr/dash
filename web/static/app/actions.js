@@ -13,7 +13,7 @@ import { projectKey } from "./events.js";
 // and its dot (try.js), the sidebar's ring while one runs, the toasts when
 // one fails or passes again (events.js) and the rate limit on Status. The
 // runs themselves, Retry and Ask Claude to fix it are on the project's
-// pipeline on Releases (pipeline.js).
+// pane on Releases (pipeline.js).
 export const CI_LABEL = { passing: "Build passing", failing: "Build failing", running: "Build running", none: "No builds yet", unknown: "Builds unavailable" };
 export async function loadCI() {
   const id = state.project?.id;
@@ -32,7 +32,7 @@ export function runState(r) {
 // A release counts as news in the top bar while it builds, and for a day if it failed.
 const releaseShown = (rel) => rel && (rel.state === "building" || (rel.state === "failed" && Date.now() - new Date(rel.pushed) < 864e5));
 
-// openBuilds opens the open project's pipeline on Releases, at its builds:
+// openBuilds opens the open project on Releases, at its builds:
 // :ci, Run ▾'s Builds…, the palette's Builds, the sidebar's ring.
 export async function openBuilds() {
   const p = state.project;
@@ -51,7 +51,7 @@ export function releaseNews(prev, rel) {
 }
 
 // A running build shows as a pulsing ring on the current project's row in the
-// sidebar (renderSideProjects places it); it opens the project's pipeline.
+// sidebar (renderSideProjects places it); it opens the project's builds.
 export const ciBuilding = h("button", { type: "button", class: "side-ci-build", hidden: true });
 ciBuilding.addEventListener("click", () => openBuilds().catch(fail));
 
@@ -92,7 +92,7 @@ export function buildStatus() {
 }
 
 // renderCI shows the open project's build where it shows outside its
-// pipeline: Run ▾, the sidebar's ring and Status.
+// builds: Run ▾, the sidebar's ring and Status.
 export function renderCI() {
   const st = state.ci;
   renderLimit(st);
@@ -107,7 +107,7 @@ export function renderCI() {
 }
 
 // retryBuild runs project p's latest build on its default branch again on
-// GitHub (its failed jobs, when it failed): Retry on its pipeline, and the
+// GitHub (its failed jobs, when it failed): Retry under its Builds, and the
 // Releases page's … menu. It answers the project's CI status.
 export async function retryBuild(p) {
   const st = await api("POST", `/api/projects/${p.id}/ci/retry`, null, p.prefix || "");
@@ -117,7 +117,7 @@ export async function retryBuild(p) {
 }
 
 // investigateBuild queues a task for Claude to find out why project p's
-// build failed and fix it: Ask Claude to fix it on its pipeline, the
+// build failed and fix it: Ask Claude to fix it under its Builds, the
 // Releases page's row, and a failed release's toast.
 export async function investigateBuild(p) {
   const t = await api("POST", `/api/projects/${p.id}/ci/investigate`, null, p.prefix || "");

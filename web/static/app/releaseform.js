@@ -5,7 +5,7 @@ import { githubURL } from "./history.js";
 import { releaseButtonText, releaseTargets } from "../deploypick.js";
 
 // ------------------------------------------------------------------ release form
-// The parts of the pipeline's Release section (releases.js): the next version (Patch, Minor, Major, or Other,
+// The parts of New release in a project's pane (releases.js): the next version (Patch, Minor, Major, or Other,
 // checked against the project's tag format), the notes drafted from the
 // tasks merged since the last release, and the warnings (a red or running
 // build, tasks still running). info is GET /api/projects/{pid}/release's

@@ -161,8 +161,9 @@ func (g *Git) OnRemote(ctx context.Context, projectID, repo, sha string) bool {
 // RangeCommit is a commit in a range and the tasks its message names (by
 // "Dash-Todo: <id>" trailers).
 type RangeCommit struct {
-	SHA   string
-	Todos []string
+	SHA     string
+	Subject string // the message's first line
+	Todos   []string
 }
 
 // CommitsBetween lists the commits reachable from to but not from from
@@ -188,7 +189,8 @@ func (g *Git) CommitsBetween(ctx context.Context, projectID, repo, from, to stri
 		if !ok {
 			continue
 		}
-		c := RangeCommit{SHA: sha}
+		subject, _, _ := strings.Cut(body, "\n")
+		c := RangeCommit{SHA: sha, Subject: strings.TrimSpace(subject)}
 		for _, l := range strings.Split(body, "\n") {
 			if id, ok := strings.CutPrefix(strings.TrimSpace(l), "Dash-Todo: "); ok {
 				c.Todos = append(c.Todos, strings.TrimSpace(id))

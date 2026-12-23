@@ -12,16 +12,16 @@
 //	                                 back to the project's page when none runs), releases
 //	                                 (Releases of that one project)
 //	/p/{project}/files, /run         Code's Files and Shell tabs (their old addresses)
-//	/p/{project}/deploys             its pipeline on Releases (History's old Deploys tab)
+//	/p/{project}/deploys             its deploys on Releases (History's old Deploys tab)
 //	/p/{project}/scans               the board, with the Scans sheet (Scans' old page)
 //	/p/{project}/checklist           the board (an old view's address, kept for bookmarks)
 //	/p/{project}/issues              the board (issues are draft tasks there now)
 //	/p/{project}/tasks/{id}          a task, open over the board
 //	/p/{project}/goals/{id}          a goal, open on Goals
 //	/p/{project}/history/{sha}       a commit, open on History
-//	/p/{project}/deploys/{id}        a deploy, open over its pipeline on Releases
+//	/p/{project}/deploys/{id}        a deploy, open over its project on Releases
 //	/p/{project}/issues/{id}         the draft task an issue became, over the board
-//	/p/{project}/releases/pipeline   its pipeline, open on its Releases
+//	/p/{project}/releases/pipeline   the project, open in its pane there
 //	/planning                        Planning (the org's)
 //	/planning/cards/{id}             a Planning card, open
 //	/needs                           Needs you: what waits on the user, across projects
@@ -29,8 +29,8 @@
 //	/all                             the board of every project the user can see
 //	/all/tasks/{id}                  a task, open over it
 //	/releases                        Releases: every project's builds, releases and deploys
-//	/releases/{project}              a project's pipeline, open on it
-//	/releases/{project}/deploys/{id} a deploy, open over that pipeline
+//	/releases/{project}              a project, open in its pane there
+//	/releases/{project}/deploys/{id} a deploy, open over that pane
 //
 // {project} is the project's id for a project of this Dash, or
 // {id}@{computer} for one on another computer of a hub (platform admins).

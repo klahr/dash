@@ -453,6 +453,9 @@ type envCandidates struct {
 // branch's newest commits (each with its release tag, if any); with source
 // releases, the release tags (pre-releases only when included); with
 // source promote, what is live on the environment it promotes from.
+// ?tag= names a release tag to list too, with source main, when it is on
+// the default branch but older than those commits (Releases' next step
+// suggests one).
 func (s *Server) envCandidatesRoute(w http.ResponseWriter, r *http.Request) {
 	sv, p, ok := s.project(w, r)
 	if !ok {
@@ -508,6 +511,16 @@ func (s *Server) envCandidatesRoute(w http.ResponseWriter, r *http.Request) {
 			dc.Tag, dc.Prerelease, dc.Build = t.Tag, f.IsPre(t.Tag), t.Build
 		}
 		out.Candidates = append(out.Candidates, dc)
+	}
+	if i := slices.IndexFunc(got.Tags, func(t releaseTag) bool { return t.Tag == r.URL.Query().Get("tag") }); i >= 0 {
+		t := got.Tags[i]
+		if !slices.ContainsFunc(out.Candidates, func(c deployCandidate) bool { return c.Commit == t.Commit }) {
+			on, err := sv.releaseTagsOf(ctx, p, tagsQuery{Format: out.Format, Commit: t.Commit, Branch: p.DefaultBranch})
+			if err == nil && (on.OnBranch == nil || *on.OnBranch) {
+				out.Candidates = append(out.Candidates, deployCandidate{Commit: t.Commit, Tag: t.Tag, Prerelease: f.IsPre(t.Tag), Build: t.Build,
+					Compared: t.Compared, Ahead: t.Ahead, Behind: t.Behind, Live: t.Commit == out.Live && out.Live != ""})
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

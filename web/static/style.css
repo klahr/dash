@@ -1179,7 +1179,7 @@ button.shot-img { cursor: crosshair; }
 .page-tabs button { min-height: 30px; padding: 0 14px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font-size: var(--fs-s); font-weight: 600; }
 .page-tabs button:hover { color: var(--text); }
 .page-tabs button[aria-current="page"] { background: var(--raised); color: var(--text); }
-/* History's Releases →: a link to the project's pipeline, in the old Deploys tab's place. */
+/* History's Releases →: a link to the project on Releases, in the old Deploys tab's place. */
 .page-tabs .page-tab-link { color: var(--brand); font-weight: 500; }
 @media (pointer: coarse) { .page-tabs button { min-height: 36px; } }
 .page-head { display: flex; align-items: center; gap: 8px; padding: 10px var(--pad-x) 0; }
@@ -3260,7 +3260,7 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .app.chat-open .toasts { right: calc(var(--chat-pane-w) + 28px); }
   /* Nor over the task's pane beside the board (its Approve, Close…): left of it. */
   .app.detail-beside .toasts { right: calc(var(--detail-beside-w) + 28px); }
-  /* Nor over a project's pipeline beside Releases (its Deploy…, Approve…): left of it. */
+  /* Nor over a project's pane beside Releases (its Deploy…, Approve…): left of it. */
   .app.release-pane:has(#view-releases.active) .toasts { right: calc(var(--detail-beside-w) + 28px); }
   .app.detail-beside.chat-open .toasts { right: calc(max(var(--detail-beside-w), var(--chat-pane-w)) + 28px); }
   .sheet > .toasts { right: 28px; }
@@ -3287,15 +3287,15 @@ a.comment-gh:hover { color: var(--text); text-decoration: underline; }
   .goal-detail { right: var(--goal-chat); width: var(--goal-pane-w); }
   #view-goals { margin-right: var(--goal-shift); }
   .app.goal-open #view-goals { margin-right: calc(var(--goal-pane-w) + var(--goal-shift)); }
-  /* A deploy's pane lies over its project's pipeline, in the same place (app/deploys.js):
-     closing it shows the pipeline again. */
+  /* A deploy's pane lies over its project's, in the same place (app/deploys.js):
+     closing it shows that one again. */
   .deploy-detail { width: var(--detail-beside-w); }
   /* A planning card's pane lies beside the board (app/planning.js), as a task's pane lies
      beside the Board (.detail-beside, the same width): the board narrows to the room left of
      it (app/planning.js marks its root .card-open), the card opened marked and scrolled into sight. Headed like the goal's pane, its close
      button and Copy link at the right. */
   /* An item of Needs you lies beside its list the same way (app/needs.js marks .need-pane), and
-     a project of Releases beside its table (app/releasesview.js marks .release-pane). */
+     a project of Releases beside its list (app/releasesview.js marks .release-pane). */
   :is(.need-detail, .release-detail) { width: var(--detail-beside-w); }
   .app.need-pane #view-needs .page.needs { margin: 0 var(--detail-beside-w) 0 0; width: auto; }
   .app.release-pane #view-releases .page.releases-page { margin: 0 var(--detail-beside-w) 0 0; width: auto; }
@@ -4624,109 +4624,89 @@ button.goal-open:hover { border-color: var(--faint); }
 .need-detail { z-index: 34; } /* under a task opened from it, and the task's scrim */
 
 /* ---------- releases ----------
-   Releases (a .page, wider than most for its environment columns): a row per project, its
-   colour bar at the left as on All projects, the build's dot and words, the unreleased commits,
-   a column per environment (the version live there in bold, its state under it) and the next
-   step's button with a … menu. A phone shows the project, the build, the environments in one
-   line and the button (below). A row opens #release-detail (app/releasesview.js). */
-.page.releases-page { max-width: 1280px; }
+   Releases: a row per project, its colour bar at the left as on All projects, in groups (what
+   needs the user first): the project, one sentence with a dot of its colour, and the next step's
+   button with a … menu. On a phone the sentence goes under the name. A row opens #release-detail
+   (app/releasesview.js). */
+.page.releases-page { max-width: 960px; }
 .releases-tools { margin-left: auto; display: flex; gap: 8px; }
-.releases-scroll { overflow-x: auto; }
-.releases-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-m); }
-.releases-table :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-.releases-table thead th { padding-top: 4px; padding-bottom: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); white-space: nowrap; }
-.rel-row { cursor: pointer; }
-.rel-row > * { transition: background-color .15s; }
-.rel-row:hover > * { background: color-mix(in srgb, var(--raised) 60%, transparent); }
-.rel-row.selected > * { background: color-mix(in srgb, var(--brand) 8%, var(--surface)); }
-.rel-row > .rel-project { box-shadow: inset 4px 0 0 var(--project, var(--faint)); padding-left: 16px; }
-.rel-open { display: inline-flex; align-items: center; gap: 8px; max-width: 16rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
-.rel-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rel-build-state { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; white-space: nowrap; }
-a.rel-build-state:hover > :last-child { text-decoration: underline; }
-.rel-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); }
-.rel-dot.b-passed { --c: var(--merged); }
-.rel-dot.b-failed { --c: var(--failed); }
-.rel-dot.b-running { --c: var(--running); animation: pulse-dot 1.6s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .rel-dot.b-running { animation: none; } }
-.rel-none { color: var(--faint); }
-.rel-unreleased-n { white-space: nowrap; }
-.rel-version { display: block; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.rel-state { display: block; font-size: var(--fs-s); color: var(--muted); }
-.rel-state.t-running, .rel-state.t-warn { color: var(--running); }
-.rel-state.t-wait { color: var(--accent2); }
-.rel-state.t-bad { color: var(--failed); }
-.releases-table .rel-envs-short { display: none; }
-/* With a project's pane open beside it (desktop), the list keeps the project, the build and a
-   line of the environments: the pane has the rest, and the row's buttons. */
-@media (min-width: 1024px) {
-  .app.release-pane .releases-table :is(.rel-unreleased, .rel-env, .rel-action) { display: none; }
-  .app.release-pane .releases-table .rel-envs-short { display: table-cell; color: var(--muted); font-size: var(--fs-s); }
-  .app.release-pane .releases-table .rel-build-state { white-space: normal; }
+.rel-group + .rel-group { margin-top: var(--sp-5); }
+.rel-group-head { margin: 0 0 6px; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
+.rel-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rel-row {
+  display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; min-height: 52px; padding: 8px 12px 8px 16px;
+  border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); box-shadow: inset 4px 0 0 var(--project, var(--faint));
+  cursor: pointer; transition: border-color .15s, background-color .15s;
 }
-.releases-table .rel-action { width: 1%; white-space: nowrap; text-align: right; vertical-align: middle; }
+.rel-row:hover { border-color: var(--faint); }
+.rel-row.selected { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--surface)); }
+.rel-open { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.rel-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rel-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; font-size: var(--fs-m); overflow-wrap: anywhere; }
+.rel-text > :last-child { min-width: 0; }
+.rel-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); }
+.rel-text.t-ok { --c: var(--merged); }
+.rel-text.t-todo { --c: var(--brand); }
+.rel-text.t-running { --c: var(--running); }
+.rel-text.t-running .rel-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+.rel-text.t-wait { --c: var(--accent2); }
+.rel-text.t-bad { --c: var(--failed); color: var(--failed); }
+@media (prefers-reduced-motion: reduce) { .rel-text.t-running .rel-dot { animation: none; } }
+/* With a project's pane open beside it (desktop), the list keeps the project and its sentence:
+   the pane has the button. */
+@media (min-width: 1024px) {
+  .app.release-pane .rel-row { grid-template-columns: minmax(0, 1fr); align-content: center; }
+  .app.release-pane .rel-row > .rel-actions { display: none; }
+}
 .rel-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .rel-more svg { width: 18px; height: 18px; }
 @media (max-width: 719px) {
   .releases-head { flex-wrap: wrap; }
-  .releases-table, .releases-table tbody { display: block; }
-  .releases-table thead { display: none; }
-  .releases-table tr.rel-row {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; margin-bottom: 6px; padding: 10px 12px 10px 16px;
-    border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); box-shadow: inset 4px 0 0 var(--project, var(--faint));
-  }
-  .releases-table tr.rel-row.selected { border-color: var(--brand); }
-  .releases-table tr.rel-row > * { display: block; padding: 0; border: 0; background: none; box-shadow: none; }
-  .releases-table tr.rel-row > :is(.rel-unreleased, .rel-env) { display: none; }
-  .releases-table tr.rel-row > .rel-project, .releases-table tr.rel-row > .rel-build { grid-column: 1; }
-  .releases-table tr.rel-row > td.rel-envs-short { display: block; grid-column: 1 / -1; font-size: var(--fs-s); color: var(--muted); overflow-wrap: anywhere; }
-  .releases-table tr.rel-row > td.rel-envs-short:empty { display: none; }
-  .releases-table tr.rel-row > .rel-action { grid-column: 2; grid-row: 1 / span 2; width: auto; align-self: center; }
+  .rel-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .rel-row > .rel-text { grid-column: 1; }
+  .rel-row > .rel-actions { grid-column: 2; grid-row: 1 / span 2; }
+  /* A long button (Ask Claude to fix it) goes under the sentence, not beside it. */
+  .rel-row:has(.rel-main) > .rel-text { grid-column: 1 / -1; }
+  .rel-row:has(.rel-main) > .rel-actions { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
 }
 .release-detail { z-index: 34; } /* under a task opened over it, and the task's scrim */
-.release-detail .release-actions { flex-basis: 100%; gap: 8px; }
-.release-detail .release-actions[hidden] { display: none; }
-/* The pipeline (app/releasesview.js): the strip of its steps, each a button to its section
-   (main (3 new) → 1.4.0 built → staging live → production 1 behind), then Build, Release and
-   Environments. */
-.pipe-strip { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
-.pipe-strip[hidden] { display: none; }
-.pipe-step { display: flex; align-items: center; min-width: 0; }
-.pipe-step + .pipe-step::before { content: "→"; margin: 0 6px; color: var(--faint); }
-.pipe-step > button {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; padding: 0 10px;
-  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text);
-  font: inherit; font-size: var(--fs-s); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; text-align: left;
-}
-.pipe-step > button:hover { border-color: var(--c, var(--brand)); }
-@media (pointer: coarse) { .pipe-step > button { min-height: 36px; } }
-.pipe-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); }
-.pipe-step.t-ok { --c: var(--merged); }
-.pipe-step.t-running, .pipe-step.t-warn { --c: var(--running); }
-.pipe-step.t-wait { --c: var(--accent2); }
-.pipe-step.t-bad { --c: var(--failed); }
-.pipe-section { padding: var(--sp-3) 0 var(--sp-4); border-top: 1px solid var(--line); scroll-margin-top: 4px; border-radius: var(--r-s); }
-.pipe-section[hidden] { display: none; }
-.pipe-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.pipe-head > h3 { margin: 0; }
-.pipe-head > .btn { margin-left: auto; }
-.pipe-head > .btn[hidden] { display: none; }
-.pipe-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.pipe-actions:not(:has(button:not([hidden]))) { display: none; }
-.pipe-section #ci-summary { margin-top: 0; }
-.pipe-section .runs { margin-top: 4px; }
-.pipe-release #rr-commit { margin-top: 0; }
-.pipe-section .env-card { scroll-margin-top: 4px; }
-/* A step clicked: its section lights up a moment. */
-/* A step's section, scrolled to: a ring on a layer of its own that fades by its opacity. */
-.pipe-section, .env-card { position: relative; }
-.pipe-flash::after {
+/* The pane (app/releasesview.js): what is live, the changes waiting, the next step, then the
+   folded sections. */
+.rel-part { margin: 0 0 var(--sp-5); }
+.rel-part[hidden] { display: none; }
+.rel-part > h3 { margin: 0 0 6px; }
+.rel-live, .rel-changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rel-live > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.rel-live-env { min-width: 7em; overflow-wrap: anywhere; }
+.rel-live-version { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rel-changes { margin-bottom: 6px; }
+.rel-changes > li { overflow-wrap: anywhere; }
+#rd-changes-body > p { margin: 0 0 6px; }
+#rd-changes-body > .link { padding-left: 0; }
+#rd-next-body { display: grid; justify-items: start; gap: 10px; }
+.rel-fold { position: relative; padding: 4px 0; border-top: 1px solid var(--line); scroll-margin-top: 4px; }
+.rel-fold[hidden] { display: none; }
+.rel-fold[open] { padding-bottom: var(--sp-4); }
+.rel-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-weight: 600; list-style: none; }
+.rel-fold > summary::-webkit-details-marker { display: none; }
+.rel-fold > summary::before { content: "▸"; color: var(--faint); transition: transform .15s var(--ease); }
+.rel-fold[open] > summary::before { transform: rotate(90deg); }
+.rel-fold-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.rel-fold-head > p { margin: 0; }
+.rel-fold-head > .btn { margin-left: auto; flex: none; }
+.rel-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.rel-buttons:not(:has(button:not([hidden]))) { display: none; }
+.rel-fold .runs { margin-top: 4px; }
+.rel-tag-form #rr-commit { margin-top: 0; }
+/* A section a link leads to: a ring on a layer of its own that fades by its opacity. */
+.rel-fold .env-card { position: relative; scroll-margin-top: 4px; }
+.rel-flash::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 35%, transparent);
-  animation: pipe-flash 1.4s var(--ease);
+  animation: rel-flash 1.4s var(--ease);
 }
-@keyframes pipe-flash { from { opacity: 1; } to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .pipe-flash::after { animation: none; } }
+@keyframes rel-flash { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rel-flash::after { animation: none; } }
 .need-detail .need-actions { flex-basis: 100%; gap: 8px; }
 .need-detail .need-actions[hidden] { display: none; }
 .need-perm { margin-bottom: var(--sp-4); }
@@ -4740,9 +4720,10 @@ a.rel-build-state:hover > :last-child { text-decoration: underline; }
 .need-diff .diff-lines div[data-ln]:hover { outline: 0; }
 
 /* ---------- deploys ----------
-   The Environments section of a project's pipeline on Releases: a card per
-   environment, what is live there and its Deploy button, then the deploys,
-   newest first. One opens in #deploy-detail over the pipeline. */
+   Two folded sections of a project's pane on Releases: Deploys and rollback, a
+   card per environment with its Deploy button, then the deploys, newest first;
+   and Environment details, a card per environment with what is live there. A
+   deploy opens in #deploy-detail over the pane. */
 .d-queued { --c: var(--accent); }
 .d-building, .d-deploying, .d-verifying { --c: var(--running); }
 .d-live { --c: var(--merged); }
@@ -4772,14 +4753,6 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .build-ask .tag-build { margin-left: 0; }
 .env-awaiting li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .env-awaiting .env-subject { flex: 1 1 8em; }
-.env-chain { display: grid; gap: 6px; margin: 0 0 10px; }
-.env-chain-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
-.env-chain-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; font-size: var(--fs-s); }
-.env-chain-steps > li { white-space: nowrap; }
-.env-chain-steps > li + li::before { content: "→"; margin: 0 8px; color: var(--muted); }
-.env-chain-name { font-weight: 600; }
-.env-chain-steps code { font-size: var(--fs-xs); color: var(--muted); }
-.env-chain-hint { margin: 0; font-size: var(--fs-xs); }
 .env-cards { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
 .env-cards:empty { display: none; }
 .env-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); }
@@ -4811,7 +4784,7 @@ a.tag-build:hover, a.tag-build:focus-visible { text-decoration: underline; }
 .deploy-env { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .deploy-subject { flex: 1 1 12em; min-width: 0; }
 .deploy-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--fs-s); }
-.deploy-detail { z-index: 35; } /* over the pipeline it opened from; under a task opened from what it shipped */
+.deploy-detail { z-index: 35; } /* over the project's pane it opened from; under a task opened from what it shipped */
 /* The phases in columns (name, when, how long), however long the longest name. */
 .deploy-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content max-content 1fr; gap: 4px 10px; align-items: baseline; font-size: var(--fs-s); }
 .deploy-phase { display: contents; }

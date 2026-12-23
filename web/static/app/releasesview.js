@@ -1,4 +1,4 @@
-import { BUILD_LABEL, ENV_TONE, buildText, buildsTotal, envColumns, envStateText, envSummary, nextLabel, nextTitle, pipelineSteps, unreleasedText } from "../releaselogic.js";
+import { buildsTotal, changesText, foldReasons, groupRows, nextLabel, nextTitle, paneStatus, rowStatus, rowStep } from "../releaselogic.js";
 import { shortSHA, stepCommit } from "../commitnav.js";
 import { $, $$, dateTimeText, debounce, fill, h, ib, ico, webURL } from "./dom.js";
 import { api, coalesce } from "./api.js";
@@ -14,24 +14,25 @@ import { showView } from "./nav.js";
 import { popMenu } from "./popmenu.js";
 import { investigateBuild, retryBuild } from "./actions.js";
 import { decide, deployIn, deploysPane, dp, loadDeploys } from "./deploys.js";
-import { hidePipeline, onPipelineEvent, pipelineCI, reloadPipelineCI, showPipeline } from "./pipeline.js";
+import { hidePipeline, onPipelineEvent, pl, reloadPipelineCI, showPipeline } from "./pipeline.js";
 import { projectKey } from "./events.js";
 import { sentence } from "../textcase.js";
 import { everyWhileShown, onReturn } from "./livesocket.js";
+import { agoText } from "../time.js";
 
 // ------------------------------------------------------------------ releases
-// The Releases page: a row per project with its default branch's build, the
-// commits not released yet, and what is live on each environment (a column
-// each, in promote-chain order, of every environment the rows have), and one
-// button for what to do next (GET /api/releases: next_action), the rest in
-// its … menu. Those reuse the pipeline's own (actions.js, deploys.js).
+// The Releases page: a row per project with one plain sentence (what needs
+// doing, else what is running, else what is live: releaselogic.js's
+// rowStatus) and at most one button, for what to do next (GET
+// /api/releases: next_action); the rest is in its … menu. Rows that need
+// the user come first, then those with something running, then the rest.
 //
 // /releases is every project's, with the All projects board's Projects
 // filter (allboard.js: the same choice); /p/{project}/releases is one
-// project's (rl.one: the open project's). A row opens the project's
-// pipeline in a pane beside the list (full screen on a phone, with Back):
-// a strip of its steps, then Build and Release (pipeline.js) and
-// Environments (deploys.js); a deploy opens over it. CI, deploy and
+// project's (rl.one: the open project's). A row opens the project in a pane
+// beside the list (full screen on a phone, with Back): what is live, the
+// changes waiting, the next step, then folded sections (deploys.js,
+// pipeline.js); a deploy opens over it. CI, deploy and
 // releases.updated events read the list again, wherever the app is: the
 // top bar counts the builds that fail or run across projects from it.
 //
@@ -85,7 +86,7 @@ export function startReleases() {
   if (!rl().loaded) loadReleases().catch(() => {});
 }
 
-// refreshPipeline reads the list and the open pipeline again: the live
+// refreshPipeline reads the list and the open project again: the live
 // socket reconnected (projects.js), and the events it missed are gone.
 export function refreshPipeline() {
   const p = rl().open && dp.pane ? dp.project : null;
@@ -99,7 +100,7 @@ export function refreshPipeline() {
 // The events after which a row may read differently. The summary is cheap to
 // read (the server keeps what it needs), so the whole list is read again,
 // once for a burst of them; while the tab is hidden, once it shows. The
-// open pipeline takes its own project's CI events as they come (deploys.js
+// open project takes its own project's CI events as they come (deploys.js
 // its deploy events).
 const RELOAD_ON = new Set(["ci.updated", "deploy.updated", "releases.updated", "project.updated", "project.deleted"]);
 const reloadSoon = debounce(() => {
@@ -156,25 +157,26 @@ $$('.nav [data-view="releases"]').forEach((b) => b.addEventListener("click", () 
 // The times in the rows count on while the page shows.
 everyWhileShown(30000, () => { if (state.view === "releases") { renderReleases(); renderReleasePane(); } });
 
-// openPipeline opens project p's pipeline on Releases: on its own Releases
-// page when it is the open project, else on every project's. at scrolls to
-// a section ("build", "release", "envs"); deploy opens one of its deploys.
-// :ci, gd, Run ▾'s Builds…, History's Releases, Needs you's deploys.
+// openPipeline opens project p on Releases: on its own Releases page when it
+// is the open project, else on every project's. at opens and scrolls to a
+// folded section (openFold: "deploys", "build", "envs", "release"); deploy
+// opens one of its deploys. :ci, gd, Run ▾'s Builds…, History's Releases,
+// Needs you's deploys.
 export async function openPipeline(p, { at = "", deploy = null } = {}) {
   const one = !state.all && projectKey(state.project) === projectKey(p);
   if (state.view === "releases" && rl().open === p.id && relOne() === one && !deploy) {
-    scrollToStep(at);
+    openFold(at, { scroll: true });
     return;
   }
   await go(href({ view: "releases", relOne: one, relOpen: p.id, deploy }, p));
-  if (at && rl().open === p.id) scrollToStep(at);
+  if (at && rl().open === p.id) openFold(at, { scroll: true });
 }
 
 // ---- the list
 
 // renderReleases draws the page, when it shows.
 export function renderReleases() {
-  if (state.view !== "releases" || !$("#releases-table")) return;
+  if (state.view !== "releases" || !$("#releases-list")) return;
   const s = rl(), one = relOne(), rows = shownRows(), now = Date.now();
   fill($("#releases-tools"), one
     ? ib({ type: "button", class: "filter-chip", title: "Show every project's releases", onclick: () => setReleasesScope(false) }, "grid", "All projects")
@@ -184,23 +186,19 @@ export function renderReleases() {
   const empty = $("#releases-empty");
   empty.hidden = !s.loaded || rows.length > 0;
   if (!empty.hidden) fill(empty, ...emptyText(one));
-  const table = $("#releases-table");
-  table.hidden = !rows.length;
-  if (!rows.length) { table.replaceChildren(); return; }
-  // A redraw keeps the focus on the same button.
-  const focused = table.contains(document.activeElement) ? document.activeElement.dataset.focus : "";
-  const envs = envColumns(rows);
-  const branches = new Set(rows.filter((r) => r.build).map((r) => r.branch).filter(Boolean));
-  table.replaceChildren(
-    h("thead", {}, h("tr", {},
-      h("th", { scope: "col", class: "rel-project" }, "Project"),
-      h("th", { scope: "col", class: "rel-build" }, branches.size === 1 ? `Build (${[...branches][0]})` : "Build"),
-      h("th", { scope: "col", class: "rel-unreleased" }, "Unreleased"),
-      ...envs.map((n) => h("th", { scope: "col", class: "rel-env" }, n)),
-      h("th", { scope: "col", class: "rel-envs-short" }, "Environments"),
-      h("th", { scope: "col", class: "rel-action" }, h("span", { class: "sr-only" }, "Next step")))),
-    h("tbody", {}, ...rows.map((r) => rowEl(r, envs, now))));
-  if (focused) table.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  const list = $("#releases-list");
+  list.hidden = !rows.length;
+  redraw(list, ...groupRows(rows, now).map((g) => h("section", { class: "rel-group", "data-group": g.key, "aria-labelledby": `rel-group-${g.key}` },
+    h("h3", { class: "rel-group-head", id: `rel-group-${g.key}` }, g.title),
+    h("ul", { class: "rel-rows" }, ...g.rows.map((r) => rowEl(r, now))))));
+}
+
+// redraw fills el with kids, and gives back the focus to the control it was
+// on (by its data-focus).
+function redraw(el, ...kids) {
+  const focused = el.contains(document.activeElement) ? document.activeElement.dataset.focus : "";
+  fill(el, ...kids);
+  if (focused) el.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
 function emptyText(one) {
@@ -211,74 +209,38 @@ function emptyText(one) {
     return [h("p", { class: "empty-title" }, "Every project is hidden"), h("p", {}, "Tick a project under Projects above to show it."),
       h("div", { class: "empty-actions" }, ib({ class: "btn primary", onclick: () => showEvery(renderReleases) }, "eye", "Show every project"))];
   }
-  return [h("p", { class: "empty-title" }, "No releases yet"), h("p", {}, "Projects with a GitHub repository or environments (Project settings → Deploy) show here: their build, what isn't released yet and what is live where.")];
+  return [h("p", { class: "empty-title" }, "No releases yet"), h("p", {}, "Projects with a GitHub repository or environments (Project settings → Deploy) show here: what is live, what waits and what to do next.")];
 }
 
-// rowEl is row r's table row: envs are the page's environment columns. A
-// phone shows the project, the build, the environments in one line and
-// the button (style.css).
-function rowEl(r, envs, now) {
+// rowEl is row r in the list: the project, its sentence and its button.
+function rowEl(r, now) {
   const p = projectOf(r), key = r.project_id, name = p?.name || r.name, s = rl();
-  const sel = key === (s.open || s.sel);
-  const byName = new Map(r.environments.map((e) => [e.name, e]));
-  return h("tr", {
-    class: `rel-row${sel ? " selected" : ""}`, "data-key": key, style: p?.color ? `--project: ${p.color}` : null,
-    // The whole row opens the pane; its buttons and links do their own thing.
+  const st = rowStatus(r, now);
+  return h("li", {
+    class: `rel-row${key === (s.open || s.sel) ? " selected" : ""}`, "data-key": key, style: p?.color ? `--project: ${p.color}` : null,
+    // The whole row opens the pane; its buttons do their own thing.
     onclick: (e) => { if (!e.target.closest("button, a")) openReleaseRow(key).catch(fail); },
   },
-  h("th", { scope: "row", class: "rel-project" },
-    h("button", {
-      type: "button", class: "rel-open", "data-focus": `${key}:open`, "aria-controls": "release-detail",
-      "aria-current": s.open === key ? "true" : null, title: `Open ${name}'s pipeline`, onclick: () => openReleaseRow(key).catch(fail),
-    }, p ? projectIcon(p, h("span", { class: "side-project-icon rel-icon", "aria-hidden": "true" })) : null, h("span", { class: "rel-name" }, name))),
-  h("td", { class: "rel-build" }, buildCell(r, now)),
-  h("td", { class: "rel-unreleased" }, unreleasedCell(r)),
-  ...envs.map((n) => h("td", { class: "rel-env" }, envCell(byName.get(n), now))),
-  // A phone's line of every environment, in place of the columns (and the
-  // list's beside an open pane).
-  h("td", { class: "rel-envs-short" }, r.environments.length ? envSummary(r, now) : null),
-  h("td", { class: "rel-action" }, actionsEl(r, p, "row")));
-}
-
-// buildCell is the build's dot and words, a link to the run on GitHub.
-function buildCell(r, now) {
-  const b = r.build;
-  if (!b) return h("span", { class: "rel-none", title: "Dash doesn't follow this project's builds: it has no GitHub repository" }, "—");
-  const kids = [h("span", { class: `rel-dot b-${b.state}`, "aria-hidden": "true" }), h("span", {}, buildText(b, now))];
-  const title = `${BUILD_LABEL[b.state] || b.state} on ${r.branch || "the default branch"}${b.sha ? ` at ${shortSHA(b.sha)}` : ""}${b.at ? `, ${dateTimeText(b.at)}` : ""}${b.note ? `: ${b.note}` : ""}`;
-  return webURL(b.url)
-    ? h("a", { class: "rel-build-state", href: b.url, target: "_blank", rel: "noopener", title, "data-focus": `${r.project_id}:build` }, ...kids)
-    : h("span", { class: "rel-build-state", title }, ...kids);
-}
-
-function unreleasedCell(r) {
-  const text = unreleasedText(r.unreleased);
-  if (!text) return h("span", { class: "rel-none" }, "—");
-  const tag = r.unreleased.tag;
-  return h("span", { class: "rel-unreleased-n", title: tag ? `Since ${tag}` : "No release tag yet" }, text);
-}
-
-// envCell is what is live on environment e (bold) and, under it, its state.
-function envCell(e, now) {
-  if (!e) return null;
-  return [
-    h("strong", { class: "rel-version", title: e.commit ? `Commit ${shortSHA(e.commit)}` : null }, e.version || "—"),
-    h("span", { class: `rel-state t-${ENV_TONE[e.state] || "none"}`, title: e.live_since ? `Live since ${dateTimeText(e.live_since)}` : null }, envStateText(e, now)),
-  ];
+  h("button", {
+    type: "button", class: "rel-open", "data-focus": `${key}:open`, "aria-controls": "release-detail",
+    "aria-current": s.open === key ? "true" : null, title: `Open ${name}`, onclick: () => openReleaseRow(key).catch(fail),
+  }, p ? projectIcon(p, h("span", { class: "side-project-icon rel-icon", "aria-hidden": "true" })) : null, h("span", { class: "rel-name" }, name)),
+  h("p", { class: `rel-text${st.tone ? ` t-${st.tone}` : ""}`, title: r.build?.note || null }, h("span", { class: "rel-dot", "aria-hidden": "true" }), h("span", {}, st.text)),
+  actionsEl(r, p, "row"));
 }
 
 // ---- the actions
 
-const NEXT_ICON = { fix_build: "wand", approve: "check", deploy: "rocket", promote: "push", release: "tag" };
+const NEXT_ICON = { fix_build: "wand", see_deploy: "eye", approve: "check", deploy: "rocket", promote: "push", release: "tag" };
 
-// actionsEl is row r's main button (its next_action) and its … menu. where
+// actionsEl is row r's main button (its next step) and its … menu. where
 // names them apart for the focus across redraws (the row's, the pane's).
 function actionsEl(r, p, where) {
   if (!p) return null;
-  const next = r.next_action || { kind: "none" }, key = r.project_id;
+  const next = rowStep(r), key = r.project_id;
   const label = nextLabel(next);
   const main = label ? ib({
-    type: "button", class: `btn small${next.kind === "fix_build" ? " danger" : " primary"} rel-main`, title: nextTitle(next), "data-focus": `${key}:${where}:main`,
+    type: "button", class: "btn small primary rel-main", title: nextTitle(next), "data-focus": `${key}:${where}:main`,
     onclick: attempt((e) => busy(e.currentTarget, () => runNext(r, p, next))),
   }, NEXT_ICON[next.kind], label) : null;
   const groups = menuGroups(r, p);
@@ -293,6 +255,7 @@ function runNext(r, p, next) {
   switch (next.kind) {
     case "fix_build": return investigateBuild(p);
     case "approve": return approve(p, r.environments.find((e) => e.deploy === next.deploy) || { name: next.environment, deploy: next.deploy, deploy_version: next.version });
+    case "see_deploy": return openPipeline(p, { deploy: next.deploy });
     case "deploy": return deployFrom(p, next.environment, next.version);
     case "promote": return deployFrom(p, next.environment, "@promote");
     case "release": return newRelease(p);
@@ -300,7 +263,7 @@ function runNext(r, p, next) {
 }
 
 // deployFrom is the row's Deploy to X and Promote to Y: the one place to
-// deploy, environment env's Deploy… in the pipeline, opens with want (a
+// deploy, environment env's Deploy… in the project's pane, opens with want (a
 // release tag, or "@promote") chosen.
 async function deployFrom(p, env, want) {
   if (!await openReleaseRow(p.id, { at: `env:${env}` })) return;
@@ -314,18 +277,18 @@ function approve(p, e) {
   return decide(d, true, { prefix: p.prefix || "", onDecided: () => loadReleases().catch(() => {}) });
 }
 
-// newRelease is the pipeline's Release section: a tag on the tip of p's
+// newRelease is New release in p's pane: a tag on the tip of p's
 // default branch.
 const newRelease = (p) => openReleaseRow(p.id, { at: "release" });
 
-// openDeploys is the pipeline's Environments, where Deploy… and Roll back are.
-const openDeploys = (p) => openReleaseRow(p.id, { at: "envs" });
+// openDeploys is Deploys and rollback in p's pane, where Deploy… is.
+const openDeploys = (p) => openReleaseRow(p.id, { at: "deploys" });
 
 // menuGroups are row r's … menu: the build's actions, each environment's
-// approval, then a new release and the Environments (where Deploy… is, a
-// promotion too). The main button's own action isn't repeated.
+// approval, then a new release and the deploys (where Deploy… is, a
+// promotion and Roll back too). The main button's own action isn't repeated.
 function menuGroups(r, p) {
-  const b = r.build, next = r.next_action || { kind: "none" };
+  const b = r.build, next = rowStep(r);
   const run = (fn) => attempt(fn);
   const build = [];
   if (b?.state === "failed" && next.kind !== "fix_build") build.push(["wand", "Ask Claude to fix it", run(() => investigateBuild(p))]);
@@ -339,17 +302,17 @@ function menuGroups(r, p) {
   }
   const more = [];
   if (p.remote_url && next.kind !== "release") more.push(["tag", "New release…", run(() => newRelease(p))]);
-  if (r.environments.length) more.push(["rocket", "Deploy…", run(() => openDeploys(p)), { note: "Environments" }]);
+  if (r.environments.length) more.push(["rocket", "Deploy…", run(() => openDeploys(p))]);
   return [build, envs, more];
 }
 
-// ---- the pane: the project's pipeline
+// ---- the pane: one project
 
 const relPane = detailPane({
   pane: () => $("#release-detail"),
   background: () => detailBackground(), // read when called: detail.js and this module are in an import cycle
   isOpen: () => !!rl().open,
-  rowFor: (key) => $(`#releases-table tr[data-key="${CSS.escape(key)}"] .rel-open`),
+  rowFor: (key) => $(`#releases-list [data-key="${CSS.escape(key)}"] .rel-open`),
   onHidden: () => $(".app").classList.remove("release-pane"),
   onViewport: () => renderReleasePane(),
 });
@@ -360,9 +323,9 @@ const openedRow = () => rl().list.find((r) => r.project_id === rl().open) || nul
 // releaseOpen is the project whose pane is open, if one is.
 export const releaseOpen = () => relState?.open || null;
 
-// openReleaseRow opens project key's pipeline. moved: j/k moved on to it,
-// so focus goes along only if it was in the pane. at scrolls to a section
-// (scrollToStep). False: the page doesn't show that project.
+// openReleaseRow opens project key's pane. moved: j/k moved on to it,
+// so focus goes along only if it was in the pane. at opens a
+// folded section (openFold). False: the page doesn't show that project.
 export async function openReleaseRow(key, { moved = false, at = "" } = {}) {
   if (!rl().loaded) await loadReleases();
   const row = shownRows().find((r) => r.project_id === key);
@@ -376,16 +339,17 @@ export async function openReleaseRow(key, { moved = false, at = "" } = {}) {
   $(".app").classList.add("release-pane"); // the list narrows (style.css)
   renderReleases();
   if (!again) {
+    resetFolds();
     showPipeline(p, row);
     deploysPane(p)?.catch(() => {});
   }
   renderReleasePane();
   if (!again) $("#rd-body").scrollTop = 0;
-  $(`#releases-table tr[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
+  $(`#releases-list [data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
   changed("push");
   // Close, not the main button: Enter again mustn't act (queue a fix, approve).
   if ((!moved || inPane) && !again) $("#rd-close").focus({ preventScroll: true });
-  if (at) scrollToStep(at);
+  if (at) openFold(at, { scroll: true });
   return true;
 }
 
@@ -401,59 +365,95 @@ export function closeReleaseRow() {
 }
 $("#rd-close").addEventListener("click", closeReleaseRow);
 
-// renderReleasePane draws the open pipeline's head (its row's buttons) and
-// strip, and tells the sections what changed.
+// renderReleasePane draws the open project's pane: what is live, the
+// changes waiting, the next step; and tells the sections what changed.
 function renderReleasePane() {
   const r = openedRow();
   if (!r || $("#release-detail").hidden) return;
-  const p = projectOf(r);
+  const p = projectOf(r), now = Date.now();
   $("#rd-title").textContent = p?.name || r.name;
   fill($("#rd-meta"), r.branch ? h("span", {}, "Default branch ", h("code", {}, r.branch)) : null);
-  const actions = $("#rd-actions");
-  const focused = actions.contains(document.activeElement) ? document.activeElement.dataset.focus : "";
-  fill(actions, actionsEl(r, p, "pane"));
-  actions.hidden = !actions.querySelector("button");
-  if (focused) actions.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-  renderStrip(r);
+  $("#rd-live").hidden = !r.environments.length;
+  fill($("#rd-live-list"), ...r.environments.map((e) => h("li", { "data-env": e.name },
+    h("span", { class: "rel-live-env" }, e.name),
+    e.version ? h("strong", { class: "rel-live-version", title: e.commit ? `Commit ${shortSHA(e.commit)}` : null }, e.version) : h("span", { class: "hint" }, "nothing live yet"),
+    e.version && e.live_since ? h("time", { class: "hint", datetime: e.live_since, title: dateTimeText(e.live_since) }, `since ${agoText(e.live_since, now)}`) : null)));
+  const st = paneStatus(r, now);
+  redraw($("#rd-next-body"),
+    h("p", { class: `rel-text${st.tone ? ` t-${st.tone}` : ""}` }, st.tone ? h("span", { class: "rel-dot", "aria-hidden": "true" }) : null, h("span", {}, st.text)),
+    actionsEl(r, p, "pane"));
   if (p) showPipeline(p, r);
+  renderChanges();
+  renderFolds();
 }
 
-// ---- the strip: main (3 new) → 1.4.0 built → staging live → production 1 behind
+// renderChanges draws the changes no release has yet: how many, and their
+// subjects, the first few until the rest are asked for. The summary counts
+// them; the release form's read lists them (pipeline.js: pl.changes), and
+// counts them too when it knows a newer release than the summary.
+const FIRST_CHANGES = 5;
+export function renderChanges() {
+  const r = openedRow(), p = r && projectOf(r);
+  if (!r || $("#release-detail").hidden) return;
+  const c = pl.changes, u = r.unreleased;
+  const read = c && !c.error ? c : null;
+  const n = u?.commits != null && (!read || read.previous === (u.tag || "")) ? u.commits : read?.since ?? null;
+  const none = read ? !read.previous : !!u?.counted && !u.tag;
+  $("#rd-changes").hidden = !p?.remote_url && !u || !!c?.error && n == null && !none;
+  $("#rd-changes-head").textContent = none ? "No release yet" : n == null ? "Changes" : changesText(r, n) || "No changes waiting";
+  const list = n ? read?.list || [] : [];
+  const shown = pl.allChanges ? list : list.slice(0, FIRST_CHANGES);
+  const more = Math.max(n || 0, list.length) - FIRST_CHANGES;
+  const unlisted = pl.allChanges ? n - list.length : 0;
+  redraw($("#rd-changes-body"),
+    none ? h("p", { class: "hint" }, `The first release has everything on ${r.branch || "the default branch"}.`)
+      : n == null || n && !c ? h("p", { class: "hint" }, "Reading the changes…") : null,
+    shown.length ? h("ul", { class: "rel-changes" }, ...shown.map((x) => h("li", {}, h("span", {}, x.subject), " ", h("code", { class: "hint" }, shortSHA(x.sha))))) : null,
+    unlisted > 0 && shown.length ? h("p", { class: "hint" }, `and ${unlisted} older`) : null,
+    list.length > FIRST_CHANGES ? h("button", { type: "button", class: "link", "data-focus": "changes:more", "aria-expanded": String(!!pl.allChanges),
+      onclick: () => { pl.allChanges = !pl.allChanges; renderChanges(); } }, pl.allChanges ? "Show fewer" : `${more} more`) : null);
+}
 
-// renderPipelineStrip draws the open pipeline's strip again: its release
-// build changed (pipeline.js).
-export function renderPipelineStrip() {
+// ---- the folded sections
+
+// FOLDS are the pane's folded sections, by the name links use (openFold).
+const FOLDS = { deploys: "#rd-deploys", build: "#rd-build", envs: "#rd-envs", release: "#rd-release" };
+const foldEl = (name) => $(FOLDS[name]);
+// The sections the user has opened or closed: renderFolds leaves them be.
+const toggled = new Set();
+for (const name of Object.keys(FOLDS)) $("summary", foldEl(name)).addEventListener("click", () => toggled.add(name));
+
+// resetFolds closes them all: the pane opens on another project.
+function resetFolds() {
+  toggled.clear();
+  for (const name of Object.keys(FOLDS)) foldEl(name).open = false;
+}
+
+// renderFolds opens the sections in which something failed or needs the
+// user. It never closes one, nor touches one the user has toggled.
+export function renderFolds() {
   const r = openedRow();
-  if (r && !$("#release-detail").hidden) renderStrip(r);
+  if (!r) return;
+  const why = { ...foldReasons(r), envs: dp.project?.id === r.project_id && dp.envs.some((e) => e.warning) };
+  for (const [name, reason] of Object.entries(why)) if (reason && !toggled.has(name)) foldEl(name).open = true;
 }
 
-// renderStrip draws row r's steps, each a button to its section.
-function renderStrip(r) {
-  const strip = $("#rd-strip");
-  const focused = strip.contains(document.activeElement) ? document.activeElement.dataset.step : "";
-  const steps = pipelineSteps(r, pipelineCI()?.release);
-  strip.hidden = !steps.length;
-  fill(strip, ...steps.map((st) => h("li", { class: `pipe-step${st.tone ? ` t-${st.tone}` : ""}` },
-    h("button", { type: "button", "data-step": st.key, title: stepTitle(st.key), onclick: () => scrollToStep(st.key) },
-      h("span", { class: "pipe-dot", "aria-hidden": "true" }), st.text))));
-  if (focused) strip.querySelector(`[data-step="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-}
-
-const stepTitle = (key) => key === "build" ? "Go to Build" : key === "release" ? "Go to Release" : `Go to ${key.slice(4)} under Environments`;
-
-// scrollToStep scrolls the pane to a step's section: "build", "release",
-// "envs" or "env:<name>" (that environment's card).
-function scrollToStep(key) {
-  if (!key) return;
-  const shown = (el) => el && !el.hidden && el.offsetParent !== null ? el : null;
-  const env = key.startsWith("env:") ? key.slice(4) : "";
-  const target = (env && shown($(`#env-cards [data-env="${CSS.escape(env)}"]`))) ||
-    shown($({ build: "#rd-build", release: "#rd-release" }[key] || "#rd-envs")) || shown($("#rd-envs"));
-  if (!target) return;
+// openFold opens a section because a link or a button leads to it: a name of
+// FOLDS, or "env:<name>", that environment's card under Deploys and
+// rollback. A project without deploys or environments has Environment
+// details say so instead. scroll goes to it, and lights it up a moment.
+export function openFold(at, { scroll = false } = {}) {
+  if (!at || !releaseOpen()) return;
+  const env = at.startsWith("env:") ? at.slice(4) : "";
+  let el = foldEl(env ? "deploys" : at);
+  if (!el || el.hidden) el = foldEl("envs");
+  el.open = true;
+  if (!scroll) return;
+  const target = env && $(`#env-cards [data-env="${CSS.escape(env)}"]`) || el;
   target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  target.classList.remove("pipe-flash");
+  target.classList.remove("rel-flash");
   void target.offsetWidth; // restart its highlight
-  target.classList.add("pipe-flash");
+  target.classList.add("rel-flash");
 }
 
 // ---- keys (palette.js)
@@ -461,24 +461,27 @@ function scrollToStep(key) {
 // stepRelease moves the selection n rows on (back, if negative; Infinity is
 // the last): the pane follows while it is open.
 export function stepRelease(n) {
-  const keys = shownRows().map((r) => r.project_id);
+  const keys = listedKeys();
   const cur = rl().open || rl().sel;
   const next = n === -Infinity ? keys[0] : stepCommit(keys, cur, n);
   if (!next) return;
   if (rl().open) { openReleaseRow(next, { moved: true }).catch(fail); return; }
   rl().sel = next;
   renderReleases();
-  const btn = $(`#releases-table tr[data-key="${CSS.escape(next)}"] .rel-open`);
+  const btn = $(`#releases-list [data-key="${CSS.escape(next)}"] .rel-open`);
   btn?.focus({ preventScroll: true });
-  btn?.closest("tr").scrollIntoView({ block: "nearest" });
+  btn?.closest("li").scrollIntoView({ block: "nearest" });
 }
+
+// listedKeys are the rows' projects, in the order the page lists them.
+const listedKeys = () => groupRows(shownRows()).flatMap((g) => g.rows.map((r) => r.project_id));
 
 // openSelectedRelease opens the row the selection is on (Enter).
 export function openSelectedRelease() {
-  const key = rl().sel || shownRows()[0]?.project_id;
+  const key = rl().sel || listedKeys()[0];
   if (key) openReleaseRow(key).catch(fail);
 }
 
 // releasesScroller is what Ctrl-d/u scroll on the page: the open deploy,
-// else the open pipeline.
+// else the open project.
 export const releasesScroller = () => (dp.open ? $("#dd-body") : relState?.open ? $("#rd-body") : null);

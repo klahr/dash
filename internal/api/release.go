@@ -90,6 +90,15 @@ func (s *Server) releaseCommit(ctx context.Context, p model.Project, sha string)
 	return full, nil
 }
 
+// maxReleaseChanges caps releaseInfo.Changes.
+const maxReleaseChanges = 50
+
+// releaseChange is a commit a new release would add.
+type releaseChange struct {
+	SHA     string `json:"sha"`
+	Subject string `json:"subject"`
+}
+
 // releaseInfo is what the "Tag release…" dialog shows for a commit.
 type releaseInfo struct {
 	SHA         string              `json:"sha"`
@@ -103,7 +112,11 @@ type releaseInfo struct {
 	// release only when sha is ahead of the latest one and not tagged.
 	Since   *int     `json:"since,omitempty"`
 	ShaTags []string `json:"sha_tags"`
-	Notes   string   `json:"notes"`
+	// Changes are the newest commits sha has that Previous hasn't, newest
+	// first, at most maxReleaseChanges (none without a Previous): what
+	// Releases lists as waiting.
+	Changes []releaseChange `json:"changes"`
+	Notes   string          `json:"notes"`
 	// FinalNotes are the notes of Suggestions.Final, when the latest tag
 	// is a pre-release: from the tasks merged since the last final
 	// release (Suggestions.LatestFinal), not since the pre-release.
@@ -162,6 +175,14 @@ func (sv *service) prepareRelease(ctx context.Context, p model.Project, sha stri
 				if n, _, err := g.CommitsApart(ctx, p.ID, p.Path, r.Commit, info.SHA); err == nil {
 					info.Since = &n
 				}
+			}
+		}
+	}
+	info.Changes = []releaseChange{}
+	if info.Previous != "" {
+		if cs, err := g.CommitsBetween(ctx, p.ID, p.Path, "refs/tags/"+info.Previous, info.SHA, time.Time{}); err == nil {
+			for _, c := range cs[:min(len(cs), maxReleaseChanges)] {
+				info.Changes = append(info.Changes, releaseChange{SHA: c.SHA, Subject: c.Subject})
 			}
 		}
 	}

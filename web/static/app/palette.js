@@ -97,7 +97,7 @@ function paletteCommands() {
     ["Goals", "target", go("goals"), "go", "goal coordinator plan progress budget"],
     ["Code: Files", "code", go("files"), "gf", "files browse edit source code tree editor"],
     ["Needs you", "inbox", go("needs"), "gi", "needs you inbox waiting review reviews approve questions answer permissions failed retry all projects"],
-    ["Releases", "rocket", showReleases, "gr", "releases builds ci deploys environments promote approve release tag version pipeline all projects"],
+    ["Releases", "rocket", showReleases, "gr", "releases builds ci deploys environments promote approve release tag version all projects"],
     ["Planning", "plan", go("planning"), "gp", "plan roadmap product owner cards ideas planned"],
     ["Switch project", "repo", openProjects, "p", "projects"],
     p && starsOn() && [isStarred(p) ? "Unstar project" : "Star project", "star", () => toggleStar(p), "", "favorite favourite pin sidebar starred"],
@@ -106,14 +106,14 @@ function paletteCommands() {
     p && ["Project settings", "settings", openSettings, ":settings", "configure commands"],
     p?.run_command && [serve.label || "Run in checkout", serve.icon || "play", () => startProc({ kind: "web", preset: "run" }), "R", `run web server checkout ${serve.icon || ""}`],
     p?.test_command && ["Run tests", "check", () => startProc({ kind: "task", preset: "test" }), "T", "test"],
-    p && ["Pipeline: environments and deploys", "rocket", () => openPipeline(p, { at: "envs" }), "gd", "deploys deploy environments production staging live release ship promote rollback releases pipeline"],
-    p?.environments?.length && [deploy.label || "Deploy", deploy.icon || "rocket", () => openPipeline(p, { at: "envs" }), "D", `release ship environment `],
+    p && ["Deploys and environments", "rocket", () => openPipeline(p, { at: "deploys" }), "gd", "deploys deploy environments production staging live release ship promote rollback releases"],
+    p?.environments?.length && [deploy.label || "Deploy", deploy.icon || "rocket", () => openPipeline(p, { at: "deploys" }), "D", `release ship environment `],
     p && !shellBlocked(p) && ["Open a shell", "terminal", () => openShell(), "!", "terminal pty"],
     p && state.unpushed > 0 && ["Push merged work", "push", pushDone, ":push", "git"],
     p && [p.paused ? "Resume this project" : "Pause this project", p.paused ? "play" : "pause", toggleProjectPause, "", "pause stop hold tasks"],
     p && ["Clean up leftovers", "broom", cleanup, ":cleanup", "clean worktrees branches logs uploads disk"],
     p && ["Delete project…", "trash", openDeleteProject, "", "remove repo clone github"],
-    p && ["Builds", "checks", openBuilds, ":ci", "ci github actions pipeline releases retry"],
+    p && ["Builds", "checks", openBuilds, ":ci", "ci github actions releases retry"],
     (state.claudeStatus?.enabled || state.me?.user?.is_platform_admin) && ["Claude status", "spark", openClaudeStatus, "", "status.claude.com incidents outage down degraded webhook"],
     ["Status", "alert", openStatus, ":status", "health live connection origin runners previews merge queue rate limit billing sync checkouts"],
     ["Claude usage", "clock", openUsage, ":usage", "limits"],
@@ -484,7 +484,7 @@ async function runKey(k) {
       await api("DELETE", `/api/processes/${cur.id}`); toast("Stopping"); return;
     case "R": return startProc({ kind: "web", preset: "run" });
     case "T": return startProc({ kind: "task", preset: "test" });
-    case "D": return openPipeline(state.project, { at: "envs" });
+    case "D": return openPipeline(state.project, { at: "deploys" });
     case "!": return openShell();
   }
 }
@@ -559,7 +559,7 @@ async function handleNormal(k, n, hadCount) {
     case "gs": return showView("run");
     case "gh": return showView("history");
     case "go": return showView("goals");
-    case "gd": return state.project && !state.all ? openPipeline(state.project, { at: "envs" }) : showReleases();
+    case "gd": return state.project && !state.all ? openPipeline(state.project, { at: "deploys" }) : showReleases();
     case "gf": return showView("files");
     case "gp": return showView("planning");
     case "gi": return showView("needs");

@@ -46,7 +46,7 @@ git tag -a 1.2.0 -m "1.2.0"
 git push origin 1.2.0
 ```
 
-Or from the dashboard: open the Dash project's pipeline on **Releases** and use its **Release**
+Or from the dashboard: open the Dash project on **Releases** and use its **New release**
 section ([Tag a release](releases.md#tag-a-release)). The workflow runs for tags matching
 `[0-9]+.[0-9]+.[0-9]+*`, which is the project's default tag format `X.Y.Z`.
 
@@ -93,8 +93,12 @@ of changes is in each GitHub release's changelog.
 
 ### Next release
 
+- **Releases says what to do next.** Each project has one sentence and one button, those that need
+  you first. Its pane shows what is live, the changes waiting and the next step; deploys, builds,
+  environments and tagging are in folded sections below. See
+  [The Releases page](releases.md#the-releases-page).
 - **Releases replaces the Builds sheet, History → Deploys and the docs' Deploys page.** Builds,
-  tagging and environments are now on each project's pipeline on **Releases**. Old Deploys
+  tagging and environments are now in each project's pane on **Releases**. Old Deploys
   addresses open it. See [Releases](releases.md).
 - **Environments have one Source.** The old trigger, release-tag, wait-for-build and live-first
   settings are now **Source** (Main, Releases or Promote from) and **Deploys on its own**. The

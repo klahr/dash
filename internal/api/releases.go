@@ -75,6 +75,9 @@ type releaseSummary struct {
 	// Unreleased are the commits on the default branch since the last
 	// release tag; nil without a build to go by.
 	Unreleased *releaseUnreleased `json:"unreleased,omitempty"`
+	// ReleaseBuild is the build of the release tag pushed last, if Dash
+	// followed one.
+	ReleaseBuild *releaseTagBuild `json:"release_build,omitempty"`
 	// Environments are in promote-chain order: each chain from its first
 	// environment on, then any the chains leave out, in settings order.
 	Environments []releaseEnv `json:"environments"`
@@ -99,10 +102,18 @@ type releaseBuild struct {
 	URL string     `json:"url,omitempty"` // the run: the failed one, else a running one, else the newest
 }
 
+// releaseTagBuild is how a release tag's build went.
+type releaseTagBuild struct {
+	Tag   string `json:"tag"`
+	State string `json:"state"` // building, published, failed or no_build
+}
+
 // releaseUnreleased is what is on the default branch and in no release yet.
 type releaseUnreleased struct {
 	// Tag is the last release tag ("" none yet, or not looked up yet).
 	Tag string `json:"tag,omitempty"`
+	// Counted: Tag was looked up, so "" means there is none yet.
+	Counted bool `json:"counted,omitempty"`
 	// Commits counts the build's commit's commits since Tag; nil until
 	// counted (the count is made in the background).
 	Commits *int `json:"commits"`
@@ -202,11 +213,14 @@ func (s *Server) releaseSummaryOf(sv *service, p model.Project, deploys []model.
 		_, err := s.mayDecide(sv.c, p, d, true)
 		return err == nil
 	}
-	sha := ""
+	ask := countsAsk{Pairs: livePairs(p, in.Deploys), Live: liveCommits(p, in.Deploys)}
 	if in.CI != nil {
-		sha = in.CI.SHA
+		ask.SHA = in.CI.SHA
+		if in.CI.Release != nil {
+			ask.Release = in.CI.Release.Tag
+		}
 	}
-	in.Counts = s.relCounts.get(s, p, sha, livePairs(p, in.Deploys), now)
+	in.Counts = s.relCounts.get(s, p, ask, now)
 	return buildReleaseSummary(in), true
 }
 
@@ -229,8 +243,9 @@ type releaseInput struct {
 
 // releaseGit are the git counts of a project's summary, as far as known.
 type releaseGit struct {
-	Tag      string // the last release tag ("" none, or unknown)
-	TagKnown bool   // Tag was looked up
+	Tag       string // the last release tag ("" none, or unknown)
+	TagCommit string // the commit Tag is on
+	TagKnown  bool   // Tag was looked up
 	// Since counts the commits of the build's commit since Tag (nil: unknown).
 	Since *int
 	// Pairs maps a commitPair to the commits Head has that Base hasn't.
@@ -245,7 +260,10 @@ func buildReleaseSummary(in releaseInput) releaseSummary {
 		b := summarizeBuild(*in.CI, in.History, in.Now)
 		out.Build = &b
 		if in.CI.SHA != "" {
-			out.Unreleased = &releaseUnreleased{Tag: in.Counts.Tag, Commits: in.Counts.Since}
+			out.Unreleased = &releaseUnreleased{Tag: in.Counts.Tag, Counted: in.Counts.TagKnown, Commits: in.Counts.Since}
+		}
+		if rel := in.CI.Release; rel != nil {
+			out.ReleaseBuild = &releaseTagBuild{Tag: rel.Tag, State: rel.State}
 		}
 	}
 	live := map[string]*model.Deploy{}
@@ -256,36 +274,50 @@ func buildReleaseSummary(in releaseInput) releaseSummary {
 		e := p.Environments[i]
 		out.Environments = append(out.Environments, envSummary(in, e.Name, promoteSource(p.Environments, i), live))
 	}
-	out.NextAction = nextAction(out, deployNext(p, in.Counts, live, out.Environments))
+	out.NextAction = nextAction(out, deployNext(p, in.Counts, out.ReleaseBuild, live, out.Environments))
 	return out
 }
 
 // deployNext is the deploy of the latest release tag (counts.Tag) that a
 // row suggests, if any: to the first environment, in chain order, that
-// takes release tags, doesn't deploy them on its own, takes this one (a
-// pre-release only when it includes them), runs something else, and has
-// nothing on its way. nil: none.
-func deployNext(p model.Project, counts releaseGit, live map[string]*model.Deploy, envs []releaseEnv) *releaseNext {
+// takes release tags or the default branch's commits, doesn't deploy on
+// its own, takes this one (a pre-release only when it includes them, which
+// one with source main never does), has nothing on its way, and runs
+// something that doesn't contain the release yet: never a step backwards.
+// nil: none, as when the release's own build failed (build).
+func deployNext(p model.Project, counts releaseGit, build *releaseTagBuild, live map[string]*model.Deploy, envs []releaseEnv) *releaseNext {
 	tag := counts.Tag
-	if tag == "" {
+	if tag == "" || build != nil && build.Tag == tag && build.State == ci.ReleaseFailed {
 		return nil
 	}
 	f, err := release.ParseFormat(p.TagFormat)
 	pre := err == nil && f.IsPre(tag)
 	for _, re := range envs {
 		e, ok := p.Environment(re.Name)
-		if !ok || !e.TakesReleasesOnly() || e.AutoDeploy || pre && !e.IncludePrereleases {
+		if !ok || e.PromotesFrom() != "" || e.AutoDeploy || pre && !(e.TakesReleasesOnly() && e.IncludePrereleases) {
 			continue
 		}
 		if re.State != relEnvUpToDate && re.State != relEnvNone && re.State != relEnvFailed {
 			continue
 		}
-		if l := live[e.Name]; l != nil && (l.Tag == tag || versionOf(*l) == tag) {
+		if l := live[e.Name]; l != nil && (l.Tag == tag || versionOf(*l) == tag || containsTag(counts, l.Commit, !e.TakesReleasesOnly())) {
 			continue
 		}
 		return &releaseNext{Kind: relActDeploy, Environment: e.Name, Version: tag}
 	}
 	return nil
+}
+
+// containsTag reports whether commit has the last release tag's commit in
+// its history. Not counted yet (or git couldn't), it is unknown.
+func containsTag(counts releaseGit, commit string, unknown bool) bool {
+	if commit != "" && commit == counts.TagCommit {
+		return true
+	}
+	if n, ok := counts.Pairs[commitPair{Base: commit, Head: counts.TagCommit}]; ok && n >= 0 {
+		return n == 0
+	}
+	return unknown
 }
 
 // liveDeployOf is the deploy live among deploys (newest first), if any.
@@ -397,6 +429,37 @@ func livePairs(p model.Project, deploys map[string][]model.Deploy) []commitPair 
 		cur, src := liveDeployOf(deploys[e.Name]), liveDeployOf(deploys[from])
 		if from != "" && cur != nil && src != nil && gitops.IsSHA(cur.Commit) && gitops.IsSHA(src.Commit) && cur.Commit != src.Commit {
 			out = append(out, commitPair{Base: cur.Commit, Head: src.Commit})
+		}
+	}
+	return out
+}
+
+// liveCommits are the commits live on p's environments that a deploy of
+// the last release may be suggested to (deployNext): how far the release
+// is ahead of each is counted.
+func liveCommits(p model.Project, deploys map[string][]model.Deploy) []string {
+	var out []string
+	for _, e := range p.Environments {
+		if e.PromotesFrom() != "" || e.AutoDeploy {
+			continue
+		}
+		if l := liveDeployOf(deploys[e.Name]); l != nil && gitops.IsSHA(l.Commit) && !slices.Contains(out, l.Commit) {
+			out = append(out, l.Commit)
+		}
+	}
+	return out
+}
+
+// withTagPairs adds to pairs those of the release tag's commit against each
+// of live, the commits environments run.
+func withTagPairs(pairs []commitPair, live []string, tagCommit string) []commitPair {
+	out := slices.Clone(pairs)
+	if !gitops.IsSHA(tagCommit) {
+		return out
+	}
+	for _, c := range live {
+		if pr := (commitPair{Base: c, Head: tagCommit}); c != tagCommit && !slices.Contains(out, pr) {
+			out = append(out, pr)
 		}
 	}
 	return out
@@ -595,45 +658,62 @@ type releaseCounts struct {
 }
 
 type releaseGitEntry struct {
-	key  string // the build's commit and the tag format Tag and Since are of
+	key  string // the countsAsk.key Tag and Since are of
 	at   time.Time
 	git  releaseGit
 	done bool // Tag and Since were counted for key
 }
 
-// get is what is known of p's counts, for build commit sha and the live
-// pairs; whatever is missing or old is counted in the background, and a
-// releases.updated event says when it changed.
-func (c *releaseCounts) get(s *Server, p model.Project, sha string, pairs []commitPair, now time.Time) releaseGit {
-	key := sha + " " + p.TagFormat
+// countsAsk is what a project's summary needs counted.
+type countsAsk struct {
+	SHA string // the build's commit
+	// Release is the release tag Dash follows the build of: a new one means
+	// the last release tag is another now.
+	Release string
+	Pairs   []commitPair
+	// Live are commits to count the last release tag against.
+	Live []string
+}
+
+// key is what the last release tag, and the commits since, depend on.
+func (a countsAsk) key(p model.Project) string {
+	return strings.Join([]string{a.SHA, p.TagFormat, a.Release}, " ")
+}
+
+// get is what is known of p's counts; whatever ask needs that is missing
+// or old is counted in the background, and a releases.updated event says
+// when it changed.
+func (c *releaseCounts) get(s *Server, p model.Project, ask countsAsk, now time.Time) releaseGit {
+	key := ask.key(p)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e := c.m[p.ID]
 	out := releaseGit{Pairs: map[commitPair]int{}}
 	if e.done && e.key == key {
-		out.Tag, out.TagKnown, out.Since = e.git.Tag, e.git.TagKnown, e.git.Since
+		out.Tag, out.TagCommit, out.TagKnown, out.Since = e.git.Tag, e.git.TagCommit, e.git.TagKnown, e.git.Since
 	}
 	var missing []commitPair
-	for _, pr := range pairs {
+	for _, pr := range withTagPairs(ask.Pairs, ask.Live, out.TagCommit) {
 		if n, ok := e.git.Pairs[pr]; ok {
 			out.Pairs[pr] = n
 		} else {
 			missing = append(missing, pr)
 		}
 	}
-	stale := gitops.IsSHA(sha) && (!e.done || e.key != key || now.Sub(e.at) > releaseCountsTTL)
+	stale := gitops.IsSHA(ask.SHA) && (!e.done || e.key != key || now.Sub(e.at) > releaseCountsTTL)
 	if (stale || len(missing) > 0) && !c.busy[p.ID] && (s.hub() || s.Git != nil) {
 		if c.busy == nil {
 			c.busy = map[string]bool{}
 		}
 		c.busy[p.ID] = true
-		go c.count(s, p, sha, key, pairs, stale)
+		go c.count(s, p, ask, out.TagCommit, stale)
 	}
 	return out
 }
 
-// count makes p's counts (the tag ones only when tags) and keeps them.
-func (c *releaseCounts) count(s *Server, p model.Project, sha, key string, pairs []commitPair, tags bool) {
+// count makes p's counts (the tag ones only when tags, else the tag stays
+// on tagCommit) and keeps them.
+func (c *releaseCounts) count(s *Server, p model.Project, ask countsAsk, tagCommit string, tags bool) {
 	defer func() {
 		c.mu.Lock()
 		delete(c.busy, p.ID)
@@ -642,6 +722,7 @@ func (c *releaseCounts) count(s *Server, p model.Project, sha, key string, pairs
 	ctx, cancel := context.WithTimeout(context.Background(), tagsTimeout)
 	defer cancel()
 	sv := s.as(Caller{Org: p.OrgID})
+	key := ask.key(p)
 	fresh := releaseGit{Pairs: map[commitPair]int{}}
 	counted := false
 	if tags {
@@ -649,18 +730,19 @@ func (c *releaseCounts) count(s *Server, p model.Project, sha, key string, pairs
 		if format == "" {
 			format = release.DefaultFormat
 		}
-		if got, err := sv.releaseTagsOf(ctx, p, tagsQuery{Format: format, List: true, Live: sha}); err == nil {
-			counted, fresh.TagKnown = true, true
+		if got, err := sv.releaseTagsOf(ctx, p, tagsQuery{Format: format, List: true, Live: ask.SHA}); err == nil {
+			counted, fresh.TagKnown, tagCommit = true, true, ""
 			if len(got.Tags) > 0 {
 				t := got.Tags[0] // the highest version
-				fresh.Tag = t.Tag
+				fresh.Tag, fresh.TagCommit, tagCommit = t.Tag, t.Commit, t.Commit
 				if t.Compared {
-					n := t.Behind // the commits sha has that the tag hasn't
+					n := t.Behind // the commits ask.SHA has that the tag hasn't
 					fresh.Since = &n
 				}
 			}
 		}
 	}
+	pairs := withTagPairs(ask.Pairs, ask.Live, tagCommit)
 	if len(pairs) > 0 {
 		counts := s.comparePairs(ctx, sv, p, pairs)
 		for i, n := range counts {
@@ -674,14 +756,14 @@ func (c *releaseCounts) count(s *Server, p model.Project, sha, key string, pairs
 		c.m = map[string]releaseGitEntry{}
 	}
 	old := c.m[p.ID]
-	e := releaseGitEntry{key: old.key, at: old.at, git: releaseGit{Tag: old.git.Tag, TagKnown: old.git.TagKnown, Since: old.git.Since, Pairs: fresh.Pairs}, done: old.done}
+	e := releaseGitEntry{key: old.key, at: old.at, git: releaseGit{Tag: old.git.Tag, TagCommit: old.git.TagCommit, TagKnown: old.git.TagKnown, Since: old.git.Since, Pairs: fresh.Pairs}, done: old.done}
 	if counted {
 		e.key, e.at, e.done = key, time.Now(), true
-		e.git.Tag, e.git.TagKnown, e.git.Since = fresh.Tag, fresh.TagKnown, fresh.Since
+		e.git.Tag, e.git.TagCommit, e.git.TagKnown, e.git.Since = fresh.Tag, fresh.TagCommit, fresh.TagKnown, fresh.Since
 	} else if tags {
 		e.at = time.Now() // couldn't count: wait the TTL before trying again
 		if old.key != key {
-			e.key, e.done, e.git.Tag, e.git.TagKnown, e.git.Since = key, true, "", false, nil
+			e.key, e.done, e.git.Tag, e.git.TagCommit, e.git.TagKnown, e.git.Since = key, true, "", "", false, nil
 		}
 	}
 	for pr, n := range old.git.Pairs { // keep what was asked again but not counted now
@@ -689,7 +771,7 @@ func (c *releaseCounts) count(s *Server, p model.Project, sha, key string, pairs
 			e.git.Pairs[pr] = n
 		}
 	}
-	changed := e.git.Tag != old.git.Tag || !sameCount(e.git.Since, old.git.Since) || len(e.git.Pairs) != len(old.git.Pairs)
+	changed := e.git.Tag != old.git.Tag || e.git.TagCommit != old.git.TagCommit || !sameCount(e.git.Since, old.git.Since) || len(e.git.Pairs) != len(old.git.Pairs)
 	for pr, n := range e.git.Pairs {
 		if m, ok := old.git.Pairs[pr]; !ok || m != n {
 			changed = true

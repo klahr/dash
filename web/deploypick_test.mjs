@@ -3,20 +3,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { candidateChoice, deployButtonText, envChains, productionLike, releaseButtonText, releaseTargets } from "./static/deploypick.js";
-
-test("the promote chain follows promote_to from where nothing promotes", () => {
-  const env = (name, to = "", from = "") => ({ name, policy: { promote_to: to, promote_from: from } });
-  const names = (envs) => envChains(envs).map((c) => c.map((e) => e.name));
-  assert.deepEqual(names([env("dev", "staging"), env("staging", "production", "dev"), env("production", "", "staging")]), [["dev", "staging", "production"]]);
-  // The chain is the sources: production comes after staging though it is listed first.
-  assert.deepEqual(names([env("production", "", "staging"), env("staging", "production")]), [["staging", "production"]]);
-  // Nothing is promoted: no chain; an environment outside the chain is left out.
-  assert.deepEqual(names([env("production"), env("preview")]), []);
-  assert.deepEqual(names([env("staging", "production"), env("production", "", "staging"), env("preview")]), [["staging", "production"]]);
-  // A loop has no start and is not shown.
-  assert.deepEqual(names([env("a", "b", "b"), env("b", "a", "a")]), []);
-});
+import { candidateChoice, deployButtonText, productionLike, releaseButtonText, releaseTargets } from "./static/deploypick.js";
 
 test("a new release tag deploys where each release tag does", () => {
   const approve = { needs: ["approval from an admin"] };

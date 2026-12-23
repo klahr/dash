@@ -264,7 +264,7 @@ export function closeNeed() {
 $("#nd-close").addEventListener("click", closeNeed);
 $("#nd-open").addEventListener("click", () => {
   const n = openedNeed(), p = n && projectOf(n);
-  // A deploy: over its project's pipeline on Releases.
+  // A deploy: over its project's pane on Releases.
   if (n?.deploy && p) { openPipeline(p, { deploy: n.deploy.id }).catch(fail); return; }
   if (!n?.todo || !p) return;
   // On the Board: a task opened from here would open over this page.
@@ -351,7 +351,7 @@ export function renderNeed() {
 }
 
 // renderDeployNeed draws a deploy awaiting approval: where it goes, what it
-// deploys, who asked, and Approve and Reject (the pipeline's own: the
+// deploys, who asked, and Approve and Reject (Releases' own: the
 // server listed it only for one who may approve it; it checks again). Why
 // Approve is refused now (a freeze) shows above.
 function renderDeployNeed(n) {
@@ -363,7 +363,7 @@ function renderDeployNeed(n) {
     h("span", { title: dateTimeText(n.since) }, `waiting ${waitedText(n.since)}`));
   $("#nd-open").hidden = !p;
   $("#nd-open").setAttribute("aria-label", "Open on Releases");
-  $("#nd-open").title = "Open the deploy on its project's pipeline, on Releases";
+  $("#nd-open").title = "Open the deploy on Releases";
   const actions = $("#nd-actions");
   // Rebuilt only when the deploy changes: a button busy() disabled stays so.
   const key = JSON.stringify([d.id, d.status, d.commit, d.tag]);
@@ -383,7 +383,7 @@ function renderDeployNeed(n) {
   fill($("#nd-deploy"), ...[
     p ? factRow("Project", projectName(p)) : null,
     factRow("Environment", d.environment),
-    p ? factRow("Pipeline", h("button", { type: "button", class: "link", onclick: () => openPipeline(p, { deploy: d.id }).catch(fail) }, "Open on Releases")) : null,
+    p ? factRow("Deploy", h("button", { type: "button", class: "link", onclick: () => openPipeline(p, { deploy: d.id }).catch(fail) }, "Open on Releases")) : null,
     factRow(d.tag ? "Release" : "Commit", h("code", { title: d.commit || d.ref || "" }, commitLabel(d) || "the tip of the branch"), d.subject ? ` ${d.subject}` : ""),
     d.promote ? factRow("Promoted from", d.promoted_env || "another environment") : null,
     d.prev_commit ? factRow("Replaces", h("code", {}, shortSHA(d.prev_commit))) : null,
