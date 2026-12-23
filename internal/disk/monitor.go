@@ -245,8 +245,9 @@ func (m *Monitor) measureGoCache(ctx context.Context) (path string, size uint64,
 	if err != nil || path == "" {
 		return "", 0, err
 	}
-	if m.CleanGo == nil && localrun.Allowed() {
-		// Left by a trim that Dash's end cut short.
+	if m.CleanGo == nil && localrun.Allowed() && (m.Busy == nil || !m.Busy()) {
+		// Left by a trim that Dash's end cut short. With a task running it
+		// waits for a later check.
 		if err := removeTrimmed(ctx, path); err != nil {
 			slog.Warn("runner: remove what an earlier trim of the Go build cache left", "err", err)
 		}

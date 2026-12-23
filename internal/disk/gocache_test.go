@@ -72,7 +72,18 @@ func TestCleanGoCacheMovesEntriesBeforeDeleting(t *testing.T) {
 	}
 
 	writeCacheFile(t, filepath.Join(dir, "00/new-d")) // a build since
-	m := &Monitor{GoCache: func(context.Context) (string, error) { return dir, nil }}
+	busy := true
+	m := &Monitor{
+		GoCache: func(context.Context) (string, error) { return dir, nil },
+		Busy:    func() bool { return busy },
+	}
+	if _, _, err := m.measureGoCache(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(left()) != 2 {
+		t.Errorf("deleted while a task was running: %v left", left())
+	}
+	busy = false
 	if _, size, err := m.measureGoCache(context.Background()); err != nil || size == 0 {
 		t.Fatalf("measure: size %d, %v", size, err)
 	}
@@ -81,5 +92,64 @@ func TestCleanGoCacheMovesEntriesBeforeDeleting(t *testing.T) {
 	}
 	if !exists(filepath.Join(dir, "00/new-d")) {
 		t.Error("a new entry was deleted")
+	}
+}
+
+// hookCtx calls hook each time its Err is asked for: between two deletes.
+type hookCtx struct {
+	context.Context
+	hook func()
+}
+
+func (c hookCtx) Err() error {
+	c.hook()
+	return c.Context.Err()
+}
+
+// A task that can write to the cache may swap a folder there for a link
+// after the runner listed it: what the link points to must survive.
+func TestRemoveTrimmedSwappedForLink(t *testing.T) {
+	dir, target := t.TempDir(), t.TempDir()
+	files := []string{"id_file", "00/a", "project/main.go"}
+	for _, f := range files {
+		writeCacheFile(t, filepath.Join(target, f))
+	}
+	link := filepath.Join(dir, "probe")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	first, second := filepath.Join(dir, trimmedPrefix+"0"), filepath.Join(dir, trimmedPrefix+"1")
+	writeCacheFile(t, filepath.Join(first, "00/a-d"))
+	writeCacheFile(t, filepath.Join(second, "00/b-d"))
+
+	swapped := false
+	ctx := hookCtx{context.Background(), func() {
+		if swapped {
+			return
+		}
+		swapped = true // the listing is done, the first folder is next
+		if err := os.RemoveAll(second); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(target, second); err != nil {
+			t.Error(err)
+		}
+	}}
+	if err := removeTrimmed(ctx, dir); err != nil {
+		t.Error(err)
+	}
+	if !swapped {
+		t.Fatal("the folder was never swapped")
+	}
+	for _, f := range files {
+		if !exists(filepath.Join(target, f)) {
+			t.Errorf("%s, outside the cache, was deleted", f)
+		}
+	}
+	if exists(first) || exists(second) {
+		t.Error("the trimmed folders are still there")
 	}
 }
