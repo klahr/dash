@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -97,9 +98,15 @@ func envNamedIn(t *testing.T, sum releaseSummary, name string) releaseEnv {
 	return releaseEnv{}
 }
 
+// relShip is the next action that ships version, the next after from, to env.
+func relShip(env, from, version string) releaseNext {
+	return releaseNext{Kind: relActShip, Environment: env, From: from, Version: version, Commit: relB}
+}
+
 // next_action goes, in order: a failed build, an approval the caller may
 // give, a deploy of the latest release, a promotion to an environment
-// behind, a release of commits that built; else none.
+// behind, shipping the commits that built (only tagging them, where nothing
+// takes a release); else none.
 func TestReleaseNextActionPrecedence(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -164,14 +171,14 @@ func TestReleaseNextActionPrecedence(t *testing.T) {
 		}, releaseNext{Kind: relActDeploy, Environment: "production", Version: "1.2.0"}},
 		{"not on Main when a newer commit is live: it has the release", func() releaseInput {
 			return mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
-		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		}, relShip("production", "1.2.0", "1.2.1")},
 		{"not on Main until it is counted", func() releaseInput { return mainInput(nil) },
-			releaseNext{Kind: relActRelease, From: "1.2.0"}},
+			relShip("production", "1.2.0", "1.2.1")},
 		{"not on Main when the release's commit is live, untagged", func() releaseInput {
 			in := mainInput(nil)
 			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "", time.Hour)}
 			return in
-		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		}, relShip("production", "1.2.0", "1.2.1")},
 		{"on Main with nothing live yet", func() releaseInput {
 			in := mainInput(nil)
 			delete(in.Deploys, "production")
@@ -181,29 +188,52 @@ func TestReleaseNextActionPrecedence(t *testing.T) {
 			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
 			in.Project.Environments[0].AutoDeploy = true
 			return in
-		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		}, releaseNext{Kind: relActRelease, From: "1.2.0", Version: "1.2.1", Commit: relB}},
 		{"not a pre-release on Main", func() releaseInput {
 			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
 			in.Counts.Tag = "1.3.0-rc.1"
 			return in
-		}, releaseNext{Kind: relActRelease, From: "1.3.0-rc.1"}},
+		}, relShip("production", "1.3.0-rc.1", "1.3.0")},
 		{"not a release whose build failed", func() releaseInput {
 			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 2})
 			in.CI.Release = &ci.Release{Tag: "1.2.0", State: ci.ReleaseFailed}
 			return in
-		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		}, relShip("production", "1.2.0", "1.2.1")},
 		{"never backwards where releases go either", func() releaseInput {
 			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
 			in.Project.Environments[0].Source = model.SourceReleases
 			return in
-		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		}, relShip("production", "1.2.0", "1.2.1")},
 		{"then a promotion", func() releaseInput { return relInput(relCI("success")) },
 			releaseNext{Kind: relActPromote, Environment: "production", From: "staging", Version: "1.2.0"}},
-		{"then a release", func() releaseInput {
+		{"then Ship", func() releaseInput {
 			in := relInput(relCI("success"))
 			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "1.2.0", time.Minute)}
 			return in
-		}, releaseNext{Kind: relActRelease, From: "1.2.0"}},
+		}, relShip("staging", "1.2.0", "1.2.1")},
+		{"Ship names the others that deploy releases on their own", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
+			in.Project.Environments = append(in.Project.Environments, model.Environment{Name: "beta", Source: model.SourceReleases, AutoDeploy: true})
+			in.Approvers = func(e model.Environment, _ int64) string { return "whoever for " + e.Name }
+			in.MayShip = func(e *model.Environment, sha string) string { return e.Name + " is frozen" }
+			return in
+		}, releaseNext{Kind: relActShip, Environment: "production", From: "1.2.0", Version: "1.2.1", Commit: relB, Also: []string{"beta"},
+			Approvers: "whoever for production", Blocked: "production is frozen"}},
+		{"not where each merge deploys on its own: the next that takes it", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
+			in.Project.Environments = append([]model.Environment{{Name: "dev", Source: model.SourceMain, AutoDeploy: true}}, in.Project.Environments...)
+			return in
+		}, relShip("production", "1.2.0", "1.2.1")},
+		{"no Ship while a deploy is on its way there", func() releaseInput {
+			in := mainInput(map[commitPair]int{{Base: relA, Head: relB}: 0})
+			in.Deploys["production"] = append([]model.Deploy{{ID: "d4", Environment: "production", Ref: relB, Status: model.DeployWaitingBuild, CreatedAt: relNow}}, in.Deploys["production"]...)
+			return in
+		}, releaseNext{Kind: relActNone}},
+		{"no promotion of what a deploy on its way replaces", func() releaseInput {
+			in := relInput(relCI("success"))
+			in.Deploys["staging"] = append([]model.Deploy{{ID: "d4", Environment: "staging", Ref: relB, Status: model.DeployDeploying, CreatedAt: relNow}}, in.Deploys["staging"]...)
+			return in
+		}, releaseNext{Kind: relActNone}},
 		{"no release while it builds", func() releaseInput {
 			in := relInput(relCI(""))
 			in.Deploys["production"] = []model.Deploy{relLive("d1", "production", relB, "1.2.0", time.Minute)}
@@ -218,7 +248,7 @@ func TestReleaseNextActionPrecedence(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := buildReleaseSummary(c.input()).NextAction; got != c.want {
+			if got := buildReleaseSummary(c.input()).NextAction; !reflect.DeepEqual(got, c.want) {
 				t.Errorf("next_action = %+v, want %+v", got, c.want)
 			}
 		})
@@ -301,9 +331,9 @@ func TestReleaseSummaryAwaitingApproval(t *testing.T) {
 		if prod.State != relEnvAwaiting || prod.Deploy != "d9" || prod.DeployVersion != "1.2.0" || prod.CanApprove != may {
 			t.Errorf("may %v: production = %+v", may, prod)
 		}
-		if want := map[bool]string{true: relActApprove, false: relActRelease}[may]; sum.NextAction.Kind != want {
+		if want := map[bool]string{true: relActApprove, false: relActShip}[may]; sum.NextAction.Kind != want {
 			// Not theirs to approve, and nothing else behind: what is
-			// left is releasing the 4 unreleased commits.
+			// left is shipping the 4 unreleased commits.
 			t.Errorf("may %v: next_action = %+v, want %s", may, sum.NextAction, want)
 		}
 	}

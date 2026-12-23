@@ -54,7 +54,7 @@ func (h *runnerHub) putReleaseBuild(t *testing.T, pid, tag, sha, state string, r
 // Deploy anyway. Once a newer commit is live, the card offers Roll back to
 // the one before, which deploys it again after asking; its pane shows how
 // its checks went. History's Tag release… opens New release with the commit
-// chosen: the one place to tag. On a phone's screen the panes cover the
+// chosen. On a phone's screen the panes cover the
 // page and their close buttons read Back. Project settings → Deploy lists
 // the environments to edit, with their checks and Source: with Promote from
 // ▾ an environment, promoting is the next step, and Deploy… on that one.

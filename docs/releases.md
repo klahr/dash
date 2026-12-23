@@ -5,10 +5,11 @@
 `commit → release → environments in a row`
 
 1. Work lands on the default branch. Its CI is the [build](#build).
-2. You [tag a release](#tag-a-release) in one place, **New release** on the project's Releases pane.
-3. Each [environment](#environments) deploys from its **Source**: the default branch, the release
-   tags, or what is live on the environment before it. You deploy in one place too, the
-   environment's **Deploy…**.
+2. You [ship](#ship) it: one click tags a release, waits for its build and deploys it to the first
+   environment.
+3. You promote it from there, environment by environment. Each [environment](#environments) deploys
+   from its **Source**: the default branch, the release tags, or what is live on the environment
+   before it. To deploy anything by hand, use the environment's **Deploy…**.
 
 Your own scripts do the deploying. Dash runs them on a runner, tells them what they deploy, and
 keeps a record of each deploy, so you can see what is live where.
@@ -37,11 +38,12 @@ The sentence is the most important thing, and the button is the next step:
 | **1.4.1 is waiting for your approval**            | **Approve 1.4.1**        | approves the deploy |
 | **Deploy to production failed**                   | the next step below, else **See what failed** | opens the deploy, with its log |
 | **Release build of 1.4.1 failed**                 | the next step below, else **Ask Claude to fix it** | queues a task to fix it |
-| **1.4.1 is not on production yet**                | **Deploy to production** | opens **Deploy…** with the release chosen |
+| **1.4.1 is not on production yet**                | **Deploy 1.4.1 to production** | opens **Deploy…** with the release chosen |
 | **1.4.1 is on staging, not on production yet**    | **Promote to production** | opens **Deploy…** with the promotion chosen |
-| **4 changes ready to ship**                       | **New release**          | opens the form to [tag a release](#tag-a-release) |
+| **4 changes ready to ship**                       | **Ship…**                | opens the pane at the button that [ships](#ship) them |
+| **4 changes ready to ship**, with nowhere to ship to | **Release…**          | opens the pane at the button that [tags](#tag-a-release) them |
 
-When several are true, the first in this table wins. **Deploy to** suggests the latest release for
+When several are true, the first in this table wins. **Deploy 1.4.1 to …** suggests the latest release for
 an environment that takes **Main** or **Releases** and doesn't deploy on its own. It never suggests
 going backwards: when what is live there already has the release, there is nothing to deploy. It
 suggests a pre-release only where **Include pre-releases** is on.
@@ -61,7 +63,7 @@ to bottom it shows:
 
 1. **Live**: each environment in promote order, with the version live there and since when.
 2. **The changes waiting**: how many, and the first few. Click **3 more** to see the rest.
-3. **Next step**: the same button as the row's.
+3. **Next step**: the row's button. **Ship** says here exactly what it does.
 4. Four folded sections: [Deploys and rollback](#deploy), [Builds](#build),
    [Environment details](#environments) and [New release](#tag-a-release).
 
@@ -99,28 +101,66 @@ a tag in the project's [tag format](#tag-format) is a release build, shown in **
 published or failed, and saved across restarts. Dash checks it every 15 seconds, or every 3
 minutes with a working [GitHub webhook](github-webhooks.md).
 
+## Ship
+
+When the changes on the default branch have built, the next step is **Ship**. In the list, **Ship…**
+opens the project's pane. There, the button says what one click does, such as **Ship 1.4.1 to
+production**:
+
+1. It tags the commit that built. The version is the next patch, and the notes are the Dash tasks
+   merged since the last release.
+2. It waits for the [release build](#release-builds).
+3. It deploys that commit to the environment on the button.
+
+To change the version, make a pre-release or edit the notes, click **Edit version and notes** under
+the button. It opens [New release](#tag-a-release).
+
+**Where it ships.** To the first environment with source **Main** or **Releases**. An environment
+that deploys each merge on its own is passed over: it has the changes already. Environments that
+deploy each release on their own deploy this one too, and the button names them: **Ship 1.4.1 to
+staging and beta**. With `staging` → `production`, it ships to `staging`, and the next step is
+**Promote to production**. With no environment to ship to, the button is **Release 1.4.1** and only
+tags.
+
+**Approvals.** Ship doesn't skip them. When the environment needs one, the pane says who can give it,
+under the button. The deploy then waits for it.
+
+**When you can't.** The button is disabled, and the pane says why: your role, a freeze or a
+requirement. Dash checks these again when you click, and also that the version and the commit still
+hold. If something is wrong, it says so and tags nothing. Two clicks, or two people, make one release.
+
+After the click, the row and the pane say how far it is: **Building 1.4.1**, **Waiting for
+approval**, **Deploying 1.4.1 to production**, then **1.4.1 live**. You can close the page. When the
+build or the deploy fails, they say which, with one button for what to do.
+
+A pushed tag is never deleted. If the release is tagged but can't deploy, Dash says why, and the next
+step is **Deploy 1.4.1 to production**.
+
+When no workflow runs on the tag, there is no build to wait for. Dash deploys as soon as that is
+clear: about 3 minutes after the tag, or at once for a project not on GitHub.
+
 ## Tag a release
 
 A release is a git tag in the project's [tag format](#tag-format), such as `1.4.0`. Only the
 organization's owners and admins can tag.
 
-**New release** in the project's pane is the one place to tag. It tags the tip of the default branch,
-as origin has it, or a commit you chose:
+**New release** in the project's pane is the whole form for a release. It takes the tip of the default
+branch, as origin has it, or a commit you chose:
 
 1. Pick **Patch**, **Minor** or **Major**, or type another version. Tick **Pre-release** for a
    release candidate.
 2. Edit the notes. They start out as the Dash tasks merged since the previous release, and become
    the tag's message.
 3. Read the warnings, such as a commit whose build isn't green.
-4. Press **Tag … and push**.
+4. Press **Ship 1.4.1 to staging** to tag and deploy it, as [Ship](#ship) does. Or press **Tag only**.
 
 If the default branch changes after you pick a version or edit the notes, the form keeps your choices
 and its commit, and says so. Click **Start again on the new tip** to tag the newer commit.
 
-The button names the environments the tag deploys to on its own, such as **Tag 1.4.1 · deploys to
-staging, production**. With none, it says **Tag 1.4.1 · nothing deploys**: the tag is only pushed,
-and you deploy it from an environment's **Deploy…**. Dash makes an annotated tag, pushes it, then
-follows its [release build](#release-builds).
+**Tag only** pushes the tag, and you deploy it from an environment's **Deploy…**. The environments
+that deploy each release on their own still do; the form names them. When there is nowhere to ship
+to, or a release has the commit already, the only button is **Release 1.4.1**, and it only tags. Dash
+makes an annotated tag, pushes it, then follows its [release build](#release-builds).
 
 To tag an older commit, open **History → Commits**, click the commit and choose **Tag release…**.
 It opens **New release** with that commit chosen.
@@ -138,7 +178,7 @@ Actions workflow runs on pushed tags and the format wouldn't match it, the setti
 
 A pre-release is a release candidate, such as `1.4.1-rc.1`. Dash orders tags as semver does:
 `1.4.1-rc.1` < `1.4.1-rc.10` < `1.4.1`. Tick **Pre-release** to tag one. After a pre-release, the
-choices start with **Next pre-release** and **Final release**. An environment takes pre-releases
+choices start with **Next pre-release** and **Final release**, and the final one is picked. An environment takes pre-releases
 only with **Include pre-releases**.
 
 ## Environments
@@ -247,7 +287,7 @@ environment's [source](#source) allows, newest first: commits on the default bra
 or **Promote 1.4.1 from staging**. Each shows how far it is from what the environment runs now.
 What is live there now can't be picked. Press the button, such as **Deploy 1.4.1 to staging**.
 
-The picker doesn't tag. To make a new release, tag it in **New release**, then deploy it.
+The picker doesn't tag. To make a new release and deploy it, [ship](#ship) it.
 
 Promoting deploys what is live on the environment before it: the same commit, and the same
 artifact in `DASH_ARTIFACT`. Have the script report its artifact and skip its build when
@@ -259,7 +299,9 @@ A deploy of a release tag always waits for its release build:
 
 - **Build still running**: the button reads **Deploy 1.4.1 once built**. The deploy waits as
   **Waiting for build**. It goes on once the build passes, and fails with why if the build fails,
-  if no build starts within 15 minutes, or if it runs over 6 hours.
+  or if it runs over 6 hours.
+- **No build starts**: a deploy you started, or shipped, goes on once that is clear. An environment
+  that deploys releases on its own doesn't deploy it: the deploy fails, with why.
 - **Build failed**: only admins may pick the tag, with **Deploy 1.4.1 anyway**.
 - **Build passed**, or no build known (an untagged commit, a project not on GitHub): the deploy
   goes as usual.
@@ -408,12 +450,20 @@ An environment that already had a source is left as it is. The API still reads t
 
 - `GET /api/releases`: one summary per project you can see (`?hide=<id>,<id>` leaves projects
   out): its `build`, the `unreleased` commits, the last `release_build`, `environments` in promote
-  order, and `next_action`.
+  order, and `next_action`. Its `kind` is `fix_build`, `approve`, `deploy`, `promote`, `ship`,
+  `release` or `none`. For `ship` and `release` it has the `version` and `commit` to send to `tags`,
+  for `ship` also the `environment`, the others that deploy it (`also`) and who must approve
+  (`approvers`), and `blocked` says why you can't.
   Read it again on the `ci.updated`, `deploy.updated` and `releases.updated` events.
 - `POST /api/projects/{id}/tags` with `{"bump": "minor"}` or `{"version": "1.4.0"}`, and optional
   `sha` and `notes`: tag the tip of the default branch (or `sha`) and push. This is the one way to
-  tag, and it only tags. You must be an owner or admin. The answer has the release, and in
-  `deploys` those the environments that deploy on their own queued.
+  tag. You must be an owner or admin. The answer has the release, and in `deploys` those the
+  environments that deploy on their own queued.
+  Add `"ship_to": "staging"` to [ship](#ship) it: the release is deployed there too. It needs
+  `version` and the full `sha`, not `bump`. When it can't ship, it tags nothing and answers `400`,
+  `403` or `409` with why; `409` also when the tag exists, or a release has the commit already. In
+  the answer, `deploys` starts with the deploy to `ship_to`. `ship_error` says why that one failed
+  though the tag is pushed. The old field `deploy` gets `400`.
 - `GET /api/projects/{id}/environments`: each environment with what is live, how far it is ahead of
   the others, its runners, and in `policy` what you may do there and what blocks a deploy.
 - `GET /api/projects/{id}/environments/{env}/candidates`: what a deploy there may deploy, from its

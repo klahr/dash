@@ -56,7 +56,7 @@ func TestBrowserReleasesPage(t *testing.T) {
 			"next_action": m{"kind": "fix_build", "url": "https://example.com/run/1"}},
 		// No environments.
 		{"project_id": shop, "name": "shop", "branch": "main", "build": passed, "unreleased": m{"tag": "0.2.0", "counted": true, "commits": 1},
-			"environments": []any{}, "next_action": m{"kind": "release", "from": "0.2.0"}},
+			"environments": []any{}, "next_action": m{"kind": "release", "from": "0.2.0", "version": "0.2.1", "commit": fmt.Sprintf("%040d", 1)}},
 		// A deploy the user may approve.
 		{"project_id": lib, "name": "lib", "branch": "main", "build": passed, "unreleased": m{"tag": "1.1.0", "counted": true, "commits": 0},
 			"environments": []m{{"name": "production", "version": "1.0.0", "live_since": "2026-11-30T08:00:00Z", "state": "awaiting_approval", "deploy": "d9", "deploy_version": "1.1.0", "can_approve": true}},
@@ -99,7 +99,7 @@ func TestBrowserReleasesPage(t *testing.T) {
 		[...g.querySelectorAll(".rel-name")].map((e) => e.textContent).join()).join("|") === "Needs you: app,shop,lib|In progress: blog|Up to date: wiki"`)
 	b.waitJS("one sentence each", rows+`.map((r) => r.querySelector(".rel-text").textContent).join("|") ===
 		"Build failed: test|1 change ready to ship|1.1.0 is waiting for your approval|Deploying 3.1.0 to production|2.0.0 live"`)
-	b.waitJS("at most one button each", rows+`.map((r) => r.querySelector(".rel-main")?.textContent || "").join("|") === "Ask Claude to fix it|New release|Approve 1.1.0||"`)
+	b.waitJS("at most one button each", rows+`.map((r) => r.querySelector(".rel-main")?.textContent || "").join("|") === "Ask Claude to fix it|Release…|Approve 1.1.0||"`)
 	b.waitJS("the colour bar", `getComputedStyle(`+rows+`[0]).boxShadow.includes("inset")`)
 	shot(b, "releases-wide")
 
@@ -144,8 +144,8 @@ func TestBrowserReleasesPage(t *testing.T) {
 	b.do("press Esc", chromedp.KeyEvent(kb.Escape))
 	b.waitJS("closed", `document.querySelector("#release-detail").hidden && location.pathname === "/releases"`)
 
-	// The other panes: awaiting approval, no environments (New release opens
-	// the form), nothing to do.
+	// The other panes: awaiting approval, no environments (Release 0.2.1 only
+	// tags; the link under it opens the form), nothing to do.
 	paneOf := func(what, id, ready string) {
 		t.Helper()
 		b.run("open "+what, row(id)+`.querySelector(".rel-open").click(); true`)
@@ -153,9 +153,9 @@ func TestBrowserReleasesPage(t *testing.T) {
 		shot(b, "releases-pane-"+what)
 	}
 	paneOf("approval", lib, `document.querySelector("#rd-title").textContent === "lib" && document.querySelector("#rd-next .rel-main").textContent === "Approve 1.1.0" && document.querySelector("#rd-deploys").open && !document.querySelector("#rd-build").open`)
-	paneOf("idle", wiki, `document.querySelector("#rd-title").textContent === "wiki" && document.querySelector("#rd-next .rel-text").textContent === "Nothing to do now." && !document.querySelector("#rd-next .rel-main") && !document.querySelector("#release-detail .rel-fold[open]")`)
-	paneOf("no-envs", shop, `document.querySelector("#rd-title").textContent === "shop" && document.querySelector("#rd-live").hidden && document.querySelector("#rd-deploys").hidden && document.querySelector("#rd-changes-head").textContent === "1 change ready to ship"`)
-	b.until("New release opens the form", `document.querySelector("#rd-release").open && document.querySelector("#rd-release").classList.contains("rel-flash")`, chromedp.Click(chromedp.CSS(`#rd-next .rel-main`)))
+	paneOf("idle", wiki, `document.querySelector("#rd-title").textContent === "wiki" && document.querySelector("#rd-next .rel-text").textContent === "2.0.0 live. Nothing to do now." && !document.querySelector("#rd-next .rel-main") && !document.querySelector("#release-detail .rel-fold[open]")`)
+	paneOf("no-envs", shop, `document.querySelector("#rd-title").textContent === "shop" && document.querySelector("#rd-live").hidden && document.querySelector("#rd-deploys").hidden && document.querySelector("#rd-changes-head").textContent === "1 change ready to ship" && document.querySelector("#rd-next .rel-main").textContent === "Release 0.2.1"`)
+	b.until("Edit version and notes opens the form", `document.querySelector("#rd-release").open && document.querySelector("#rd-release").classList.contains("rel-flash")`, chromedp.Click(chromedp.CSS(`#rd-next .link`)))
 	b.do("close it", chromedp.Click(chromedp.ID("rd-close")))
 	b.waitJS("closed again", `document.querySelector("#release-detail").hidden && location.pathname === "/releases"`)
 

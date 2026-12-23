@@ -4683,7 +4683,13 @@ button.goal-open:hover { border-color: var(--faint); }
 .rel-changes > li { overflow-wrap: anywhere; }
 #rd-changes-body > p { margin: 0 0 6px; }
 #rd-changes-body > .link { padding-left: 0; }
+#rd-next { position: relative; scroll-margin-top: 4px; border-radius: var(--r-s); }
+#rd-next:focus { outline: 0; } /* Ship… in the list leads here: .rel-flash shows it */
 #rd-next-body { display: grid; justify-items: start; gap: 10px; }
+#rd-next-body > .hint { margin: 0; overflow-wrap: anywhere; }
+#rd-next-body > .link { padding-left: 0; }
+#rd-next-body .rel-main { max-width: 100%; height: auto; min-height: 36px; white-space: normal; text-align: left; } /* a long Ship to … */
+#rd-next-body .rel-actions { max-width: 100%; }
 .rel-fold { position: relative; padding: 4px 0; border-top: 1px solid var(--line); scroll-margin-top: 4px; }
 .rel-fold[hidden] { display: none; }
 .rel-fold[open] { padding-bottom: var(--sp-4); }

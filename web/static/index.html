@@ -795,10 +795,10 @@
          Approve and Reject and what it deploys (app/needs.js). -->
     <!-- A project on Releases: beside the list on desktop, full screen with Back on a phone
          (app/releasesview.js). What is live on each environment, the changes waiting and the next
-         step (the row's button), then folded sections: Deploys and rollback (Deploy…, the one place
+         step (Ship, with what it does on its button), then folded sections: Deploys and rollback (Deploy…, the one place
          to deploy or promote, Roll back, Approve, the deploys: app/deploys.js), Builds (the default
          branch's runs, Retry, Ask Claude to fix it: app/pipeline.js), Environment details, and New
-         release (the one place to tag: the branch's tip, or the commit History's Tag release…
+         release (Ship's whole form, version and notes, and Tag only: the branch's tip, or the commit History's Tag release…
          chose: app/releases.js, app/releaseform.js). A deploy opens in #deploy-detail over it. -->
     <aside class="detail release-detail" id="release-detail" hidden aria-labelledby="rd-title">
       <header class="detail-head">
@@ -817,7 +817,7 @@
           <h3 class="commit-files-head" id="rd-changes-head"></h3>
           <div id="rd-changes-body"></div>
         </section>
-        <section class="rel-part" id="rd-next" aria-labelledby="rd-next-head">
+        <section class="rel-part" id="rd-next" tabindex="-1" aria-labelledby="rd-next-head">
           <h3 class="commit-files-head" id="rd-next-head">Next step</h3>
           <div id="rd-next-body"></div>
         </section>
@@ -860,9 +860,9 @@
               <!-- Version and notes: app/releaseform.js -->
               <div id="rr-fields"></div>
               <div class="release-deploys-to" id="rr-deploys-to" aria-live="polite" hidden></div>
-              <p class="hint">Pushing the tag starts the repository's release workflow.</p>
               <div class="rel-buttons">
                 <button class="btn primary release-push" type="submit" id="rr-ok" data-icon="tag" disabled>Tag and push</button>
+                <button class="btn" type="submit" id="rr-tag" data-icon="tag" hidden>Tag only</button>
               </div>
             </div>
           </form>

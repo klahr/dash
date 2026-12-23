@@ -1,6 +1,6 @@
-// What an environment's Deploy… picker offers (app/deploys.js), and where a
-// new release tag deploys (app/releaseform.js). It reads only environment
-// and candidate records and imports nothing, so Node tests can load it.
+// What an environment's Deploy… picker offers (app/deploys.js). It reads only
+// environment and candidate records and imports nothing, so Node tests can
+// load it. Where a new release deploys is releaselogic.js's shipPlan.
 
 export const ROLE_WORD = { member: "members", admin: "admins", owner: "owners" };
 
@@ -11,39 +11,6 @@ export const needsApproval = (e) => !!e?.policy?.needs?.some((n) => n.startsWith
 // lands there: a deploy to it needs an approval, or it is named like
 // production ("production", "prod", "prod-eu"). Dash has no "protected" flag.
 export const productionLike = (e) => needsApproval(e) || /^prod(uction)?\b/i.test(e?.name || "");
-
-// releaseTargets says where pushing a new release tag deploys on its own,
-// as releaseDeploys on the server does it: each environment that deploys
-// each release tag on its own (source "releases" and auto_deploy; a
-// pre-release, pre, only with include_prereleases), once its release build
-// passes. envs as GET …/environments has them, in their order. targets are
-// { name, prod, approval }; skipped names the environments that don't
-// include pre-releases, which a pre-release skips.
-export function releaseTargets(envs, { pre = false } = {}) {
-  const onRelease = (e) => e.source === "releases" && e.auto_deploy;
-  const onTag = (e) => onRelease(e) && !(pre && !e.include_prereleases);
-  const targets = [], skipped = [];
-  for (const e of envs || []) {
-    if (onTag(e)) {
-      targets.push({ name: e.name, prod: productionLike(e), approval: needsApproval(e) });
-    } else if (onRelease(e)) {
-      skipped.push(e.name);
-    }
-  }
-  return { targets, skipped };
-}
-
-// releaseButtonText is the label of the button that pushes release tag
-// (tag "" while none is picked) to targets (releaseTargets'): "Tag 1.4.1 ·
-// deploys to staging, production", or "Tag 1.4.1 · nothing deploys". More
-// than three are counted past the second.
-export function releaseButtonText(tag, targets) {
-  const head = tag ? `Tag ${tag}` : "Tag";
-  if (!targets?.length) return `${head} · nothing deploys`;
-  const names = targets.map((t) => t.name);
-  const list = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
-  return `${head} · deploys to ${list}`;
-}
 
 // candidateChoice says how Deploy's picker offers candidate c (GET
 // …/environments/{env}/candidates) to someone who may deploy there:

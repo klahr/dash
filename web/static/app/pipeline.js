@@ -20,9 +20,9 @@ import { openPipeline, renderChanges } from "./releasesview.js";
 // form's own read lists (pl.changes). Builds is the default branch's builds on GitHub Actions:
 // the runs, newest first, a running one with its progress and how long it
 // has left, the latest release tag's build, Retry and Ask Claude to fix
-// it. "Build" is only this: CI, and the release build. New release is the one
-// place to tag a release (releases.js's form): the tip of the default
-// branch, or a commit History's Tag release… chose (pl.pick). Deploying is
+// it. "Build" is only this: CI, and the release build. New release is the
+// whole form to ship a release, or only tag it (releases.js): the tip of the
+// default branch, or a commit History's Tag release… chose (pl.pick). Deploying is
 // Deploys and rollback's (deploys.js). The project may be any of this
 // Dash's, not only the open one: what is read here is its own (pl), and
 // its ci.updated events keep it current.
@@ -34,6 +34,9 @@ const RELEASE_LABEL = { building: "building", published: "published", failed: "f
 // (the next release's), and the pane's row reads the news.
 const release = releaseSection({ onPushed: (_out, p) => { if (pl.project === p) { pl.pick = null; showRelease(p, { again: true }); } },
   onInfo: (info, p) => takeChanges(info, p) });
+
+// releaseEdited says project p's form has a version or notes of the user's.
+export const releaseEdited = (p) => !!pl.project && projectKey(pl.project) === projectKey(p) && !pl.pick && !!release.edited();
 
 // showPipeline shows project p's builds and release form: once when its
 // pane opens (or opens on another project), again when its row changes.

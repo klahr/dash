@@ -113,7 +113,7 @@ Using Dash:
 - [Scans](docs/scans.md): their findings, and problems Claude reports, become tagged drafts on the Board
 - [Task boards](docs/boards.md)
 - [All projects](docs/all-projects.md): every project's tasks on one board
-- [Releases](docs/releases.md): what each project has live, what is waiting and its next step on one page, and [each project's pane](docs/releases.md#a-projects-pane): its deploys and rollback, builds, and one place to tag a release
+- [Releases](docs/releases.md): what each project has live, what is waiting and its next step on one page, and [each project's pane](docs/releases.md#a-projects-pane): its deploys and rollback, builds, and one button that ships a release
 - [Project color](docs/project-color.md): the top bar, and buttons and highlights
 - [Status](docs/status.md): the top bar's status icon and what it lists
 - [Notifications](docs/notifications.md)

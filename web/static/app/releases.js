@@ -9,24 +9,48 @@ import { openPipeline } from "./releasesview.js";
 import { sentence } from "../textcase.js";
 
 // ------------------------------------------------------------------ releases
-// Tagging a release: pick the next version in the project's tag format,
-// edit the notes, and Dash tags the commit and pushes the tag; the
-// project's Builds on Releases then follow the release workflow. The
-// form lists the environments that deploy the tag on their own, and the
-// button names them. The version, notes and warnings are releaseform.js's.
+// Making a release: pick the next version in the project's tag format, edit
+// the notes, and Dash tags the commit, pushes the tag, waits for the release
+// build and deploys it (Ship: the server's ship.go), or only tags it (Tag
+// only). The form lists where it deploys, and the button names it. The
+// version, notes and warnings are releaseform.js's.
 //
-// One place tags: New release, in a project's pane on Releases
-// (pipeline.js), on the tip of its default branch, or on the commit Tag
-// release… in History chose (any pushed commit, an older one too). els
-// are the form's parts.
+// Two places ship: the pane's next step, with the next patch and the
+// drafted notes, and New release, the whole form, below it (pipeline.js), on
+// the tip of the default branch, or on the commit Tag release… in History
+// chose (any pushed commit, an older one too). els are the form's parts.
+
+// shipRelease tags what (sha, version, and notes when they were edited) in
+// project p and deploys it to environment to; without to it only tags. It
+// says what came of it, and answers the server's.
+export async function shipRelease(p, { sha, version, notes = "", to = "" }) {
+  const body = { sha, version, ...(notes ? { notes } : {}), ...(to ? { ship_to: to } : {}) };
+  const out = await api("POST", `/api/projects/${p.id}/tags`, body, p.prefix || "");
+  const pane = (at, label) => ({ label, run: () => openPipeline(p, { at }).catch(fail) });
+  const mine = (out.deploys || []).find((d) => d.environment === to);
+  if (out.ship_error) {
+    toast(sentence(out.ship_error), { tone: "error", icon: "rocket", head: `Tagged ${out.tag}, but it isn't deployed to ${to}`, action: pane("next", "Open") });
+  } else if (to) {
+    toast(mine?.status === "waiting_build" ? `It deploys to ${to} once its release build passes.`
+      : mine?.status === "awaiting_approval" ? `It deploys to ${to} once someone approves it.` : `It is deploying to ${to}.`,
+    { tone: "ok", icon: "rocket", head: `Shipping ${out.tag}`, action: pane("next", "Open") });
+  } else {
+    toast(out.build ? "The release workflow is starting; the project's Builds on Releases show how it goes." : "Pushed to origin.", {
+      tone: "ok", icon: "tag", head: `Tagged ${out.tag}`,
+      action: out.build ? pane("build", "Builds") : webURL(out.url) ? { label: "View", run: () => window.open(out.url, "_blank", "noopener") } : null,
+    });
+  }
+  refreshGraph();
+  return out;
+}
 
 // tagForm wires a release form: els { form, commit, loading, body, fields,
-// warnings, deploysTo, ok }. Edited notes (and an Other version) are kept
+// warnings, deploysTo, ok, tagOnly }. Edited notes (and an Other version) are kept
 // in this browser until the tag is pushed, per project and commit.
 // onPushed(out, project) is told once a tag is pushed; onInfo(info,
 // project) what the form read for the tip of the branch.
 function tagForm(els, { onPushed, onInfo }) {
-  let cur = null; // { commit, project, info, envs, fields, seq } while it shows a commit
+  let cur = null; // { commit, project, info, envs, fields, to, pushing, seq } while it shows a commit
   let seq = 0;
   const textOf = () => ({ custom: els.fields.querySelector('input[name="custom"]')?.value || "", notes: els.fields.querySelector('textarea[name="notes"]')?.value || "" });
   const draft = drafts({
@@ -54,32 +78,32 @@ function tagForm(els, { onPushed, onInfo }) {
   // sync fits the button to the version chosen (r: the fields' read()).
   const sync = (r) => {
     if (!cur?.info) return;
-    els.ok.disabled = !cur.info.can_tag || !!r.error;
-    const label = cur.envs ? releaseDeploysTo(els.deploysTo, cur.info, r, cur.envs) : "";
-    setLabel(els.ok, "tag", label || (r.tag ? `Tag ${r.tag} and push` : "Tag and push"));
+    const cant = !cur.info.can_tag || !!r.error || cur.pushing;
+    const plan = cur.envs ? releaseDeploysTo(els.deploysTo, cur.info, r, cur.envs, { released: cur.info.since === 0 }) : { label: "", to: "", why: "" };
+    cur.to = plan.to;
+    els.ok.disabled = cant || !!plan.why;
+    setLabel(els.ok, plan.to ? "rocket" : "tag", plan.label || (r.tag ? `Tag ${r.tag} and push` : "Tag and push"));
+    els.tagOnly.hidden = !plan.to;
+    els.tagOnly.disabled = cant;
   };
 
   els.form.addEventListener("submit", attempt(async (e) => {
-    if (e.submitter && e.submitter !== els.ok) return; // the sheet's Close
     e.preventDefault(); // stays open until the tag is pushed (or it fails)
-    if (!cur?.fields) return;
+    if (!cur?.fields || cur.pushing) return;
     const r = cur.fields.read();
     if (r.error) return;
     const mine = cur, { commit, project: p } = cur;
-    els.ok.disabled = true;
-    setLabel(els.ok, "tag", `Pushing ${r.tag}…`);
+    const to = e.submitter === els.tagOnly ? "" : cur.to || "";
+    mine.pushing = true;
+    els.ok.disabled = els.tagOnly.disabled = true;
+    setLabel(els.ok, to ? "rocket" : "tag", to ? `Shipping ${r.tag}…` : `Pushing ${r.tag}…`);
     try {
-      const out = await api("POST", `/api/projects/${p.id}/tags`, { sha: commit.sha, version: r.tag, notes: r.notes }, p.prefix || "");
+      const out = await shipRelease(p, { sha: commit.sha, version: r.tag, notes: r.notes, to });
       if (cur === mine) draft.done();
-      toast(out.build ? "The release workflow is starting; the project's Builds on Releases show how it goes." : "Pushed to origin.", {
-        tone: "ok", icon: "tag", head: `Tagged ${out.tag}`,
-        action: out.build ? { label: "Builds", run: () => openPipeline(p, { at: "build" }).catch(fail) }
-          : webURL(out.url) ? { label: "View", run: () => window.open(out.url, "_blank", "noopener") } : null,
-      });
-      refreshGraph();
       // Shown again on another commit (or closed) meanwhile: that one stays.
       if (cur === mine) onPushed(out, p);
     } finally {
+      mine.pushing = false;
       if (cur === mine) cur?.fields?.sync();
     }
   }));
@@ -96,7 +120,7 @@ function tagForm(els, { onPushed, onInfo }) {
       els.loading.hidden = false;
       els.loading.textContent = "Fetching tags from origin…";
       els.body.hidden = true;
-      els.ok.disabled = true;
+      els.ok.disabled = els.tagOnly.disabled = true;
       els.fields.replaceChildren();
       els.deploysTo.replaceChildren();
       els.deploysTo.hidden = true;
@@ -159,6 +183,6 @@ function tagForm(els, { onPushed, onInfo }) {
 export function releaseSection(on) {
   return tagForm({
     form: $("#rr-form"), commit: $("#rr-commit"), loading: $("#rr-loading"), body: $("#rr-body"),
-    fields: $("#rr-fields"), warnings: $("#rr-warnings"), deploysTo: $("#rr-deploys-to"), ok: $("#rr-ok"),
+    fields: $("#rr-fields"), warnings: $("#rr-warnings"), deploysTo: $("#rr-deploys-to"), ok: $("#rr-ok"), tagOnly: $("#rr-tag"),
   }, on);
 }

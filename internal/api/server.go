@@ -201,6 +201,7 @@ type Server struct {
 	// build look at it again (default 15s; slower while the project's
 	// webhook works; see deploywait.go).
 	BuildWaitPoll time.Duration
+	shipping      shipping             // the releases being shipped now (ship.go)
 	buildWaits    sync.Mutex           // one look at the waiting deploys at a time
 	buildWaitLast map[string]time.Time // project ID → the ticker's last look (under buildWaits)
 	// deployRuns are the deploys running on this computer; deploys runs

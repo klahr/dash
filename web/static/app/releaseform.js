@@ -2,7 +2,8 @@ import { extLink, fill, h } from "./dom.js";
 import { state } from "./state.js";
 import { runState } from "./actions.js";
 import { githubURL } from "./history.js";
-import { releaseButtonText, releaseTargets } from "../deploypick.js";
+import { sentence } from "../textcase.js";
+import { shipPlan, shipText } from "../releaselogic.js";
 
 // ------------------------------------------------------------------ release form
 // The parts of New release in a project's pane (releases.js): the next version (Patch, Minor, Major, or Other,
@@ -109,7 +110,7 @@ export function releaseWarnings(info, { cantTag = true } = {}) {
 // choices into their first pre-release (1.4.1-rc.1). When the latest tag is
 // a pre-release, the choices start with the next one (1.4.1-rc.2) and its
 // final release (1.4.1), whose notes cover everything since the last final
-// release.
+// release; the final one is picked, as Ship suggests it.
 export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
   const s = info.suggestions || {};
   const bumps = [];
@@ -138,7 +139,7 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
     h("label", { class: "radio" }, customRadio, h("span", {}, "Other ", custom)),
     preToggle,
     hint);
-  const firstChoice = version.querySelector('input[name="version"]');
+  const firstChoice = [...version.querySelectorAll('input[name="version"]')].find((x, i, all) => (s.final ? x.value === s.final : x === all[0]));
   firstChoice.checked = true;
   const area = h("textarea", { name: "notes", rows, spellcheck: true, placeholder: `Release ${s.first || s.next || s.patch}` });
   area.value = info.notes || "";
@@ -181,26 +182,31 @@ export function releaseFields(info, { onChange = () => {}, rows = 7 } = {}) {
   return { version, notes, read, sync, chosen };
 }
 
-// releaseDeploysTo fills el with where pushing tag (r: releaseFields'
-// read()) deploys on its own, of envs (GET …/environments): each
-// environment by name, production-like ones called out, or that nothing
-// does. It returns the push button's label, which says the same in short.
-export function releaseDeploysTo(el, info, r, envs) {
+// releaseDeploysTo fills el with where the release (r: releaseFields'
+// read()) deploys, of envs (GET …/environments): each environment by name,
+// production-like ones called out, or that nothing does. released: a release
+// has the commit already, so it is only tagged. It returns { label, to, why }:
+// the main button's text, the environment to ship to ("" none: it only tags)
+// and why the caller can't ship there now ("" they can).
+export function releaseDeploysTo(el, info, r, envs, { released = false } = {}) {
   const tag = r.error ? "" : r.tag || "";
   const pre = !!(tag && tagFormat(info.format).parse(tag)?.[3]);
-  const { targets, skipped } = releaseTargets(envs, { pre });
-  const what = tag || "the tag";
+  const plan = shipPlan(envs, { pre }), what = tag || "the release";
+  const targets = released ? plan.targets.filter((t) => t.auto) : plan.targets;
+  const to = released ? "" : targets[0]?.name || "", why = to ? plan.why : "";
   const prods = targets.filter((t) => t.prod).map((t) => t.name);
-  const why = (t) => ["deploys each release tag", t.approval ? "after an approval" : ""].filter(Boolean).join(", ");
+  const autos = targets.filter((t) => t.auto).map((t) => t.name);
+  const notes = (t) => [t.auto ? "deploys each release tag" : "", t.approval ? "after an approval" : ""].filter(Boolean).join(", ");
   fill(el,
     targets.length
       ? h("p", { class: "release-targets-head" }, `Once its release build passes, ${what} deploys to:`)
-      : h("p", { class: "release-targets-head" }, h("strong", {}, "Tags only; nothing deploys on its own."), " Deploy it from an environment's Deploy… afterwards."),
+      : h("p", { class: "release-targets-head" }, h("strong", {}, "Tags only; nothing deploys on its own."), envs?.length ? " Deploy it from an environment's Deploy… afterwards." : ""),
     targets.length ? h("ul", { class: "release-targets" }, ...targets.map((t) => h("li", { class: t.prod ? "prod" : null },
-      t.prod ? h("strong", {}, t.name) : t.name, " ",
-      h("em", {}, why(t))))) : null,
-    prods.length ? h("p", { class: "hint warn" }, h("strong", {}, `Production-like: ${prods.join(", ")}.`), " The tag goes live there too.") : null,
-    skipped.length ? h("p", { class: "hint" }, `${skipped.join(", ")} ${skipped.length === 1 ? "deploys" : "deploy"} final releases only, so ${what}, a pre-release, doesn't go there.`) : null);
+      t.prod ? h("strong", {}, t.name) : t.name, notes(t) ? " " : "", notes(t) ? h("em", {}, notes(t)) : null))) : null,
+    prods.length ? h("p", { class: "hint warn" }, h("strong", {}, `Production-like: ${prods.join(", ")}.`), " The release goes live there too.") : null,
+    plan.skipped.length ? h("p", { class: "hint" }, `${plan.skipped.join(", ")} ${plan.skipped.length === 1 ? "deploys" : "deploy"} final releases only, so ${what}, a pre-release, doesn't go there.`) : null,
+    why ? h("p", { class: "hint err-text" }, `Can't ship to ${to} now: ${sentence(why)}`) : null,
+    to ? h("p", { class: "hint" }, h("strong", {}, "Tag only"), autos.length ? ` pushes the tag; ${autos.join(", ")} still ${autos.length === 1 ? "deploys" : "deploy"} it.` : " pushes the tag and deploys nothing.") : null);
   el.hidden = false;
-  return releaseButtonText(tag, targets);
+  return { label: shipText(tag, to ? targets.map((t) => t.name) : []), to, why };
 }

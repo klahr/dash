@@ -2,7 +2,7 @@ import { buildsTotal, changesText, foldReasons, groupRows, nextLabel, nextTitle,
 import { shortSHA, stepCommit } from "../commitnav.js";
 import { $, $$, dateTimeText, debounce, fill, h, ib, ico, webURL } from "./dom.js";
 import { api, coalesce } from "./api.js";
-import { attempt, busy, fail } from "./dialogs.js";
+import { attempt, busy, fail, toast } from "./dialogs.js";
 import { state } from "./state.js";
 import { all, projectFilterChip, showEvery } from "./allboard.js";
 import { projectIcon } from "./projects.js";
@@ -14,7 +14,8 @@ import { showView } from "./nav.js";
 import { popMenu } from "./popmenu.js";
 import { investigateBuild, retryBuild } from "./actions.js";
 import { decide, deployIn, deploysPane, dp, loadDeploys } from "./deploys.js";
-import { hidePipeline, onPipelineEvent, pl, reloadPipelineCI, showPipeline } from "./pipeline.js";
+import { hidePipeline, onPipelineEvent, pl, releaseEdited, reloadPipelineCI, showPipeline } from "./pipeline.js";
+import { shipRelease } from "./releases.js";
 import { projectKey } from "./events.js";
 import { sentence } from "../textcase.js";
 import { everyWhileShown, onReturn } from "./livesocket.js";
@@ -41,7 +42,7 @@ import { agoText } from "../time.js";
 // has run.
 var relState;
 function rl() {
-  return relState ??= { list: [], loaded: false, error: "", one: false, open: null, sel: null, stale: false };
+  return relState ??= { list: [], loaded: false, error: "", one: false, open: null, sel: null, stale: false, shipping: new Set() };
 }
 
 // projectOf is row r's project, as the project list has it.
@@ -159,7 +160,7 @@ everyWhileShown(30000, () => { if (state.view === "releases") { renderReleases()
 
 // openPipeline opens project p on Releases: on its own Releases page when it
 // is the open project, else on every project's. at opens and scrolls to a
-// folded section (openFold: "deploys", "build", "envs", "release"); deploy
+// section (openFold: "next", "deploys", "build", "envs", "release"); deploy
 // opens one of its deploys. :ci, gd, Run ▾'s Builds…, History's Releases,
 // Needs you's deploys.
 export async function openPipeline(p, { at = "", deploy = null } = {}) {
@@ -231,17 +232,21 @@ function rowEl(r, now) {
 
 // ---- the actions
 
-const NEXT_ICON = { fix_build: "wand", see_deploy: "eye", approve: "check", deploy: "rocket", promote: "push", release: "tag" };
+const NEXT_ICON = { fix_build: "wand", see_deploy: "eye", approve: "check", deploy: "rocket", promote: "push", ship: "rocket", release: "tag" };
 
 // actionsEl is row r's main button (its next step) and its … menu. where
 // names them apart for the focus across redraws (the row's, the pane's).
+// Ship in the row only opens the pane, at the button that says what it does.
 function actionsEl(r, p, where) {
   if (!p) return null;
   const next = rowStep(r), key = r.project_id;
-  const label = nextLabel(next);
+  const ships = next.kind === "ship" || next.kind === "release", row = where === "row";
+  const busyNow = ships && !row && rl().shipping.has(key);
+  const label = busyNow ? `${next.kind === "ship" ? "Shipping" : "Tagging"} ${next.version}…` : nextLabel(next, { short: row });
   const main = label ? ib({
-    type: "button", class: "btn small primary rel-main", title: nextTitle(next), "data-focus": `${key}:${where}:main`,
-    onclick: attempt((e) => busy(e.currentTarget, () => runNext(r, p, next))),
+    type: "button", class: "btn small primary rel-main", title: nextTitle(next, r.unreleased?.commits), "data-focus": `${key}:${where}:main`,
+    disabled: busyNow || ships && !row && next.blocked ? true : null, "aria-describedby": ships && !row ? "rd-next-why" : null,
+    onclick: attempt((e) => (ships && row ? openReleaseRow(key, { at: "next" }) : busy(e.currentTarget, () => runNext(r, p, next)))),
   }, NEXT_ICON[next.kind], label) : null;
   const groups = menuGroups(r, p);
   const more = groups.some((g) => g.length) ? h("button", {
@@ -258,8 +263,43 @@ function runNext(r, p, next) {
     case "see_deploy": return openPipeline(p, { deploy: next.deploy });
     case "deploy": return deployFrom(p, next.environment, next.version);
     case "promote": return deployFrom(p, next.environment, "@promote");
-    case "release": return newRelease(p);
+    case "ship": case "release": return ship(p, next);
   }
+}
+
+// ship tags what the button says, next's commit and version, and deploys it
+// (kind "release": only tags). The server checks that they still hold, and
+// makes one release of a double click. Edited notes or another version in
+// the form aren't passed by: it opens instead.
+async function ship(p, next) {
+  if (rl().shipping.has(p.id)) return;
+  if (releaseEdited(p)) {
+    openFold("release", { scroll: true });
+    toast("You changed the version or the notes below. Ship from there.");
+    return;
+  }
+  rl().shipping.add(p.id);
+  renderReleasePane();
+  try {
+    await shipRelease(p, { sha: next.commit, version: next.version, to: next.kind === "ship" ? next.environment : "" });
+  } finally {
+    // Refused, too: what the button said may no longer hold.
+    await loadReleases().catch(() => {});
+    rl().shipping.delete(p.id);
+    renderReleasePane();
+  }
+}
+
+// shipNotes go under the pane's Ship: why it can't, who must approve the
+// deploy, and the way to the whole form.
+function shipNotes(r, p) {
+  const next = rowStep(r);
+  if (!p || next.kind !== "ship" && next.kind !== "release") return [];
+  const why = next.blocked ? sentence(next.blocked) : next.approvers ? `Needs approval from ${next.approvers} before it deploys to ${next.environment}.` : "";
+  return [
+    h("p", { class: `hint${next.blocked ? " err-text" : ""}`, id: "rd-next-why", hidden: !why }, why),
+    h("button", { type: "button", class: "link", "data-focus": `${r.project_id}:pane:edit`, onclick: () => openFold("release", { scroll: true }) }, "Edit version and notes"),
+  ];
 }
 
 // deployFrom is the row's Deploy to X and Promote to Y: the one place to
@@ -277,8 +317,8 @@ function approve(p, e) {
   return decide(d, true, { prefix: p.prefix || "", onDecided: () => loadReleases().catch(() => {}) });
 }
 
-// newRelease is New release in p's pane: a tag on the tip of p's
-// default branch.
+// newRelease is New release in p's pane: the form to ship, or only tag, the
+// tip of p's default branch.
 const newRelease = (p) => openReleaseRow(p.id, { at: "release" });
 
 // openDeploys is Deploys and rollback in p's pane, where Deploy… is.
@@ -301,7 +341,7 @@ function menuGroups(r, p) {
     }
   }
   const more = [];
-  if (p.remote_url && next.kind !== "release") more.push(["tag", "New release…", run(() => newRelease(p))]);
+  if (p.remote_url) more.push(["tag", "New release…", run(() => newRelease(p))]);
   if (r.environments.length) more.push(["rocket", "Deploy…", run(() => openDeploys(p))]);
   return [build, envs, more];
 }
@@ -381,7 +421,7 @@ function renderReleasePane() {
   const st = paneStatus(r, now);
   redraw($("#rd-next-body"),
     h("p", { class: `rel-text${st.tone ? ` t-${st.tone}` : ""}` }, st.tone ? h("span", { class: "rel-dot", "aria-hidden": "true" }) : null, h("span", {}, st.text)),
-    actionsEl(r, p, "pane"));
+    actionsEl(r, p, "pane"), ...shipNotes(r, p));
   if (p) showPipeline(p, r);
   renderChanges();
   renderFolds();
@@ -440,14 +480,16 @@ export function renderFolds() {
 
 // openFold opens a section because a link or a button leads to it: a name of
 // FOLDS, or "env:<name>", that environment's card under Deploys and
-// rollback. A project without deploys or environments has Environment
+// rollback; or "next", the next step, which takes the focus (not its button:
+// a second Enter mustn't ship). A project without deploys or environments has Environment
 // details say so instead. scroll goes to it, and lights it up a moment.
 export function openFold(at, { scroll = false } = {}) {
   if (!at || !releaseOpen()) return;
   const env = at.startsWith("env:") ? at.slice(4) : "";
-  let el = foldEl(env ? "deploys" : at);
+  let el = at === "next" ? $("#rd-next") : foldEl(env ? "deploys" : at);
   if (!el || el.hidden) el = foldEl("envs");
-  el.open = true;
+  if (at === "next") el.focus({ preventScroll: true });
+  else el.open = true;
   if (!scroll) return;
   const target = env && $(`#env-cards [data-env="${CSS.escape(env)}"]`) || el;
   target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

@@ -399,6 +399,9 @@ type Deploy struct {
 	// Tag is the release tag (in the project's tag format) on Commit when
 	// the deploy started, "" for none.
 	Tag string `json:"tag,omitempty"`
+	// Tagging: Tag is still being made and pushed for it (Ship: one request
+	// tags and deploys). It waits (DeployWaitingBuild) until that is done.
+	Tagging bool `json:"tagging,omitempty"`
 	// PrevCommit and PrevDeploy are the deploy that was live in the
 	// environment when this one started: what it replaces.
 	PrevCommit string `json:"prev_commit,omitempty"`

@@ -2,9 +2,11 @@
 // summaries: each project's one sentence, the group it is listed in, its
 // one button, and the words in its pane. Pure, with no imports from the
 // app, so Node tests can load it (web/releaselogic_test.mjs).
+import { needsApproval, productionLike } from "./deploypick.js";
 import { MIN, durationText } from "./time.js";
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const listText = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(""));
 const envIn = (row, state) => (row.environments || []).find((e) => e.state === state);
 const next = (row) => row.next_action || { kind: "none" };
 
@@ -45,17 +47,26 @@ function nextText(row, a) {
       return on ? `${a.version} is on ${on.name}, not on ${a.environment} yet` : `${a.version} is not on ${a.environment} yet`;
     }
     case "promote": return `${a.version || "What is live"} is on ${a.from}, not on ${a.environment} yet`;
-    case "release": return changesText(row) || "Changes ready to ship";
+    case "ship": case "release": return changesText(row) || "Changes ready to ship";
   }
+  return "";
+}
+
+// deployingText is the deploy on its way, one line that moves on: "Building
+// 1.4.1" (its release build), "Waiting for approval from an admin (or
+// owner)", "Deploying 1.4.1 to production". "" with none.
+function deployingText(row) {
+  let e;
+  if ((e = envIn(row, "waiting_build"))) return e.deploy_version ? `Building ${e.deploy_version}` : `Building for ${e.name}`;
+  if ((e = envIn(row, "deploying"))) return `Deploying ${e.deploy_version ? `${e.deploy_version} ` : ""}to ${e.name}`;
+  if ((e = envIn(row, "awaiting_approval"))) return `Waiting for approval${e.approvers ? ` from ${e.approvers}` : ""}`;
   return "";
 }
 
 // runningText is what is on its way and needs nothing from the caller.
 function runningText(row, now) {
-  let e;
-  if ((e = envIn(row, "awaiting_approval"))) return `${e.deploy_version || `A deploy to ${e.name}`} is waiting for approval`;
-  if ((e = envIn(row, "deploying"))) return `Deploying ${e.deploy_version ? `${e.deploy_version} ` : ""}to ${e.name}`;
-  if ((e = envIn(row, "waiting_build"))) return `${e.deploy_version || `A deploy to ${e.name}`} is waiting for its build`;
+  const deploying = deployingText(row);
+  if (deploying) return deploying;
   if (row.release_build?.state === "building") return `Building ${row.release_build.tag}`;
   if (row.build?.state === "running") {
     const left = row.build.eta ? Date.parse(row.build.eta) - now : null;
@@ -70,16 +81,18 @@ export const GROUPS = [["needs", "Needs you"], ["progress", "In progress"], ["ok
 // rowStatus is what row (a summary) comes down to: { group, tone, text }.
 // The text goes by next_action's precedence, with what failed before the
 // steps after it: a failed build, an approval of the caller's, a failed
-// deploy, a failed release build, a deploy, a promotion, a release; then
-// what is running; then what is live. tone colours it: bad, wait, todo,
+// deploy, a failed release build, a deploy, a promotion, Ship; then
+// what is running (it goes before a failure when there is no next step: the
+// one after the failure is on its way); then what is live. tone colours it: bad, wait, todo,
 // running, ok or "" (nothing to say).
 export function rowStatus(row, now = Date.now()) {
   const a = next(row);
   if (a.kind === "fix_build") return { group: "needs", tone: "bad", text: nextText(row, a) };
   if (a.kind === "approve") return { group: "needs", tone: "wait", text: nextText(row, a) };
-  const failed = envIn(row, "failed");
-  if (failed) return { group: "needs", tone: "bad", text: `Deploy to ${failed.name} failed` };
-  const rel = failedRelease(row);
+  if (a.kind === "none" && deployingText(row)) return { group: "progress", tone: "running", text: deployingText(row) };
+  const failed = envIn(row, "failed"), rel = failedRelease(row);
+  // A deploy of a release that didn't build failed because of that.
+  if (failed && !(rel && failed.deploy_version === rel.tag)) return { group: "needs", tone: "bad", text: `Deploy to ${failed.name} failed` };
   if (rel) return { group: "needs", tone: "bad", text: `Release build of ${rel.tag} failed` };
   if (a.kind !== "none") return { group: "needs", tone: "todo", text: nextText(row, a) };
   const running = runningText(row, now);
@@ -97,13 +110,14 @@ export function rowStatus(row, now = Date.now()) {
 
 // rowStep is row's one button, as next_action has it. A failed deploy or
 // release build with no next step of the server's still gets one: look at
-// the deploy ("see_deploy"), or have Claude fix the build.
+// the deploy ("see_deploy"), or have Claude fix the build. None while a
+// deploy is on its way.
 export function rowStep(row) {
   const a = next(row);
-  if (a.kind !== "none") return a;
-  const failed = envIn(row, "failed");
-  if (failed?.deploy) return { kind: "see_deploy", environment: failed.name, deploy: failed.deploy, version: failed.deploy_version };
-  return failedRelease(row) ? { kind: "fix_build", version: row.release_build.tag } : a;
+  if (a.kind !== "none" || deployingText(row)) return a;
+  const failed = envIn(row, "failed"), rel = failedRelease(row);
+  if (failed?.deploy && !(rel && failed.deploy_version === rel.tag)) return { kind: "see_deploy", environment: failed.name, deploy: failed.deploy, version: failed.deploy_version };
+  return rel ? { kind: "fix_build", version: rel.tag } : a;
 }
 
 // groupRows sorts rows into the list's groups, keeping their order in each:
@@ -115,11 +129,12 @@ export function groupRows(rows, now = Date.now()) {
 }
 
 // paneStatus is the sentence beside the pane's next step: the row's, unless
-// the pane's top says it already (what is live, the changes waiting).
+// the pane's top says it already (the changes waiting).
 export function paneStatus(row, now = Date.now()) {
   const st = rowStatus(row, now), a = next(row);
+  if (st.tone === "ok" && (row.environments || []).length) return { tone: "ok", text: `${st.text}. Nothing to do now.` };
   if (st.group === "ok" || st.group === "progress" && !st.tone) return { tone: "", text: "Nothing to do now." };
-  if (st.tone === "todo") return { tone: "", text: `${nextTitle(a)}.` };
+  if (st.tone === "todo") return { tone: "", text: `${nextTitle(a, row.unreleased?.commits)}.` };
   return st;
 }
 
@@ -147,28 +162,71 @@ export function buildsTotal(rows) {
   return { failing, running, text };
 }
 
-// nextLabel is the main button's text, by its step's kind (rowStep).
-export function nextLabel(a) {
+// shipText is the button that ships release tag to the environments names:
+// "Ship 1.4.1 to production", "Ship 1.4.1 to staging and production"; more
+// than three are counted past the second. With none, "Release 1.4.1": it
+// only tags. tag is "" while none is picked.
+export function shipText(tag, names) {
+  const what = tag ? ` ${tag}` : "";
+  if (!names?.length) return `Release${what}`;
+  const [head, last] = names.length > 3 ? [names.slice(0, 2), `${names.length - 2} more`] : [names.slice(0, -1), names.at(-1)];
+  return `Ship${what} to ${head.length ? `${head.join(", ")} and ` : ""}${last}`;
+}
+
+// shipNames are the environments step a (kind "ship") deploys to.
+export const shipNames = (a) => (a?.kind === "ship" ? [a.environment, ...(a.also || [])] : []);
+
+// shipPlan says where shipping a release deploys it, as shipTargets on the
+// server does: the first environment that takes it (not one that promotes,
+// nor one that deploys each merge on its own; a pre-release, pre, only one
+// for releases with include_prereleases), then the others that deploy each
+// release on their own. envs as GET …/environments has them, in their
+// order. targets are { name, prod, approval, auto }, the first the one to
+// ship to; why says why the caller can't ship there now ("": they can, as
+// far as the page knows). With nowhere to ship to, targets is empty.
+// skipped are those that deploy final releases on their own, which a
+// pre-release passes by.
+export function shipPlan(envs, { pre = false } = {}) {
+  const all = envs || [];
+  const auto = (e) => e.source === "releases" && !!e.auto_deploy;
+  const taken = (e) => !pre || e.source === "releases" && !!e.include_prereleases;
+  const to = all.find((e) => e.source !== "promote" && !(e.source !== "releases" && e.auto_deploy) && taken(e));
+  const others = all.filter((e) => e !== to && auto(e) && taken(e));
+  const pol = to?.policy;
+  const why = !pol ? "" : !pol.can_deploy && !auto(to) ? `You may not deploy to ${to.name}` : pol.frozen || "";
+  return {
+    targets: (to ? [to, ...others] : []).map((e) => ({ name: e.name, prod: productionLike(e), approval: needsApproval(e), auto: auto(e) })),
+    why,
+    skipped: all.filter((e) => auto(e) && !taken(e)).map((e) => e.name),
+  };
+}
+
+// nextLabel is the main button's text, by its step's kind (rowStep). In the
+// list (short) Ship only opens the pane, whose button says what it ships.
+export function nextLabel(a, { short = false } = {}) {
   switch (a?.kind) {
     case "fix_build": return "Ask Claude to fix it";
     case "approve": return a.version ? `Approve ${a.version}` : "Approve";
     case "see_deploy": return "See what failed";
-    case "deploy": return `Deploy to ${a.environment}`;
+    case "deploy": return `Deploy ${a.version ? `${a.version} ` : ""}to ${a.environment}`;
     case "promote": return `Promote to ${a.environment}`;
-    case "release": return "New release";
+    case "ship": return short ? "Ship…" : shipText(a.version, shipNames(a));
+    case "release": return short ? "Release…" : shipText(a.version);
     default: return "";
   }
 }
 
-// nextTitle says more of the main button, as its tooltip.
-export function nextTitle(a) {
+// nextTitle says more of the main button, as its tooltip. n is how many
+// changes wait.
+export function nextTitle(a, n) {
   switch (a?.kind) {
     case "fix_build": return `${a.version ? `The release build of ${a.version}` : "The build"} failed: queue a task for Claude to find out why and fix it`;
     case "approve": return `Approve the deploy${a.version ? ` of ${a.version}` : ""} to ${a.environment}`;
     case "see_deploy": return `Open the deploy to ${a.environment} that failed, with its log`;
     case "deploy": return `Pick what to deploy to ${a.environment}: ${a.version} is the latest release`;
     case "promote": return `Promote ${a.version || "what is live there"} from ${a.from} to ${a.environment}`;
-    case "release": return `Tag a release with the changes${a.from ? ` since ${a.from}` : ""}`;
+    case "ship": return `Tag ${n ? plural(n, "change") : "the changes"} as ${a.version}, wait for the release build, then deploy it to ${listText(shipNames(a))}`;
+    case "release": return `Tag ${n ? plural(n, "change") : "the changes"} as ${a.version}. Nothing deploys`;
     default: return "";
   }
 }

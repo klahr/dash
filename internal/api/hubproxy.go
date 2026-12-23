@@ -375,7 +375,8 @@ func (s *Server) fetchOnRunner(w http.ResponseWriter, r *http.Request, sv *servi
 func (s *Server) tagOnRunner(w http.ResponseWriter, r *http.Request, sv *service, p model.Project) {
 	// The runner trusts the hub (a Machine caller) to have checked who may
 	// tag: check it here, before forwarding. The runner only tags; the hub's
-	// environments that deploy each release on their own deploy it.
+	// environments that deploy each release on their own deploy it, and with
+	// ship_to that one too (shipOnRunner).
 	var req tagRequest
 	if err := decodeStrict(r, &req); err != nil {
 		writeErr(w, err)
@@ -387,6 +388,10 @@ func (s *Server) tagOnRunner(w http.ResponseWriter, r *http.Request, sv *service
 	}
 	if err := sv.canRelease(); err != nil {
 		writeErr(w, err)
+		return
+	}
+	if req.ShipTo != "" {
+		s.shipOnRunner(w, r, sv, p, req)
 		return
 	}
 	body, _ := json.Marshal(req)

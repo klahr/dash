@@ -55,7 +55,8 @@ const (
 	relActApprove  = "approve"
 	relActDeploy   = "deploy"
 	relActPromote  = "promote"
-	relActRelease  = "release"
+	relActShip     = "ship"    // tag the unreleased commits and deploy them
+	relActRelease  = "release" // only tag them: there is nowhere to ship to
 	relActNone     = "none"
 )
 
@@ -139,16 +140,26 @@ type releaseEnv struct {
 	DeployVersion string `json:"deploy_version,omitempty"` // what Deploy deploys
 	// CanApprove: the caller may approve Deploy (awaiting_approval).
 	CanApprove bool `json:"can_approve,omitempty"`
+	// Approvers says who may approve it otherwise: "an admin (or owner)".
+	Approvers string `json:"approvers,omitempty"`
 }
 
 // releaseNext is the one action a row suggests.
 type releaseNext struct {
-	Kind        string `json:"kind"`                  // fix_build, approve, deploy, promote, release or none
-	Environment string `json:"environment,omitempty"` // approve, deploy, promote: where to
-	From        string `json:"from,omitempty"`        // promote: the environment; release: the last release tag
-	Version     string `json:"version,omitempty"`     // approve, deploy, promote: what
+	Kind        string `json:"kind"`                  // fix_build, approve, deploy, promote, ship, release or none
+	Environment string `json:"environment,omitempty"` // approve, deploy, promote, ship: where to
+	From        string `json:"from,omitempty"`        // promote: the environment; ship, release: the last release tag
+	Version     string `json:"version,omitempty"`     // approve, deploy, promote: what; ship, release: the next patch, as a tag
 	Deploy      string `json:"deploy,omitempty"`      // approve: the deploy
 	URL         string `json:"url,omitempty"`         // fix_build: the failed run
+	// ship and release: Commit is what to tag; Also names the other
+	// environments that deploy the release on their own; Approvers says who
+	// must approve the deploy ("" nobody); Blocked why the caller can't do it
+	// now (their role, a freeze, a missing requirement).
+	Commit    string   `json:"commit,omitempty"`
+	Also      []string `json:"also,omitempty"`
+	Approvers string   `json:"approvers,omitempty"`
+	Blocked   string   `json:"blocked,omitempty"`
 }
 
 // listReleases is GET /api/releases. ?hide= (ids, comma-separated or
@@ -213,6 +224,18 @@ func (s *Server) releaseSummaryOf(sv *service, p model.Project, deploys []model.
 		_, err := s.mayDecide(sv.c, p, d, true)
 		return err == nil
 	}
+	in.Approvers = func(e model.Environment, by int64) string { return s.approvers(sv.c, e, by) }
+	in.MayShip = func(e *model.Environment, sha string) string {
+		err := sv.canRelease()
+		if e != nil {
+			err = sv.mayShip(p, *e, sha, now)
+		}
+		if err != nil {
+			return plainErr(err)
+		}
+		return ""
+	}
+	in.Caller = sv.c.User
 	ask := countsAsk{Pairs: livePairs(p, in.Deploys), Live: liveCommits(p, in.Deploys)}
 	if in.CI != nil {
 		ask.SHA = in.CI.SHA
@@ -237,8 +260,14 @@ type releaseInput struct {
 	Deploys map[string][]model.Deploy
 	// MayApprove says whether the caller may approve d (nil: nobody may).
 	MayApprove func(d model.Deploy) bool
-	Counts     releaseGit
-	Now        time.Time
+	// Approvers says who may approve a deploy to e that by started ("":
+	// it needs no approval); MayShip why the caller can't ship commit sha to
+	// e, or (nil) only tag it ("": they can). Both may be nil: nothing said.
+	Approvers func(e model.Environment, by int64) string
+	MayShip   func(e *model.Environment, sha string) string
+	Caller    int64 // the caller's user id
+	Counts    releaseGit
+	Now       time.Time
 }
 
 // releaseGit are the git counts of a project's summary, as far as known.
@@ -274,7 +303,7 @@ func buildReleaseSummary(in releaseInput) releaseSummary {
 		e := p.Environments[i]
 		out.Environments = append(out.Environments, envSummary(in, e.Name, promoteSource(p.Environments, i), live))
 	}
-	out.NextAction = nextAction(out, deployNext(p, in.Counts, out.ReleaseBuild, live, out.Environments))
+	out.NextAction = nextAction(out, deployNext(p, in.Counts, out.ReleaseBuild, live, out.Environments), shipNext(in, out))
 	return out
 }
 
@@ -397,6 +426,13 @@ func envSummary(in releaseInput, name, from string, live map[string]*model.Deplo
 		out.State = relEnvNone
 	}
 	out.DeployVersion = versions[out.Deploy]
+	if e, ok := in.Project.Environment(name); ok && out.State == relEnvAwaiting && !out.CanApprove && in.Approvers != nil {
+		for _, d := range in.Deploys[name] {
+			if d.ID == awaiting {
+				out.Approvers = in.Approvers(e, d.By)
+			}
+		}
+	}
 	return out
 }
 
@@ -614,9 +650,10 @@ func typicalRun(r gitops.Run, history []gitops.Run) time.Duration {
 // nextAction is the one thing sum suggests doing, in this order: fix a
 // failed build, approve a deploy the caller may approve, deploy the latest
 // release (deploy: deployNext's, nil none), promote to the first
-// environment behind the one before it, release unreleased commits that
-// built.
-func nextAction(sum releaseSummary, deploy *releaseNext) releaseNext {
+// environment behind the one before it (not while a newer deploy is on its
+// way there), ship or release the unreleased commits that built (ship:
+// shipNext's, nil none).
+func nextAction(sum releaseSummary, deploy, ship *releaseNext) releaseNext {
 	if sum.Build != nil && sum.Build.State == relBuildFailed {
 		return releaseNext{Kind: relActFixBuild, URL: sum.Build.URL}
 	}
@@ -633,14 +670,61 @@ func nextAction(sum releaseSummary, deploy *releaseNext) releaseNext {
 		return *deploy
 	}
 	for _, e := range sum.Environments {
-		if e.State == relEnvBehind {
+		if e.State == relEnvBehind && !onItsWay(byName[e.From]) {
 			return releaseNext{Kind: relActPromote, Environment: e.Name, From: e.From, Version: byName[e.From].Version}
 		}
 	}
-	if u := sum.Unreleased; u != nil && u.Commits != nil && *u.Commits > 0 && sum.Build.State == relBuildPassed {
-		return releaseNext{Kind: relActRelease, From: u.Tag}
+	if ship != nil {
+		return *ship
 	}
 	return releaseNext{Kind: relActNone}
+}
+
+// onItsWay reports whether a deploy to e runs, is queued, or waits for its
+// release build.
+func onItsWay(e releaseEnv) bool { return e.State == relEnvDeploying || e.State == relEnvWaitBuild }
+
+// shipNext is the release of sum's unreleased commits that a row suggests
+// (nil: none, or they haven't built): the next patch, shipped to the first
+// environment that takes it (shipTargets), or only tagged when none does.
+// While a deploy is on its way there, that comes first.
+func shipNext(in releaseInput, sum releaseSummary) *releaseNext {
+	p, u := in.Project, sum.Unreleased
+	if u == nil || u.Commits == nil || *u.Commits <= 0 || sum.Build.State != relBuildPassed {
+		return nil
+	}
+	f, err := release.ParseFormat(p.TagFormat)
+	if err != nil {
+		return nil
+	}
+	var tags []string
+	if u.Tag != "" {
+		tags = []string{u.Tag}
+	}
+	t, err := f.Resolve(tags, "", release.Patch)
+	if err != nil {
+		return nil
+	}
+	out := &releaseNext{Kind: relActRelease, From: u.Tag, Version: t.Name, Commit: sum.Build.SHA}
+	var target *model.Environment
+	for i, e := range shipTargets(p, false) {
+		if i > 0 {
+			out.Also = append(out.Also, e.Name)
+			continue
+		}
+		target = &e
+		out.Kind, out.Environment = relActShip, e.Name
+		if in.Approvers != nil {
+			out.Approvers = in.Approvers(e, in.Caller)
+		}
+	}
+	if target != nil && slices.ContainsFunc(sum.Environments, func(e releaseEnv) bool { return e.Name == target.Name && onItsWay(e) }) {
+		return nil
+	}
+	if in.MayShip != nil {
+		out.Blocked = in.MayShip(target, out.Commit)
+	}
+	return out
 }
 
 // ---- the git counts, made in the background ----
@@ -781,6 +865,17 @@ func (c *releaseCounts) count(s *Server, p model.Project, ask countsAsk, tagComm
 	c.mu.Unlock()
 	if changed && s.Hub != nil {
 		s.Hub.Publish(model.Event{Type: model.EvReleases, ProjectID: p.ID, OrgID: p.OrgID, Time: time.Now()})
+	}
+}
+
+// expire has project id's tags counted again at the next look: a release
+// was refused because of a tag Dash hadn't counted yet, perhaps.
+func (c *releaseCounts) expire(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.m[id]; ok {
+		e.at = time.Time{}
+		c.m[id] = e
 	}
 }
 

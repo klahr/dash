@@ -46,8 +46,9 @@ git tag -a 1.2.0 -m "1.2.0"
 git push origin 1.2.0
 ```
 
-Or from the dashboard: open the Dash project on **Releases** and use its **New release**
-section ([Tag a release](releases.md#tag-a-release)). The workflow runs for tags matching
+Or from the dashboard: open the Dash project on **Releases** and press **Ship**, which tags the next
+patch, waits for the workflow below and deploys ([Ship](releases.md#ship)). For another version, or
+to tag without deploying, use **Edit version and notes** under it. The workflow runs for tags matching
 `[0-9]+.[0-9]+.[0-9]+*`, which is the project's default tag format `X.Y.Z`.
 
 Tag a commit on `main` after its CI there is green. The
@@ -93,6 +94,11 @@ of changes is in each GitHub release's changelog.
 
 ### Next release
 
+- **Ship a release in one click.** **Ship 1.4.1 to production** on a project's **Releases** pane tags
+  the changes that are ready, waits for the release build and deploys. Approvals and freezes still
+  hold. A release deploy you start now also goes when no workflow runs on its tag, instead of
+  failing. In the API, `ship_to` on `POST /api/projects/{id}/tags` does the same. See
+  [Ship](releases.md#ship).
 - **Releases says what to do next.** Each project has one sentence and one button, those that need
   you first. Its pane shows what is live, the changes waiting and the next step; deploys, builds,
   environments and tagging are in folded sections below. See

@@ -23,6 +23,14 @@ package api
 // anyway, at once. A promotion doesn't wait: what it deploys was checked
 // on its way into the chain. The candidates list each release tag's
 // build too (tagBuild).
+//
+// Shipping a release (ship.go) records its deploy waiting too, whatever Dash
+// knows of a build yet: right after the push it may know of none. A deploy a
+// person started (Ship's, or one by hand) goes once it is clear that no
+// build is coming: at once where Dash follows no release builds, else when
+// the CI watcher found that no workflow started for the tag
+// (ci.ReleaseNoBuild). An environment that deploys releases on its own
+// fails then, as said above.
 
 import (
 	"cmp"
@@ -275,6 +283,12 @@ func (s *Server) checkWaits(now time.Time, projectID string, match func(model.De
 		if err != nil {
 			continue
 		}
+		if d.Tagging {
+			var ok bool
+			if d, ok = s.settleTagging(p, d, now); !ok {
+				continue
+			}
+		}
 		if newer, ok := newerDeploy(all, d); ok {
 			s.supersedeWaiting(p, d, newer)
 			continue
@@ -291,10 +305,11 @@ func (s *Server) checkWaits(now time.Time, projectID string, match func(model.De
 
 // newerDeploy is a deploy among all to d's environment created after d that
 // still goes, is on its way or is live: deploying d once its build passed
-// would put the environment back on an older release.
+// would put the environment back on an older release. One whose tag isn't
+// pushed yet doesn't count: it may never go.
 func newerDeploy(all []model.Deploy, d model.Deploy) (model.Deploy, bool) {
 	for _, x := range all {
-		if x.ID == d.ID || x.ProjectID != d.ProjectID || x.Environment != d.Environment || !x.CreatedAt.After(d.CreatedAt) {
+		if x.ID == d.ID || x.Tagging || x.ProjectID != d.ProjectID || x.Environment != d.Environment || !x.CreatedAt.After(d.CreatedAt) {
 			continue
 		}
 		if !x.Status.Done() || x.Status == model.DeployLive {
@@ -331,8 +346,12 @@ func (s *Server) buildVerdict(p model.Project, d model.Deploy, now time.Time) (b
 	}
 	tag := cmp.Or(d.Tag, d.TriggerRef)
 	waited := now.Sub(d.CreatedAt)
+	person := d.Trigger == model.DeployByUser
 	b, err := s.releaseBuildOf(p.ID, tag)
 	if err != nil {
+		if person && !s.followsReleases(p) {
+			return true, "" // there is no build to wait for
+		}
 		if waited > waitNoBuild {
 			return false, fmt.Sprintf("Dash found no release build of %s on GitHub Actions in %s, so it didn't deploy it", tag, waitText(waitNoBuild))
 		}
@@ -347,6 +366,9 @@ func (s *Server) buildVerdict(p model.Project, d model.Deploy, now time.Time) (b
 	case ci.ReleaseFailed:
 		return false, fmt.Sprintf("the release build of %s failed%s, so it didn't deploy", tag, failedWorkflows(b))
 	case ci.ReleaseNoBuild:
+		if person {
+			return true, "" // clear by now: none is coming
+		}
 		return false, fmt.Sprintf("no GitHub Actions workflow ran for %s, so there was no release build to wait for and it didn't deploy", tag)
 	}
 	if waited > waitBuildFor {

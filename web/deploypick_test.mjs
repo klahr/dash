@@ -1,26 +1,9 @@
-// Tests for what Deploy's picker offers, and where a new release tag deploys
+// Tests for what Deploy's picker offers
 // (web/static/deploypick.js).
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { candidateChoice, deployButtonText, productionLike, releaseButtonText, releaseTargets } from "./static/deploypick.js";
-
-test("a new release tag deploys where each release tag does", () => {
-  const approve = { needs: ["approval from an admin"] };
-  const envs = [
-    { name: "dev", source: "main", auto_deploy: true },
-    { name: "staging", source: "releases", auto_deploy: true, include_prereleases: true },
-    { name: "live", source: "releases", auto_deploy: true, policy: approve },
-    { name: "byhand", source: "releases" },
-  ];
-  const names = (r) => r.targets.map((t) => [t.name, t.prod]);
-  assert.deepEqual(names(releaseTargets(envs)), [["staging", false], ["live", true]]);
-  // A pre-release skips the one that doesn't include pre-releases.
-  const pre = releaseTargets(envs, { pre: true });
-  assert.deepEqual(names(pre), [["staging", false]]);
-  assert.deepEqual(pre.skipped, ["live"]);
-  assert.deepEqual(releaseTargets(undefined), { targets: [], skipped: [] });
-});
+import { candidateChoice, deployButtonText, productionLike } from "./static/deploypick.js";
 
 test("a candidate whose release build runs waits; one that failed is an admin's", () => {
   const c = (state, o = {}) => ({ commit: "a1b2c3d", tag: "1.4.1", build: state ? { state } : undefined, ...o });
@@ -48,12 +31,4 @@ test("production-like environments", () => {
   assert.equal(productionLike({ name: "products" }), false);
   assert.equal(productionLike({ name: "staging", policy: { needs: ["approval from an owner"] } }), true);
   assert.equal(productionLike({ name: "staging", policy: { needs: ["tests passed"] } }), false);
-});
-
-test("the push button names where the tag deploys", () => {
-  const t = (...names) => names.map((name) => ({ name }));
-  assert.equal(releaseButtonText("1.4.1", t("staging", "production")), "Tag 1.4.1 · deploys to staging, production");
-  assert.equal(releaseButtonText("1.4.1", []), "Tag 1.4.1 · nothing deploys");
-  assert.equal(releaseButtonText("", t("staging")), "Tag · deploys to staging");
-  assert.equal(releaseButtonText("2.0.0", t("a", "b", "c", "d")), "Tag 2.0.0 · deploys to a, b and 2 more");
 });

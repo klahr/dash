@@ -24,7 +24,7 @@ import (
 // (model.Project.TagFormat), on a commit origin already has, pushed to origin
 // so the repository's release workflow builds it. The History view's
 // "Tag release…", POST /api/projects/{pid}/tags and the create_release tool
-// all end in createRelease.
+// all end in createRelease. The same POST with "ship_to" deploys it too (ship.go).
 
 var (
 	errForbidden = errors.New("forbidden")
@@ -379,7 +379,7 @@ func (sv *service) createRelease(ctx context.Context, p model.Project, req mcpto
 // watchRelease has the CI watcher follow the build of rel, a release tag of
 // p just pushed (here, or on a runner for the hub), and says so in rel.Build.
 func (s *Server) watchRelease(p model.Project, rel *mcptools.Release) {
-	if s.CI == nil || rel.Tag == "" || !strings.Contains(p.RemoteURL, "github.com") {
+	if rel.Tag == "" || !s.followsReleases(p) {
 		return
 	}
 	s.CI.WatchRelease(p.ID, rel.Tag, rel.SHA)
@@ -455,23 +455,29 @@ type tagRequest struct {
 	Version string `json:"version"` // "1.4.0" or a tag in the format
 	Bump    string `json:"bump"`    // patch | minor | major, instead of version
 	Notes   string `json:"notes"`
-	// Deploy (an environment to deploy the tag to) was removed: tagging
-	// only tags. The environments that deploy each release on their own
-	// do; any other deploys from POST /api/projects/{pid}/deploys.
+	// ShipTo is the environment to deploy the tag to as well (ship.go): with
+	// SHA and Version, the commit and the version the caller was shown.
+	// Without it, tagging only tags, and only the environments that deploy
+	// each release on their own deploy it.
+	ShipTo string `json:"ship_to,omitempty"`
+	// Deploy was removed: it deployed without the checks ShipTo makes first.
 	Deploy string `json:"deploy,omitempty"`
 }
 
 // errRemovedTagDeploy refuses a tag request with the removed field "deploy".
-var errRemovedTagDeploy = fmt.Errorf(`%w: the field "deploy" was removed: tagging only tags, and the environments that deploy each release on their own do; `+
-	`deploy the tag elsewhere with POST /api/projects/{pid}/deploys once it is pushed`, errBadRequest)
+var errRemovedTagDeploy = fmt.Errorf(`%w: the field "deploy" was removed: send "ship_to" with the environment, "version" and "sha" to tag and deploy in one request; `+
+	`without it, tagging only tags, and the environments that deploy each release on their own do`, errBadRequest)
 
 // taggedRelease answers POST /api/projects/{pid}/tags: the release, and
 // the deploys of it the environments that deploy each release on their
 // own queued (each waiting for the release build; one refused is there,
-// failed, with why).
+// failed, with why). With ship_to, that environment's deploy comes first.
 type taggedRelease struct {
 	mcptools.Release
 	Deploys []model.Deploy `json:"deploys,omitempty"`
+	// ShipError says why the environment shipped to doesn't deploy it, though
+	// the tag is pushed; ship_to only.
+	ShipError string `json:"ship_error,omitempty"`
 }
 
 // releaseDeploys queues what release rel of p deploys on its own: to the
@@ -490,7 +496,8 @@ func (sv *service) releaseDeploys(p model.Project, rel mcptools.Release) taggedR
 
 // createTag handles POST /api/projects/{pid}/tags, the one way to tag a
 // release: tag a commit and push the tag; the environments that deploy
-// each release on their own then do (releaseDeploys).
+// each release on their own then do (releaseDeploys). With ship_to it is
+// deployed there too, or refused before anything is tagged (service.ship).
 func (s *Server) createTag(w http.ResponseWriter, r *http.Request) {
 	sv, p, ok := s.releaseProject(w, r)
 	if !ok {
@@ -503,6 +510,17 @@ func (s *Server) createTag(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Deploy != "" {
 		writeErr(w, errRemovedTagDeploy)
+		return
+	}
+	if req.ShipTo != "" {
+		out, err := sv.ship(r.Context(), p, req, func(ctx context.Context) (mcptools.Release, error) {
+			return sv.createRelease(ctx, p, mcptools.NewRelease{SHA: req.SHA, Version: req.Version, Notes: req.Notes})
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, out)
 		return
 	}
 	out, err := sv.createRelease(r.Context(), p, mcptools.NewRelease{SHA: req.SHA, Version: req.Version, Bump: req.Bump, Notes: req.Notes})

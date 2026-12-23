@@ -2,7 +2,7 @@
 // Run with `node --test web/`; groups_test.go runs them as part of `go test ./...`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildsTotal, changesText, foldReasons, groupRows, nextLabel, nextTitle, paneStatus, rowStatus, rowStep } from "./static/releaselogic.js";
+import { buildsTotal, changesText, foldReasons, groupRows, nextLabel, nextTitle, paneStatus, rowStatus, rowStep, shipPlan, shipText } from "./static/releaselogic.js";
 
 const now = Date.parse("2026-12-02T12:00:00Z");
 const passed = { state: "passed" };
@@ -25,7 +25,7 @@ test("each next step's sentence", () => {
   says(row({ environments: [live("production", "1.4.0")], ...act("deploy", { version: "1.4.1", environment: "production" }) }), "needs", "1.4.1 is not on production yet");
   says(row({ environments: [live("eu", "1.4.1"), live("us", "1.4.0")], ...act("deploy", { version: "1.4.1", environment: "us" }) }), "needs", "1.4.1 is on eu, not on us yet");
   says(row({ unreleased: { tag: "1.4.1", commits: 4 }, ...act("release", { from: "1.4.1" }) }), "needs", "4 changes ready to ship");
-  says(row({ unreleased: { tag: "1.4.1", commits: 1 }, ...act("release") }), "needs", "1 change ready to ship");
+  says(row({ unreleased: { tag: "1.4.1", commits: 1 }, ...act("ship", { version: "1.4.2", environment: "production" }) }), "needs", "1 change ready to ship");
 });
 
 test("what failed goes before the steps after it, not before a failed build or an approval", () => {
@@ -35,6 +35,14 @@ test("what failed goes before the steps after it, not before a failed build or a
   says(row({ environments: failed, build: { state: "failed" }, ...act("fix_build") }), "needs", "Build failed");
   says(row({ environments: failed, ...act("approve", { version: "1.4.1" }) }), "needs", "1.4.1 is waiting for your approval");
   says(row({ release_build: { tag: "1.4.1", state: "failed" } }), "needs", "Release build of 1.4.1 failed");
+  // It is what the deploy that waited for it failed on.
+  const both = row({ environments: failed, release_build: { tag: "1.4.1", state: "failed" } });
+  says(both, "needs", "Release build of 1.4.1 failed");
+  assert.equal(rowStep(both).kind, "fix_build");
+  // The next try is on its way: that, and no button.
+  const again = row({ environments: [...failed, live("eu", "1.4.0", { state: "deploying", deploy_version: "1.4.2" })] });
+  says(again, "progress", "Deploying 1.4.2 to eu");
+  assert.equal(rowStep(again).kind, "none");
   says(row({ release_build: { tag: "1.4.0", state: "failed" } }), "ok", "1.4.1 is the latest release"); // an older one is over
 });
 
@@ -42,8 +50,9 @@ test("what is running needs nothing from you", () => {
   const env = (state, v = "1.4.1") => row({ environments: [live("production", "1.4.0", { state, deploy: "d", deploy_version: v })] });
   says(env("deploying"), "progress", "Deploying 1.4.1 to production");
   says(env("deploying", ""), "progress", "Deploying to production");
-  says(env("waiting_build"), "progress", "1.4.1 is waiting for its build");
-  says(env("awaiting_approval"), "progress", "1.4.1 is waiting for approval"); // someone else's to give
+  says(env("waiting_build"), "progress", "Building 1.4.1");
+  says(env("awaiting_approval"), "progress", "Waiting for approval"); // someone else's to give
+  says(row({ environments: [live("production", "1.4.0", { state: "awaiting_approval", approvers: "an admin (or owner)" })] }), "progress", "Waiting for approval from an admin (or owner)");
   says(row({ release_build: { tag: "1.4.1", state: "building" } }), "progress", "Building 1.4.1");
   says(row({ build: { state: "running", eta: "2026-12-02T12:02:00Z" } }), "progress", "Building main, ~2m left");
   says(row({ build: { state: "running", eta: "2026-12-02T11:00:00Z" } }), "progress", "Building main, longer than usual");
@@ -86,21 +95,28 @@ test("the one button", () => {
   const label = (r) => nextLabel(rowStep(r));
   assert.equal(label(row(act("fix_build"))), "Ask Claude to fix it");
   assert.equal(label(row(act("approve"))), "Approve");
-  assert.equal(label(row(act("deploy", { environment: "staging", version: "1.4.1" }))), "Deploy to staging");
+  assert.equal(label(row(act("deploy", { environment: "staging", version: "1.4.1" }))), "Deploy 1.4.1 to staging");
   assert.equal(label(row(act("promote", { environment: "production", from: "staging" }))), "Promote to production");
-  assert.equal(label(row(act("release"))), "New release");
+  const ship = row(act("ship", { environment: "staging", version: "1.4.1", also: ["beta"] })), release = row(act("release", { version: "1.4.1" }));
+  assert.equal(label(ship), "Ship 1.4.1 to staging and beta");
+  assert.equal(label(release), "Release 1.4.1");
+  assert.equal(nextLabel(rowStep(ship), { short: true }), "Ship…");
+  assert.equal(nextLabel(rowStep(release), { short: true }), "Release…");
   assert.equal(label(row()), "");
   const failed = { environments: [live("production", "", { state: "failed", deploy: "d1" })] };
   assert.equal(label(row(failed)), "See what failed");
   assert.equal(rowStep(row(failed)).deploy, "d1");
   assert.equal(label(row({ ...failed, ...act("deploy", { environment: "production" }) })), "Deploy to production");
   assert.equal(label(row({ release_build: { tag: "1.4.1", state: "failed" } })), "Ask Claude to fix it");
-  for (const kind of ["fix_build", "approve", "see_deploy", "deploy", "promote", "release"]) assert.ok(nextTitle({ kind, environment: "x" }), kind);
+  for (const kind of ["fix_build", "approve", "see_deploy", "deploy", "promote", "ship", "release"]) assert.ok(nextTitle({ kind, environment: "x" }), kind);
 });
 
 test("the pane doesn't say again what its top says", () => {
-  assert.equal(paneStatus(row({ environments: [live("production", "1.4.1")] }), now).text, "Nothing to do now.");
-  assert.equal(paneStatus(row({ unreleased: { commits: 4 }, ...act("release", { from: "1.4.1" }) }), now).text, "Tag a release with the changes since 1.4.1.");
+  assert.equal(paneStatus(row({ environments: [live("production", "1.4.1")] }), now).text, "1.4.1 live. Nothing to do now.");
+  assert.equal(paneStatus(row(), now).text, "Nothing to do now.");
+  assert.equal(paneStatus(row({ unreleased: { commits: 4 }, ...act("ship", { version: "1.4.2", environment: "production", also: ["beta"] }) }), now).text,
+    "Tag 4 changes as 1.4.2, wait for the release build, then deploy it to production and beta.");
+  assert.equal(paneStatus(row({ unreleased: { commits: 1 }, ...act("release", { version: "1.4.2" }) }), now).text, "Tag 1 change as 1.4.2. Nothing deploys.");
   assert.equal(paneStatus(row({ build: { state: "failed", failed_job: "test" }, ...act("fix_build") }), now).text, "Build failed: test");
   assert.equal(paneStatus(row({ build: { state: "running" } }), now).text, "Building main");
 });
@@ -121,4 +137,42 @@ test("the top bar's builds total", () => {
   const rows = [{ build: { state: "failed" } }, { build: { state: "running" } }, { build: { state: "passed" } }, {}];
   assert.equal(buildsTotal(rows).text, "1 failing · 1 running");
   assert.equal(buildsTotal([{ build: { state: "failed" } }]).text, "1 failing");
+});
+
+test("Ship's button names where it goes", () => {
+  assert.equal(shipText("1.4.1", ["production"]), "Ship 1.4.1 to production");
+  assert.equal(shipText("1.4.1", ["staging", "production"]), "Ship 1.4.1 to staging and production");
+  assert.equal(shipText("1.4.1", ["a", "b", "c"]), "Ship 1.4.1 to a, b and c");
+  assert.equal(shipText("1.4.1", ["a", "b", "c", "d"]), "Ship 1.4.1 to a, b and 2 more");
+  assert.equal(shipText("1.4.1", []), "Release 1.4.1");
+  assert.equal(shipText("", ["staging"]), "Ship to staging");
+  assert.equal(shipText("", []), "Release");
+});
+
+test("where a release ships to", () => {
+  const ok = { can_deploy: true }, approve = { can_deploy: true, needs: ["approval from an admin"] };
+  const envs = [
+    { name: "dev", source: "main", auto_deploy: true, policy: ok },
+    { name: "staging", source: "main", policy: ok },
+    { name: "production", source: "promote", policy: approve },
+    { name: "beta", source: "releases", auto_deploy: true, include_prereleases: true, policy: ok },
+    { name: "live", source: "releases", auto_deploy: true, policy: approve },
+    { name: "byhand", source: "releases", policy: ok },
+  ];
+  const names = (p) => p.targets.map((t) => t.name);
+  // Not where each merge deploys, nor by promotion; the auto ones once each.
+  assert.deepEqual(names(shipPlan(envs)), ["staging", "beta", "live"]);
+  assert.deepEqual(shipPlan(envs).targets[2], { name: "live", prod: true, approval: true, auto: true });
+  // A pre-release goes only where they are included.
+  const pre = shipPlan(envs, { pre: true });
+  assert.deepEqual([names(pre), pre.skipped], [["beta"], ["live"]]);
+  assert.deepEqual(names(shipPlan(envs.slice(3))), ["beta", "live"]);
+  assert.deepEqual(shipPlan(undefined), { targets: [], why: "", skipped: [] });
+  assert.deepEqual(names(shipPlan(envs.slice(0, 1))), []);
+  // Why not, before the click: the role, a freeze. One that deploys on its
+  // own asks no role.
+  const one = (e, p) => shipPlan([{ name: "x", policy: p, ...e }]).why;
+  assert.equal(one({ source: "main" }, { can_deploy: false }), "You may not deploy to x");
+  assert.equal(one({ source: "releases", auto_deploy: true }, { can_deploy: false }), "");
+  assert.equal(one({ source: "releases" }, { can_deploy: true, frozen: "x is frozen until Monday" }), "x is frozen until Monday");
 });
