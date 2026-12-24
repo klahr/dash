@@ -26,6 +26,11 @@ const trimmedPrefix = "dash-trimmed-"
 // A sandboxed task may be able to write to the cache, and so swap a folder
 // in it for a symlink at any moment. Everything in dir is therefore reached
 // through an os.Root, which never follows a link out of it.
+//
+// dir itself may be a link (the user may keep the cache elsewhere), but a
+// task may be able to replace it with one too, to a folder it can't write,
+// such as a repository's .git/objects, which has folders 00 to ff as well.
+// So only a folder with the files go keeps in its cache is emptied.
 func cleanGoCache(ctx context.Context, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -35,6 +40,9 @@ func cleanGoCache(ctx context.Context, dir string) error {
 		return err
 	}
 	defer root.Close()
+	if err := checkGoCache(root); err != nil {
+		return err
+	}
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return err
@@ -59,6 +67,22 @@ func cleanGoCache(ctx context.Context, dir string) error {
 		}
 	}
 	return errors.Join(append(errs, removeTrimmedIn(ctx, root))...)
+}
+
+// checkGoCache returns an error unless root has the files that go writes in
+// its build cache. It looks in the open folder, not at a path, so what it
+// checked is what is emptied.
+func checkGoCache(root *os.Root) error {
+	for _, name := range []string{"README", "trim.txt"} {
+		fi, err := root.Lstat(name)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("%s doesn't look like a Go build cache (no %s file): not emptied", root.Name(), name)
+		}
+	}
+	return nil
 }
 
 // removeTrimmed deletes the entries that trims moved aside in the Go build

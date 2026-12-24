@@ -24,7 +24,7 @@ func exists(path string) bool {
 
 func TestCleanGoCache(t *testing.T) {
 	dir := t.TempDir()
-	for _, f := range []string{"00/a-d", "ff/exe-d/tool", "trim.txt", "fuzz/corpus", "zz/other"} {
+	for _, f := range []string{"00/a-d", "ff/exe-d/tool", "README", "trim.txt", "fuzz/corpus", "zz/other"} {
 		writeCacheFile(t, filepath.Join(dir, f))
 	}
 	if err := cleanGoCache(context.Background(), dir); err != nil {
@@ -35,7 +35,7 @@ func TestCleanGoCache(t *testing.T) {
 			t.Errorf("%s is still there", f)
 		}
 	}
-	for _, f := range []string{"00", "ff", "trim.txt", "fuzz/corpus", "zz/other"} {
+	for _, f := range []string{"00", "ff", "README", "trim.txt", "fuzz/corpus", "zz/other"} {
 		if !exists(filepath.Join(dir, f)) {
 			t.Errorf("%s is gone", f)
 		}
@@ -48,13 +48,53 @@ func TestCleanGoCache(t *testing.T) {
 	}
 }
 
+// A task that can replace the cache folder may link it to another folder
+// with entries named 00 to ff: that one is left alone. A link to a real
+// cache is the user's, and is followed.
+func TestCleanGoCacheLinked(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []string
+		clean bool
+	}{
+		{"git objects", []string{"pack/p"}, false},
+		{"no trim.txt", []string{"README"}, false},
+		{"no README", []string{"trim.txt"}, false},
+		{"not files", []string{"README/x", "trim.txt/x"}, false},
+		{"Go cache", []string{"README", "trim.txt"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := t.TempDir()
+			for _, f := range append(tc.files, "00/a", "ff/b") {
+				writeCacheFile(t, filepath.Join(target, f))
+			}
+			link := filepath.Join(t.TempDir(), "go-build")
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("no symlinks here: %v", err)
+			}
+			if err := cleanGoCache(context.Background(), link); (err == nil) != tc.clean {
+				t.Errorf("error = %v, want cleaned %v", err, tc.clean)
+			}
+			for _, f := range []string{"00/a", "ff/b"} {
+				if exists(filepath.Join(target, f)) == tc.clean {
+					t.Errorf("%s: want cleaned %v", f, tc.clean)
+				}
+			}
+			if left, _ := filepath.Glob(filepath.Join(target, trimmedPrefix+"*")); len(left) > 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}
+
 // Every entry leaves the cache before the slow delete begins, so a build
 // that starts during it never finds an entry that is then deleted; a delete
 // cut short is finished when the cache is next measured.
 func TestCleanGoCacheMovesEntriesBeforeDeleting(t *testing.T) {
 	dir := t.TempDir()
-	writeCacheFile(t, filepath.Join(dir, "00/a-d"))
-	writeCacheFile(t, filepath.Join(dir, "ff/b-d"))
+	for _, f := range []string{"00/a-d", "ff/b-d", "README", "trim.txt"} {
+		writeCacheFile(t, filepath.Join(dir, f))
+	}
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel() // stops the delete before it removes anything
 	if err := cleanGoCache(stopped, dir); err == nil {

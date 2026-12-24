@@ -10,7 +10,7 @@
 # Dash starts it in the worktree with claude and its flags as arguments.
 #
 # DASH_SANDBOX_BIND   folders Claude may write as well, space separated,
-#                     e.g. "$HOME/.cache $HOME/go" (build caches)
+#                     e.g. "$HOME/.cache/go-build $HOME/go" (build caches)
 # DASH_SANDBOX_RO     folders Claude may read, space separated
 # DASH_SANDBOX_CLAUDE Claude Code's config folder in the sandbox (default
 #                     ~/.local/share/dash-runner/claude-sandbox)

@@ -1353,7 +1353,8 @@ default.
 size of `go env GOCACHE` once a day and when space runs low, and empties the cache when it is
 bigger than the limit. It waits until no task, merge, test or deploy is running on the runner. It
 moves the old entries aside before it deletes them, so tasks can start and build during the
-delete. Dash deletes nothing else on its own.
+delete. It empties only a folder that has the `README` and `trim.txt` files Go keeps in its cache;
+for any other folder, **Disk** shows an error instead. Dash deletes nothing else on its own.
 
 To free space by hand, run this on the runner:
 

@@ -93,10 +93,13 @@ CLAUDE_CONFIG_DIR=~/.local/share/dash-runner/claude-sandbox claude   # log in, t
 A build that keeps caches in your home folder (Go, npm, Cargo) starts with an empty one on each
 run. Let it keep them by listing the folders Claude may write in `DASH_SANDBOX_BIND`, and
 folders it may only read in `DASH_SANDBOX_RO` (space separated, full paths: `runner.env`
-doesn't expand `$HOME`), then restart the runner:
+doesn't expand `$HOME`), then restart the runner. List each cache's own folder, not all of
+`~/.cache`: a task can replace anything inside a folder it may write, also with a link to
+another folder. A folder that doesn't exist is skipped, so make it first:
 
 ```sh
-echo "DASH_SANDBOX_BIND=$HOME/.cache $HOME/go" >> ~/.local/share/dash-runner/runner.env
+mkdir -p ~/.cache/go-build ~/go
+echo "DASH_SANDBOX_BIND=$HOME/.cache/go-build $HOME/go" >> ~/.local/share/dash-runner/runner.env
 dash runner install
 ```
 
