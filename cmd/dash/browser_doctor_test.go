@@ -30,8 +30,9 @@ func TestBrowserRunnerDoctor(t *testing.T) {
 	}
 	open(b)
 	shot(b, "doctor-wide")
-	b.clickText("#runner-detail .runner-doctor-head button", "Check again")
-	b.waitJS("checked again", `[...document.querySelectorAll(".toast")].some((t) => / checked$/.test(t.textContent))`)
+	// Each change of a runner or a task draws the page again, and with it the
+	// button a click waits for: click the new one then.
+	b.clickTextUntil("#runner-detail .runner-doctor-head button", "Check again", `[...document.querySelectorAll(".toast")].some((t) => / checked$/.test(t.textContent))`)
 
 	phone := newBrowser(t, chrome)
 	phone.signIn(h)
