@@ -11,12 +11,12 @@
 #   docker buildx imagetools inspect caddy:2.X.Y-builder
 #   docker buildx imagetools inspect caddy:2.X.Y
 
-FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS build
+FROM caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb AS build
 ARG CADDY_DNS_PROVIDER
 ARG CADDY_DNS_VERSION
 RUN test -n "$CADDY_DNS_PROVIDER" || { echo "set CADDY_DNS_PROVIDER, e.g. cloudflare" >&2; exit 1; } \
  && { test -n "$CADDY_DNS_VERSION" || { echo "set CADDY_DNS_VERSION to the module's release tag, e.g. v0.2.4" >&2; exit 1; }; } \
  && xcaddy build --with "github.com/caddy-dns/${CADDY_DNS_PROVIDER}@${CADDY_DNS_VERSION}"
 
-FROM caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+FROM caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
 COPY --from=build /usr/bin/caddy /usr/bin/caddy
