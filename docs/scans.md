@@ -197,8 +197,9 @@ Look for vulnerabilities in {{path}} …
   scope, path, model, effort, schedule, tools) and the prompt, and checks them with the same
   rules. Only Dash scans can be edited or deleted in Dash; a scan's name can't change (duplicate
   it instead). Deleting one keeps its earlier runs and the drafts it filed. Creating one with
-  the name of a built-in or repository scan replaces that scan; its schedule and approvals don't
-  carry over. Deleting it brings the replaced scan back, with its schedule off.
+  the name of a built-in or repository scan replaces that scan; its schedule, approvals
+  and minimum severity don't carry over. Deleting it brings the replaced scan back, with its
+  schedule off and all findings reported.
 - **Scopes.** `since_last_scan` looks only at what changed since this scan's last run, which
   makes it the cheap daily option. If nothing changed, the run is skipped. `since_main` looks at
   the checkout's current branch compared with the default branch. `{{path}}` and `{{since}}` in
@@ -222,6 +223,12 @@ Look for vulnerabilities in {{path}} …
   valid one becomes a draft task, as described in [Findings on the Board](#findings-on-the-board).
   The scan is shown the findings it reported before that a task still has, so it reuses their
   fingerprints.
+- **Minimum severity.** Under **Details** on a scan, **Report** sets the least severe finding it
+  reports: **All findings** (the default), **Low and above**, **Medium and above**, **High and
+  above** or **Critical only**. Findings below it are ignored: they add no draft and don't change
+  a task that has them. It applies to every run of the scan in this project, from the next
+  result. Drafts already on the Board stay. The run and its log say how many were ignored, e.g.
+  "3 below medium ignored".
 - **Approvals.** Anyone who can merge to the repository can change its templates, so a
   repository template's `tools:` and `schedule:` only apply once you approve them in the **Scans**
   sheet. Until then the scan runs with read-only tools and its schedule is off. The approval
@@ -398,14 +405,18 @@ To keep the Board usable when scans find a lot:
   and answers `{"todo", "result"}`. `result` is `new`, `updated`, `known`
   or `reopened` (it came back after a merge).
 - `POST /api/projects/{pid}/todos/merge` merges drafts: `{"ids": []}`. The first one is kept.
-- `PATCH /api/projects/{pid}/scans/{name}` changes any scan's schedule and approvals, and
-  `POST …/scans/{name}/run` runs it; send `{"full": true}` to make a `since_last_scan` scan look
+- `PATCH /api/projects/{pid}/scans/{name}` changes any scan's schedule, approvals and minimum
+  severity, and `POST …/scans/{name}/run` runs it; send `{"full": true}` to make a `since_last_scan` scan look
   at everything once. `{"early": {"on": true, "when": "any" | "night",
   "lead_minutes": 0, "max_percent": 0}}` sets **Run early if there's spare usage**; fields left
   out keep their value, and `0` means the default. The scan's `schedule.early` shows it, and each
-  run's `trigger` is `manual`, `schedule`, `early` or `resume`.
+  run's `trigger` is `manual`, `schedule`, `early` or `resume`. `{"min_severity": "medium"}`
+  ignores findings below medium: `critical`, `high`, `medium`, `low` or `info`, and `""` for all.
+  The scan's `min_severity` shows it. `{"reset": true}` resets the schedule and leaves it.
 
 A run's `counts` are `new`, `updated` and `known` (already there), and `reopened`.
+`ignored` is how many findings were below `min_severity`, the scan's level at the time; no other
+count includes them. `invalid` is how many were malformed.
 Its `new_tasks` and `reopened_tasks` are the ids of the drafts it added. A digest scan's run
 has `digest`: its `headline` items and its Markdown `text`.
 

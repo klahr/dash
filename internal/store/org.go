@@ -400,6 +400,13 @@ func (o *OrgStore) SetScanSetting(projectID, scan string, fn func(*model.ScanSet
 	return o.s.SetScanSetting(projectID, scan, fn)
 }
 
+func (o *OrgStore) SetScanMinSeverity(projectID, scan string, least model.Severity) (model.ScanSetting, error) {
+	if !o.ownsProject(projectID) {
+		return model.ScanSetting{}, ErrNotFound
+	}
+	return o.s.SetScanMinSeverity(projectID, scan, least)
+}
+
 func (o *OrgStore) ScanTemplates(projectID string) []model.ScanTemplate {
 	if !o.ownsProject(projectID) {
 		return []model.ScanTemplate{}

@@ -4374,6 +4374,7 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .scan-line { grid-area: line; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-m); color: var(--muted); white-space: nowrap; }
 .scan-line > * { flex: none; }
 .scan-line > .scan-line-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scan-line > .scan-line-ignored { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* only the room left */
 .scan-line.st-failed { color: var(--failed); }
 .scan-line.st-running { color: var(--text); }
 .scan-line .scan-count.new { min-height: 28px; padding: 0; }
@@ -4394,8 +4395,9 @@ button.tag-chip.hued:hover { color: var(--tag); border-color: var(--tag); backgr
 .scan-next, .scan-hint { color: var(--muted); font-size: var(--fs-s); }
 .scan-hint { font-style: italic; }
 .scan-early .scan-sched { margin-top: 4px; }
-.scan-early-when { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
-.scan-early-when select { min-height: 32px; }
+.scan-min { margin-top: 4px; }
+.scan-pick { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.scan-pick select { min-height: 32px; }
 .scan-early-hint { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-s); }
 .scan-approve { margin-top: 10px; padding: 8px 12px; border-radius: var(--r-s); background: var(--raised); border-left: 3px solid var(--failed); font-size: var(--fs-m); }
 .scan-approve p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }

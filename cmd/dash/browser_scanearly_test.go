@@ -10,7 +10,8 @@ import (
 )
 
 // A scan's schedule has "Run early if there's spare usage" under it: off
-// for a scan without a schedule, and, once on, a When choice. On a wide
+// for a scan without a schedule, and, once on, a When choice. Below
+// it, Report picks the least severe finding the scan reports. On a wide
 // screen and a phone's, nothing scrolls sideways.
 func TestBrowserScanEarly(t *testing.T) {
 	endToEnd(t)
@@ -28,6 +29,21 @@ func TestBrowserScanEarly(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+	minSeverity := func() string {
+		var res struct {
+			Scans []struct {
+				Name        string
+				MinSeverity string `json:"min_severity"`
+			} `json:"scans"`
+		}
+		h.api.must("GET", "/api/projects/"+h.project.ID+"/scans", nil, http.StatusOK, &res)
+		for _, s := range res.Scans {
+			if s.Name == "security" {
+				return s.MinSeverity
+			}
+		}
+		return ""
 	}
 	early := func() map[string]any {
 		var res struct {
@@ -96,4 +112,38 @@ func TestBrowserScanEarly(t *testing.T) {
 	})()`)
 	scrollTo()
 	shot("scan-early-phone")
+
+	// The minimum severity: all by default, saved when picked, and a run
+	// says how many findings it ignored.
+	pick := `document.querySelector('` + card("security") + ` .scan-min select')`
+	b.waitJS("Report: all findings", pick+`.value === "" && [...`+pick+`.options].map((o) => o.textContent).join() ===
+		"All findings,Low and above,Medium and above,High and above,Critical only"`)
+	b.run("pick Medium and above", `(() => { const s = `+pick+`; s.value = "medium"; s.dispatchEvent(new Event("change")); return true; })()`)
+	waitFor(t, nil, "medium saved", func() bool { return minSeverity() == "medium" })
+	b.waitJS("the choice shown", pick+`.value === "medium"`)
+	b.run("the page's scans", `import("/app/scans.js").then((m) => { window.e2eScans = m; }); true`)
+	b.waitJS("the module", `!!window.e2eScans`)
+	// The run is put in the page and checked in one go: a load of the scans
+	// still under way would take it out again.
+	ran := func(what, more, expr string) {
+		t.Helper()
+		b.waitJS(what, `(() => { const at = new Date().toISOString();
+			e2eScans.scans.list.find((s) => s.name === "security").last_run = { id: "r1", scan: "security", status: "succeeded", trigger: "schedule",
+				started_at: at, finished_at: at, min_severity: "medium", ignored: 3, `+more+` };
+			e2eScans.renderScans();
+			const card = document.querySelector('`+card("security")+`'), l = card.querySelector(".scan-line"), line = l.textContent;
+			const ignored = "3 below medium ignored", wide = document.documentElement.clientWidth;
+			return line.includes(ignored) && card.querySelector('[data-run="r1"] .scan-when').textContent.includes(ignored) &&
+				l.scrollWidth <= l.clientWidth && card.querySelector(".scan-min").getBoundingClientRect().right <= wide &&
+				document.documentElement.scrollWidth <= wide && `+expr+`; })()`)
+	}
+	ran("a run with all ignored says so", `findings: 0`, `!line.includes("No issues found")`)
+	ran("a run with some ignored says both", `findings: 2, counts: { new: 2 }, critical: 1, high: 1`, `line.includes("2 new drafts")`)
+	b.run("scroll to it", pick+`.scrollIntoView({ block: "center" }); true`)
+	shot("scan-min-phone")
+	b.do("a wide screen again", chromedp.EmulateViewport(1280, 900))
+	ran("the same on a wide screen", `findings: 2, counts: { new: 2 }, critical: 1, high: 1`,
+		`(() => { const t = l.querySelector(".scan-line-text"); return t.scrollWidth <= t.clientWidth; })()`)
+	b.run("scroll to it", pick+`.scrollIntoView({ block: "center" }); true`)
+	shot("scan-min-wide")
 }

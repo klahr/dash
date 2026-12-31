@@ -18,9 +18,11 @@ import (
 // scanInfo is a scan as the Scans view shows it.
 type scanInfo struct {
 	scan.Template
-	Schedule scan.Schedule  `json:"schedule"`
-	NextRun  *time.Time     `json:"next_run,omitempty"`
-	LastRun  *model.ScanRun `json:"last_run,omitempty"`
+	Schedule scan.Schedule `json:"schedule"`
+	// MinSeverity is the least severe finding it reports; "" is all.
+	MinSeverity model.Severity `json:"min_severity,omitempty"`
+	NextRun     *time.Time     `json:"next_run,omitempty"`
+	LastRun     *model.ScanRun `json:"last_run,omitempty"`
 	// LastReport is the newest run that finished scanning, when the last
 	// run did not (it was skipped, failed or is running).
 	LastReport *model.ScanRun `json:"last_report,omitempty"`
@@ -50,6 +52,7 @@ func (sv *service) scanInfo(projectID string, t scan.Template) scanInfo {
 		info.ToolsApproved = true
 		return info
 	}
+	info.MinSeverity = set.MinSeverity
 	_, info.ToolsApproved = scan.Tools(t, set, has)
 	if !info.ToolsApproved && scan.SandboxTools(t, false) != nil {
 		// A runner that runs its own scans in a sandbox needs no approval;
@@ -143,7 +146,9 @@ type scanUpdate struct {
 	Reset           bool      `json:"reset"`
 	ApproveTools    *[]string `json:"approve_tools"`
 	ApproveSchedule *string   `json:"approve_schedule"`
-	Early           *struct {
+	// MinSeverity is the least severe finding to report; "" is all.
+	MinSeverity *model.Severity `json:"min_severity"`
+	Early       *struct {
 		On          *bool   `json:"on"`
 		When        *string `json:"when"`
 		LeadMinutes *int    `json:"lead_minutes"`
@@ -157,7 +162,8 @@ type scanUpdate struct {
 // approve_schedule name exactly what the user saw, and are refused if the
 // template asks for something else by now. approve_tools [] withdraws the
 // approval. early changes "Run early if there's spare usage": the fields
-// sent, the others kept.
+// sent, the others kept. min_severity is the least severe finding the scan
+// reports; reset leaves it.
 func (s *Server) updateScan(w http.ResponseWriter, r *http.Request) {
 	sv, p, ok := s.project(w, r)
 	if !ok {
@@ -186,7 +192,13 @@ func (s *Server) updateScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if _, err := sv.data.SetScanSetting(p.ID, t.Name, apply); err != nil {
+	var err error
+	if u.MinSeverity != nil && u == (scanUpdate{MinSeverity: u.MinSeverity}) {
+		_, err = sv.data.SetScanMinSeverity(p.ID, t.Name, *u.MinSeverity)
+	} else {
+		_, err = sv.data.SetScanSetting(p.ID, t.Name, apply)
+	}
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -194,13 +206,16 @@ func (s *Server) updateScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // check refuses approvals of tools or a schedule template t no longer asks
-// for, and a schedule that doesn't parse. It trims the schedule.
+// for, a schedule that doesn't parse and an unknown severity. It trims the schedule.
 func (u *scanUpdate) check(t scan.Template) error {
 	if u.ApproveTools != nil && len(*u.ApproveTools) > 0 && !slices.Equal(*u.ApproveTools, t.Tools) {
 		return fmt.Errorf("%w: scan %q asks for other tools by now (%s); reload and approve again", errBadRequest, t.Name, strings.Join(t.Tools, ", "))
 	}
 	if u.ApproveSchedule != nil && (t.Trusted() || *u.ApproveSchedule == "" || *u.ApproveSchedule != t.Schedule) {
 		return fmt.Errorf("%w: scan %q has another schedule by now (%q); reload and approve again", errBadRequest, t.Name, t.Schedule)
+	}
+	if m := u.MinSeverity; m != nil && *m != "" && !slices.Contains(model.Severities, *m) {
+		return fmt.Errorf("%w: unknown min_severity %q (critical, high, medium, low or info; empty for all)", errBadRequest, *m)
 	}
 	if u.Schedule != nil {
 		*u.Schedule = strings.TrimSpace(*u.Schedule)
@@ -247,6 +262,7 @@ func (u *scanUpdate) apply(st *model.ScanSetting, t scan.Template, user int64) {
 	if u.ApproveTools != nil {
 		st.ApprovedTools = slices.Clone(*u.ApproveTools)
 	}
+	set(&st.MinSeverity, u.MinSeverity)
 	if e := u.Early; e != nil {
 		var x model.EarlyRun
 		if st.Early != nil {

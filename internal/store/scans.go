@@ -140,8 +140,20 @@ func (s *Store) ScanSetting(projectID, scan string) (model.ScanSetting, bool) {
 	return cloneSetting(*st), true
 }
 
-// SetScanSetting changes a scan's settings with fn.
+// SetScanSetting changes a scan's settings with fn. Its schedule counts from
+// now on (ScanSetting.UpdatedAt).
 func (s *Store) SetScanSetting(projectID, scan string, fn func(*model.ScanSetting)) (model.ScanSetting, error) {
+	return s.setScanSetting(projectID, scan, true, fn)
+}
+
+// SetScanMinSeverity changes only the least severe finding a scan reports
+// ("": all). Unlike SetScanSetting it leaves UpdatedAt, so a scheduled run
+// that is due still runs.
+func (s *Store) SetScanMinSeverity(projectID, scan string, least model.Severity) (model.ScanSetting, error) {
+	return s.setScanSetting(projectID, scan, false, func(st *model.ScanSetting) { st.MinSeverity = least })
+}
+
+func (s *Store) setScanSetting(projectID, scan string, touch bool, fn func(*model.ScanSetting)) (model.ScanSetting, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.data.Projects[projectID]; !ok {
@@ -153,9 +165,12 @@ func (s *Store) SetScanSetting(projectID, scan string, fn func(*model.ScanSettin
 		cp = cloneSetting(*old)
 	}
 	fn(&cp)
-	cp.ProjectID, cp.Scan, cp.UpdatedAt = projectID, scan, time.Now()
-	if s.Now != nil {
-		cp.UpdatedAt = s.Now()
+	cp.ProjectID, cp.Scan = projectID, scan
+	if touch {
+		cp.UpdatedAt = time.Now()
+		if s.Now != nil {
+			cp.UpdatedAt = s.Now()
+		}
 	}
 	if s.data.ScanSettings == nil {
 		s.data.ScanSettings = map[string]*model.ScanSetting{}

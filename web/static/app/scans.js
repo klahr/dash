@@ -149,9 +149,16 @@ function scanSummary(r) {
     case "interrupted": return r.note || "Dash stopped during the scan";
   }
   const c = counts(r);
-  if (r.digest && !r.findings) return digestLine(r.digest);
-  return r.findings ? `${c.added} added, ${c.there} already there` : "No issues found";
+  return r.findings ? [`${c.added} added, ${c.there} already there`, ignoredText(r)].filter(Boolean).join(" · ") : nothingAdded(r);
 }
+
+// ignoredText says how many of a run's findings were below the scan's
+// minimum severity as it was then ("" for none).
+const ignoredText = (r) => r.ignored ? `${r.ignored} below ${r.min_severity} ignored` : "";
+
+// nothingAdded sums up a finished run that recorded no findings: a digest,
+// findings that were all ignored, or none at all.
+const nothingAdded = (r) => [r.digest ? digestLine(r.digest) : "", ignoredText(r)].filter(Boolean).join(" · ") || "No issues found";
 
 // digestLine sums a digest scan's run up: its headline items, or nothing
 // notable.
@@ -328,12 +335,13 @@ function scanLine(s) {
     const label = { skipped: "Skipped", canceled: "Canceled", interrupted: "Interrupted" }[r.status] || r.status;
     return h("div", { class: "scan-line" }, text(r.status === "canceled" ? `${label} ${ago}` : `${label} ${ago} · ${scanSummary(r)}`));
   }
-  if (!r.findings) return h("div", { class: "scan-line" }, text(`Last run ${ago} · ${r.digest ? digestLine(r.digest) : "No issues found"}`));
+  if (!r.findings) return h("div", { class: "scan-line" }, text(`Last run ${ago} · ${nothingAdded(r)}`));
   const { st, badge } = runResult(r);
   const added = counts(r).added;
   return h("div", { class: "scan-line" }, text(`Last run ${ago} ·${st.open ? "" : ` ${added ? `${added} added, none still drafts` : "Nothing new"}`}`),
     st.open ? h("button", { type: "button", class: "link scan-count new", "data-focus": "drafts", title: "Show them on the Board", onclick: () => showRunTasks(r) }, plural(st.open, "new draft")) : null,
-    badge);
+    badge,
+    r.ignored ? h("span", { class: "scan-line-ignored", title: ignoredText(r) }, `· ${ignoredText(r)}`) : null);
 }
 
 function scanCard(s) {
@@ -385,6 +393,7 @@ function scanCard(s) {
         sch.custom ? h("button", { type: "button", class: "link scan-reset", "data-focus": "reset", title: `Back to the template's schedule${sch.default ? ` (${sch.default})` : ""}, off` , onclick: attempt(() => patch({ reset: true })) }, "Reset") : null,
         !sch.enabled && sch.cron && s.builtin && !sch.custom ? h("span", { class: "scan-hint" }, "Suggested; off until turned on") : null),
       scanEarly(s, patch),
+      scanMinSeverity(s, patch),
       s.last_run ? scanReport(s.last_run, false, true) : null,
       s.last_report && s.last_report.id !== s.last_run?.id ? scanReport(s.last_report, true) : null,
       !s.last_run ? null : h("div", { class: "scan-foot" },
@@ -428,11 +437,27 @@ function scanEarly(s, patch) {
           onchange: attempt((ev) => revertOnFail(ev.target, patch({ early: { on: ev.target.checked } }))) }),
         h("span", {}, "Run early if there's spare usage")),
       !sch.cron ? h("span", { class: "scan-hint" }, "Needs a schedule") : null,
-      on ? h("label", { class: "scan-early-when" }, h("span", {}, "When"),
+      on ? h("label", { class: "scan-pick" }, h("span", {}, "When"),
         h("select", { "data-focus": "early-when", onchange: attempt((ev) => patch({ early: { when: ev.target.value } })) },
           h("option", { value: "any", selected: e.when !== "night" }, "Any time"),
           h("option", { value: "night", selected: e.when === "night" }, "At night only"))) : null),
     h("p", { class: "scan-early-hint" }, "Runs the scan up to an hour before your Claude usage resets if less than 70% is used. Otherwise it runs at the scheduled time."));
+}
+
+// MIN_SEVERITIES are the choices of the least severe finding a scan reports.
+const MIN_SEVERITIES = [["", "All findings"], ["low", "Low and above"], ["medium", "Medium and above"], ["high", "High and above"], ["critical", "Critical only"]];
+
+// scanMinSeverity picks the least severe finding the scan reports. "info",
+// which only the API sets, is the same as all.
+function scanMinSeverity(s, patch) {
+  const now = s.min_severity === "info" ? "" : s.min_severity || "";
+  return h("div", { class: "scan-min" },
+    h("label", { class: "scan-pick" }, h("span", {}, "Report"),
+      h("select", { "data-focus": "min-severity", onchange: attempt(async (ev) => {
+        const sel = ev.target;
+        try { await patch({ min_severity: sel.value }); } catch (e) { sel.value = now; throw e; }
+      }) }, ...MIN_SEVERITIES.map(([value, label]) => h("option", { value, selected: value === now }, label)))),
+    h("p", { class: "scan-early-hint" }, "Findings below this are ignored: they add no draft task. Each run says how many."));
 }
 
 // shadowedScanCard is a repository scan that doesn't run because a scan
@@ -693,6 +718,8 @@ function scanReport(r, compact = false, lead = false) {
     r.finished_at ? durationText(new Date(r.finished_at) - new Date(r.started_at), SECOND) : null,
     r.cost_usd ? `≈${money(r.cost_usd)}` : null,
     r.invalid ? `${r.invalid} dropped` : null,
+    // Without findings, the message below says it (scanSummary).
+    r.findings || lead ? ignoredText(r) : null,
   ].filter(Boolean);
   let body;
   if (r.status === "succeeded" && r.findings) {

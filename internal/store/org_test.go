@@ -98,6 +98,8 @@ func TestForOrgIsolates(t *testing.T) {
 	notFound("GetScanRun", err)
 	_, err = b.SetScanSetting(pa.ID, "sec", func(*model.ScanSetting) {})
 	notFound("SetScanSetting", err)
+	_, err = b.SetScanMinSeverity(pa.ID, "sec", model.SevHigh)
+	notFound("SetScanMinSeverity", err)
 	_, err = b.ScanTemplate(pa.ID, "deps")
 	notFound("ScanTemplate", err)
 	_, err = b.SaveScanTemplate(model.ScanTemplate{ProjectID: pa.ID, Name: "x"}, true)

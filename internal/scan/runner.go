@@ -589,6 +589,9 @@ func (r *Runner) recordResult(t Template, run *model.ScanRun, out Outcome, log *
 		log.Line("dropped finding: " + e.Error())
 	}
 	run.Invalid = len(invalid)
+	set, _ := r.Store.ScanSetting(run.ProjectID, t.Name)
+	run.MinSeverity = set.MinSeverity
+	issues, run.Ignored = atLeast(issues, set.MinSeverity)
 	rec, err := Record(r.Store, *run, issues)
 	if err != nil {
 		return err
@@ -602,7 +605,24 @@ func (r *Runner) recordResult(t Template, run *model.ScanRun, out Outcome, log *
 	}
 	log.Line(fmt.Sprintf("✔ %d findings: %d new, %d updated, %d known, %d reopened",
 		run.Findings, run.Counts.New, run.Counts.Updated, run.Counts.Known, run.Counts.Reopened))
+	if run.Ignored > 0 {
+		log.Line(fmt.Sprintf("%d below %s ignored", run.Ignored, run.MinSeverity))
+	}
 	return nil
+}
+
+// atLeast are the issues of severity least or worse ("": all), and how many
+// others it left out.
+func atLeast(issues []model.Issue, least model.Severity) (kept []model.Issue, ignored int) {
+	if least == "" {
+		return issues, 0
+	}
+	for _, is := range issues {
+		if is.Severity.Rank() <= least.Rank() {
+			kept = append(kept, is)
+		}
+	}
+	return kept, len(issues) - len(kept)
 }
 
 // maxMerged is how many merged tasks a digest scan's job carries.

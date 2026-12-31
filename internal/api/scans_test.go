@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -406,5 +407,74 @@ func TestBuiltinShellScanNeedsApproval(t *testing.T) {
 	}
 	if in := get("flaky-tests"); !in.ToolsApproved || in.ApprovalNote != "" {
 		t.Fatalf("after approval: %+v", in)
+	}
+}
+
+// The minimum severity is set, kept, cleared and checked on its own, and
+// leaves the schedule and whose it is alone.
+func TestScanMinSeverityEndpoint(t *testing.T) {
+	parallel(t)
+
+	s, _, p := boardServer(t)
+	p, _ = raw(s).UpdateProject(p.ID, func(x *model.Project) error { x.Path = t.TempDir(); return nil })
+	h := loggedIn(t, s.Routes())
+	base := "/api/projects/" + p.ID + "/scans"
+	patch := func(name, body string) model.Severity {
+		t.Helper()
+		w := do(t, h, "PATCH", base+"/"+name, body)
+		var info struct {
+			MinSeverity model.Severity `json:"min_severity"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+		return info.MinSeverity
+	}
+	patch("security", `{"enabled":true,"schedule":"15 3 * * *","early":{"on":true}}`)
+	if _, err := raw(s).SetScanSetting(p.ID, "security", func(st *model.ScanSetting) { st.ScheduledBy = 4242 }); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := raw(s).ScanSetting(p.ID, "security")
+
+	if got := patch("security", `{"min_severity":"medium"}`); got != model.SevMedium {
+		t.Fatalf("set: %q", got)
+	}
+	want.MinSeverity = model.SevMedium
+	if set, _ := raw(s).ScanSetting(p.ID, "security"); !reflect.DeepEqual(set, want) {
+		t.Fatalf("setting %+v, want %+v", set, want)
+	}
+	for _, bad := range []string{"urgent", "Medium", " "} {
+		if w := do(t, h, "PATCH", base+"/security", `{"min_severity":"`+bad+`"}`); w.Code != http.StatusBadRequest {
+			t.Fatalf("%q: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	// Other changes, a schedule reset among them, keep it.
+	if got := patch("security", `{"enabled":false}`); got != model.SevMedium {
+		t.Fatalf("after another change: %q", got)
+	}
+	if got := patch("security", `{"reset":true}`); got != model.SevMedium {
+		t.Fatalf("after reset: %q", got)
+	}
+	if got := patch("security", `{"enabled":true,"min_severity":"high"}`); got != model.SevHigh {
+		t.Fatalf("with another change: %q", got)
+	}
+	if got := patch("security", `{"min_severity":""}`); got != "" {
+		t.Fatalf("clear: %q", got)
+	}
+
+	// A Dash scan has its own, which goes with it.
+	patch("security", `{"min_severity":"low"}`)
+	if w := do(t, h, "POST", base, `{"name":"security","prompt":"Ours."}`); w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if got := patch("security", `{}`); got != "" {
+		t.Fatalf("the replaced scan's carried over: %q", got)
+	}
+	patch("security", `{"min_severity":"critical"}`)
+	if w := do(t, h, "DELETE", base+"/security", ""); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if got := patch("security", `{}`); got != "" {
+		t.Fatalf("the deleted scan's kept: %q", got)
 	}
 }

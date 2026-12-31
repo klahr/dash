@@ -133,11 +133,16 @@ type ScanRun struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	CostUSD    float64    `json:"cost_usd,omitempty"`
 	Turns      int        `json:"turns,omitempty"`
-	// Findings is how many valid findings the agent returned; Invalid how
-	// many it returned that were dropped (no title, unknown severity, …).
-	Findings int          `json:"findings"`
-	Invalid  int          `json:"invalid,omitempty"`
-	Counts   UpsertCounts `json:"counts"`
+	// Findings is how many valid findings the run recorded; Invalid how many
+	// the agent returned that were dropped (no title, unknown severity, …).
+	Findings int `json:"findings"`
+	Invalid  int `json:"invalid,omitempty"`
+	// Ignored is how many valid findings were below MinSeverity, the scan's
+	// minimum severity when the run's findings were recorded ("": none was
+	// set). They are in no other count.
+	Ignored     int          `json:"ignored,omitempty"`
+	MinSeverity Severity     `json:"min_severity,omitempty"`
+	Counts      UpsertCounts `json:"counts"`
 	// NewTasks and ReopenedTasks are the ids of the draft tasks this run
 	// added: for new issues, and for issues a merged task had fixed that
 	// came back. For "show me what's new".
@@ -168,7 +173,7 @@ type ScanDigest struct {
 const MaxDigestHeadline = 5
 
 // ScanSetting is what a user changed about a scan in the UI: its schedule,
-// and what they approved of a repository template. A repository template is
+// the findings it reports, and what they approved of a repository template. A repository template is
 // code anyone with merge rights can change, so its extra tools and its
 // schedule only take effect once a user approves them in Dash.
 type ScanSetting struct {
@@ -188,10 +193,15 @@ type ScanSetting struct {
 	// Early lets the scheduled scan run before its cron time when the
 	// Claude usage has room to spare (nil: off).
 	Early *EarlyRun `json:"early,omitempty"`
+	// MinSeverity is the least severe finding the scan reports: those below
+	// it are ignored (ScanRun.Ignored). "" reports all.
+	MinSeverity Severity `json:"min_severity,omitempty"`
 	// ScheduledBy is who last turned the schedule on or changed it: its
 	// scheduled runs are theirs (ScanRun.StartedBy).
-	ScheduledBy int64     `json:"scheduled_by,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ScheduledBy int64 `json:"scheduled_by,omitempty"`
+	// UpdatedAt is when the setting last changed; the schedule counts from
+	// it, so a change of MinSeverity alone leaves it.
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // EarlyRun values for When.

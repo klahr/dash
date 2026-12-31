@@ -82,3 +82,26 @@ func TestScanTemplates(t *testing.T) {
 		t.Fatalf("after project delete: %+v", got)
 	}
 }
+
+// A scan's minimum severity survives a restart, and setting it leaves the
+// time the schedule counts from.
+func TestScanMinSeverityReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dash.db")
+	s := openTest(t, path)
+	p, err := s.CreateProject(model.Project{Name: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.SetScanSetting(p.ID, "sec", func(st *model.ScanSetting) { st.Schedule = "0 1 * * *" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetScanMinSeverity(p.ID, "sec", model.SevMedium); err != nil {
+		t.Fatal(err)
+	}
+	s = openTest(t, path)
+	got, ok := s.ScanSetting(p.ID, "sec")
+	if !ok || got.MinSeverity != model.SevMedium || got.Schedule != "0 1 * * *" || !got.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("after reopen: %+v", got)
+	}
+}
